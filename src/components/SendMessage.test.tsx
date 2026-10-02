@@ -268,6 +268,9 @@ const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
+  fetchQuery: vi.fn((options: { queryFn: () => unknown }) =>
+    Promise.resolve().then(options.queryFn)
+  ),
   invalidateQueries: vi.fn(),
   getQueryData: vi.fn(),
   setQueryData: vi.fn(),
@@ -718,6 +721,36 @@ vi.mock("@/components/theme-provider", () => ({
   useTheme: () => ({
     effectiveTheme: () => "dark" as const,
   }),
+}))
+
+const mockMemoryShares = vi.hoisted(() => ({
+  ensure: vi.fn(),
+  get: vi.fn(),
+  // What a reference chip's query reports (solid-query is mocked wholesale).
+  query: {
+    isSuccess: true,
+    isError: false,
+    dataUpdatedAt: 1,
+    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as {
+      shareId: string
+      title: string
+    } | null,
+  },
+}))
+
+vi.mock("@/hooks/useMemoryShare", () => ({
+  memoryShareQueryKey: (uid: string | undefined, shareId: string) => [
+    "memory-share",
+    uid ?? "",
+    shareId,
+  ],
+  useMemoryShare: () => mockMemoryShares.query,
+}))
+
+vi.mock("@/api/memoryShares", () => ({
+  ensureConversationMemoryShare: (pairID: string) =>
+    mockMemoryShares.ensure(pairID),
+  getMemoryShare: (shareId: string) => mockMemoryShares.get(shareId),
 }))
 
 vi.mock("@/api/LLM", () => ({
@@ -1391,6 +1424,7 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { STOPPED_REPLY_MESSAGE } from "@/lib/chatSocketBridge"
 import {
   DittoBackendError,
+  DittoHTTPError,
   ErrorPaymentRequired,
   ModerationBlockedError,
 } from "@/types/errors"
@@ -6254,6 +6288,36 @@ describe("SendMessage", () => {
       )
     })
 
+    it("keeps a queued message's memory reference when the row is run", async () => {
+      const token = "@memory:Ab3xYz9K2m"
+      const content = `what did ${token} say?`
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            content,
+            metadata: {
+              input: [{ type: "text", content }],
+              contextMentions: [
+                { type: "memory", id: "Ab3xYz9K2m", token },
+                { type: "unknown_kind", id: "x", token: "@x" },
+              ],
+            },
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [{ type: "memory", id: "Ab3xYz9K2m", token }],
+      })
+    })
+
     it("does not let a local main queued run force an idle visible agent into queue mode", async () => {
       mockChatQueueState = {
         agentID: "main",
@@ -8329,6 +8393,304 @@ describe("SendMessage", () => {
   // Clipboard Paste
   // --------------------------------------------------------------------------
   describe("clipboard paste", () => {
+    describe("memory links", () => {
+      const SHARE_ID = "Ab3xYz9K2m"
+      const TOKEN = `@memory:${SHARE_ID}`
+
+      const pasteText = (textarea: HTMLTextAreaElement, text: string) => {
+        const pasteEvent = new Event("paste", {
+          bubbles: true,
+          cancelable: true,
+        })
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          value: {
+            items: [],
+            getData: (type: string) => (type === "text/plain" ? text : ""),
+          },
+        })
+        fireEvent(textarea, pasteEvent)
+        return pasteEvent
+      }
+
+      const typeAndPlaceCaret = (
+        textarea: HTMLTextAreaElement,
+        text: string
+      ) => {
+        fireEvent.input(textarea, { target: { value: text } })
+        textarea.setSelectionRange(text.length, text.length)
+      }
+
+      const memoryChip = () =>
+        document.querySelector(
+          `[data-composer-mention] [data-memory-share-id="${SHARE_ID}"]`
+        )
+
+      beforeEach(() => {
+        mockMemoryShares.ensure.mockReset()
+        mockMemoryShares.get.mockReset()
+        mockMemoryShares.get.mockResolvedValue({
+          shareId: SHARE_ID,
+          title: "Garden plan",
+        })
+        mockMemoryShares.query = {
+          isSuccess: true,
+          isError: false,
+          dataUpdatedAt: 1,
+          data: { shareId: SHARE_ID, title: "Garden plan" },
+        }
+      })
+
+      it("turns a pasted share link into a chip and sends it as a memory reference", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "What did we decide in ")
+
+        const event = pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID}`
+        )
+
+        expect(event.defaultPrevented).toBe(true)
+        await waitFor(() =>
+          expect(textarea.value).toBe(`What did we decide in ${TOKEN} `)
+        )
+        await waitFor(() =>
+          expect(memoryChip()).toHaveTextContent("Garden plan")
+        )
+        expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
+        expect(mockMemoryShares.ensure).not.toHaveBeenCalled()
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
+        )
+        expect(toast.warning).not.toHaveBeenCalled()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+        expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+          input: [{ type: "text", content: `What did we decide in ${TOKEN} ` }],
+          contextMentions: [{ type: "memory", id: SHARE_ID, token: TOKEN }],
+        })
+      })
+
+      it("removes the whole reference with one Backspace", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "See ")
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+        await waitFor(() => expect(textarea.value).toBe(`See ${TOKEN} `))
+
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+        fireEvent.keyDown(textarea, { key: "Backspace" })
+
+        await waitFor(() => expect(textarea.value).toBe("See "))
+        expect(memoryChip()).not.toBeInTheDocument()
+      })
+
+      it("links a pasted ditto://memory link through its share first", async () => {
+        mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, "ditto://memory/pair-123")
+
+        await waitFor(() => expect(textarea.value).toBe(`${TOKEN} `))
+        expect(mockMemoryShares.ensure).toHaveBeenCalledWith("pair-123")
+      })
+
+      it("puts back a non-memory share link exactly as pasted, punctuation and all", async () => {
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "see ")
+
+        pasteText(textarea, `(https://share.heyditto.ai/s/${SHARE_ID}) ok`)
+
+        await waitFor(() =>
+          expect(textarea.value).toBe(
+            `see (https://share.heyditto.ai/s/${SHARE_ID}) ok`
+          )
+        )
+      })
+
+      it("puts back the pasted link, not an identical reference typed earlier", async () => {
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, `${TOKEN} and `)
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(textarea.value).toBe(
+            `${TOKEN} and https://share.heyditto.ai/s/${SHARE_ID}`
+          )
+        )
+      })
+
+      it("puts back a pasted ditto://memory link whose share is not a memory", async () => {
+        mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, "ditto://memory/pair-123")
+
+        await waitFor(() =>
+          expect(textarea.value).toBe("ditto://memory/pair-123")
+        )
+        expect(toast.warning).toHaveBeenCalledWith(
+          "Couldn't link that memory, so it was pasted as text."
+        )
+      })
+
+      // The chip is derived from the text, so a draft restored after a reload
+      // (which persists only text) shows it and still sends the reference.
+      it("renders and sends a reference present in restored text", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
+
+        await waitFor(() =>
+          expect(memoryChip()).toHaveTextContent("Garden plan")
+        )
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+        expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+          contextMentions: [{ type: "memory", id: SHARE_ID, token: TOKEN }],
+        })
+      })
+
+      it("warns about a link the user cannot open and marks the chip unavailable", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(404, "HTTP 404: share not found")
+        )
+        mockMemoryShares.query = {
+          isSuccess: false,
+          isError: true,
+          dataUpdatedAt: 0,
+          data: null,
+        }
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(toast.warning).toHaveBeenCalledWith(
+            "You can't open that memory link, so Ditto won't be able to read it."
+          )
+        )
+        await waitFor(() =>
+          expect(memoryChip()).toHaveAttribute("data-memory-unavailable")
+        )
+        expect(memoryChip()).toHaveTextContent("Unavailable memory")
+      })
+
+      it("reports a failed lookup as a failed check, not an unreachable link", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(503, "HTTP 503: unavailable")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
+        )
+        // Says the check failed, not that the link is out of reach.
+        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).toContain(
+          "Couldn't check that memory link"
+        )
+        expect(toast.warning).not.toHaveBeenCalled()
+        expect(textarea.value).toContain(TOKEN)
+      })
+
+      it("reports one failed check for a paste with several links", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(503, "HTTP 503: unavailable")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID} and https://share.heyditto.ai/s/Zz9yXw8V7u`
+        )
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
+        )
+        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(toast.error).toHaveBeenCalledTimes(1)
+      })
+
+      it("warns once about a paste of several links the user cannot open", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(404, "HTTP 404: share not found")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID} and https://share.heyditto.ai/s/Zz9yXw8V7u`
+        )
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
+        )
+        await waitFor(() => expect(toast.warning).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+      })
+
+      it("hides the raw token under a memory chip", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
+
+        await waitFor(() => expect(memoryChip()).toBeTruthy())
+        expect(textarea).toHaveClass("bg-transparent", "text-transparent")
+      })
+
+      it("leaves ordinary links to the browser", () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const event = pasteText(textarea, "https://example.com/s/Ab3xYz9K2m")
+        expect(event.defaultPrevented).toBe(false)
+      })
+    })
+
     it("handles pasted image from clipboard", () => {
       renderSendMessage()
 
