@@ -84,13 +84,13 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const doTransfer = async () => {
     const tokens = Number(amount().replace(/[_,\s]/g, ""))
     if (!Number.isInteger(tokens) || tokens <= 0) {
-      toast.error(t(msg("Enter a whole number of tokens")))
+      toast.error(t(msg("Enter a whole number of credits")))
       return
     }
     try {
       const res = await transfer.mutateAsync({ companyId: id(), tokens })
       toast.success(
-        t(msg("Moved {{tokens}} tokens to {{name}}"), {
+        t(msg("Moved {{tokens}} credits to {{name}}"), {
           tokens: fmt(res.transferredTokens || tokens),
           name: props.company.name,
         })
@@ -120,7 +120,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           <div class="text-sm">
             <T>
               Balance: <Var>{fmt(retainedCredits()?.balanceTokens ?? 0)}</Var>{" "}
-              tokens
+              credits
             </T>
           </div>
         </Show>
@@ -183,7 +183,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
               >
                 <T>
                   Your allowance: <Var>{fmt(remaining() ?? 0)}</Var> of{" "}
-                  <Var>{fmt(a().limitTokens ?? 0)}</Var> tokens left this{" "}
+                  <Var>{fmt(a().limitTokens ?? 0)}</Var> credits left this{" "}
                   <Var>{a().period}</Var>
                 </T>
               </Show>
@@ -202,10 +202,10 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
                 <T>Calls</T>
               </th>
               <th class="py-1 font-medium">
-                <T>Ditto tokens</T>
+                <T>Ditto credits</T>
               </th>
               <th class="py-1 font-medium">
-                <T>List price (tokens)</T>
+                <T>List price (credits)</T>
               </th>
             </tr>
           </thead>
@@ -226,10 +226,10 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
                   <td class="py-1" data-label={t(msg("Calls"))}>
                     {fmt(row.calls)}
                   </td>
-                  <td class="py-1" data-label={t(msg("Ditto tokens"))}>
+                  <td class="py-1" data-label={t(msg("Ditto credits"))}>
                     {fmt(row.dittoTokens)}
                   </td>
-                  <td class="py-1" data-label={t(msg("List price (tokens)"))}>
+                  <td class="py-1" data-label={t(msg("List price (credits)"))}>
                     {fmt(row.listPriceTokens + row.byokListPriceTokens)}
                   </td>
                 </tr>
@@ -249,8 +249,8 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             type="text"
             inputmode="numeric"
             value={amount()}
-            placeholder={t(msg("Tokens to move from your balance"))}
-            aria-label={t(msg("Tokens to transfer to {{name}}"), {
+            placeholder={t(msg("Credits to move from your balance"))}
+            aria-label={t(msg("Credits to transfer to {{name}}"), {
               name: props.company.name,
             })}
             onInput={(e) => setAmount(e.currentTarget.value)}

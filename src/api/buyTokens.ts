@@ -64,7 +64,7 @@ export async function startTokenCheckout(
   }
   const result = await getToken()
   if (result.err || !result.ok) {
-    throw result.err ?? new Error("You must be signed in to buy tokens")
+    throw result.err ?? new Error("You must be signed in to buy credits")
   }
   const { token, userID, email } = result.ok
 

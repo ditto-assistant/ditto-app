@@ -7,9 +7,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Token Airdrop Notifications",
+        title: "Credit Airdrop Notifications",
         description:
-          "Get notified with a beautiful toast notification when you receive token airdrops",
+          "Get notified with a beautiful toast notification when you receive credit airdrops",
       },
     ],
   },

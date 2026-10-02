@@ -267,7 +267,7 @@ export const NATIVE_PROVIDER_MODELS: Record<NativeProvider, CatalogModel[]> = {
       name: "GLM 5.2",
       created: 1792000000,
       description:
-        "Z.ai's open agent model, billed in Ditto tokens or through your Engy key.",
+        "Z.ai's open agent model, billed in Ditto credits or through your Engy key.",
       contextLength: 208192,
       maxCompletionTokens: 32000,
       inputModalities: ["text"],
