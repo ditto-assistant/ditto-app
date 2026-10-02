@@ -88,7 +88,7 @@ describe("searchCapabilities", () => {
     expect(markupResults).toContain("about.pricing")
 
     const chargedResults = searchCapabilities(
-      "why did Ditto charge tokens with my provider key enabled"
+      "why did Ditto charge credits with my provider key enabled"
     )
     expect(chargedResults.map((capability) => capability.id)).toContain(
       "settings.usage"
