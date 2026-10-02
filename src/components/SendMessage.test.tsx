@@ -1433,6 +1433,7 @@ vi.mock("lucide-solid", () => ({
 import { toast } from "sonner-solid"
 import {
   cancelQueuedConversationMove,
+  queueConversationMove,
   queuedConversationMove,
 } from "@/lib/queuedConversationMove"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
@@ -10448,6 +10449,7 @@ describe("local card submission", () => {
       // it out when the reply finishes. Nothing is created or opened here.
       expect(queuedConversationMove()).toEqual({
         scope: "test-user-123::thread-lisbon",
+        threadId: "thread-lisbon",
         pairId: null,
         at: expect.any(Number),
       })
@@ -10459,6 +10461,84 @@ describe("local card submission", () => {
           "It will move when the reply finishes"
         )
       )
+    })
+
+    describe("when the placed message fails", () => {
+      const placeIntoLisbon = async () => {
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({
+          kind: "thread",
+          threadId: "thread-lisbon",
+          title: "Lisbon trip in May",
+        })
+        let fail!: (error: unknown) => void
+        mockPrompt.mockReturnValue(
+          new Promise((_resolve, reject) => {
+            fail = reject
+          })
+        )
+        sendFromHome("how do I get from the airport to Alfama")
+        await waitFor(() =>
+          expect(toast.info).toHaveBeenCalledWith(
+            "Added to Lisbon trip in May",
+            expect.anything()
+          )
+        )
+        const notice = vi
+          .mocked(toast.info)
+          .mock.calls.find(([text]) => text === "Added to Lisbon trip in May")!
+        const moveFromNotice = (
+          notice[1] as unknown as { action: { onClick: () => void } }
+        ).action.onClick
+        return { fail, moveFromNotice }
+      }
+
+      it("takes back the move asked for from it when moderation blocks it", async () => {
+        const { fail, moveFromNotice } = await placeIntoLisbon()
+        moveFromNotice()
+        expect(queuedConversationMove()?.scope).toBe(
+          "test-user-123::thread-lisbon"
+        )
+
+        // Blocked after the pair was saved: the message is taken off the
+        // screen, not restored. A held move would otherwise fall back to
+        // whichever conversation in the chat began nearest in time.
+        fail(
+          new ModerationBlockedError({
+            pairID: "pair-blocked-output",
+            blockedCategories: ["sexual"],
+          })
+        )
+
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+          )
+        )
+        expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+        expect(queuedConversationMove()).toBeNull()
+      })
+
+      it("keeps a move asked for since for another conversation in that chat", async () => {
+        const { fail } = await placeIntoLisbon()
+        // From the divider above an older conversation in the same chat.
+        queueConversationMove(
+          "test-user-123::thread-lisbon",
+          "thread-lisbon",
+          "weather-1",
+          Date.UTC(2026, 8, 30, 12, 10)
+        )
+
+        fail(new Error("network down"))
+
+        await waitFor(() =>
+          expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+        )
+        expect(queuedConversationMove()).toMatchObject({
+          scope: "test-user-123::thread-lisbon",
+          pairId: "weather-1",
+        })
+      })
     })
 
     it("announces nothing for a message that was not placed", async () => {

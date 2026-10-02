@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { Memory } from "@/types/memory"
 import {
   cancelQueuedConversationMove,
+  cancelQueuedConversationMoveIf,
+  conversationMoveHeldIn,
   conversationMoveScope,
   queueConversationMove,
+  QUEUED_MOVE_WINDOW_MS,
   queuedConversationMove,
   queuedMoveReady,
   queuedMoveTarget,
@@ -44,15 +47,28 @@ describe("queued conversation move", () => {
   it("holds one request at a time and can be withdrawn", () => {
     expect(queuedConversationMove()).toBeNull()
 
-    queueConversationMove("u1::thread-1", "pending-1", at(10))
-    queueConversationMove("u1::thread-2", null, at(20))
+    queueConversationMove("u1::thread-1", "thread-1", "pending-1", at(10))
+    queueConversationMove("u1::thread-2", "thread-2", null, at(20))
 
     expect(queuedConversationMove()).toEqual({
       scope: "u1::thread-2",
+      threadId: "thread-2",
       pairId: null,
       at: at(20),
     })
+    expect(conversationMoveHeldIn("u1::thread-2")).toBe(true)
+    expect(conversationMoveHeldIn("u1::thread-1")).toBe(false)
     cancelQueuedConversationMove()
+    expect(queuedConversationMove()).toBeNull()
+  })
+
+  it("is withdrawn conditionally only when it is the request asked about", () => {
+    queueConversationMove("u1::thread-1", "thread-1", "weather-1", at(10))
+
+    cancelQueuedConversationMoveIf((queued) => queued.pairId === "hotel-1")
+    expect(queuedConversationMove()?.pairId).toBe("weather-1")
+
+    cancelQueuedConversationMoveIf((queued) => queued.pairId === "weather-1")
     expect(queuedConversationMove()).toBeNull()
   })
 })
@@ -99,6 +115,34 @@ describe("queuedMoveTarget", () => {
     expect(queuedMoveTarget(restored.toReversed(), null, at(20))?.id).toBe(
       "hotel-1"
     )
+  })
+
+  it("is nothing when the saved pair it names is not loaded", () => {
+    // The named conversation was moved, deleted or scrolled out of the feed.
+    // The one nearest in time is a different conversation.
+    expect(queuedMoveTarget(messages, "weather-9", at(10))).toBeUndefined()
+    expect(queuedMoveTarget(messages, "weather-9", at(20))).toBeUndefined()
+  })
+
+  it("follows a placeholder only to a conversation that began within the window", () => {
+    const remote = "remote-turn-7"
+    expect(
+      queuedMoveTarget(messages, remote, at(20) + QUEUED_MOVE_WINDOW_MS)?.id
+    ).toBe("hotel-1")
+    expect(
+      queuedMoveTarget(messages, remote, at(21) + QUEUED_MOVE_WINDOW_MS)
+    ).toBeUndefined()
+  })
+
+  it("is nothing for a request without an id when no conversation began near its time", () => {
+    // The message it was asked for never arrived. A conversation from much
+    // earlier in the chat is not the one asked about.
+    expect(
+      queuedMoveTarget(messages, null, at(20) + QUEUED_MOVE_WINDOW_MS + 1)
+    ).toBeUndefined()
+    expect(
+      queuedMoveTarget(messages, null, at(10) - QUEUED_MOVE_WINDOW_MS - 1)
+    ).toBeUndefined()
   })
 
   it("is nothing in a chat where no conversation was started from Home", () => {
