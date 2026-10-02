@@ -10,6 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
 import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
+  consentScopeLabel,
+  consentScopes,
   isAccountAgentID,
   oauthClientDisplayName,
   orgScopeNarrowedTo,
@@ -694,6 +696,17 @@ describe("OAuth consent for an organization's app", () => {
       await screen.findByRole("button", { name: "Continue" })
     ).toBeVisible()
     expect(mocks.authorize).toHaveBeenCalledTimes(1)
+  })
+
+  it("names the operator scope plainly and lists it after identity", () => {
+    expect(consentScopes("operator openid org")).toEqual([
+      "openid",
+      "org",
+      "operator",
+    ])
+    expect(consentScopeLabel("operator")).toBe(
+      "Act as you in Ditto's admin tools, with your own permissions"
+    )
   })
 
   it("narrows the org scope only for a non-public app", () => {

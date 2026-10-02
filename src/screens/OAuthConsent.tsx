@@ -166,6 +166,8 @@ export function consentScopeLabel(scope: string): string {
       return msg("Publish memories")
     case "offline_access":
       return msg("Stay connected while you're away")
+    case "operator":
+      return msg("Act as you in Ditto's admin tools, with your own permissions")
     case "org":
       return msg(
         "See which Ditto organizations you're in and your role in each"
@@ -194,6 +196,7 @@ export function consentScopes(scope?: string): string[] {
     "email",
     "profile",
     "org",
+    "operator",
     "credits:spend",
     "memory:read",
     "mcp:read",
