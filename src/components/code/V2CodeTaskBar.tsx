@@ -10,7 +10,10 @@ import {
 } from "solid-js"
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
 import { V2Icon } from "@/components/v2/V2Brand"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import {
   invalidateAgentJobScope,
   useAgentJobActions,
@@ -20,6 +23,7 @@ import { requestCode } from "@/hooks/useHomeScreen"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import { clearCodeTask } from "./codeModeState"
 import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
@@ -166,6 +170,10 @@ export function V2CodeTaskBar(props: { jobId: string }): JSX.Element {
                 )}
               </Show>
             </div>
+            <TaskRecoveryStatus
+              job={current()}
+              canMutate={!!writableActiveGraphTarget(graph())}
+            />
             <Show when={isActiveCodeTask(current())}>
               <button
                 type="button"

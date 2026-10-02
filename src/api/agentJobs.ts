@@ -62,6 +62,25 @@ export const AgentJobSchema = z.object({
   totalTokens: z.number(),
   estimatedCostMillicents: z.number(),
   runtimeSeconds: z.number(),
+  recovery: z
+    .object({
+      savedAt: z.string().optional(),
+      sessionReady: z.boolean().optional(),
+    })
+    .passthrough()
+    .nullish(),
+  canResume: z.boolean().optional(),
+  recoveryIssue: z.string().optional(),
+  taskUsage: z
+    .object({
+      modelCalls: z.number(),
+      inputTokens: z.number(),
+      outputTokens: z.number(),
+      billedDittoTokens: z.number(),
+      runtimeSeconds: z.number(),
+      usageUnknown: z.boolean(),
+    })
+    .optional(),
   // Bounded auto-relaunch budget. attempt starts at 1; attempt > 1 means the
   // reconciler retried a startup failure. Optional/defaulted so older API
   // responses (pre-durability) still parse.
@@ -326,16 +345,32 @@ export async function pauseAgentJob(
   )
 }
 
-/** resumeAgentJob resumes a paused agent. */
+/** Resume an interrupted Code task from its durable session. */
 export async function resumeAgentJob(
   userId: string,
-  jobId: string
-): Promise<void> {
-  await fetchDittoAPIOrThrow(
-    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume`,
-    z.object({ status: z.string() }),
+  jobId: string,
+  kg?: string
+): Promise<AgentJob> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume${kg ? `?kg=${encodeURIComponent(kg)}` : ""}`,
+    AgentJobSchema,
     { method: "POST" }
   )
+}
+
+/** Download the authenticated recovery archive, including interrupted work. */
+export async function downloadTaskRecovery(job: AgentJob): Promise<Blob> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user || !job.workspaceArchiveUrl)
+    throw new Error("Saved work is unavailable.")
+  const url = new URL(job.workspaceArchiveUrl)
+  const base = new URL(getAPIBaseURL())
+  if (url.origin !== base.origin) throw new Error("Saved work is unavailable.")
+  const response = await fetchWithDittoHeadersForUser(user, url.toString())
+  if (!response.ok)
+    throw new Error("Saved work could not be downloaded. Try again.")
+  return response.blob()
 }
 
 export const ApproveAgentJobResponseSchema = z.object({
