@@ -131,7 +131,7 @@ describe("OrgUsageSection", () => {
     expect(screen.getByText("Acme")).toBeInTheDocument()
     expect(screen.getByText(/1,750,000/)).toBeInTheDocument()
     expect(
-      screen.getByText(/1,500,000 of 2,000,000 tokens left/)
+      screen.getByText(/1,500,000 of 2,000,000 credits left/)
     ).toBeInTheDocument()
     expect(
       screen.getByText(/Your keys · not billed by Ditto/)
@@ -148,7 +148,7 @@ describe("OrgUsageSection", () => {
       },
     })
     renderSection()
-    const input = screen.getByLabelText(/Tokens to transfer to Acme/)
+    const input = screen.getByLabelText(/Credits to transfer to Acme/)
     fireEvent.input(input, { target: { value: "1,000,000" } })
     fireEvent.click(
       screen.getByRole("button", { name: /Transfer credits to org/ })
@@ -173,7 +173,7 @@ describe("OrgUsageSection", () => {
     companiesAccessor = companies
     renderSection()
 
-    const input = screen.getByLabelText(/Tokens to transfer to Acme/)
+    const input = screen.getByLabelText(/Credits to transfer to Acme/)
     fireEvent.input(input, { target: { value: "1,000,000" } })
     expect(input).toHaveValue("1,000,000")
 
@@ -183,7 +183,7 @@ describe("OrgUsageSection", () => {
     setCompanies([acme])
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Tokens to transfer to Acme/)).toHaveValue(
+      expect(screen.getByLabelText(/Credits to transfer to Acme/)).toHaveValue(
         ""
       )
     })

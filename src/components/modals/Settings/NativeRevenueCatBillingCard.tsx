@@ -243,9 +243,9 @@ function formatPlanPriceText(priceText: string, currencyCode?: string) {
 }
 
 function tokenGrantHeading(billingPeriod: NativeBillingPeriod) {
-  if (billingPeriod === "monthly") return msg("Tokens/month")
-  if (billingPeriod === "yearly") return msg("Tokens/year")
-  return msg("Tokens")
+  if (billingPeriod === "monthly") return msg("Credits/month")
+  if (billingPeriod === "yearly") return msg("Credits/year")
+  return msg("Credits")
 }
 
 const ApplePurchaseLegalCopy: Component<{ includePlanManagement?: boolean }> = (
@@ -349,12 +349,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
   const shouldShowTokenBalances = () => !hasActiveWebBilling()
   const balanceLabel = () =>
-    shouldShowTokenBalances() ? t(msg("Tokens")) : t(msg("Balance"))
+    shouldShowTokenBalances() ? t(msg("Credits")) : t(msg("Balance"))
   const testBalanceLabel = () =>
-    shouldShowTokenBalances() ? t(msg("Test Tokens")) : t(msg("Test Balance"))
+    shouldShowTokenBalances() ? t(msg("Test Credits")) : t(msg("Test Balance"))
   const formatVisibleBalance = (balance?: number) =>
     shouldShowTokenBalances()
-      ? formatTokenBalance(balance)
+      ? formatTokenBalance(balance, t)
       : formatDollarBalance(balance)
 
   onMount(() => {
@@ -1321,7 +1321,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                 const tokenGrantLabel = () =>
                                   formatSubscriptionTokenGrant(
                                     plan.tierNumber,
-                                    plan.billingPeriod
+                                    plan.billingPeriod,
+                                    t
                                   )
                                 return (
                                   <button

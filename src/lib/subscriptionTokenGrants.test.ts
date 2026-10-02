@@ -23,7 +23,7 @@ describe("subscriptionTokenGrants", () => {
   })
 
   it("formats token grants for subscription cards", () => {
-    expect(formatSubscriptionTokenGrant(1, "monthly")).toBe("5.000B tokens")
-    expect(formatSubscriptionTokenGrant(3, "yearly")).toBe("200.000B tokens")
+    expect(formatSubscriptionTokenGrant(1, "monthly")).toBe("5.000B credits")
+    expect(formatSubscriptionTokenGrant(3, "yearly")).toBe("200.000B credits")
   })
 })
