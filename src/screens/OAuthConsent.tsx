@@ -187,13 +187,15 @@ export function consentScopeLabel(scope: string): string {
 /**
  * The organization a non-public app's `org` scope is narrowed to: such an app
  * receives only its owning organization in `did_orgs`, so the consent line
- * must not promise it every membership. Null when the scope is unnarrowed.
+ * must not promise it every membership. Null when the scope is unnarrowed;
+ * an empty string when it is narrowed but the owner has no name (the caller
+ * supplies translated wording).
  */
 export function orgScopeNarrowedTo(
   context: { isApp?: boolean; visibility?: string; ownerName?: string } | null
 ): string | null {
   if (!context?.isApp || context.visibility === "public") return null
-  return context.ownerName || "the organization that owns this app"
+  return context.ownerName ?? ""
 }
 
 /** Requested scopes in a stable, user-meaningful order. */
@@ -847,15 +849,21 @@ export default function OAuthConsent() {
                             <li>
                               <p class="font-medium">
                                 {s === "org" &&
-                                orgScopeNarrowedTo(consentContext())
+                                orgScopeNarrowedTo(consentContext()) !== null
                                   ? t(
                                       msg(
                                         "See whether you're in {{org}} and your role there"
                                       ),
                                       {
-                                        org: orgScopeNarrowedTo(
-                                          consentContext()
-                                        )!,
+                                        org:
+                                          orgScopeNarrowedTo(
+                                            consentContext()
+                                          ) ||
+                                          t(
+                                            msg(
+                                              "the organization that owns this app"
+                                            )
+                                          ),
                                       }
                                     )
                                   : t(consentScopeLabel(s))}

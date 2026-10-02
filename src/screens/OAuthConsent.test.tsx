@@ -740,7 +740,25 @@ describe("OAuth consent for an organization's app", () => {
   it("keeps the org line narrowed when the owner has no name", () => {
     expect(
       orgScopeNarrowedTo({ isApp: true, visibility: "internal", ownerName: "" })
-    ).toBe("the organization that owns this app")
+    ).toBe("")
+    expect(orgScopeNarrowedTo({ isApp: true, visibility: "public" })).toBe(null)
+  })
+
+  it("words the org line with a translated fallback when the owner has no name", async () => {
+    mocks.context = {
+      isApp: true,
+      visibility: "internal",
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(
+        "See whether you're in the organization that owns this app and your role there"
+      )
+    ).toBeTruthy()
   })
 
   it("never skips consent without an app context", () => {
