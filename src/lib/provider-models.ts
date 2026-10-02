@@ -28,7 +28,7 @@ export function providerModelToLLMModel(
     characterClass: provider,
     personality: "Direct",
     specialAbility: `Routes directly through ${label}`,
-    strengths: `Native ${label} routing — billed in Ditto tokens, or charged to your ${label} account with your own key`,
+    strengths: `Native ${label} routing — billed in Ditto credits, or charged to your ${label} account with your own key`,
     weaknesses: `Availability and limits depend on ${label}`,
     avatarStyle: "default",
     minimumTier: 0,

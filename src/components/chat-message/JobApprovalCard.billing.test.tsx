@@ -94,7 +94,7 @@ describe("JobApprovalCard billing label (#2098)", () => {
         />
       ))
     )
-    expect(screen.getByText("Ditto tokens")).toBeTruthy()
+    expect(screen.getByText("Ditto credits")).toBeTruthy()
     expect(screen.queryByText("ditto_tokens")).toBeNull()
   })
 })

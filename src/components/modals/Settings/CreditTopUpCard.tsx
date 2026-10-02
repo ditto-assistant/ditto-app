@@ -430,10 +430,10 @@ export const NativeCreditTopUpSection: Component<{
                         </div>
                         <div class="mt-3">
                           <div class="text-xs font-medium uppercase text-muted-foreground">
-                            <T>Tokens</T>
+                            <T>Credits</T>
                           </div>
                           <div class="mt-0.5 text-sm font-semibold text-foreground">
-                            {formatTokenBalance(pack.tokens)}
+                            {formatTokenBalance(pack.tokens, t)}
                           </div>
                         </div>
                         <Show when={isSelected() || isPurchasing()}>
@@ -552,7 +552,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
     const tokens = estimatedWebTopUpTokens()
     return tokens === null
       ? t(msg("Select amount"))
-      : formatTokenBalance(tokens)
+      : formatTokenBalance(tokens, t)
   })
   const isBusy = () => isStartingWebCheckout()
 
