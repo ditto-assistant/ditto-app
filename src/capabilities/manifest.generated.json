@@ -247,7 +247,7 @@
         "You can override the choice per role in Agents & AI → Models, or per chat in the model picker",
         "Different models trade off speed, quality, and price — Ditto shows the options",
         "Each supported provider-backed operation checks its matching enabled key; your provider's rates, quotas, and charges apply when BYOK is used",
-        "Ditto adds no markup or token charge to a BYOK operation, while a Ditto-handled operation or available fallback uses Ditto billing",
+        "Ditto adds no markup or credit charge to a BYOK operation, while a Ditto-handled operation or available fallback uses Ditto billing",
         "An unusable key or unavailable route can stop an operation instead of falling back"
       ],
       "keywords": [
@@ -302,16 +302,16 @@
     },
     {
       "id": "about.pricing",
-      "title": "How tokens and pricing work",
-      "summary": "Ditto-billed services use their listed price, including the standard 15% service markup. Supported BYOK operations use your provider account with no Ditto markup or token charge.",
+      "title": "How credits and pricing work",
+      "summary": "Ditto-billed services use their listed price, including the standard 15% service markup. Supported BYOK operations use your provider account with no Ditto markup or credit charge.",
       "category": "about",
       "kind": "concept",
       "deepLink": "/settings/usage",
       "exampleQueries": [
         "how does pricing work",
-        "what are tokens",
+        "what are credits",
         "how am I billed",
-        "why did that cost tokens",
+        "why did that cost credits",
         "is there a BYOK markup",
         "when does my provider key take priority"
       ],
@@ -320,7 +320,7 @@
         "On a Ditto plan, usage draws from your balance — check it in Settings → Plans & usage",
         "Expensive actions like coding tasks show an estimate before they run",
         "Each provider-backed operation evaluates its matching enabled key separately",
-        "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge to that operation",
+        "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge to that operation",
         "A Ditto-handled operation, including an available fallback after a direct-provider failure, uses your balance at its listed price, including the 15% service markup",
         "An unusable key or unavailable route can stop the operation; Ditto Live Mode always uses Ditto billing"
       ],
@@ -1232,7 +1232,7 @@
     {
       "id": "code.byok",
       "title": "Bring your own provider key (BYOK)",
-      "summary": "Route each supported provider-backed operation through your own account. Your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge to that operation.",
+      "summary": "Route each supported provider-backed operation through your own account. Your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge to that operation.",
       "category": "models",
       "kind": "action",
       "deepLink": "/settings/usage",
@@ -2675,16 +2675,16 @@
       "kind": "settings-tab",
       "deepLink": "/settings/usage",
       "exampleQueries": [
-        "how many tokens do I have left",
+        "how many credits do I have left",
         "check my usage",
         "buy more credits",
         "how does BYOK billing work",
-        "why did Ditto charge tokens with my key enabled"
+        "why did Ditto charge credits with my key enabled"
       ],
       "howTo": [
         "Open Settings → Plans & usage to review your balance, subscription, and provider keys",
         "Ditto checks the matching enabled key separately for each supported provider-backed operation",
-        "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge",
+        "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge",
         "Operations handled by Ditto, including an available fallback after a direct-provider failure, use your balance at the listed price, including the 15% service markup",
         "An unusable key or unavailable route can stop the operation until you reconnect the key; Ditto Live Mode always uses Ditto billing"
       ],

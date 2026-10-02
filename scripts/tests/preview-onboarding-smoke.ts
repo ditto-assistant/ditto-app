@@ -157,7 +157,7 @@ async function freshAccount() {
   const profileAtApps = await api<Profile>(FRESH, "/api/v5/onboarding/profile")
   // Accounts created today are inside the rewards window.
   assert(profileAtApps.credits?.eligible, "new account is not credit-eligible")
-  await page.getByText(/more free tokens/).waitFor()
+  await page.getByText(/more free credits/).waitFor()
   // App icons load lazily; let them settle before the evidence screenshot.
   await page.waitForTimeout(2_000)
   await page.screenshot({ path: `${OUT}/free-02-apps.png` })

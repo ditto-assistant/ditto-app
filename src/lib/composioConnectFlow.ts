@@ -328,3 +328,49 @@ export function clearComposioCallbackParam(target: Window = window): void {
     `${cleanURL.pathname}${cleanURL.search}${cleanURL.hash}`
   )
 }
+
+/**
+ * `/settings/apps?connect=<app>` asks the person to connect one app in their
+ * own account. The Router links here when an endpoint requires each caller to
+ * bring that app (a Jira that acts as them rather than as a shared account).
+ *
+ * It only opens that app's connection panel. The hosted flow needs a popup, and
+ * a popup needs the person's own click, so a link cannot start it alone.
+ */
+export const COMPOSIO_CONNECT_PARAM = "connect"
+
+const CONNECT_SLUG = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/
+
+/** The app this page load was asked to connect, or "" when none or malformed. */
+export function readComposioConnectParam(target: Window = window): string {
+  const raw = new URL(target.location.href).searchParams.get(
+    COMPOSIO_CONNECT_PARAM
+  )
+  const slug = (raw ?? "").trim().toLowerCase()
+  return slug.length <= 64 && CONNECT_SLUG.test(slug) ? slug : ""
+}
+
+/** Drops the request so a refresh or a back navigation does not reopen it. */
+export function clearComposioConnectParam(target: Window = window): void {
+  const cleanURL = new URL(target.location.href)
+  if (!cleanURL.searchParams.has(COMPOSIO_CONNECT_PARAM)) return
+  cleanURL.searchParams.delete(COMPOSIO_CONNECT_PARAM)
+  target.history.replaceState(
+    target.history.state,
+    "",
+    `${cleanURL.pathname}${cleanURL.search}${cleanURL.hash}`
+  )
+}
+
+/**
+ * Whether a catalog app answers a connect request. A Router tool prefix is the
+ * toolkit slug with underscores, so `google_calendar` also finds a
+ * `google-calendar` slug.
+ */
+export function matchesComposioConnectSlug(
+  appSlug: string,
+  requested: string
+): boolean {
+  const normalize = (value: string) => value.toLowerCase().replace(/-/g, "_")
+  return requested !== "" && normalize(appSlug) === normalize(requested)
+}
