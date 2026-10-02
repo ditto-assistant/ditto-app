@@ -121,7 +121,7 @@ export default function DoneStep(props: {
       <Show when={balance() > 0}>
         <p class="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
           <Coins class="h-4 w-4" aria-hidden="true" />
-          {t(msg("{{amount}} free tokens are in your balance."), {
+          {t(msg("{{amount}} free credits are in your balance."), {
             amount: formatTokens(balance()),
           })}
         </p>

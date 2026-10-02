@@ -347,7 +347,7 @@ describe("NewAgentModal", () => {
 
     const billing = within(screen.getByRole("group", { name: "Billing" }))
     const dittoTokens = billing.getByRole("button", {
-      name: "Ditto tokens",
+      name: "Ditto credits",
     })
     const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
     expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
@@ -364,7 +364,7 @@ describe("NewAgentModal", () => {
 
     const billing = within(screen.getByRole("group", { name: "Billing" }))
     const dittoTokens = billing.getByRole("button", {
-      name: "Ditto tokens",
+      name: "Ditto credits",
     })
     const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
     expect(dittoTokens).toHaveAttribute("aria-pressed", "true")

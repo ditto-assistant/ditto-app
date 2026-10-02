@@ -7,12 +7,12 @@ import {
 
 describe("formatTokenBalance", () => {
   it("formats raw token balances with compact suffixes and three decimals", () => {
-    expect(formatTokenBalance(0)).toBe("0.000 tokens")
-    expect(formatTokenBalance(999)).toBe("999.000 tokens")
-    expect(formatTokenBalance(1_000)).toBe("1.000K tokens")
-    expect(formatTokenBalance(2_500_000)).toBe("2.500M tokens")
-    expect(formatTokenBalance(5_000_000_000)).toBe("5.000B tokens")
-    expect(formatTokenBalance(1_250_000_000_000)).toBe("1.250T tokens")
+    expect(formatTokenBalance(0)).toBe("0.000 credits")
+    expect(formatTokenBalance(999)).toBe("999.000 credits")
+    expect(formatTokenBalance(1_000)).toBe("1.000K credits")
+    expect(formatTokenBalance(2_500_000)).toBe("2.500M credits")
+    expect(formatTokenBalance(5_000_000_000)).toBe("5.000B credits")
+    expect(formatTokenBalance(1_250_000_000_000)).toBe("1.250T credits")
   })
 })
 
