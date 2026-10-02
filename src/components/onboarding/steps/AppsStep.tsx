@@ -229,7 +229,7 @@ export default function AppsStep(props: {
       (earned, previous) => {
         if (previous === undefined || earned <= previous) return
         toast.success(
-          t(msg("{{amount}} free tokens added to your balance."), {
+          t(msg("{{amount}} free credits added to your balance."), {
             amount: formatTokens(earned - previous),
           })
         )
@@ -348,20 +348,20 @@ export default function AppsStep(props: {
           <Coins class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold">
-              {t(msg("Earn up to {{amount}} more free tokens"), {
+              {t(msg("Earn up to {{amount}} more free credits"), {
                 amount: formatTokens(remainingReward()),
               })}
             </p>
             <p class="mt-1 text-sm leading-6 text-muted-foreground">
               <T>
-                Each app you connect now adds 1B tokens; GitHub and Google
+                Each app you connect now adds 1B credits; GitHub and Google
                 Workspace add 2B each.
               </T>
             </p>
             <div
               class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"
               role="progressbar"
-              aria-label={t(msg("Free tokens earned"))}
+              aria-label={t(msg("Free credits earned"))}
               aria-valuemin={0}
               aria-valuemax={props.credits?.cap ?? 0}
               aria-valuenow={
@@ -382,7 +382,7 @@ export default function AppsStep(props: {
               />
             </div>
             <p class="mt-2 text-xs text-muted-foreground">
-              {t(msg("{{have}} of {{cap}} tokens"), {
+              {t(msg("{{have}} of {{cap}} credits"), {
                 have: formatTokens(
                   (props.credits?.signupGrant ?? 0) +
                     (props.credits?.earned ?? 0)

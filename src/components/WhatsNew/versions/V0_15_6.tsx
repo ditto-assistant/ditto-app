@@ -7,9 +7,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Custom Token Drop Animation",
+        title: "Custom Credit Drop Animation",
         description:
-          "Added smooth and engaging animations when tokens are earned, providing better visual feedback for rewards and achievements.",
+          "Added smooth and engaging animations when credits are earned, providing better visual feedback for rewards and achievements.",
       },
     ],
   },
