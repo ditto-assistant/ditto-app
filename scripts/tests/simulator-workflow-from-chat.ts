@@ -91,6 +91,11 @@ import { strict as assert } from "node:assert"
 import { mkdir } from "node:fs/promises"
 import { chromium, type Locator, type Page } from "playwright"
 
+/** Escapes every regular-expression metacharacter, so text matches literally. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
 const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(
   /\/$/,
   ""
@@ -1110,9 +1115,7 @@ async function rehearsal(
   await fix.waitFor({ timeout: 15_000 })
   assert.match(
     (await fix.locator("p").first().innerText()).replace(/\s+/g, " "),
-    new RegExp(
-      `^Ditto has a fix: ${USE_FIX_NOTE.replace(/\./g, "\\.")} Use fix$`
-    )
+    new RegExp(`^Ditto has a fix: ${escapeRegExp(USE_FIX_NOTE)} Use fix$`)
   )
   assert.deepEqual(
     (await fix.locator("li").allInnerTexts()).map((x) => x.trim()),
