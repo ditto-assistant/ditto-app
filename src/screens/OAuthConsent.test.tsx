@@ -12,6 +12,7 @@ import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
   isAccountAgentID,
   oauthClientDisplayName,
+  skipsConsent,
   usesAgentConnection,
 } from "./OAuthConsent"
 
@@ -39,6 +40,14 @@ const mocks = vi.hoisted(() => ({
     endpoints: never[]
   },
   agentsFetch: vi.fn(),
+  context: null as null | {
+    isApp: boolean
+    allowed: boolean
+    member: boolean
+    external: boolean
+    trusted: boolean
+    ownerName?: string
+  },
   params: {
     client_id: "example-app",
     redirect_uri: "https://example.com/callback",
@@ -111,6 +120,7 @@ vi.mock("@/api/oauth", async (importOriginal) => ({
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () => Promise.resolve(mocks.profile),
+  getConsentContext: () => Promise.resolve(mocks.context),
 }))
 
 const consentAgents = {
@@ -599,5 +609,97 @@ describe("OAuth consent link hardening", () => {
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     await screen.findByText(/did not return a redirect/)
     expect(assigned).toEqual([])
+  })
+})
+
+describe("OAuth consent for an organization's app", () => {
+  beforeEach(() => {
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      err: new Error("Test stops before redirect"),
+    })
+    mocks.deny.mockReset()
+    mocks.deny.mockResolvedValue({
+      err: new Error("Test stops before redirect"),
+    })
+    mocks.params.scope = "openid email org"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.profile = null
+    mocks.context = null
+  })
+  afterEach(() => {
+    mocks.context = null
+    cleanup()
+  })
+
+  it("tells someone outside the app's audience they have no access", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: false,
+      member: false,
+      external: true,
+      trusted: false,
+      ownerName: "Acme",
+    }
+    render(withQuery(() => <OAuthConsent />))
+    expect(await screen.findByText(/You don't have access to/)).toBeVisible()
+    expect(screen.getByText(/Acme hasn't shared it with/)).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }))
+    await waitFor(() => expect(mocks.deny).toHaveBeenCalled())
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+
+  it("warns an external sharee before they consent", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: false,
+      external: true,
+      trusted: true,
+      ownerName: "Acme",
+    }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(/Acme shared this app with you/)
+    ).toBeVisible()
+    // Trust never skips consent for someone outside the organization.
+    expect(screen.getByRole("button", { name: "Continue" })).toBeVisible()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+
+  it("signs a member of a trusting organization straight in", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: true,
+      ownerName: "Acme",
+    }
+    render(withQuery(() => <OAuthConsent />))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledTimes(1))
+    // The failed attempt brings the ordinary screen back instead of retrying.
+    expect(
+      await screen.findByRole("button", { name: "Continue" })
+    ).toBeVisible()
+    expect(mocks.authorize).toHaveBeenCalledTimes(1)
+  })
+
+  it("only skips a plain sign-in", () => {
+    const member = {
+      allowed: true,
+      trusted: true,
+      member: true,
+      external: false,
+    }
+    expect(skipsConsent(member, "openid email org")).toBe(true)
+    expect(skipsConsent(member, "memory:read")).toBe(false)
+    expect(skipsConsent(member, "openid credits:spend")).toBe(false)
+    expect(skipsConsent({ ...member, external: true }, "openid")).toBe(false)
+    expect(skipsConsent({ ...member, trusted: false }, "openid")).toBe(false)
+    expect(skipsConsent({ ...member, allowed: false }, "openid")).toBe(false)
+    expect(skipsConsent(null, "openid")).toBe(false)
   })
 })
