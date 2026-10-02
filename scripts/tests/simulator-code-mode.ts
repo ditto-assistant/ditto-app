@@ -328,7 +328,9 @@ async function checkRouterFollowUps(viewport: {
       .locator('[data-message-id^="remote-router-stream"]')
       .waitFor({ timeout: 30_000 })
     await page.waitForTimeout(300)
-    await page.getByRole("button", { name: "Stop generation" }).first().click()
+    await submit.waitFor({ state: "visible", timeout: 10_000 })
+    assert.equal(await submit.getAttribute("aria-label"), "Stop generation")
+    await submit.click()
     await composerSettled("a follow-up was stopped mid-run")
   }
   await stopMidRun()
@@ -339,12 +341,10 @@ async function checkRouterFollowUps(viewport: {
   })
   await composer.fill("Stop this one before it runs")
   await composer.press("Enter")
-  await page
-    .getByRole("button", { name: "Stop generation" })
-    .first()
-    .waitFor({ timeout: 10_000 })
+  await submit.waitFor({ state: "visible", timeout: 10_000 })
   await page.waitForTimeout(500)
-  await page.getByRole("button", { name: "Stop generation" }).first().click()
+  assert.equal(await submit.getAttribute("aria-label"), "Stop generation")
+  await submit.click()
   await composerSettled("a follow-up was stopped before its run streamed")
   // Nothing was recorded for a follow-up that never ran, so nothing of it may
   // stay in the thread either: its optimistic bubble goes with the stop.

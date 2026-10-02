@@ -9,7 +9,11 @@ vi.mock("../mockFetchDittoAPI", () => ({
 }))
 import { agentJobRoutes } from "./agentsJobs"
 import { createRouter } from "./router"
-import { agentChatActions } from "../scenarios/agentChat"
+import {
+  agentChatActions,
+  agentChatStreamsFor,
+  agentChatVariants,
+} from "../scenarios/agentChat"
 import {
   addSimulatorAgentJob,
   makeSimulatorAgentJob,
@@ -17,6 +21,8 @@ import {
 } from "../simulatorAgentData"
 import {
   addSimulatorPartsConversation,
+  createSimulatorSession,
+  deleteSimulatorSession,
   deleteSimulatorConversation,
   listSimulatorConversations,
 } from "../mockChatState"
@@ -169,6 +175,111 @@ describe("Router Code Resume simulator", () => {
       listSimulatorConversations(thread, new URLSearchParams({ limit: "100" }))
         .items
     ).toHaveLength(1)
+  })
+  it.each(["unavailable", "rejected"])(
+    "keeps a failed Resume child recoverable after the engine is %s",
+    async (mode) => {
+      const id = `resume-failure-${crypto.randomUUID()}`
+      const old = addSimulatorAgentJob(
+        makeSimulatorAgentJob({
+          id,
+          threadId: `${id}-thread`,
+          status: "failed",
+          canResume: true,
+          prompt: "Retry the saved work",
+        })
+      )
+      const action = vi.fn().mockRejectedValue(new Error("fixture rejection"))
+      if (mode === "rejected")
+        engine.installed = { runId: "qa", sim: { getRun: () => ({ action }) } }
+      dispatch(`/api/v2/users/qa/agent/jobs/${id}/resume`, "POST", {})
+      await Promise.resolve()
+      const child = simulatorAgentJobById(`${id}-resume`)!
+      expect(child.status).toBe("failed")
+      expect(child.canResume).toBe(true)
+      expect(child.errorCode).toBe(
+        mode === "unavailable" ? "SCENARIO_UNAVAILABLE" : "ROUTER_TURN_FAILED"
+      )
+      expect(child.errorMessage).toBeTruthy()
+      action.mockResolvedValue({})
+      engine.installed = { runId: "qa", sim: { getRun: () => ({ action }) } }
+      expect(
+        (
+          dispatch(`/api/v2/users/qa/agent/jobs/${old.id}/resume`, "POST", {})!
+            .body as typeof old
+        ).id
+      ).toBe(child.id)
+      const retry = dispatch(
+        `/api/v2/users/qa/agent/jobs/${child.id}/resume`,
+        "POST",
+        {}
+      )!.body as typeof old
+      expect(retry.parentJobId).toBe(child.id)
+      expect(retry.status).toBe("pending")
+      expect(action).toHaveBeenCalledTimes(mode === "unavailable" ? 1 : 2)
+    }
+  )
+  it("preserves the queued follow-up prompt in its cancellation event and command acknowledgement", () => {
+    const id = `queued-prompt-${crypto.randomUUID()}`
+    const thread = createSimulatorSession({
+      metadata: {
+        codeTask: { jobId: id },
+        inference: { systemKind: "ditto-code" },
+      },
+    }).id
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id,
+        threadId: thread,
+        status: "running",
+        prompt: "Active work",
+      })
+    )
+    const pending: Array<() => void> = []
+    const publish = vi.fn(
+      (_topic: string, _event: Record<string, unknown>) => ({
+        eventID: "qa-event",
+      })
+    )
+    let counter = 0
+    const ctx = {
+      args: { threadID: thread, jobID: id, prompt: "Active work", tools: 0 },
+      rng: { id: (prefix: string) => `${id}-${prefix}-${++counter}` },
+      clock: {
+        iso: () => "2030-01-01T00:00:00Z",
+        after: (_ms: number, fn: () => void) => pending.push(fn),
+      },
+      streams: { publish },
+    }
+    ;(agentChatActions.routerTurn as (ctx: unknown) => unknown)(ctx)
+    const route = agentChatStreamsFor(agentChatVariants[0])[0]
+    const handler = route.onMessage!
+    const send = vi.fn()
+    const socket = { subscriptions: new Set(), send, subscribe: vi.fn() }
+    const dispatchCommand = (name: string, payload: unknown) =>
+      handler(
+        ctx as unknown as Parameters<typeof handler>[0],
+        socket as unknown as Parameters<typeof handler>[1],
+        JSON.stringify({
+          type: "command",
+          commandID: name,
+          name,
+          target: { threadID: thread },
+          payload,
+        })
+      )
+    dispatchCommand("turn.submit", { content: "Keep this exact queued prompt" })
+    const ack = send.mock.calls.at(-1)![0]
+    dispatchCommand("turn.cancel", { turnID: ack.data.turnID })
+    const canceled = publish.mock.calls
+      .map((call) => call[1])
+      .find((event) => event.status === "canceled") as { content: string }
+    expect(canceled.content).toBe("Keep this exact queued prompt")
+    expect(send.mock.calls.at(-1)![0].data.message.content).toBe(
+      canceled.content
+    )
+    while (pending.length) pending.shift()!()
+    deleteSimulatorSession(thread)
   })
   it("gives same-clock structured pairs distinct IDs so deleting one retains the other", () => {
     vi.useFakeTimers({ toFake: ["Date"] })

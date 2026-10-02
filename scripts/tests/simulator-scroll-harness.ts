@@ -1491,8 +1491,22 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
     )
 
   // 4. The finished turn keeps its trace and every tool row.
-  const beforeDone =
-    returned[returned.length - 1] ?? resumed[resumed.length - 1]
+  const beforeDone = await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const rows = view.querySelectorAll<HTMLElement>(".message-pair")
+    const last = rows[rows.length - 1]
+    return {
+      trace: !!last?.querySelector("[data-testid=inference-trace-turn]"),
+      tools:
+        last?.querySelectorAll(
+          "[data-testid=trace-activity-row], .rounded-md.border > [aria-expanded]"
+        ).length ?? 0,
+    }
+  })
+  if (!beforeDone.trace || beforeDone.tools === 0)
+    throw new Error(
+      "the live Router turn has no trace or tool rows before completion"
+    )
   const doneSince = await now()
   await emit({ type: "stream.done", data: { pairID } })
   await page.waitForTimeout(2_500)

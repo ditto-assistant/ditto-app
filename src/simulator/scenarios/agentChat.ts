@@ -716,6 +716,7 @@ interface RouterRun {
   jobID: () => string
   /** The follow-up's queue row, when the run answers one. */
   queueMessageID?: string
+  prompt: string
 }
 
 /** Router runs going (or waiting) per code task thread, oldest first. */
@@ -788,6 +789,7 @@ function cancelRouterRow(
     graphID: "",
     role: "user",
     status: running ? "running" : "canceled",
+    content: run.prompt,
   }
   const published = ctx.streams.publish(topic, ackMessage) as {
     eventID?: string
@@ -1098,6 +1100,7 @@ function routerTurn(
     started: () => runStarted,
     jobID: () => jobID,
     queueMessageID: options.queueMessageID,
+    prompt: options.prompt,
   }
   if (options.queueMessageID)
     routerRowsByTurn.set(options.queueMessageID, { threadID, run })

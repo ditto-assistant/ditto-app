@@ -4799,6 +4799,9 @@ export default function SendMessage(props: SendMessageProps) {
       return { status: "started" }
     }
     const submittedMessageText = currentComposerMessage()
+    const submittedCodeThreadID = codeThreadComposerActive()
+      ? activeCodeThreadId()
+      : null
     const submittedGenUIAction = pendingGenUIAction
     const submittedGenUIMeta = pendingGenUIMeta
     // A card action carries its explicit owner thread even if the person
@@ -5472,7 +5475,8 @@ export default function SendMessage(props: SendMessageProps) {
           addCommandMessage(
             optimisticInput,
             targetThreadId,
-            result.command.turnID
+            result.command.turnID,
+            { codeTask: submittedCodeThreadID === targetThreadId }
           )
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {

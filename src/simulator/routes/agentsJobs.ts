@@ -353,7 +353,14 @@ export const agentJobRoutes: SimulatorRoute[] = [
       })
       const installed = getDittoScenarioSim()
       if (!installed) {
-        updateSimulatorAgentJob(next.id, { status: "failed", completedAt: at })
+        updateSimulatorAgentJob(next.id, {
+          status: "failed",
+          completedAt: at,
+          updatedAt: at,
+          canResume: true,
+          errorCode: "SCENARIO_UNAVAILABLE",
+          errorMessage: "The scenario engine is unavailable.",
+        })
         return failure(503, "The scenario engine is unavailable.")
       }
       const run =
@@ -372,6 +379,9 @@ export const agentJobRoutes: SimulatorRoute[] = [
             status: "failed",
             completedAt: nowISO(),
             updatedAt: nowISO(),
+            canResume: true,
+            errorCode: "ROUTER_TURN_FAILED",
+            errorMessage: "The Router turn failed. Resume the task to retry.",
           })
         })
       return next

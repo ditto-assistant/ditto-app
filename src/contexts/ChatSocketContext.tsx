@@ -616,6 +616,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             // trace in the thread, while a chat thread's Stop keeps its
             // "Stopped" reply.
             {
+              canceledQueueRow: event.status === "canceled",
               canceled:
                 event.status === "canceled" &&
                 (activeCodeThreadId() === sessionID ||

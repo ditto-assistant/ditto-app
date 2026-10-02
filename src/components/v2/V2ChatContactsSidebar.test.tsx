@@ -926,6 +926,42 @@ describe("V2ChatContactsSidebar", () => {
     }
   })
 
+  it("filters a Code endpoint agent using its loaded task before dropping that task row", () => {
+    mocks.sessionRows = () => [
+      {
+        ...sessions[0],
+        id: "code-child",
+        agentId: "code-endpoint",
+        metadata: { codeTask: { jobId: "code-job" } },
+      },
+    ]
+    mocks.agents = [
+      {
+        id: "code-endpoint",
+        mainThreadId: "code-main",
+        name: "Code endpoint",
+        kind: "inference_endpoint",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    render(() => <V2ChatContactsSidebar />)
+    expect(screen.queryByText("Code endpoint")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Open Code endpoint details" })
+    ).toBeNull()
+    expect(
+      document.querySelector('[data-chat-thread-id="code-main"]')
+    ).toBeNull()
+    expect(
+      document.querySelector('[data-chat-thread-id="code-child"]')
+    ).toBeNull()
+  })
   it("retains directory and child row DOM when a second observer refreshes the same identities", async () => {
     const research: ChatAgent = {
       id: "research",

@@ -83,7 +83,7 @@ import {
   mobileChatOwner,
 } from "./v2MobileChatNavigation"
 import { buildV2SidebarHierarchy } from "./v2SidebarHierarchy"
-import { isDittoCodeSession } from "./dittoCodeFilter"
+import { withoutDittoCode } from "./dittoCodeFilter"
 import "./V2ChatContactsSidebar.css"
 
 import {
@@ -217,16 +217,20 @@ export default function V2ChatContactsSidebar(props: {
   const serverThreadSearch = useThreadSearch(() =>
     groupedByDitto() ? "" : normalizedSearchQuery()
   )
-  const displaySessions = createMemo(() => {
-    const loadedRows = isSearching()
+  const loadedChatRows = createMemo(() =>
+    isSearching()
       ? groupedByDitto()
         ? []
         : serverThreadSearch.sessions()
       : sessions()
+  )
+  const displaySessions = createMemo(() => {
+    const loadedRows = loadedChatRows()
     // MCP data sessions remain available inside their owning Ditto's detail
     // screen, but do not masquerade as ordinary chats in flat Recents/search.
     // Ditto Code tasks live in Code, so Chats search never returns them.
-    const chats = loadedRows.filter((session) => !isDittoCodeSession(session))
+    const filtered = withoutDittoCode(loadedRows, sidebarAgents())
+    const chats = filtered.sessions
     const rows = grouped()
       ? chats
       : chats.filter((session) => !isMCPSession(session))
@@ -237,7 +241,7 @@ export default function V2ChatContactsSidebar(props: {
     // one whose own row is not loaded would be a phantom external contact.
     return [
       ...rows,
-      ...sidebarAgents()
+      ...filtered.agents
         .filter(
           (agent) =>
             (agent.kind === "chat" || agent.kind === "main") &&
@@ -248,12 +252,19 @@ export default function V2ChatContactsSidebar(props: {
         .filter((row) => !ids.has(row.id)),
     ]
   })
-  const displayAgents = createMemo(() =>
-    isSearching()
-      ? groupedByDitto()
-        ? directory.agents()
-        : dedupeAgents([...directory.agents(), ...serverThreadSearch.agents()])
-      : dedupeAgents([...directory.agents(), ...sidebarAgents()])
+  const displayAgents = createMemo(
+    () =>
+      withoutDittoCode(
+        loadedChatRows(),
+        isSearching()
+          ? groupedByDitto()
+            ? directory.agents()
+            : dedupeAgents([
+                ...directory.agents(),
+                ...serverThreadSearch.agents(),
+              ])
+          : dedupeAgents([...directory.agents(), ...sidebarAgents()])
+      ).agents
   )
   const modelContacts = createMemo(() => {
     const original = buildV2ChatContacts(

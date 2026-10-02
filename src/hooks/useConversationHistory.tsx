@@ -81,7 +81,8 @@ const conversationKeys = {
 // Command turns are driven by the websocket rather than the local SSE prompt
 // lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
 // an app-shell Suspense remount cannot erase them before the durable pair lands.
-const pendingCommandMessages = new Map<string, Memory[]>()
+type PendingCommandMessage = Memory & { isCodeTask?: boolean }
+const pendingCommandMessages = new Map<string, PendingCommandMessage[]>()
 const [pendingCommandRevision, setPendingCommandRevision] = createSignal(0)
 
 export const resetPendingCommandMessagesForTesting = (): void => {
@@ -244,7 +245,8 @@ interface ConversationContextType {
   addCommandMessage: (
     input: PromptV2Content[],
     sessionId: string | null,
-    turnID: string
+    turnID: string,
+    options?: { codeTask?: boolean }
   ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
@@ -474,7 +476,7 @@ interface ConversationContextType {
     sessionId: string,
     graphID?: string,
     turnID?: string,
-    options?: { canceled?: boolean }
+    options?: { canceled?: boolean; canceledQueueRow?: boolean }
   ) => void
   /** Drop a matching session stream without finalizing (stop/resume miss). */
   clearRemoteStream: (
@@ -1575,14 +1577,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addCommandMessage = (
     input: PromptV2Content[],
     sessionId: string | null,
-    turnID: string
+    turnID: string,
+    options: { codeTask?: boolean } = {}
   ): string => {
     const pendingMessageId = `remote-${turnID}`
     const cacheSessionId = getConversationSessionId(sessionId)
     const graphID = activeConversationGraphID()
     const timestamp = Date.now()
-    const pendingMessage: Memory = {
+    const pendingMessage: PendingCommandMessage = {
       id: pendingMessageId,
+      isCodeTask: options.codeTask,
       input,
       output: [],
       timestamp: new Date(timestamp),
@@ -1709,7 +1713,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         addCommandMessage(input, sessionId, turnID)
       return
     }
-    const clearOutput = (message: Memory): Memory =>
+    const clearOutput = (
+      message: PendingCommandMessage
+    ): PendingCommandMessage =>
       message.id === pendingMessageId ? { ...message, output: [] } : message
     pendingCommandMessages.set(commandScopeKey, existing.map(clearOutput))
     setPendingCommandRevision((revision) => revision + 1)
@@ -3476,7 +3482,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     sessionId: string,
     graphID = activeConversationGraphID(),
     turnID?: string,
-    options: { canceled?: boolean } = {}
+    options: { canceled?: boolean; canceledQueueRow?: boolean } = {}
   ) => {
     if (!turnID) return
     clearRunningCommandTurn(sessionId, graphID, turnID)
@@ -3489,7 +3495,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ) {
       clearRemoteStream(sessionId, graphID, { turnID })
     }
-    if (!options.canceled) return
     const pendingMessageId = `remote-${turnID}`
     const bubble = pendingCommandMessages
       .get(
@@ -3500,6 +3505,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       )
       ?.find((message) => message.id === pendingMessageId)
+    if (!options.canceled && !(options.canceledQueueRow && bubble?.isCodeTask))
+      return
     if (!bubble || (bubble.output?.length ?? 0) > 0) return
     const live =
       streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]

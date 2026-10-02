@@ -1811,6 +1811,33 @@ describe("Ditto Router turns", () => {
     )
   })
 
+  it.each([true, false])(
+    "retains submission-time Code ownership when a canceled queue row has no registry hint: %s",
+    async (codeTask) => {
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+      const bubbleID = get().addCommandMessage(
+        [{ type: "text", content: "Stopped early" }],
+        "main",
+        "unregistered-cancel",
+        { codeTask }
+      )
+      get().startRemoteStream("main", "Stopped early", "", {
+        turnID: "unregistered-cancel",
+      })
+      get().settleUnstartedRemoteStream("main", "", "unregistered-cancel", {
+        canceledQueueRow: true,
+      })
+      expect(get().isSessionStreaming("main")).toBe(false)
+      await vi.waitFor(() => {
+        const ids = get()
+          .messages()
+          .map((message) => message.id)
+        if (codeTask) expect(ids).not.toContain(bubbleID)
+        else expect(ids).toContain(bubbleID)
+      })
+    }
+  )
   it("keeps a failed follow-up's bubble for its failure to explain", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

@@ -61,9 +61,12 @@ vi.mock("@/api/chatAgents", () => ({
   ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
 
-const localCards = vi.hoisted(() => ({ enabled: false }))
+const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () => key === "gen_ui" && localCards.enabled,
+  useFeature: (key: string) => () =>
+    key === "code_task_followups"
+      ? localCards.codeFollowups
+      : key === "gen_ui" && localCards.enabled,
 }))
 vi.mock("@/components/chat-message/useTaskCards", () => ({
   useTaskCards: () => ({}),
@@ -1534,6 +1537,7 @@ beforeEach(() => {
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
   localCards.enabled = false
+  localCards.codeFollowups = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
@@ -7259,70 +7263,81 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("submits an idle turn through the command protocol instead of /prompt", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockActiveThreadId[1]("agent-b")
-      mockStreamingSessionId[1]("main")
-      mockMessage[1]("parallel agent turn")
-      mockSocketExecuteCommand.mockImplementationOnce(
-        async (command: { payload: Record<string, unknown> }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-1",
-            messageID: "turn-command-1",
-            disposition: "starting",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-1",
-              messageID: "turn-command-1",
-              clientMessageID: command.payload.clientMessageID,
-              agentID: "agent-b",
-              content: "parallel agent turn",
-            }),
-          },
-        })
-      )
-      renderSendMessage()
+    it.each([false, true])(
+      "submits an idle command with submission-time Code ownership %s",
+      async (codeTask) => {
+        setActiveCodeThreadId(codeTask ? "agent-b" : null)
+        localCards.codeFollowups = codeTask
+        try {
+          mockCommandProtocolEnabled[1](true)
+          mockActiveThreadId[1]("agent-b")
+          mockStreamingSessionId[1]("main")
+          mockMessage[1]("parallel agent turn")
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => ({
+              type: "command.ack",
+              data: {
+                turnID: "turn-command-1",
+                messageID: "turn-command-1",
+                disposition: "starting",
+                revision: 1,
+                message: queueRow({
+                  id: "turn-command-1",
+                  messageID: "turn-command-1",
+                  clientMessageID: command.payload.clientMessageID,
+                  agentID: "agent-b",
+                  content: "parallel agent turn",
+                }),
+              },
+            })
+          )
+          renderSendMessage()
 
-      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Send message"))
+          expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+          fireEvent.click(screen.getByLabelText("Send message"))
 
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "turn.submit",
-          target: expect.objectContaining({ threadID: "agent-b" }),
-          payload: expect.objectContaining({
-            content: "parallel agent turn",
-            metadata: expect.objectContaining({
-              input: [{ type: "text", content: "parallel agent turn" }],
-              requestContext: expect.objectContaining({
-                deviceID: "test-device",
-                platform: "web",
-                timezoneOffset: 0,
+          await waitFor(() => {
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          })
+          expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: "turn.submit",
+              target: expect.objectContaining({ threadID: "agent-b" }),
+              payload: expect.objectContaining({
+                content: "parallel agent turn",
+                metadata: expect.objectContaining({
+                  input: [{ type: "text", content: "parallel agent turn" }],
+                  requestContext: expect.objectContaining({
+                    deviceID: "test-device",
+                    platform: "web",
+                    timezoneOffset: 0,
+                  }),
+                }),
               }),
-            }),
-          }),
-        })
-      )
-      expect(mockPrompt).not.toHaveBeenCalled()
-      await waitFor(() => {
-        expect(mockAddCommandMessage).toHaveBeenCalledWith(
-          [{ type: "text", content: "parallel agent turn" }],
-          "agent-b",
-          "turn-command-1"
-        )
-        expect(mockStartRemoteStream).toHaveBeenCalledWith(
-          "agent-b",
-          "parallel agent turn",
-          "",
-          { turnID: "turn-command-1" },
-          [{ type: "text", content: "parallel agent turn" }]
-        )
-      })
-    })
+            })
+          )
+          expect(mockPrompt).not.toHaveBeenCalled()
+          await waitFor(() => {
+            expect(mockAddCommandMessage).toHaveBeenCalledWith(
+              [{ type: "text", content: "parallel agent turn" }],
+              "agent-b",
+              "turn-command-1",
+              { codeTask }
+            )
+            expect(mockStartRemoteStream).toHaveBeenCalledWith(
+              "agent-b",
+              "parallel agent turn",
+              "",
+              { turnID: "turn-command-1" },
+              [{ type: "text", content: "parallel agent turn" }]
+            )
+          })
+        } finally {
+          setActiveCodeThreadId(null)
+          localCards.codeFollowups = false
+        }
+      }
+    )
 
     it("uses the prompt transport when chat commands are disabled locally", async () => {
       vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "true")
