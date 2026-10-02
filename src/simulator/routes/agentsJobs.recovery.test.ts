@@ -85,6 +85,22 @@ describe("Router Code Resume simulator", () => {
         canResume: true,
       })
     )
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id: `${id}-pending`,
+        prompt: "Pending work",
+        threadId: thread,
+        status: "pending",
+      })
+    )
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id: `${id}-running`,
+        prompt: "Previous active work",
+        threadId: thread,
+        status: "running",
+      })
+    )
     const tasks: Array<() => void> = []
     let counter = 0
     const ctx = {
@@ -117,6 +133,9 @@ describe("Router Code Resume simulator", () => {
     )!
     expect(job.status).toBe("running")
     expect(job.canResume).toBe(false)
+    expect(simulatorAgentJobById(`${id}-pending`)!.status).toBe("cancelled")
+    expect(simulatorAgentJobById(`${id}-running`)!.status).toBe("completed")
+    expect(simulatorAgentJobById(id)!.status).toBe("failed")
     while (tasks.length) tasks.shift()!()
     deleteSimulatorSession(thread)
     deleteSimulatorConversation(thread)

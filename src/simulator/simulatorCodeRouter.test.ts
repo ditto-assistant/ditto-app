@@ -1,8 +1,15 @@
 import { afterEach, expect, it, vi } from "vitest"
+import {
+  addSimulatorConversation,
+  addSimulatorPartsConversation,
+  createSimulatorSession,
+  listSimulatorConversations,
+} from "./mockChatState"
 import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   history.replaceState(null, "", "/")
   sessionStorage.clear()
 })
@@ -29,4 +36,36 @@ it("honors an explicit disabled flag even if the stored flag cannot be removed",
     throw new Error("blocked")
   })
   expect(simulatorCodeRouterFeatures()).toEqual({})
+})
+
+it("records unique chat pairs without randomUUID even at the same millisecond", () => {
+  const session = createSimulatorSession({ title: "Insecure origin control" })
+  vi.stubGlobal("crypto", { ...globalThis.crypto, randomUUID: undefined })
+  vi.spyOn(Date, "now").mockReturnValue(1234)
+  const one = addSimulatorConversation(
+    session.id,
+    [{ type: "text", content: "One" }],
+    "First"
+  )
+  const two = addSimulatorConversation(
+    session.id,
+    [{ type: "text", content: "Two" }],
+    "Second"
+  )
+  const parts = addSimulatorPartsConversation(
+    session.id,
+    [{ type: "text", content: "Three" }],
+    [{ type: "text", content: "Third" }]
+  )
+  expect(new Set([one.id, two.id, parts.id]).size).toBe(3)
+  expect(
+    listSimulatorConversations(session.id, new URLSearchParams()).items.some(
+      (row) => row.id === one.id
+    )
+  ).toBe(true)
+  expect(
+    listSimulatorConversations(session.id, new URLSearchParams()).items.some(
+      (row) => row.id === two.id
+    )
+  ).toBe(true)
 })

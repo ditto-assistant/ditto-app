@@ -5826,6 +5826,26 @@ describe("SendMessage", () => {
             "newest-active"
           )
         )
+        const scopeCall = mockQueryClient.invalidateQueries.mock.calls.find(
+          ([options]) => typeof options.predicate === "function"
+        )
+        expect(scopeCall).toBeDefined()
+        const matches = scopeCall![0].predicate
+        expect(
+          matches({ queryKey: ["agent-jobs", "code", "", "test-user-123"] })
+        ).toBe(true)
+        expect(
+          matches({
+            queryKey: ["agent-jobs", "code", "another-graph", "test-user-123"],
+          })
+        ).toBe(false)
+        expect(
+          matches({ queryKey: ["agent-jobs", "code", "", "another-user"] })
+        ).toBe(false)
+        expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+          queryKey: ["agent-job", "newest-active", "", "test-user-123"],
+          exact: true,
+        })
         expect(codeJobs.list).toHaveBeenCalledTimes(2)
         expect(codeJobs.list.mock.calls[1]?.[1]).toEqual(
           expect.objectContaining({ offset: 50, limit: 50 })

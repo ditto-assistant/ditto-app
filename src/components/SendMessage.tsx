@@ -3403,9 +3403,16 @@ export default function SendMessage(props: SendMessageProps) {
         return
       if (jobId && uid) {
         try {
+          const kgID = activeKgID()
           await cancelAgentJob(uid, jobId)
           void queryClient.invalidateQueries({
-            queryKey: ["agent-job", jobId, activeKgID(), uid],
+            predicate: ({ queryKey }) =>
+              queryKey[0] === "agent-jobs" &&
+              queryKey[2] === kgID &&
+              queryKey[queryKey.length - 1] === uid,
+          })
+          void queryClient.invalidateQueries({
+            queryKey: ["agent-job", jobId, kgID, uid],
             exact: true,
           })
           return

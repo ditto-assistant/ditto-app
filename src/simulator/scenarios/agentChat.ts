@@ -840,8 +840,10 @@ function startContinuationJob(threadID: string, prompt: string): string {
   const parent = jobs[0]
   const at = new Date().toISOString()
   for (const job of jobs) {
-    if (job.status === "running" || job.status === "pending")
+    if (job.status === "running")
       updateSimulatorAgentJob(job.id, { status: "completed", completedAt: at })
+    else if (job.status === "pending")
+      updateSimulatorAgentJob(job.id, { status: "cancelled", completedAt: at })
   }
   continuationJobCounter += 1
   const job = addSimulatorAgentJob(
