@@ -316,10 +316,33 @@ export const agentJobRoutes: SimulatorRoute[] = [
       : failure(409, "Only a running task can be paused.")
   ),
 
-  route("POST", `${USER}/agent/jobs/:jobId/resume`, ({ params }) =>
-    resumeSimulatorAgentJob(params.jobId)
+  route("POST", `${USER}/agent/jobs/:jobId/resume`, ({ params }) => {
+    const job = simulatorAgentJobById(params.jobId)
+    if (job?.threadId) {
+      const resumed = simulatorAgentJobById(`${job.id}-resume`)
+      if (resumed) return resumed
+      if (
+        !job.canResume ||
+        (job.status !== "failed" && job.status !== "cancelled")
+      )
+        return failure(409, "No saved session is available.")
+      return addSimulatorAgentJob({
+        ...job,
+        id: `${job.id}-resume`,
+        parentJobId: job.id,
+        status: "pending",
+        canResume: false,
+        createdAt: new Date().toISOString(),
+        startedAt: null,
+        completedAt: null,
+      })
+    }
+    return resumeSimulatorAgentJob(params.jobId)
       ? { status: "running" }
       : failure(409, "This task is not paused.")
+  }),
+  route("GET", `${USER}/agent/jobs/:jobId/workspace/download`, () =>
+    failure(404, "Recovery archives are available on hosted previews.")
   ),
 
   route("GET", `${USER}/agent/jobs/:jobId/scope`, ({ params }) => {

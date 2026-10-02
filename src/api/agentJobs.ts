@@ -66,6 +66,7 @@ export const AgentJobSchema = z.object({
     .object({
       savedAt: z.string().optional(),
       sessionReady: z.boolean().optional(),
+      errorAt: z.string().optional(),
     })
     .passthrough()
     .nullish(),
@@ -346,7 +347,7 @@ export async function pauseAgentJob(
 }
 
 /** Resume an interrupted Code task from its durable session. */
-export async function resumeAgentJob(
+export async function resumeCodeTask(
   userId: string,
   jobId: string,
   kg?: string
@@ -364,10 +365,10 @@ export async function downloadTaskRecovery(job: AgentJob): Promise<Blob> {
   const user = getAuth().currentUser
   if (!user || !job.workspaceArchiveUrl)
     throw new Error("Saved work is unavailable.")
-  const url = new URL(job.workspaceArchiveUrl)
-  const base = new URL(getAPIBaseURL())
-  if (url.origin !== base.origin) throw new Error("Saved work is unavailable.")
-  const response = await fetchWithDittoHeadersForUser(user, url.toString())
+  const response = await fetchWithDittoHeadersForUser(
+    user,
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(user.uid)}/agent/jobs/${encodeURIComponent(job.id)}/workspace/download${job.kgId ? `?kg=${encodeURIComponent(job.kgId)}` : ""}`
+  )
   if (!response.ok)
     throw new Error("Saved work could not be downloaded. Try again.")
   return response.blob()
@@ -528,4 +529,16 @@ export async function redeployAgentApp(
     throw new Error(`Redeploy failed (${resp.status}): ${body}`)
   }
   return resp.json()
+}
+
+/** Legacy pause control remains compatible with pre-Router runners. */
+export async function resumeAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
 }

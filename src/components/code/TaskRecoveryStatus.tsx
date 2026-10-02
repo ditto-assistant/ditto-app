@@ -2,7 +2,7 @@ import { createSignal, Show } from "solid-js"
 import {
   type AgentJob,
   downloadTaskRecovery,
-  resumeAgentJob,
+  resumeCodeTask,
 } from "@/api/agentJobs"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
@@ -25,7 +25,7 @@ export function TaskRecoveryStatus(props: {
     if (!uid || resuming()) return
     setResuming(true)
     try {
-      const next = await resumeAgentJob(uid, props.job.id, props.job.kgId)
+      const next = await resumeCodeTask(uid, props.job.id, props.job.kgId)
       invalidateAgentJobScope(uid, props.job.kgId, props.job.id)
       openCodeTask(next, { uid, kgID: props.job.kgId }, surfaces)
     } catch (error) {
@@ -102,6 +102,11 @@ export function TaskRecoveryStatus(props: {
             </T>
           </span>
         )}
+      </Show>
+      <Show when={props.job.recovery?.errorAt}>
+        <span role="status">
+          <T>The latest save failed. Resume uses the last saved checkpoint.</T>
+        </span>
       </Show>
       <Show when={props.job.canResume && props.canMutate !== false}>
         <button
