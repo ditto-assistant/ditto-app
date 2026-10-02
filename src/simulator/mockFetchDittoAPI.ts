@@ -4707,6 +4707,23 @@ const handleSimulatorRequest = (
     }
   }
 
+  // The fixture app is public: anyone may sign in, nobody skips consent.
+  if (path.split("?")[0] === "/api/v2/oauth/consent-context") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        isApp: true,
+        allowed: true,
+        member: false,
+        external: false,
+        trusted: false,
+        visibility: "public",
+        ownerName: "Ditto QA",
+      },
+    }
+  }
+
   if (path === "/api/v5/consent-profile/simulator-app") {
     return {
       handled: true,
