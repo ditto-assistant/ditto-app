@@ -201,11 +201,11 @@ describe("CreditTopUpCard", () => {
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
     expect(screen.getByLabelText("Amount")).toHaveValue(5)
-    expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("5.000B credits")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "$25" }))
     await waitFor(() => {
-      expect(screen.getByText("30.000B tokens")).toBeInTheDocument()
+      expect(screen.getByText("30.000B credits")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
@@ -261,12 +261,12 @@ describe("CreditTopUpCard", () => {
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
     expect(screen.getByText("Credit pack")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
-    expect(screen.getAllByText("10.000B tokens")).toHaveLength(1)
+    expect(screen.getAllByText("10.000B credits")).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     ).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+    fireEvent.click(screen.getByRole("button", { name: /10\.000B credits/i }))
     expect(mocks.purchaseRevenueCatCreditProduct).not.toHaveBeenCalled()
 
     fireEvent.click(
