@@ -135,7 +135,7 @@ describe("settingsNavItems", () => {
         "secrets",
       ],
       "Data & Privacy": ["archived", "import", "passport", "danger"],
-      Advanced: ["code-mode", "developer", "dev"],
+      Advanced: ["developer", "dev"],
       Support: ["feedback", "about"],
     }
     const items = settingsNavItems()
@@ -156,8 +156,8 @@ describe("settingsNavItems", () => {
       "Support",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(29)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 29)
+    expect(items.map((item) => item.id)).toHaveLength(28)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 28)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {

@@ -234,6 +234,19 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "handle_required") {
+    return {
+      title: t(msg("Claim a Ditto handle first")),
+      message: t(
+        msg(
+          "Links show your Ditto handle. Claim one in Settings, then try again."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "generation_failed" || code === "response_not_saved") {
     return {
       title: t(msg("Ditto couldn't respond")),

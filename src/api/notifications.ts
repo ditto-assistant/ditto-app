@@ -199,3 +199,45 @@ export function putNotificationPreferences(
     { method: "PUT", body: { preferences } }
   )
 }
+
+// ---------------------------------------------------------------------------
+// Error entries: the drawer copy of an error toast.
+//
+// `notifyError` files every error it toasts here, so the person can tap it
+// later on any of their devices. The body carries ONLY what the toast was
+// allowed to show (copy, code, action, where, status, ref). `detail` is the one
+// exception, and only for an error raised in the app with no backend ref: it
+// goes to the server's error_events row for the ref minted for it, never into
+// the entry and never back to any client.
+// ---------------------------------------------------------------------------
+
+export type ErrorReport = {
+  ref?: string
+  title: string
+  message: string
+  code?: string
+  action?: string
+  where?: string
+  status?: number
+  reportable: boolean
+  retryable: boolean
+  detail?: string
+}
+
+const ErrorReportResponseSchema = z.object({
+  // Absent when the entry was not stored: the kind is muted, or the
+  // notifications rollout is off for this account.
+  notification: InboxRowSchema.optional(),
+  // The ref sent, or the one minted for an error raised in the app.
+  ref: z.string().optional().default(""),
+  recorded: z.boolean().optional().default(false),
+})
+
+/** `POST /api/v5/notifications/errors` — file one error into the inbox. */
+export function reportErrorNotification(report: ErrorReport) {
+  return fetchDittoAPIOrThrow(
+    () => "/api/v5/notifications/errors",
+    ErrorReportResponseSchema,
+    { method: "POST", body: report }
+  )
+}

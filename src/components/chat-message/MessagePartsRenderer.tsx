@@ -264,6 +264,26 @@ const TOOL_META: Record<
     activeLabel: msg("Preparing to run a workflow..."),
     doneLabel: msg("Workflow ready to run"),
   },
+  manage_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Preparing the change..."),
+    doneLabel: msg("Change ready to confirm"),
+  },
+  show_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Checking the workflow..."),
+    doneLabel: msg("Checked the workflow"),
+  },
+  list_workflow_runs: {
+    icon: Waypoints,
+    activeLabel: msg("Checking recent runs..."),
+    doneLabel: msg("Checked recent runs"),
+  },
+  get_workflow_run: {
+    icon: Waypoints,
+    activeLabel: msg("Reading the run..."),
+    doneLabel: msg("Read the run"),
+  },
   list_schedules: {
     icon: Waypoints,
     activeLabel: msg("Checking workflow schedules..."),
@@ -591,7 +611,10 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "settings_proposal",
   "ui_action",
   "tool_approval_proposal",
+  "workflow_action_proposal",
   "workflow_approval_proposal",
+  "workflow_card",
+  "workflow_template_list",
 ])
 
 const getInteractiveToolResultRecord = (
@@ -2757,7 +2780,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       let seedMemoryCount = 0
       let toolCallCount = 0
       let toolResultCount = 0
-      let failedCount = 0
+      // A failed call the model retried successfully (a create_workflow the
+      // backend refused, then accepted) is not an issue left for the user, so
+      // failures only count until a later call to the same tool succeeds.
+      const unresolvedFailures = new Map<string, number>()
       let activeTool: ActivityPartItem | undefined
       let latestTool: ActivityPartItem | undefined
       let hasStreamingReasoning = false
@@ -2775,8 +2801,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           if (item.part.toolCall?.name) {
             toolNames.push(item.part.toolCall.name)
           }
-          if (getToolCallStatus(item.part) === "error") {
-            failedCount += 1
+          const toolName = item.part.toolCall?.name ?? ""
+          const status = getToolCallStatus(item.part)
+          if (status === "error") {
+            unresolvedFailures.set(
+              toolName,
+              (unresolvedFailures.get(toolName) ?? 0) + 1
+            )
+          } else if (status === "done") {
+            unresolvedFailures.delete(toolName)
           }
           if (isToolCallStreaming(item.part)) {
             activeTool = item
@@ -2786,6 +2819,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       }
 
+      let failedCount = 0
+      for (const count of unresolvedFailures.values()) failedCount += count
       const isActive = !!activeTool || hasStreamingReasoning
       const actionCount = Math.max(toolCallCount, toolResultCount)
       const actionDetail =

@@ -5,7 +5,13 @@ export {
   type UserFacingError,
   type UserErrorAction,
 } from "./userFacingError"
-export { notifyError, sendErrorFeedback, errorActionLabel } from "./notifyError"
+export {
+  notifyError,
+  sendErrorFeedback,
+  errorActionLabel,
+  errorPrimaryAction,
+} from "./notifyError"
+export { fileErrorNotification, userFacingErrorFromEntry } from "./errorInbox"
 export {
   requestErrorFeedback,
   onErrorFeedbackRequest,

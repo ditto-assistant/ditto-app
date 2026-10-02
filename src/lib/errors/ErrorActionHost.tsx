@@ -11,7 +11,12 @@ export function ErrorActionHost() {
   const unregister = setErrorActionHandlers({
     add_credits: () => surfaces.openSettings("usage"),
     upgrade: () => surfaces.openSettings("usage"),
-    update_settings: () => surfaces.openSettings("usage"),
+    // A missing Ditto handle is claimed on the Profile tab; every other
+    // settings fix so far (API keys, billing) lives under Usage.
+    update_settings: (error) =>
+      surfaces.openSettings(
+        error.code === "handle_required" ? "general" : "usage"
+      ),
     reconnect: () => surfaces.openSettings("apps"),
     // A 401 that reached a toast means the token could not be refreshed;
     // reloading runs the normal auth bootstrap, which shows sign-in if needed.

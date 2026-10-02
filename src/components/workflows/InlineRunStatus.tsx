@@ -1,0 +1,150 @@
+import { Component, createMemo, For, Show } from "solid-js"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { NextStepsList } from "@/components/recipes/NextSteps"
+import {
+  ACTIVE_RUN_STATUSES,
+  findNextSteps,
+  findSavedFiles,
+  outputToMarkdown,
+  type SavedFile,
+  selectResultStep,
+} from "@/components/recipes/runPresentation"
+import { Button } from "@/components/ui/button"
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  FileText,
+  Loader2,
+} from "@/components/v2/V2AppIcons"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useRecipeRunDetail } from "@/hooks/useRecipes"
+import { openWorkflowTarget } from "./workflowNavigation"
+import { T } from "@/i18n"
+
+// Long enough to read the gist in chat; the run page has the rest.
+const PREVIEW_CHARS = 900
+
+/**
+ * A run's progress and result, shown where it was started (the chat card), so
+ * running a workflow never has to leave the conversation. The full run page is
+ * one click away.
+ */
+export const InlineRunStatus: Component<{
+  recipeId: string
+  runId: string
+}> = (props) => {
+  const run = useRecipeRunDetail(() => props.runId)
+  const data = () => (run.isSuccess ? run.data : undefined)
+  const status = () => data()?.status
+  const active = () => !status() || ACTIVE_RUN_STATUSES.has(status()!)
+  const steps = () => data()?.stepRuns ?? []
+  const current = () =>
+    steps().find(
+      (s) => s.status === "running" || s.status === "awaiting_approval"
+    )
+  const saved = createMemo(() =>
+    findSavedFiles(steps(), data()?.actions ?? [], data()?.events ?? [])
+  )
+  // What the run found worth doing next, each with its reason and a button
+  // that asks Ditto to do it right here in the chat.
+  const nextSteps = createMemo(() =>
+    status() === "completed" ? findNextSteps(steps()) : []
+  )
+  const result = createMemo(() => {
+    const step = selectResultStep(steps(), saved().length > 0)
+    const md = step ? outputToMarkdown(step.output) : ""
+    return md.length > PREVIEW_CHARS ? md.slice(0, PREVIEW_CHARS) + "…" : md
+  })
+  const open = () =>
+    openWorkflowTarget({ recipeId: props.recipeId, runId: props.runId })
+
+  return (
+    <div
+      class="mt-3 rounded-md border border-border bg-muted/30 p-2.5"
+      aria-live="polite"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="flex min-w-0 items-center gap-1.5 text-sm">
+          <Show
+            when={active()}
+            fallback={
+              <Show
+                when={status() === "completed"}
+                fallback={
+                  <>
+                    <AlertTriangle
+                      size={14}
+                      class="shrink-0 text-destructive"
+                    />
+                    <span class="truncate">
+                      {data()?.errorMessage || <T>The run didn't finish</T>}
+                    </span>
+                  </>
+                }
+              >
+                <Check size={14} class="shrink-0 text-primary" />
+                <T>Done</T>
+              </Show>
+            }
+          >
+            <Loader2 size={14} class="shrink-0 animate-spin" />
+            <Show
+              when={status() === "awaiting_approval"}
+              fallback={
+                <span class="truncate">
+                  <Show when={current()} fallback={<T>Running…</T>}>
+                    {(s) => s().name}
+                  </Show>
+                </span>
+              }
+            >
+              <T>Waiting for your approval</T>
+            </Show>
+          </Show>
+        </span>
+        <Button size="sm" variant="ghost" class="h-7 shrink-0" onClick={open}>
+          <Show
+            when={status() === "awaiting_approval"}
+            fallback={<T>Open run</T>}
+          >
+            <T>Review</T>
+          </Show>{" "}
+          <ArrowRight size={14} />
+        </Button>
+      </div>
+      <Show when={!active() && result()}>
+        <div class="mt-2 max-h-72 overflow-y-auto text-sm">
+          <MarkdownRenderer>{result()}</MarkdownRenderer>
+        </div>
+      </Show>
+      <Show when={saved().length > 0}>
+        <SavedFileButtons files={saved()} />
+      </Show>
+      <NextStepsList steps={nextSteps()} inChat />
+    </div>
+  )
+}
+
+// Mounted only when a run saved something: opening a file needs the chat
+// thread context, which a card without files never has to depend on.
+const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
+  const { viewArtifact } = useArtifactViewer()
+  return (
+    <For each={props.files}>
+      {(f) => (
+        <button
+          type="button"
+          class="mt-2 flex w-full items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted/50"
+          onClick={() => viewArtifact(f.id)}
+        >
+          <FileText size={14} class="shrink-0 text-muted-foreground" />
+          <span class="min-w-0 flex-1 truncate">{f.path.split("/").pop()}</span>
+          <span class="shrink-0 text-xs text-muted-foreground">
+            <T>Open</T>
+          </span>
+        </button>
+      )}
+    </For>
+  )
+}

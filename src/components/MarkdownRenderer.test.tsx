@@ -2,6 +2,7 @@
 import { createSignal } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
 
 const fileMetadata = vi.hoisted(() => ({ title: (): string => "photo.png" }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -40,12 +41,33 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   }),
 }))
 
+const copyTextToClipboardMock = vi.hoisted(() =>
+  vi.fn((_text: string) => Promise.resolve(true))
+)
+const memoryShareState = vi.hoisted(() => ({
+  value: {
+    isSuccess: true,
+    isError: false,
+    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as
+      | { shareId: string; title: string }
+      | null
+      | undefined,
+  },
+}))
+vi.mock("@/hooks/useMemoryShare", () => ({
+  useMemoryShare: () => memoryShareState.value,
+}))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copyTextToClipboardMock,
+}))
+
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
 }))
 
 import MarkdownRenderer, {
+  copyButtonPayload,
   getAccessibleLinkText,
   renderLinkText,
   renderSafeStyledHtml,
@@ -242,8 +264,8 @@ describe("MarkdownRenderer link text formatting", () => {
       name: "Copy quote to clipboard",
     })
     expect(button).toHaveClass("quote-copy-button")
-    // data-code holds rendered plain text, not raw markdown
-    expect(button.dataset.code).toBe("Bold quote line\nsecond line")
+    // The payload is rendered plain text, not raw markdown
+    expect(copyButtonPayload(button)).toBe("Bold quote line\nsecond line")
     expect(
       document.querySelector(".blockquote-wrapper > blockquote")
     ).toBeInTheDocument()
@@ -314,7 +336,9 @@ describe("MarkdownRenderer link text formatting", () => {
     const button = screen.getByRole("button", {
       name: "Copy quote to clipboard",
     })
-    expect(button.dataset.code).toBe("First paragraph\n\nSecond paragraph")
+    expect(copyButtonPayload(button)).toBe(
+      "First paragraph\n\nSecond paragraph"
+    )
   })
 
   it("nests blockquote copy buttons per quote level", () => {
@@ -327,8 +351,9 @@ describe("MarkdownRenderer link text formatting", () => {
     })
     // Outer button copies the whole quote including the nested one; the
     // nested button exists in markup but is hidden by CSS.
-    expect(buttons[0].dataset.code).toContain("outer quote")
-    expect(buttons[0].dataset.code).toContain("inner quote")
+    expect(copyButtonPayload(buttons[0])).toContain("outer quote")
+    expect(copyButtonPayload(buttons[0])).toContain("inner quote")
+    expect(copyButtonPayload(buttons[1])).toBe("inner quote")
   })
 
   it("renders escaped safe styled HTML in markdown artifacts", () => {
@@ -638,4 +663,229 @@ it("updates old path mentions after a rename without replacing the inline button
     ).toBeInTheDocument()
   )
   fileMetadata.title = () => "photo.png"
+})
+
+// ditto-app#3082: marked hands titles, alt text and angle-bracket hrefs to the
+// renderers with their quotes intact, so every attribute value needs the
+// attribute escaper or the value closes the attribute and adds a handler.
+describe("MarkdownRenderer attribute escaping", () => {
+  const handlerAttributes = (root: ParentNode) =>
+    Array.from(root.querySelectorAll("*")).flatMap((element) =>
+      element
+        .getAttributeNames()
+        .filter((name) => name.toLowerCase().startsWith("on"))
+        .map((name) => `${element.tagName.toLowerCase()}[${name}]`)
+    )
+
+  it.each([
+    [
+      "image alt",
+      `![a" onerror="window.__xss=1](https://invalid.invalid/x)`,
+      "img",
+      "alt",
+      `a" onerror="window.__xss=1`,
+    ],
+    [
+      "image title",
+      `![pic](https://invalid.invalid/x 't" onerror="window.__xss=1')`,
+      "img",
+      "title",
+      `t" onerror="window.__xss=1`,
+    ],
+    [
+      "link title in single quotes",
+      `[hover](https://example.com 'z" onmouseover="window.__xss=1')`,
+      "a",
+      "title",
+      `z" onmouseover="window.__xss=1`,
+    ],
+    [
+      "link title in double quotes",
+      `[hover](https://example.com "z' onmouseover='window.__xss=1")`,
+      "a",
+      "title",
+      `z' onmouseover='window.__xss=1`,
+    ],
+    [
+      "angle-bracket link href",
+      `[hover](<https://example.com/" onmouseover="window.__xss=1>)`,
+      "a",
+      "href",
+      `https://example.com/" onmouseover="window.__xss=1`,
+    ],
+  ])(
+    "keeps a quote in the %s inside its attribute",
+    (_case, source, selector, attribute, expected) => {
+      const { container } = render(() => (
+        <MarkdownRenderer>{source}</MarkdownRenderer>
+      ))
+
+      expect(handlerAttributes(container)).toEqual([])
+      expect(container.querySelector(selector)?.getAttribute(attribute)).toBe(
+        expected
+      )
+    }
+  )
+
+  it("keeps a quote in a GitHub repo mention inside its attributes", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {`[repo](ditto-context://github_repo/a"onmouseover="window.__xss=1)`}
+      </MarkdownRenderer>
+    ))
+
+    expect(handlerAttributes(container)).toEqual([])
+    const mention = container.querySelector("a.repo-mention")
+    expect(mention?.getAttribute("href")).toBe(
+      `https://github.com/a"onmouseover="window.__xss=1`
+    )
+    expect(mention?.getAttribute("aria-label")).toContain(
+      `a"onmouseover="window.__xss=1`
+    )
+  })
+
+  it("marks images loaded without an inline handler", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"![ok](https://cdn.heyditto.ai/pic.png)"}
+      </MarkdownRenderer>
+    ))
+
+    const img = container.querySelector("img.markdown-image")!
+    expect(img.hasAttribute("onload")).toBe(false)
+    img.dispatchEvent(new Event("load"))
+    expect(img).toHaveClass("loaded")
+  })
+
+  it("never parses an injected handler into a live-document element", () => {
+    const parses = liveDocumentHandlerParses(() => {
+      render(() => (
+        <MarkdownRenderer>
+          {`> ![a" onerror="window.__xss=1](https://invalid.invalid/x)\n\n<span style="color: red">x</span> ![b" onerror="window.__xss=1](https://invalid.invalid/y)`}
+        </MarkdownRenderer>
+      ))
+    })
+
+    expect(parses).toEqual([])
+  })
+})
+
+// The final DOMPurify pass (SAFE_FOR_XML) drops any attribute whose value looks
+// like markup, so a copy payload carried in data-code vanished for ordinary
+// code and the button silently did nothing.
+describe("MarkdownRenderer copy buttons", () => {
+  beforeEach(() => copyTextToClipboardMock.mockClear())
+
+  const copied = async (button: Element) => {
+    fireEvent.click(button)
+    await waitFor(() => expect(copyTextToClipboardMock).toHaveBeenCalled())
+    return copyTextToClipboardMock.mock.calls[0][0]
+  }
+
+  it.each([
+    ["plain", "const x = 1"],
+    ["ts generic array", "const f = (): Promise<string[]> => load()"],
+    ["mermaid arrow", "graph TD\n  A --> B"],
+    ["html script", '<script src="a.js"></script>\n<style>p{}</style>'],
+    ["html comment", "<!-- note -->\n<p>\"quoted\" & 'single'</p>"],
+  ])("copies a %s code block verbatim", async (_case, code) => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{"```ts\n" + code + "\n```"}</MarkdownRenderer>
+    ))
+
+    expect(await copied(container.querySelector(".copy-button")!)).toBe(code)
+  })
+
+  it("copies inline code containing markup-like text", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"Use `Array<number[]>` or `a --> b`"}
+      </MarkdownRenderer>
+    ))
+
+    const buttons = container.querySelectorAll(".inline-copy-button")
+    expect(await copied(buttons[0])).toBe("Array<number[]>")
+    copyTextToClipboardMock.mockClear()
+    expect(await copied(buttons[1])).toBe("a --> b")
+  })
+
+  it("copies a quote containing markup-like text", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{"> A --> B, then xs[]> 0"}</MarkdownRenderer>
+    ))
+
+    expect(await copied(container.querySelector(".quote-copy-button")!)).toBe(
+      "A --> B, then xs[]> 0"
+    )
+  })
+})
+
+describe("memory references in history", () => {
+  const id = "Ab3xYz9K2m"
+  beforeEach(() => {
+    memoryShareState.value = {
+      isSuccess: true,
+      isError: false,
+      data: { shareId: id, title: "Garden plan" },
+    }
+  })
+
+  it("renders a sent @memory token as a titled chip linking to its share", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{`What did we decide in @memory:${id}?`}</MarkdownRenderer>
+    ))
+    const chip = container.querySelector<HTMLAnchorElement>(
+      `a.memory-mention[data-memory-share-id="${id}"]`
+    )
+    expect(chip).not.toBeNull()
+    expect(chip?.href).toMatch(new RegExp(`/s/${id}$`))
+    expect(chip?.target).toBe("_blank")
+    await waitFor(() => expect(chip).toHaveTextContent("Garden plan"))
+    expect(container.textContent).not.toContain(`@memory:${id}`)
+  })
+
+  it("marks a reference the viewer cannot open as unavailable", async () => {
+    memoryShareState.value = {
+      isSuccess: false,
+      isError: true,
+      data: undefined,
+    }
+    const { container } = render(() => (
+      <MarkdownRenderer>{`see @memory:${id}`}</MarkdownRenderer>
+    ))
+    const chip = container.querySelector(`[data-memory-share-id="${id}"]`)
+    await waitFor(() => expect(chip).toHaveAttribute("data-memory-unavailable"))
+    expect(chip).toHaveTextContent("Unavailable memory")
+  })
+
+  it("does not link a memory mention whose id is not a share id", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"[Memory](ditto-context://memory/abc)"}
+      </MarkdownRenderer>
+    ))
+    expect(container.querySelector("a")).toBeNull()
+    expect(
+      container.querySelector(".integration-mention-memory")
+    ).toHaveTextContent("Memory")
+  })
+
+  it("leaves memory-like text alone inside code and mid-word", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {
+          "```text\n@memory:Ab3xYz9K2m\n```\n\nRun `@memory:Ab3xYz9K2m` or email@memory:Ab3xYz9K2m"
+        }
+      </MarkdownRenderer>
+    ))
+    expect(container.querySelector("[data-memory-share-id]")).toBeNull()
+    // Code shows the token as written, not a rewritten link.
+    const code = [...container.querySelectorAll("code")].map(
+      (node) => node.textContent ?? ""
+    )
+    expect(
+      code.filter((text) => text.includes("@memory:Ab3xYz9K2m"))
+    ).toHaveLength(2)
+    expect(container.textContent).not.toContain("ditto-context://")
+  })
 })

@@ -158,7 +158,12 @@ export function formatCron(cron: string, timezone?: string): string {
       return `Daily at ${time12(b.hour, b.minute)}${tz}`
     case "weekly": {
       const days = weeklyDays(b.days.length ? b.days : [1])
-      const lead = days === "every day" ? "Every day" : `Weekly on ${days}`
+      const lead =
+        days === "every day"
+          ? "Every day"
+          : days === "weekdays" || days === "weekends"
+            ? days.charAt(0).toUpperCase() + days.slice(1)
+            : `Weekly on ${days}`
       return `${lead} at ${time12(b.hour, b.minute)}${tz}`
     }
     case "monthly":

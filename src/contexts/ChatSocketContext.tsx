@@ -55,7 +55,11 @@ import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
-import { notifyError, toUserFacingError } from "@/lib/errors"
+import {
+  fileErrorNotification,
+  notifyError,
+  toUserFacingError,
+} from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
@@ -411,6 +415,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       description: failure.message,
       duration: 10_000,
     })
+    // The toast is brief; the drawer keeps it, with its reference.
+    fileErrorNotification(
+      { ...failure, title: t(msg("Message not sent")) },
+      { where: "Chat" }
+    )
   }
 
   function teardownClient() {

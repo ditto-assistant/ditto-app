@@ -221,7 +221,10 @@ export function useCreateRecipe() {
       toast.success(t(msg("Workflow created")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to create workflow"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't create the workflow")),
+        where: "Workflows › create",
+      }),
   }))
 }
 
@@ -242,7 +245,10 @@ export function useUpdateRecipe() {
         toast.success(t(msg("Workflow updated")))
       },
       onError: (e) =>
-        toast.error(e.message || t(msg("Failed to update workflow"))),
+        notifyError(e, t, {
+          operation: t(msg("Couldn't update the workflow")),
+          where: "Workflows › update",
+        }),
     })
   )
 }
@@ -268,7 +274,10 @@ export function usePreauthorizeRecipeStep() {
       toast.success(t(msg("Step can now run on its own")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to update workflow"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the workflow")),
+        where: "Workflows › preauthorize",
+      }),
   }))
 }
 
@@ -284,11 +293,19 @@ export function useDeleteRecipe() {
       toast.success(t(msg("Workflow deleted")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to delete workflow"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't delete the workflow")),
+        where: "Workflows › delete",
+      }),
   }))
 }
 
-export function useRunRecipeNow() {
+/**
+ * Start a workflow run. Resolves to the new run, so callers can open its live
+ * view. `quiet` skips the success toast for surfaces that confirm the start
+ * themselves (the in-chat run card shows its own "Open run" line).
+ */
+export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -303,9 +320,13 @@ export function useRunRecipeNow() {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", { action: "run_now", context: vars.id })
-      toast.success(t(msg("Run started")))
+      if (!opts.quiet) toast.success(t(msg("Run started")))
     },
-    onError: (e) => toast.error(e.message || t(msg("Failed to start run"))),
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't start the run")),
+        where: "Workflows › run now",
+      }),
   }))
 }
 

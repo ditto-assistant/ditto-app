@@ -14,7 +14,9 @@ import { FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
+import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
+  errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   removeV2Notification,
   replaceV2ServerNotifications,
@@ -113,6 +115,11 @@ export const NOTIFICATION_KINDS = [
     label: "Agent transfers",
     hint: "Someone offered you ownership of an agent.",
   },
+  {
+    kind: "error",
+    label: "Errors",
+    hint: "Problems Ditto ran into, kept so you can look at them later.",
+  },
 ] as const
 
 /**
@@ -192,6 +199,12 @@ function toStoreEntry(
       row.kind === "turn_completed" && row.agentId
         ? { graphId: row.kgId, sessionId: row.agentId }
         : undefined,
+    // An error entry opens its own detail — what went wrong, where, and the
+    // reference — rather than navigating anywhere.
+    error:
+      (row.kind || row.type) === "error"
+        ? errorDetailFromMetadata(row.metadata, row.resourceId)
+        : undefined,
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
       : Date.now(),
@@ -268,6 +281,21 @@ export function useNotificationInbox() {
     }
     setV2NotificationReadSync((serverIds) => markRead.mutate(serverIds))
     onCleanup(() => setV2NotificationReadSync(null))
+  })
+
+  // Errors the app toasts are filed into the durable inbox only while the
+  // rollout is on for this account. Off, they stay in this session's drawer.
+  createEffect(() => {
+    const uid = authUser()?.uid ?? ""
+    if (!enabled() || !uid) {
+      setErrorInboxSink(null)
+      return
+    }
+    setErrorInboxSink({
+      toEntry: (row) => toStoreEntry(normalizeInboxRow(row), uid, null),
+      refresh: refreshNotificationInbox,
+    })
+    onCleanup(() => setErrorInboxSink(null))
   })
 
   createEffect(() => {

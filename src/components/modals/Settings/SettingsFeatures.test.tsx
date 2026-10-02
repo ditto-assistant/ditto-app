@@ -123,9 +123,6 @@ vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
 vi.mock("@/components/workflows/WorkflowsSurface", () => ({
   default: () => null,
 }))
-vi.mock("@/components/automations/CodeModeDocsSurface", () => ({
-  CodeModeDocsSurface: () => null,
-}))
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => null,
 }))

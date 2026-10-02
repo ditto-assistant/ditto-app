@@ -31,6 +31,7 @@ import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { createQueryProjection } from "@/lib/createQueryProjection"
+import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import {
   captureChatScrollState,
   restoreChatScrollState,
@@ -1977,15 +1978,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // after the DOM has settled. This causes a <For> row swap, but since
     // the content is already rendered, the height doesn't change and
     // scrollTop is stable.
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        queryClient.setQueryData(
-          queryKey,
-          (oldData: InfiniteData<ConversationResponse> | undefined) =>
-            swapPendingPairId(oldData, pendingId, finalizedPairId)
-        )
-        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
-      })
+    afterLayoutSettles(() => {
+      queryClient.setQueryData(
+        queryKey,
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          swapPendingPairId(oldData, pendingId, finalizedPairId)
+      )
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
     })
 
     // Clear streaming state immediately - user message DOM is stable,
@@ -3234,22 +3233,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        queryClient.setQueryData(
-          queryKey,
-          (oldData: InfiniteData<ConversationResponse> | undefined) =>
-            swapPendingPairId(oldData, retired.pendingID, finalizedPairID)
-        )
-        notifyConversationCacheMutation()
-        finalizeCommandMessage(
-          retired.sessionID,
-          retired.graphID,
-          retired.pendingID,
-          finalizedPairID
-        )
-        queryClient.invalidateQueries({ queryKey, refetchType: "none" })
-      })
+    afterLayoutSettles(() => {
+      queryClient.setQueryData(
+        queryKey,
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          swapPendingPairId(oldData, retired.pendingID, finalizedPairID)
+      )
+      notifyConversationCacheMutation()
+      finalizeCommandMessage(
+        retired.sessionID,
+        retired.graphID,
+        retired.pendingID,
+        finalizedPairID
+      )
+      queryClient.invalidateQueries({ queryKey, refetchType: "none" })
     })
     return true
   }
@@ -3345,17 +3342,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       clearSessionStream(key)
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
 
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          queryClient.setQueryData(
-            queryKey,
-            (oldData: InfiniteData<ConversationResponse> | undefined) =>
-              swapPendingPairId(oldData, pendingID, finalizedPairID)
-          )
-          notifyConversationCacheMutation()
-          restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
-          queryClient.invalidateQueries({ queryKey, refetchType: "none" })
-        })
+      afterLayoutSettles(() => {
+        queryClient.setQueryData(
+          queryKey,
+          (oldData: InfiniteData<ConversationResponse> | undefined) =>
+            swapPendingPairId(oldData, pendingID, finalizedPairID)
+        )
+        notifyConversationCacheMutation()
+        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
+        queryClient.invalidateQueries({ queryKey, refetchType: "none" })
       })
       return
     }

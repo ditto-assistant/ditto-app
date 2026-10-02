@@ -28,6 +28,15 @@ import {
   RecipeRunProposalSchema,
 } from "./RecipeRunProposalCard"
 import {
+  WorkflowActionProposalCard,
+  WorkflowActionProposalSchema,
+} from "./WorkflowActionProposalCard"
+import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
+import {
+  WorkflowTemplateListCard,
+  WorkflowTemplateListSchema,
+} from "./WorkflowTemplateListCard"
+import {
   SettingsProposalCard,
   SettingsProposalSchema,
 } from "./SettingsProposalCard"
@@ -164,11 +173,30 @@ const CARD_ADAPTERS = [
       />
     )
   ),
+  // list_workflow_templates: pick a template and set it up in place.
+  defineCardAdapter(
+    "workflow_template_list",
+    WorkflowTemplateListSchema,
+    (list, context) => (
+      <WorkflowTemplateListCard list={list} toolCallId={context.toolCallId} />
+    )
+  ),
   defineCardAdapter(
     "recipe_run_proposal",
     RecipeRunProposalSchema,
     (proposal) => <RecipeRunProposalCard proposal={proposal} />
   ),
+  // manage_workflow: pause, resume or delete, behind one button.
+  defineCardAdapter(
+    "workflow_action_proposal",
+    WorkflowActionProposalSchema,
+    (proposal) => <WorkflowActionProposalCard proposal={proposal} />
+  ),
+  // show_workflow (or create_workflow for one the user already has): a saved
+  // workflow with its live state.
+  defineCardAdapter("workflow_card", WorkflowCardSchema, (card) => (
+    <WorkflowCard card={card} />
+  )),
   // Same card as recipe_proposal; it switches to a PATCH on Apply when the
   // proposal names a workflow that already exists.
   defineCardAdapter(
@@ -302,6 +330,7 @@ export function generativeCardMetadata(
     case "recipe_proposal":
     case "recipe_update_proposal":
     case "recipe_run_proposal":
+    case "workflow_action_proposal":
       return {
         eyebrow: "WORKFLOW",
         title:
@@ -310,6 +339,22 @@ export function generativeCardMetadata(
           "Review this workflow",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
+      }
+    // A saved workflow, not a decision: it never asks for attention.
+    case "workflow_card":
+      return {
+        eyebrow: "WORKFLOW",
+        title: textField(record, "name") ?? "Workflow",
+        status: "Saved",
+        complete: true,
+      }
+    // A browsable list, not a decision: it never asks for attention.
+    case "workflow_template_list":
+      return {
+        eyebrow: "WORKFLOWS",
+        title: "Workflow templates",
+        status: "Browse",
+        complete: true,
       }
     case "composio_action_proposal":
       return {

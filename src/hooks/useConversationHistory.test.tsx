@@ -969,6 +969,63 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  // A hidden page (a background tab, a locked screen) runs no animation frames,
+  // so a frame-deferred id swap left finished turns on their `pending-*` /
+  // `remote-*` placeholder — persisted that way across a reload — and Copy
+  // link on them 404'd.
+  describe("on a hidden page", () => {
+    let visibility: ReturnType<typeof vi.spyOn>
+    let raf: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden")
+      raf = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation(() => 0)
+    })
+    afterEach(() => {
+      visibility.mockRestore()
+      raf.mockRestore()
+    })
+
+    it("swaps a finished local send to its durable pair id", async () => {
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+      const pendingID = get().addOptimisticMessage(
+        [{ type: "text", content: "question" }],
+        "main"
+      )
+      get().updateOptimisticResponse("answer")
+      get().finalizeOptimisticMessage("pair-hidden-local")
+
+      await vi.waitFor(() => {
+        const ids = get()
+          .messages()
+          .map((message) => message.id)
+        expect(ids).toContain("pair-hidden-local")
+        expect(ids).not.toContain(pendingID)
+      })
+    })
+
+    it("swaps a finished socket turn to its durable pair id", async () => {
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+      const identity = { streamID: "stream-hidden", turnID: "turn-hidden" }
+      get().startRemoteStream("main", "question", "", identity)
+      get().appendRemoteStream("main", "answer", "", identity)
+      const pendingID = get().streamingAssistant()!.pendingMessageId
+      get().setRemotePairID("main", "pair-hidden-remote", "", identity)
+      get().finishRemoteStream("main", undefined, "", identity)
+
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("pair-hidden-remote")
+      expect(ids).not.toContain(pendingID)
+    })
+  })
+
   it("keeps a completed queued turn visible until durable hydration succeeds", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

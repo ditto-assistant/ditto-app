@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   ingestV2SocketNotification,
   markAllV2NotificationsSeen,
@@ -650,5 +651,66 @@ describe("v2Notifications — parked workflow runs", () => {
     })
     expect(v2Notifications()).toHaveLength(1)
     expect(v2Notifications()[0].kind).toBe("workflow")
+  })
+})
+
+describe("error entries", () => {
+  it("maps the server's error kind to the error bucket", () => {
+    expect(v2KindFromServerKind("error")).toBe("error")
+  })
+
+  it("carries an error frame's facts so it opens the same detail on every device", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "row-9",
+        type: "error",
+        kind: "error",
+        title: "Couldn't approve the action",
+        body: "It's been logged.",
+        severity: "critical",
+        resourceType: "error_ref",
+        resourceId: "d3k1q8a0p8m2",
+        metadata: {
+          ref: "d3k1q8a0p8m2",
+          code: "approval_failed",
+          action: "retry",
+          where: "Workflows › approvals",
+          status: "500",
+          reportable: "true",
+          retryable: "true",
+          source: "server",
+        },
+      },
+    })
+    const [entry] = v2Notifications()
+    expect(entry).toMatchObject({
+      id: "srv:row-9",
+      serverId: "row-9",
+      kind: "error",
+      severity: "critical",
+      error: {
+        ref: "d3k1q8a0p8m2",
+        code: "approval_failed",
+        action: "retry",
+        where: "Workflows › approvals",
+        status: 500,
+        reportable: true,
+        retryable: true,
+      },
+    })
+  })
+
+  it("falls back to the row's resource id for the reference", () => {
+    expect(errorDetailFromMetadata({}, "ref-from-resource")).toEqual({
+      ref: "ref-from-resource",
+      code: undefined,
+      action: undefined,
+      where: undefined,
+      status: undefined,
+      reportable: false,
+      retryable: false,
+    })
   })
 })

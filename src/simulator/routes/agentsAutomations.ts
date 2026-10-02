@@ -321,8 +321,16 @@ function resolveAction(actionId: string, decision: "applied" | "rejected") {
 
 const KNOWN_TOOLS = new Set([
   "search_memories",
+  "search_subjects",
+  "fetch_memories",
   "save_memory",
   "save_artifact",
+  "search_web",
+  "read_links",
+  "notify_me",
+  "execute_agent_job",
+  "calendar_list_events",
+  "sheets_read",
   "send_email",
   ...Array.from(
     { length: 80 },
@@ -334,9 +342,19 @@ export function validateCodeModeScript(script: string): CodeModeIssue[] {
   if (!script.trim())
     return [{ severity: "error", message: "The script is empty." }]
   const issues: CodeModeIssue[] = []
+  // Optional tools a script checks for first aren't mistakes.
+  const guarded = new Set(
+    [...script.matchAll(/\btypeof\s+tools\.([A-Za-z_]\w*)/g)].map((m) => m[1])
+  )
   script.split("\n").forEach((line, index) => {
     for (const match of line.matchAll(/\btools\.([A-Za-z_][\w]*)/g)) {
-      if (KNOWN_TOOLS.has(match[1])) continue
+      // tools.call(name, …) is Code Mode's call-by-name, not a tool.
+      if (
+        match[1] === "call" ||
+        KNOWN_TOOLS.has(match[1]) ||
+        guarded.has(match[1])
+      )
+        continue
       issues.push({
         severity: "error",
         message: `Unknown tool "${match[1]}". Pick one from the tool reference.`,

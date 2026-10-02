@@ -16,6 +16,7 @@ import {
   selectDocumentEditorMatch,
   setDocumentEditorLineHeight,
 } from "./documentEditorEngine"
+import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
@@ -503,5 +504,28 @@ describe("document editor engine", () => {
     })
     editor.view.dom.dispatchEvent(event)
     expect(onSave).not.toHaveBeenCalled()
+  })
+})
+
+// ditto-app#3084: the compatibility probes inspect unsanitized token.raw before
+// DOMPurify runs, so they must parse it somewhere images cannot load.
+describe("document editor probe parsing", () => {
+  it.each([
+    ["an HTML block", `<img src=x onerror="window.__xss=1">`],
+    ["an inline paragraph", `Hello <img src=x onerror="window.__xss=1"> world`],
+    [
+      "a styled block",
+      `<p style="color: red"><img src=x onerror="window.__xss=1"></p>`,
+    ],
+  ])("never parses %s into a live-document element", (_case, markdown) => {
+    const parses = liveDocumentHandlerParses(() => {
+      try {
+        documentEditorHTML(markdown)
+      } catch (error) {
+        if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+      }
+    })
+
+    expect(parses).toEqual([])
   })
 })

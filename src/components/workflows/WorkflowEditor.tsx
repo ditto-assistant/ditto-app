@@ -147,7 +147,8 @@ export const WorkflowEditor: Component<{
   // Open the run history for the workflow being edited.
   onViewRuns?: () => void
   onDone: () => void
-  onSaved?: () => void
+  // The rows the save wrote, so the caller can open the workflow it just made.
+  onSaved?: (saved: { recipeId: string; automationId?: string }) => void
 }> = (props) => {
   const t = useT()
   const seeded = (): WFStep[] => {
@@ -285,6 +286,8 @@ export const WorkflowEditor: Component<{
           control: s.control,
           condition: s.condition,
           allowedTools: s.allowedTools,
+          outputSchema: s.outputSchema,
+          suggestNextSteps: s.suggestNextSteps,
           inputMapping: s.inputMapping ?? undefined,
         })),
         edges: (d.edges ?? []).map((e) => ({
@@ -487,9 +490,12 @@ export const WorkflowEditor: Component<{
         props.existing ?? {},
         f.runMode !== "manual"
       )
+      let automationId = props.existing?.automationId
       switch (plan.automation) {
         case "create":
-          await createAutomation.mutateAsync(scheduleSpec(recipeId))
+          automationId = (
+            await createAutomation.mutateAsync(scheduleSpec(recipeId))
+          ).id
           break
         case "update":
           await updateAutomation.mutateAsync({
@@ -499,11 +505,12 @@ export const WorkflowEditor: Component<{
           break
         case "delete":
           await deleteAutomation.mutateAsync(props.existing!.automationId!)
+          automationId = undefined
           break
       }
       if (disposed || user()?.uid !== editorUserID) return
       submitted = true
-      props.onSaved?.()
+      props.onSaved?.({ recipeId, automationId })
       props.onDone()
     } catch {
       // Mutation onError surfaces a toast; keep the editor open and re-enable
