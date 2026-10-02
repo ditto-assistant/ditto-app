@@ -51,8 +51,13 @@ export function TaskRecoveryStatus(props: {
       const anchor = document.createElement("a")
       anchor.href = url
       anchor.download = `workspace-${props.job.id.slice(0, 8)}.tar.gz`
-      anchor.click()
-      setTimeout(() => URL.revokeObjectURL(url), 30_000)
+      document.body.appendChild(anchor)
+      try {
+        anchor.click()
+      } finally {
+        anchor.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 30_000)
+      }
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Couldn't download saved work")),

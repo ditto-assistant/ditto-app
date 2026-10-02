@@ -3248,7 +3248,12 @@ export default function SendMessage(props: SendMessageProps) {
         eventSessionID === activeAgentId() &&
         !isSessionStreaming(activeAgentId()) &&
         !isLocalStreamActive() &&
-        (rowEnded || activeRunningMessages().length === 0)
+        (rowEnded || activeRunningMessages().length === 0) &&
+        // The terminal frame can precede the queue observer's update. Ignore
+        // its exact row in that stale snapshot, but keep other follow-ups busy.
+        activeQueuedMessages().every(
+          (row) => rowEnded && queueRowsMatch(row, event)
+        )
       ) {
         setThreadWaiting(activeAgentId(), false)
         if (activeCommandTurnID() === eventTurnID) setActiveCommandTurnID("")
@@ -3339,10 +3344,15 @@ export default function SendMessage(props: SendMessageProps) {
     threadId: string
   ): Promise<string | undefined> => {
     if (!threadId) return undefined
-    const { jobs } = await listAgentJobs(uid, {
-      limit: 50,
-      kg: activeKgID(),
-    })
+    const jobs: Awaited<ReturnType<typeof listAgentJobs>>["jobs"] = []
+    const kg = activeKgID()
+    for (let offset = 0; ; offset += 50) {
+      const page = await listAgentJobs(uid, { limit: 50, offset, kg })
+      jobs.push(...page.jobs)
+      // A count can change while a task starts or finishes. An exhausted
+      // page, rather than that count, closes the current lookup.
+      if (page.jobs.length < 50) break
+    }
     const active = jobs
       .filter(
         (job) =>

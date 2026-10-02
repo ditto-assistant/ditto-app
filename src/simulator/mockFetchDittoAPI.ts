@@ -2660,7 +2660,28 @@ const handleSimulatorRequest = (
   // Order matters: list/events patterns are checked before the bare-id detail
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
   if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
-    return { handled: true, status: 200, body: simulatorAgentJobList() }
+    const list = simulatorAgentJobList()
+    const params = new URL(path, "https://simulator.invalid").searchParams
+    const requestedLimit = Number(params.get("limit"))
+    const limit =
+      Number.isInteger(requestedLimit) &&
+      requestedLimit > 0 &&
+      requestedLimit <= 50
+        ? requestedLimit
+        : list.jobs.length
+    const requestedOffset = Number(params.get("offset"))
+    const offset =
+      Number.isInteger(requestedOffset) && requestedOffset >= 0
+        ? requestedOffset
+        : 0
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        jobs: list.jobs.slice(offset, offset + limit),
+        total: list.total,
+      },
+    }
   }
   // Starting a task (POST …/agent/jobs) is routes/agentsJobs.ts: it runs the
   // job on a schedule so the list and detail tick over.

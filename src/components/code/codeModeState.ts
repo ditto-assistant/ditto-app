@@ -88,6 +88,7 @@ export function openCodeTask(
 ): void {
   if (job.threadId) {
     rememberCodeThread(job.threadId, job.id, job.createdAt)
+    clearCodeTask(scope.uid, scope.kgID)
     surfaces.openThread(job.threadId)
     return
   }

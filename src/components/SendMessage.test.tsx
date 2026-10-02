@@ -5749,6 +5749,127 @@ describe("SendMessage", () => {
   })
 
   describe("stop generation", () => {
+    it.each(["canceled", "completed"])(
+      "settles Code waiting when its %s event precedes the queue snapshot",
+      async (status) => {
+        const thread = `code-terminal-snapshot-${status}`
+        rememberCodeThread(thread, "code-job")
+        setActiveCodeThreadId(thread)
+        mockActiveThreadId[1](thread)
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ [thread]: true })
+        mockIsWaitingForResponse[1](true)
+        const row = mockQueueRestEvent(thread, {
+          id: "last-row",
+          messageID: "last-row",
+          threadID: thread,
+        })
+        mockChatQueueState = { items: [row] }
+        try {
+          renderSendMessage()
+          await waitFor(() =>
+            expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+          )
+          emitSocketEvent({ ...row, status })
+          expect(mockThreadWaiting[0]()[thread]).toBe(false)
+          await waitFor(() =>
+            expect(screen.queryByLabelText("Stop generation")).toBeNull()
+          )
+        } finally {
+          setActiveCodeThreadId(null)
+        }
+      }
+    )
+    it("finds the newest active Code run beyond the first jobs page", async () => {
+      const thread = "code-paginated-stop-thread"
+      rememberCodeThread(thread, "old-completed-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockImplementation(async (_uid, options) => {
+        if (!options.offset)
+          return {
+            jobs: Array.from({ length: 50 }, (_, i) => ({
+              id: `finished-${i}`,
+              threadId: `other-${i}`,
+              status: "completed",
+              createdAt: "2026-10-02T15:00:00Z",
+            })),
+            total: 999,
+          }
+        return {
+          jobs: [
+            {
+              id: "older-active",
+              threadId: thread,
+              status: "running",
+              createdAt: "2026-10-02T10:00:00Z",
+            },
+            {
+              id: "newest-active",
+              threadId: thread,
+              status: "running",
+              createdAt: "2026-10-02T11:00:00Z",
+            },
+          ],
+          total: 999,
+        }
+      })
+      codeJobs.cancel.mockResolvedValue(undefined)
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        await waitFor(() =>
+          expect(codeJobs.cancel).toHaveBeenCalledWith(
+            "test-user-123",
+            "newest-active"
+          )
+        )
+        expect(codeJobs.list).toHaveBeenCalledTimes(2)
+        expect(codeJobs.list.mock.calls[1]?.[1]).toEqual(
+          expect.objectContaining({ offset: 50, limit: 50 })
+        )
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
+    it("keeps Code Stop available when a terminal row leaves a queued follow-up", async () => {
+      const thread = "code-followups-waiting"
+      rememberCodeThread(thread, "code-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        items: [
+          mockQueueRestEvent(thread, {
+            id: "still-queued",
+            messageID: "still-queued",
+          }),
+        ],
+      }
+      try {
+        renderSendMessage()
+        await waitFor(() =>
+          expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        )
+        emitSocketEvent(
+          mockQueueRestEvent(thread, {
+            id: "finished-row",
+            messageID: "finished-row",
+            status: "completed",
+            threadID: thread,
+          })
+        )
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
     it("shows stop button when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()

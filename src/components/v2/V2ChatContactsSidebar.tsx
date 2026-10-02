@@ -229,7 +229,7 @@ export default function V2ChatContactsSidebar(props: {
     // MCP data sessions remain available inside their owning Ditto's detail
     // screen, but do not masquerade as ordinary chats in flat Recents/search.
     // Ditto Code tasks live in Code, so Chats search never returns them.
-    const filtered = withoutDittoCode(loadedRows, sidebarAgents())
+    const filtered = withoutDittoCode(loadedRows, sidebarAgents(), sessions())
     const chats = filtered.sessions
     const rows = grouped()
       ? chats
@@ -263,7 +263,8 @@ export default function V2ChatContactsSidebar(props: {
                 ...directory.agents(),
                 ...serverThreadSearch.agents(),
               ])
-          : dedupeAgents([...directory.agents(), ...sidebarAgents()])
+          : dedupeAgents([...directory.agents(), ...sidebarAgents()]),
+        sessions()
       ).agents
   )
   const modelContacts = createMemo(() => {

@@ -926,42 +926,73 @@ describe("V2ChatContactsSidebar", () => {
     }
   })
 
-  it("filters a Code endpoint agent using its loaded task before dropping that task row", () => {
-    mocks.sessionRows = () => [
-      {
-        ...sessions[0],
-        id: "code-child",
-        agentId: "code-endpoint",
-        metadata: { codeTask: { jobId: "code-job" } },
-      },
-    ]
-    mocks.agents = [
-      {
-        id: "code-endpoint",
-        mainThreadId: "code-main",
-        name: "Code endpoint",
-        kind: "inference_endpoint",
-        kgId: "",
-        status: "active",
-        pinned: false,
-        threadCount: 1,
-        lastActivityAt: null,
-        metadata: {},
-        connections: [],
-      },
-    ]
-    render(() => <V2ChatContactsSidebar />)
-    expect(screen.queryByText("Code endpoint")).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Open Code endpoint details" })
-    ).toBeNull()
-    expect(
-      document.querySelector('[data-chat-thread-id="code-main"]')
-    ).toBeNull()
-    expect(
-      document.querySelector('[data-chat-thread-id="code-child"]')
-    ).toBeNull()
-  })
+  it.each(["by-agent", "by-app", "one-list"] as const)(
+    "filters a known Code endpoint through loaded rows and search in %s",
+    async (organize) => {
+      mocks.organize = organize
+      mocks.sessionRows = () => [
+        {
+          ...sessions[0],
+          id: "code-child",
+          agentId: "code-endpoint",
+          metadata: {
+            codeTask: { jobId: "code-job" },
+            inference: { endpointId: "code-ep" },
+          },
+        },
+      ]
+      mocks.agents = [
+        {
+          id: "code-endpoint",
+          mainThreadId: "code-main",
+          name: "Code endpoint",
+          kind: "inference_endpoint",
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 1,
+          lastActivityAt: null,
+          metadata: {},
+          connections: [],
+        },
+      ]
+      mocks.searchAgents = mocks.agents
+      mocks.searchSessions = [
+        {
+          ...sessions[0],
+          id: "legacy-code-search",
+          title: "Code legacy work",
+          agentId: "code-endpoint",
+          metadata: { inference: { endpointId: "code-ep" } },
+        },
+      ]
+      render(() => <V2ChatContactsSidebar />)
+      expect(screen.queryByText("Code endpoint")).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Open Code endpoint details" })
+      ).toBeNull()
+      expect(
+        document.querySelector('[data-chat-thread-id="code-main"]')
+      ).toBeNull()
+      expect(
+        document.querySelector('[data-chat-thread-id="code-child"]')
+      ).toBeNull()
+      fireEvent.input(
+        screen.getByRole("searchbox", {
+          name:
+            organize === "by-agent"
+              ? "Search Dittos"
+              : organize === "by-app"
+                ? "Search app chats"
+                : "Search chats",
+        }),
+        { target: { value: "Code" } }
+      )
+      await new Promise((done) => setTimeout(done, 50))
+      expect(screen.queryByText("Code endpoint")).toBeNull()
+      expect(screen.queryByText("Code legacy work")).toBeNull()
+    }
+  )
   it("retains directory and child row DOM when a second observer refreshes the same identities", async () => {
     const research: ChatAgent = {
       id: "research",

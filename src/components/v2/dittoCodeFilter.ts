@@ -39,19 +39,21 @@ export function isDittoCodeAgent(
 /** Sessions and agents with everything Ditto Code taken out. */
 export function withoutDittoCode(
   sessions: readonly Session[],
-  agents: readonly ChatAgent[] = []
+  agents: readonly ChatAgent[] = [],
+  knownSessions: readonly Session[] = []
 ): { sessions: Session[]; agents: ChatAgent[] } {
+  // A projection can display only search results while already knowing the
+  // endpoint identity from a loaded task outside those results.
+  const codeSessions = [...sessions, ...knownSessions].filter(
+    isDittoCodeSession
+  )
   const codeAgentIds = new Set(
-    sessions
-      .filter(isDittoCodeSession)
-      .map((session) => session.agentId ?? "")
-      .filter(Boolean)
+    codeSessions.map((session) => session.agentId ?? "").filter(Boolean)
   )
   // A legacy child can share an endpoint ID with a positively identified Code
   // thread. Its exact endpoint identity is safe; its display slug is not.
   const codeEndpointIds = new Set(
-    sessions
-      .filter(isDittoCodeSession)
+    codeSessions
       .map((session) => session.metadata?.inference?.endpointId)
       .filter((id): id is string => !!id)
   )
@@ -67,6 +69,7 @@ export function withoutDittoCode(
     sessions: sessions.filter(
       (session) =>
         !isDittoCodeSession(session) &&
+        !codeAgentIds.has(session.agentId ?? "") &&
         !codeEndpointIds.has(session.metadata?.inference?.endpointId ?? "") &&
         !droppedAgentIds.has(session.agentId ?? "")
     ),

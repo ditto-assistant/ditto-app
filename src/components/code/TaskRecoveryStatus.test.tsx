@@ -25,6 +25,11 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
+import {
+  clearCodeTask,
+  selectedCodeTask,
+  selectCodeTask,
+} from "./codeModeState"
 
 const job = {
   id: "failed-run",
@@ -95,6 +100,27 @@ describe("Code task recovery", () => {
       expect.anything()
     )
   })
+  it("clears the previous legacy selection before opening a resumed Router thread", async () => {
+    selectCodeTask({ uid: "owner", kgID: "same-space", jobId: "old-legacy" })
+    mocks.resume.mockResolvedValue({ ...job, id: "next-run" })
+    mocks.openThread.mockImplementation(() => {
+      expect(selectedCodeTask("owner", "same-space")).toBeUndefined()
+      expect(
+        sessionStorage.getItem("code:selected:owner:same-space")
+      ).toBeNull()
+    })
+    try {
+      render(() => <TaskRecoveryStatus job={job} />)
+      fireEvent.click(screen.getByRole("button", { name: "Resume task" }))
+      await waitFor(() =>
+        expect(mocks.openThread).toHaveBeenCalledWith("same-thread")
+      )
+      expect(mocks.notify).not.toHaveBeenCalled()
+    } finally {
+      clearCodeTask("owner", "same-space")
+      mocks.openThread.mockReset()
+    }
+  })
   it("claims one archive download until the pending request settles", async () => {
     vi.useFakeTimers()
     let resolve!: (blob: Blob) => void
@@ -113,7 +139,9 @@ describe("Code task recovery", () => {
     )
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {})
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        expect(this.isConnected).toBe(true)
+      })
     try {
       render(() => (
         <TaskRecoveryStatus job={{ ...job, workspaceArchiveUrl: "saved" }} />
@@ -129,6 +157,8 @@ describe("Code task recovery", () => {
       await Promise.resolve()
       await Promise.resolve()
       expect(click).toHaveBeenCalledTimes(1)
+      expect(mocks.notify).not.toHaveBeenCalled()
+      expect(document.querySelector('a[href="blob:qa-archive"]')).toBeNull()
       expect(button).not.toBeDisabled()
     } finally {
       vi.clearAllTimers()

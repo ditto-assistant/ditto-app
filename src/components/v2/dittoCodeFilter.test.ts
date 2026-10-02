@@ -48,6 +48,37 @@ describe("Ditto Code agent identity", () => {
     } as Session
     expect(withoutDittoCode([parent, child]).sessions).toEqual([])
   })
+  it("uses known Code identities outside displayed search rows without adding those rows", () => {
+    const known = {
+      id: "known-task",
+      agentId: "code-agent",
+      metadata: {
+        codeTask: { jobId: "job" },
+        inference: { endpointId: "code-ep" },
+      },
+    } as Session
+    const childByAgent = {
+      id: "legacy-agent-child",
+      agentId: "code-agent",
+      metadata: {},
+    } as Session
+    const childByEndpoint = {
+      id: "legacy-endpoint-child",
+      metadata: { inference: { endpointId: "code-ep" } },
+    } as Session
+    const ordinary = {
+      id: "ordinary",
+      agentId: "ordinary-agent",
+      metadata: {
+        source: "ditto-code",
+        inference: { endpointId: "ordinary-ep" },
+      },
+    } as Session
+    expect(
+      withoutDittoCode([childByAgent, childByEndpoint, ordinary], [], [known])
+        .sessions
+    ).toEqual([ordinary])
+  })
   it("recognizes an endpoint's system marker and known agent ID", () => {
     const marked = ChatAgentSchema.parse({
       id: "marked",
