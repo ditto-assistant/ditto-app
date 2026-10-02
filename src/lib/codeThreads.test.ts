@@ -10,6 +10,17 @@ describe("rememberCodeThread", () => {
     expect(codeThreadJobId("t-order")).toBe("run-3")
   })
 
+  it("retains a recently updated thread when the registry reaches its cap", () => {
+    rememberCodeThread("t-eviction", "old", 1)
+    for (let i = 0; i < 199; i++)
+      rememberCodeThread(`older-${i}`, `job-${i}`, 2)
+    rememberCodeThread("t-eviction", "new", 3)
+    rememberCodeThread("newest-thread", "newest-job", 4)
+    expect(codeThreadJobId("t-eviction")).toBe("new")
+    expect(codeThreadJobId("older-0")).toBeUndefined()
+    expect(codeThreadJobId("newest-thread")).toBe("newest-job")
+  })
+
   it("does not loop when an effect that reads the registry records runs", async () => {
     let runs = 0
     const dispose = createRoot((dispose) => {

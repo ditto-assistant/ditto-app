@@ -282,6 +282,7 @@ async function checkRouterFollowUps(viewport: {
     ),
     `[${label}] no waiting follow-up was painted`
   )
+  assert.ok(live.length > 0, `[${label}] no streaming frame was sampled`)
   const maxDist = Math.max(...live.map((frame) => frame.dist))
   assert.ok(
     maxDist <= 40,

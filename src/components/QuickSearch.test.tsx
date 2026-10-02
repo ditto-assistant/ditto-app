@@ -604,8 +604,10 @@ describe("QuickSearch keyboard navigation", () => {
     ] as (typeof mockSessions)[number][]
     mockThreadSearchState.agents = [
       agent("agent-code-endpoint", "Code endpoint"),
-      agent("agent-code-inference", "inference:ditto-code"),
-      agent("agent-code-mcp", "ditto-code", { source: "ditto-code" }),
+      agent("agent-code-inference", "inference:ditto-code", {
+        inference: { systemKind: "ditto-code" },
+      }),
+      agent("agent-source-collision", "ditto-code", { source: "ditto-code" }),
       agent("agent-control", "ditto-code fans"),
     ]
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
@@ -618,7 +620,8 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.queryByText("ditto-code task: add a smoke test")).toBeNull()
     expect(screen.queryByText("Code endpoint")).toBeNull()
     expect(screen.queryByText("inference:ditto-code")).toBeNull()
-    expect(screen.queryByText("ditto-code")).toBeNull()
+    // A reserved source/name alone is not a Code identity.
+    expect(screen.getByText("ditto-code")).toBeInTheDocument()
   })
 
   it("renders and opens standalone agent search matches", async () => {

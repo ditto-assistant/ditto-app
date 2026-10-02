@@ -572,6 +572,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         applyQueuePatches(messagePatches)
       }
 
+      // A Code continuation starts with this exact durable queue row before
+      // its first Router request. Preserve that identity for stream adoption;
+      // a waiting bubble alone does not establish which turn is starting.
+      if (event.type === "message" && event.status === "running") {
+        const sessionID = event.agentID || event.threadID
+        const turnID = event.turnID || event.messageID || event.id
+        if (
+          sessionID &&
+          turnID &&
+          (activeCodeThreadId() === sessionID || !!codeThreadJobId(sessionID))
+        ) {
+          conversation.markCommandMessageRunning(
+            sessionID,
+            event.graphID,
+            turnID
+          )
+        }
+      }
+
       // Queue completion is the durable fallback for a lost stream.done frame.
       // The worker only marks a row completed after PromptV2 persisted the
       // conversation pair, so a matching live slot can safely hydrate from the

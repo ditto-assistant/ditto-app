@@ -806,11 +806,14 @@ function cancelRouterRow(
     300,
     () => {
       const jobID = run.jobID()
-      if (jobID)
-        updateSimulatorAgentJob(jobID, {
-          status: "cancelled",
-          completedAt: new Date().toISOString(),
-        })
+      if (jobID) {
+        const job = simulatorAgentJobList().jobs.find((job) => job.id === jobID)
+        if (job?.status === "running")
+          updateSimulatorAgentJob(jobID, {
+            status: "cancelled",
+            completedAt: new Date().toISOString(),
+          })
+      }
       run.cancel()
     },
     "router row cancel"

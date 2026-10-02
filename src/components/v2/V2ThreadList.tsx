@@ -16,7 +16,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
-import { isDittoCodeSession } from "./dittoCodeFilter"
+import { isDittoCodeSession, withoutDittoCode } from "./dittoCodeFilter"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
@@ -149,13 +149,11 @@ export default function V2ThreadList(props: {
   const searchResults = createMemo(() => {
     const query = normalizedSearchQuery()
     if (!query) return []
-    const source = [
-      ...serverThreadSearch.sessions(),
-      ...standaloneAgentSessions(
-        serverThreadSearch.sessions(),
-        serverThreadSearch.agents()
-      ),
-    ]
+    const { sessions, agents } = withoutDittoCode(
+      serverThreadSearch.sessions(),
+      serverThreadSearch.agents()
+    )
+    const source = [...sessions, ...standaloneAgentSessions(sessions, agents)]
     return sortSessionsForDirectory(
       dedupeSessions(source).filter(
         (session) =>

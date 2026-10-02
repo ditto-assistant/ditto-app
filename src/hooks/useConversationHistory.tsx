@@ -125,7 +125,8 @@ export function liveRouterTurnRecordedPairID(
   const context = parseInferenceContext(newest.sourceContext, newest.input)
   if (!context || !["chat", "tool_round"].includes(context.kind)) return null
   const prompt = promptText(slot.pendingInput)
-  return prompt && promptText(newest.input) === prompt ? newest.id : null
+  const recordedPrompt = promptText(newest.input)
+  return prompt && recordedPrompt.includes(prompt) ? newest.id : null
 }
 
 // A cache-only scope used while a non-main alias is unresolved. Network reads
@@ -365,6 +366,12 @@ interface ConversationContextType {
    * The optional optimistic input supplies the complete local user bubble while
    * stream.start content remains the fallback for remote/replayed turns.
    */
+  /** Record the exact queue row the server has started, before its Router stream arrives. */
+  markCommandMessageRunning: (
+    sessionId: string,
+    graphID: string,
+    turnID: string
+  ) => void
   startRemoteStream: (
     sessionId: string,
     content: string,
@@ -2636,14 +2643,37 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  const runningCommandTurns = new Map<string, string>()
+  onCleanup(() => runningCommandTurns.clear())
+  const markCommandMessageRunning = (
+    sessionId: string,
+    graphID: string,
+    turnID: string
+  ) => {
+    const uid = user()?.uid
+    if (!uid || !turnID) return
+    const scopeKey = pendingCommandScopeKey(
+      uid,
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    if (
+      pendingCommandMessages
+        .get(scopeKey)
+        ?.some((message) => message.id === `remote-${turnID}`)
+    ) {
+      runningCommandTurns.set(scopeKey, turnID)
+    }
+  }
+
   // The queued message of this device that a starting Ditto Router turn
   // answers, as its queue turn id ("" = none). A Router-recorded turn (a Ditto
   // Code run) streams under its own stream/turn ids and records the harness
   // prompt, which wraps what the user typed, so neither the ids nor the text
   // match the optimistic `remote-<turnID>` bubble. It answers the send this
-  // slot was opened for (a started or steered follow-up), or else the one
-  // queued message still waiting in this thread. With several waiting it is
-  // ambiguous; each one then retires on its queue row's durable completion.
+  // slot was opened for (a started or steered follow-up). A waiting message
+  // without that explicit association retires on its queue row's durable
+  // completion; its presence alone cannot identify the Router turn.
   const commandTurnAnsweredByRouterTurn = (
     existing: SessionStreamState | undefined,
     identity: RemoteStreamIdentity,
@@ -2672,7 +2702,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ) {
       return placeholderTurnID
     }
-    return waiting.length === 1 ? waiting[0].id.slice("remote-".length) : ""
+    const scopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    const runningTurnID = runningCommandTurns.get(scopeKey)
+    if (
+      runningTurnID &&
+      waiting.some((message) => message.id === `remote-${runningTurnID}`)
+    ) {
+      runningCommandTurns.delete(scopeKey)
+      return runningTurnID
+    }
+    return ""
   }
 
   const newestRecordedItemID = (sessionId: string, graphID: string) =>
@@ -3640,6 +3683,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     isAnySessionStreaming,
     isLocalEcho,
     completeOptimisticMessageWithoutPair,
+    markCommandMessageRunning,
     startRemoteStream,
     appendRemoteStream,
     appendRemoteReasoning,

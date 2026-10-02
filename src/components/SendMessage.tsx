@@ -1041,8 +1041,10 @@ export default function SendMessage(props: SendMessageProps) {
       : codeComposerActive()
         ? codeTaskDraft()
         : message()
+  let codeDraftRevision = 0
   const setComposerText = (value: string): void => {
     if (codeComposerActive()) {
+      codeDraftRevision += 1
       setCodeTaskDraft(value)
       if (value === "") codeDraft.discard()
       else codeDraft.save(value)
@@ -4737,6 +4739,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const mentions = [...composerMentions()]
     const catalog = [...mentionItems()]
+    const submittedDraft = codeTaskDraft()
+    const submittedRevision = codeDraftRevision
     setCodeTaskStarting(true)
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
@@ -4759,11 +4763,12 @@ export default function SendMessage(props: SendMessageProps) {
       // stays as the next draft. The task has usually opened by now, so this
       // is no longer the start view; clear the new-task draft itself rather
       // than whatever the composer shows.
-      // The new-task draft may hold only part of what was sent (keys typed
-      // while the page was still deciding it was Code landed elsewhere), so
-      // any draft contained in the sent text is the sent draft.
-      const draft = codeTaskDraft()
-      if (!draft || text.includes(draft)) {
+      // An initially partial draft still belongs to this submission. A user
+      // edit during startup invalidates it, even if the same text is retyped.
+      if (
+        codeTaskDraft() === submittedDraft &&
+        codeDraftRevision === submittedRevision
+      ) {
         setCodeTaskDraft("")
         codeDraft.discard()
         setComposerMentions([])

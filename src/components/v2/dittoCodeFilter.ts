@@ -12,7 +12,6 @@ import {
  * agent. Every Chats projection (contacts, hierarchy) filters through here.
  */
 const DITTO_CODE_SLUG = /^ditto-code(-[0-9a-f]{8})?$/
-const DITTO_CODE_AGENT_NAME = /^inference:ditto-code(-[0-9a-f]{8})?$/
 // `source` of the endpoint's agent and thread ("inference:ditto-code") and of
 // the MCP connection a task's VM opens back to Ditto ("ditto-code").
 const DITTO_CODE_SOURCE = /^(inference:)?ditto-code(-[0-9a-f]{8})?$/
@@ -49,9 +48,7 @@ export function isDittoCodeAgent(
 ): boolean {
   return (
     codeAgentIds.has(agent.id) ||
-    systemKindOf(agent.metadata) === DITTO_CODE_SYSTEM_KIND ||
-    DITTO_CODE_AGENT_NAME.test(agent.name.trim()) ||
-    DITTO_CODE_SOURCE.test(sourceOf(agent.metadata))
+    systemKindOf(agent.metadata) === DITTO_CODE_SYSTEM_KIND
   )
 }
 

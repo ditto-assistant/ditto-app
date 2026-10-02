@@ -146,7 +146,7 @@ export function V2CodeTaskBar(props: { jobId: string }): JSX.Element {
                       {(url) => (
                         <a
                           class="v2-code-task-bar-chip"
-                          href={url}
+                          href={/^https:\/\//i.test(url) ? url : undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                         >

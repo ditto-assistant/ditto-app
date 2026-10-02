@@ -10189,6 +10189,38 @@ describe("Code mode new-task composer", () => {
     unregister()
   })
 
+  it.each(["substring", "retyped"])(
+    "keeps a %s draft edited while a code task starts",
+    async (kind) => {
+      let resolve!: (result: { status: "started"; jobId: string }) => void
+      const starter = vi.fn(
+        () =>
+          new Promise<{ status: "started"; jobId: string }>((done) => {
+            resolve = done
+          })
+      )
+      const unregister = registerCodeTaskStarter(starter)
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+      fireEvent.input(textarea, { target: { value: "" } })
+      const next = kind === "substring" ? "changelog" : "Write the changelog"
+      fireEvent.input(textarea, { target: { value: next } })
+      resolve({ status: "started", jobId: "new-run" })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+      )
+      expect(codeTaskDraft()).toBe(next)
+      expect(textarea.value).toBe(next)
+      unregister()
+    }
+  )
+
   it("keeps the draft when the task does not start", async () => {
     const starter = vi.fn(async () => ({
       status: "failed" as const,

@@ -1501,7 +1501,7 @@ describe("Ditto Router turns", () => {
     )
   })
 
-  it("replaces the one queued bubble waiting when its run starts later", async () => {
+  it("keeps a sole queued bubble until durable completion when a Router turn is unassociated", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
     get().addCommandMessage(
@@ -1512,7 +1512,7 @@ describe("Ditto Router turns", () => {
 
     get().startRemoteStream(
       "main",
-      harnessPrompt("Queued while running"),
+      harnessPrompt("Unrelated task work"),
       "",
       routerIdentity("router-stream-3")
     )
@@ -1521,7 +1521,64 @@ describe("Ditto Router turns", () => {
       get()
         .messages()
         .map((message) => message.id)
-    ).toEqual(["remote-router-stream-3"])
+    ).toEqual(
+      expect.arrayContaining(["remote-queue-turn-3", "remote-router-stream-3"])
+    )
+    get().confirmRemoteStreamCompletion("main", "", { turnID: "queue-turn-3" })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-queue-turn-3")
+      ).toBe(false)
+    )
+  })
+
+  it("adopts the exact queued row the server marked running", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "First queued" }],
+      "main",
+      "identified-row"
+    )
+    get().addCommandMessage(
+      [{ type: "text", content: "Other queued" }],
+      "main",
+      "other-row"
+    )
+    get().markCommandMessageRunning("main", "", "identified-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("First queued"),
+      "",
+      routerIdentity("identified-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-other-row", "remote-identified-stream"])
+    )
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "remote-identified-row")
+    ).toBe(false)
+    // A delayed duplicate running event cannot arm a later unrelated turn.
+    get().markCommandMessageRunning("main", "", "identified-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Unrelated work"),
+      "",
+      routerIdentity("another-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "remote-other-row")
+    ).toBe(true)
   })
 
   it("keeps ambiguous waiting bubbles until their queue rows complete", async () => {
@@ -1597,7 +1654,7 @@ describe("Ditto Router turns", () => {
       pageParams: [""],
     })
     const identity = routerIdentity("router-stream-live")
-    get().startRemoteStream("main", harnessPrompt("Run it"), "", identity)
+    get().startRemoteStream("main", "Run it", "", identity)
 
     // A refetch mid-run (a socket reconnect) loads the partial recorded pair.
     queryClient.setQueryData(key, {

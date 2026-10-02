@@ -319,7 +319,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (known) return { threadId: id, jobId: known }
     const metadata = sessions().find((s) => s.id === id)?.metadata
     if (!isCodeThreadMetadata(metadata)) return null
-    return { threadId: id, jobId: metadata?.codeTask?.jobId ?? "" }
+    const jobId = metadata?.codeTask?.jobId
+    if (!jobId) return null
+    return { threadId: id, jobId }
   })
   // Synchronous, so the rail never paints Chats for a frame on the way in.
   createComputed(() =>

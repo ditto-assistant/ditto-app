@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
   sessions: [] as unknown[],
+  searchAgents: [] as unknown[],
   unreadSessionIDs: [] as string[],
   streamingSessionIDs: [] as string[],
 }))
@@ -99,7 +100,7 @@ vi.mock("@/hooks/useThreads", () => ({
           .includes(term)
       )
     },
-    agents: () => [],
+    agents: () => mocks.searchAgents,
     isFetching: () => false,
     hasNextPage: () => false,
     fetchNextPage: vi.fn(),
@@ -140,6 +141,7 @@ beforeEach(() => {
   mocks.totalUnread = null
   mocks.overflow = false
   mocks.sessions = BASE_SESSIONS
+  mocks.searchAgents = []
   mocks.unreadSessionIDs = []
   mocks.streamingSessionIDs = []
   mocks.registerThreadMetadata.mockReset()
@@ -312,6 +314,30 @@ describe("V2ThreadList", () => {
     } finally {
       mocks.sessions = BASE_SESSIONS
     }
+  })
+
+  it("excludes a matching Code agent before synthesizing Chats search rows", () => {
+    mocks.searchAgents = [
+      {
+        id: "code-agent-only",
+        kind: "inference_endpoint",
+        name: "Roadmap Code",
+        mainThreadId: "code-main",
+        status: "active",
+        pinned: false,
+        threadCount: 0,
+        lastActivityAt: new Date("2026-08-21T12:00:00Z"),
+        metadata: { inference: { systemKind: "ditto-code" } },
+        connections: [],
+      },
+    ]
+    render(() => <V2ThreadList />)
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+      target: { value: "roadmap" },
+    })
+    const results = screen.getByRole("region", { name: "Chat search results" })
+    expect(results).toHaveTextContent("1 chat")
+    expect(within(results).queryByText("Roadmap Code")).toBeNull()
   })
 
   it("counts only connector providers in the Chat apps header", () => {

@@ -1441,6 +1441,10 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
       `a reader who scrolled up by hand was moved: ${Math.round(readerTop)} -> ${Math.round(moved[0].top)}`
     )
   }
+  if (reading.length === 0)
+    throw new Error(
+      "no painted frame was sampled while the reader was scrolled up"
+    )
   if (Math.min(...reading.map((frame) => frame.dist)) < 100)
     throw new Error("the hand scroll-up never left the bottom")
 
@@ -1451,6 +1455,10 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   for (let i = 0; i < 3; i++) await toolRound()
   await page.waitForTimeout(200)
   const resumed = await framesSince(resumedSince)
+  if (resumed.length === 0)
+    throw new Error(
+      "no painted frame was sampled after returning to the bottom"
+    )
   const maxResumedDist = Math.max(...resumed.map((frame) => frame.dist))
   if (maxResumedDist > 40)
     throw new Error(

@@ -1440,8 +1440,10 @@ export function installSimulatorControls(
     emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
     runScenarioAction: async (name, args) => {
       const installed = getDittoScenarioSim()
-      const run = installed?.sim.getRun(installed.runId)
-      if (!run) throw new Error("the scenario engine is not installed")
+      if (!installed) throw new Error("the scenario engine is not installed")
+      const run =
+        installed.sim.getRun(installed.runId) ??
+        installed.sim.createRun(installed.runId, installed.sim.defaultScenario)
       return run.action(name, args)
     },
     queryStates: () =>

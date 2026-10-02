@@ -58,6 +58,7 @@ export function rememberCodeThread(
   const existing = current.get(threadId)
   if (existing && (existing.jobId === jobId || existing.at > at)) return
   const next = new Map(current)
+  next.delete(threadId)
   next.set(threadId, { jobId, at })
   while (next.size > MAX_REMEMBERED) {
     const oldest = next.keys().next().value
