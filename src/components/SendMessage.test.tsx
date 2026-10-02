@@ -4120,6 +4120,25 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
+    it("keeps showing Auto, not a failed model, when its details fail to load", () => {
+      // Auto's details are the base model's. Their failing to load does not
+      // make Auto unusable, and must not read as a broken selection.
+      mockModelPreferences.mainModel = "ditto/auto-balanced"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText("Selected model failed to load")
+      ).toBeNull()
+      expect(screen.getByLabelText("Switch model: Auto")).toHaveTextContent(
+        "Auto"
+      )
+      // And the user is not taken off Auto.
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+    })
+
     it("falls back to the default model when the selected model disappears", () => {
       mockModelPreferences.mainModel = "gm/gemini-2.5-flash-lite"
       mockModelDetailsData = undefined

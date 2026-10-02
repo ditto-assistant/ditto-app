@@ -239,7 +239,10 @@ describe("TokenUsageDisplay", () => {
     ["simple", "A simple message, so the fastest model."],
     ["standard", "Everyday work at this Auto level."],
     ["continuing", "Stayed on this conversation's model."],
-    ["unavailable", "The usual model is unavailable in your region."],
+    [
+      "unavailable",
+      "The usual model isn't available to you, so another answered.",
+    ],
     ["undecided", "Used this Auto level's usual model."],
     ["a-reason-from-a-newer-backend", "Used this Auto level's usual model."],
   ])("explains the %s reason in plain words", (reason, sentence) => {

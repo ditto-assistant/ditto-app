@@ -76,7 +76,9 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       case "continuing":
         return t(msg("Stayed on this conversation's model."))
       case "unavailable":
-        return t(msg("The usual model is unavailable in your region."))
+        return t(
+          msg("The usual model isn't available to you, so another answered.")
+        )
       default:
         return t(msg("Used this Auto level's usual model."))
     }

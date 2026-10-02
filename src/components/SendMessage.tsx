@@ -1106,7 +1106,10 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
     if (preferences.isError || !currentModelName()) return "error"
-    if (currentModelQuery.isError) return "error"
+    // Auto's details are the base model's. If those fail to load, Auto is
+    // still selected and still works, so it is not shown as a failed model.
+    if (currentModelQuery.isError)
+      return isAutoModel(currentModelName()) ? "ready" : "error"
     if (isCurrentModelLoading()) return "loading"
     if (!currentModelDetails()) return "loading"
     return "ready"
@@ -1116,7 +1119,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (state === "loading") return t(msg("Loading model"))
     if (state === "error") return t(msg("Model failed to load"))
     const model = currentModelDetails()
-    if (!model) return t(msg("Model"))
+    if (!model)
+      return isAutoModel(currentModelName()) ? t(msg("Auto")) : t(msg("Model"))
     const route = model.catalogLabel?.trim()
     return route ? `${route} · ${model.displayName}` : model.displayName
   })
