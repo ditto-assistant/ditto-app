@@ -170,7 +170,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       toast.error(t(msg("Give the secret a name")))
       return
     }
-    if (!validName()) {
+    if (!isEdit() && !validName()) {
       toast.error(
         t(
           msg(
@@ -258,17 +258,24 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 value={name()}
                 onInput={(e) => {
                   const input = e.currentTarget
+                  const original = input.value
                   const start = input.selectionStart
                   const end = input.selectionEnd
-                  input.value = input.value.toUpperCase()
-                  input.setSelectionRange(start, end)
+                  const mapOffset = (offset: number | null) =>
+                    offset === null
+                      ? null
+                      : original.slice(0, offset).toUpperCase().length
+                  input.value = original.toUpperCase()
+                  input.setSelectionRange(mapOffset(start), mapOffset(end))
                   setName(input.value)
                 }}
                 maxLength={64}
                 autocapitalize="characters"
                 spellcheck={false}
                 aria-describedby="secret-name-help"
-                aria-invalid={name().trim().length > 0 && !validName()}
+                aria-invalid={
+                  !isEdit() && name().trim().length > 0 && !validName()
+                }
                 disabled={isEdit() || pending()}
                 required
               />

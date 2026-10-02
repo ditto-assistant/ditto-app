@@ -92,39 +92,59 @@ describe("secret name submission", () => {
     expect(input.selectionEnd).toBe(16)
   })
 
-  it("preserves an existing name and scope when editing access", () => {
-    render(() => (
-      <SecretFormDialog
-        open
-        onClose={vi.fn()}
-        secret={{
-          name: "BLOCKMACHINE_API_KEY",
-          scope: "blockmachine",
-          tier: "standard",
-          kind: "opaque",
-          accessMode: "ask",
-          allowedHosts: [],
-          allowedSurfaces: [],
-          createdAt: "2026-10-02T12:00:00Z",
-          updatedAt: "2026-10-02T12:00:00Z",
-        }}
-      />
-    ))
-    const input = screen.getByLabelText("Name")
-    expect(input).toBeDisabled()
-    const form = input.closest("form")
-    if (!form) throw new Error("The edit form did not render")
+  it("maps the cursor past an expanded uppercase character", () => {
+    const { input, form } = fillForm("KEY")
+    input.value = "ß"
+    input.setSelectionRange(1, 1)
+    fireEvent.input(input)
+    expect(input).toHaveValue("SS")
+    expect(input.selectionStart).toBe(2)
+    expect(input.selectionEnd).toBe(2)
+    input.setRangeText("X", input.selectionStart!, input.selectionEnd!, "end")
+    fireEvent.input(input)
     fireEvent.submit(form)
-    expect(mutations.put).not.toHaveBeenCalled()
-    expect(mutations.patch).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        name: "BLOCKMACHINE_API_KEY",
-        scope: "blockmachine",
-        passphrase: undefined,
-      }),
+    expect(mutations.put).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "SSX" }),
       expect.any(Object)
     )
   })
+
+  it.each(["BLOCKMACHINE_API_KEY", "Blockmachine"])(
+    "preserves an existing name and scope when editing access: %s",
+    (name) => {
+      render(() => (
+        <SecretFormDialog
+          open
+          onClose={vi.fn()}
+          secret={{
+            name,
+            scope: "blockmachine",
+            tier: "standard",
+            kind: "opaque",
+            accessMode: "ask",
+            allowedHosts: [],
+            allowedSurfaces: [],
+            createdAt: "2026-10-02T12:00:00Z",
+            updatedAt: "2026-10-02T12:00:00Z",
+          }}
+        />
+      ))
+      const input = screen.getByLabelText("Name")
+      expect(input).toBeDisabled()
+      const form = input.closest("form")
+      if (!form) throw new Error("The edit form did not render")
+      fireEvent.submit(form)
+      expect(mutations.put).not.toHaveBeenCalled()
+      expect(mutations.patch).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          name,
+          scope: "blockmachine",
+          passphrase: undefined,
+        }),
+        expect.any(Object)
+      )
+    }
+  )
 })
 
 const unrestricted = {
