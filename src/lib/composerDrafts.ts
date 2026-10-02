@@ -608,6 +608,7 @@ export const discardDraft = (scope: DraftScope): void => {
   // Behind any write already in flight, so the DELETE is the last thing the
   // server applies for this key.
   void enqueueNetworkWrite(key, async () => {
+    if (writeGuard && !writeGuard(scope)) return
     const result = await deleteAgentDraft(scope.agentID, scope.kgID)
     if (result.err) console.error("Error clearing draft:", result.err)
   })

@@ -340,6 +340,68 @@ describe("V2ThreadList", () => {
     expect(within(results).queryByText("Roadmap Code")).toBeNull()
   })
 
+  it.each(["all", "unread"])(
+    "excludes registered Code tasks from non-search %s Chats lists",
+    (mode) => {
+      mocks.sessions = [
+        ...BASE_SESSIONS,
+        {
+          id: "registered-code-chat",
+          type: "chat",
+          title: "Local Code Task",
+          agentId: "registered-code-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+          metadata: { codeTask: { jobId: "registered-job" } },
+        },
+        {
+          id: "registered-code-external",
+          type: "external",
+          title: "External Code Task",
+          agentId: "external-code-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+          metadata: { inference: { systemKind: "ditto-code" } },
+        },
+        {
+          id: "registered-code-child",
+          type: "external",
+          title: "Legacy Code Child",
+          agentId: "registered-code-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+        },
+        {
+          id: "ordinary-router",
+          type: "external",
+          title: "Ordinary Router Chat",
+          agentId: "ordinary-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+          metadata: {
+            inference: { session: "ordinary-session", slug: "ditto-code" },
+          },
+        },
+      ]
+      mocks.unreadSessionIDs = [
+        "chat-1",
+        "registered-code-chat",
+        "registered-code-external",
+        "registered-code-child",
+        "ordinary-router",
+      ]
+      localStorage.setItem("ditto:sidebar:external-agents-open", "1")
+      render(() => <V2ThreadList />)
+      if (mode === "unread")
+        fireEvent.click(screen.getByRole("button", { name: /Unread chats/ }))
+      expect(screen.queryByText("Local Code Task")).toBeNull()
+      expect(screen.queryByText("External Code Task")).toBeNull()
+      expect(screen.queryByText("Legacy Code Child")).toBeNull()
+      expect(screen.getByText("Roadmap")).toBeInTheDocument()
+      expect(screen.getByText("Ordinary Router Chat")).toBeInTheDocument()
+    }
+  )
+
   it("uses loaded Code identity when only an unmarked child and agent match search", () => {
     mocks.sessions = [
       ...BASE_SESSIONS,

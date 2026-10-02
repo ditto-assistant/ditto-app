@@ -2340,3 +2340,43 @@ describe("scoped optimistic rollback", () => {
     expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
   })
 })
+
+it.each(["absent", "denied"])(
+  "resets confirmed command state when tab storage is %s",
+  async (mode) => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Reset this confirmed input" }],
+      "main",
+      `reset-storage-${mode}`,
+      { codeTask: true }
+    )
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(true)
+    const storage = sessionStorage
+    vi.stubGlobal(
+      "sessionStorage",
+      mode === "absent"
+        ? undefined
+        : new Proxy(storage, {
+            get() {
+              throw new Error("denied")
+            },
+          })
+    )
+    try {
+      expect(() => resetPendingCommandMessagesForTesting()).not.toThrow()
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === id)
+      ).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+)

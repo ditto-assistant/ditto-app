@@ -99,12 +99,18 @@ export default function V2ThreadList(props: {
   const directorySessions = createMemo(() =>
     sessions().filter((session) => !isSearchCardSession(session))
   )
+  // Retain the raw registry for authoritative Code-agent classification while
+  // keeping every rendered Chats lane free of task-owned threads.
+  const chatDirectorySessions = createMemo(
+    () =>
+      withoutDittoCode(directorySessions(), [], directorySessions()).sessions
+  )
   const mainSession = createMemo(() =>
-    directorySessions().find((session) => session.id === "main")
+    chatDirectorySessions().find((session) => session.id === "main")
   )
   const visibleSessions = createMemo(() =>
     sortSessionsForDirectory(
-      directorySessions().filter(
+      chatDirectorySessions().filter(
         (session) => session.id !== "main" && session.type !== "external"
       ),
       isThreadUnread
@@ -112,7 +118,7 @@ export default function V2ThreadList(props: {
   )
   const externalSessions = createMemo(() =>
     sortSessionsForDirectory(
-      directorySessions().filter(
+      chatDirectorySessions().filter(
         (session) => session.id !== "main" && session.type === "external"
       ),
       isThreadUnread
@@ -143,7 +149,11 @@ export default function V2ThreadList(props: {
   )
   const unreadSessions = createMemo(() =>
     sortSessionsByRecency(
-      sidebarUnreadSessions().filter((session) => !isSearchCardSession(session))
+      withoutDittoCode(
+        sidebarUnreadSessions(),
+        [],
+        directorySessions()
+      ).sessions.filter((session) => !isSearchCardSession(session))
     )
   )
   const searchResults = createMemo(() => {

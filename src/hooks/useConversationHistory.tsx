@@ -157,10 +157,14 @@ export const resetPendingCommandMessagesForTesting = (
 ): void => {
   pendingCommandMessages.clear()
   if (!preserveStorage) {
-    for (let index = sessionStorage.length - 1; index >= 0; index--) {
-      const key = sessionStorage.key(index)
-      if (key?.startsWith(PENDING_COMMAND_STORAGE_PREFIX))
-        sessionStorage.removeItem(key)
+    try {
+      for (let index = sessionStorage.length - 1; index >= 0; index--) {
+        const key = sessionStorage.key(index)
+        if (key?.startsWith(PENDING_COMMAND_STORAGE_PREFIX))
+          sessionStorage.removeItem(key)
+      }
+    } catch {
+      /* Storage is best effort; the in-memory reset still completes. */
     }
   }
   setPendingCommandRevision((revision) => revision + 1)

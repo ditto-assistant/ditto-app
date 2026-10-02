@@ -484,6 +484,37 @@ describe("server sync", () => {
     }
   })
 
+  it("abandons a discard queued behind a write when the account changes", async () => {
+    vi.useFakeTimers()
+    let currentUID = "user-a"
+    setDraftWriteGuard((candidate) => candidate.uid === currentUID)
+    let release!: () => void
+    const normalSave = api.save.getMockImplementation()
+    api.save.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return { ok: {} }
+    })
+    try {
+      saveDraft(scope(), { prompt: "Private draft", updatedAt: 1 })
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      discardDraft(scope())
+      expect(readLocalDraft(scope())?.prompt).toBe("")
+      expect(api.remove).not.toHaveBeenCalled()
+      currentUID = "user-b"
+      cancelDraftWrites()
+      release()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(api.remove).not.toHaveBeenCalled()
+    } finally {
+      release?.()
+      await vi.advanceTimersByTimeAsync(0)
+      api.save.mockImplementation(normalSave!)
+    }
+  })
+
   it("abandons a debounced write whose account is no longer signed in", async () => {
     vi.useFakeTimers()
     let currentUID = "user-a"
