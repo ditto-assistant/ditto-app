@@ -166,6 +166,7 @@ import {
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
+  cancelQueuedConversationMove,
   conversationMoveScope,
   queueConversationMove,
   queuedConversationMove,
@@ -5007,12 +5008,28 @@ export default function SendMessage(props: SendMessageProps) {
       // created for them. Shown once the message is on screen, so a send that
       // never started announces nothing.
       const placedThreadId = targetThreadId
+      const placementScope = conversationMoveScope(
+        userID,
+        target.kgID,
+        placedThreadId
+      )
       let placementAnnounced = false
+      let placementNotice: string | number | undefined
+      // The message never made it: take back the notice that says it was
+      // added, and any move that was asked for from it.
+      const retractHomePlacement = (): void => {
+        if (!placementAnnounced) return
+        if (placementNotice !== undefined) toast.dismiss(placementNotice)
+        if (queuedConversationMove()?.scope === placementScope) {
+          cancelQueuedConversationMove()
+        }
+      }
       const announceHomePlacement = (): void => {
         if (!homePlacement || placementAnnounced) return
         placementAnnounced = true
-        const scope = conversationMoveScope(target.kgID, placedThreadId)
-        toast.info(
+        const scope = placementScope
+        const sentAt = Date.now()
+        placementNotice = toast.info(
           placedChatName
             ? t(msg("Added to {{chat}}"), { chat: placedChatName })
             : t(msg("Added to an existing chat")),
@@ -5030,7 +5047,7 @@ export default function SendMessage(props: SendMessageProps) {
                     composerSurfaces.openThread(placedThreadId)
                   else composerSurfaces.openMainAgent()
                 }
-                queueConversationMove(scope)
+                queueConversationMove(scope, null, sentAt)
                 // The feed carries the request out at once when the reply
                 // has already finished. If it is still held a moment later,
                 // the reply is still being written: say the press was heard.
@@ -5163,6 +5180,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!sameSubmissionAccount()) return "none"
         // The store rollback is transcript bookkeeping only. Recovery uses this
         // attempt's immutable snapshot, never another submission's global slot.
+        retractHomePlacement()
         rollbackOptimisticMessage({
           uid: userID,
           accountVersion: submissionAccountVersion,

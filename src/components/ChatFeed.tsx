@@ -82,7 +82,12 @@ import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
-import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import {
+  getMemoryText,
+  isAgentSavedMemoryPair,
+  isClientPlaceholderPairId,
+} from "@/lib/memory-utils"
+import { toast } from "sonner-solid"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -1080,36 +1085,70 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Moving a conversation that was placed in the wrong chat into one of its
   // own, from the divider above it. Its first message names the new chat.
   const moveConversation = useMoveConversation()
-  const moveScope = () => conversationMoveScope(activeKgID(), activeThreadId())
+  const moveScope = () =>
+    conversationMoveScope(authUser()?.uid, activeKgID(), activeThreadId())
+  // The conversation a held request refers to in this chat, if any.
+  const queuedMove = createMemo(() => {
+    const queued = queuedConversationMove()
+    if (!queued || queued.scope !== moveScope()) return undefined
+    return queuedMoveTarget(chatDisplayMessages(), queued.pairId, queued.at)
+  })
   const moveConversationFrom = (pairId: string): void => {
     const first = chatDisplayMessages().find((message) => message.id === pairId)
+    const began = first ? new Date(first.timestamp).getTime() : Number.NaN
     if (queuedMoveReady(first, !!streamingAssistant())) {
       void moveConversation.move(pairId, getMemoryText(first).prompt)
       return
     }
     // The reply is still being written, so the conversation cannot move yet.
-    // Hold the request and carry it out when the reply finishes; a second
-    // press takes it back.
-    if (queuedConversationMove()?.scope === moveScope()) {
+    // Hold the request and carry it out when the reply finishes. A second
+    // press on the same conversation takes it back; a press on another
+    // conversation in this chat replaces it.
+    if (queuedMove()?.id === pairId) {
       cancelQueuedConversationMove()
-    } else {
-      queueConversationMove(moveScope(), pairId)
+      return
     }
+    queueConversationMove(
+      moveScope(),
+      pairId,
+      Number.isFinite(began) ? began : Date.now()
+    )
   }
-  // The conversation a held request refers to in this chat, if any.
-  const queuedMove = createMemo(() => {
-    const queued = queuedConversationMove()
-    if (!queued || queued.scope !== moveScope()) return undefined
-    return queuedMoveTarget(chatDisplayMessages(), queued.pairId)
-  })
   createEffect(() => {
     const target = queuedMove()
     if (!queuedMoveReady(target, !!streamingAssistant())) return
+    // Another move is still in flight and this one would be refused. Wait for
+    // it (these reads are tracked) instead of dropping the request.
+    if (moveConversation.movingPairId() || moveConversation.movingBack()) return
     untrack(() => {
       cancelQueuedConversationMove()
       void moveConversation.move(target.id, getMemoryText(target).prompt, {
         afterReply: true,
       })
+    })
+  })
+  // The reply has finished but the conversation's first row still carries its
+  // placeholder id, so it cannot be moved yet. Ask for the saved feed once,
+  // and if the saved id never arrives, say so rather than leave a promise to
+  // move that will not be kept.
+  createEffect(() => {
+    const target = queuedMove()
+    if (!target || streamingAssistant()) return
+    if (!isClientPlaceholderPairId(target.id)) return
+    const refetch = setTimeout(() => void conversationHistory.refetch(), 1500)
+    const giveUp = setTimeout(() => {
+      cancelQueuedConversationMove()
+      toast.info(
+        t(
+          msg(
+            "Couldn't move that conversation yet. Try again from its divider."
+          )
+        )
+      )
+    }, 12_000)
+    onCleanup(() => {
+      clearTimeout(refetch)
+      clearTimeout(giveUp)
     })
   })
   // A held request belongs to the chat it was made in. Leaving that chat drops
@@ -2790,6 +2829,13 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   // when the reply finishes (see moveConversationFrom).
                   onMove={() => props.onMoveConversation(start().pairId)}
                   moving={props.movingConversationPairId === start().pairId}
+                  // One move at a time: while another conversation is being
+                  // moved this one's action is visibly unavailable, not a
+                  // press that silently does nothing.
+                  disabled={
+                    props.movingConversationPairId !== null &&
+                    props.movingConversationPairId !== start().pairId
+                  }
                   queued={props.queuedConversationPairId === start().pairId}
                 />
               )}

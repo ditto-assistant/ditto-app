@@ -6,10 +6,14 @@ import type { Memory } from "@/types/memory"
 
 // A feed restored from the persisted cache holds its timestamps as the strings
 // they were saved as, not as Dates, so this never calls a Date method on one.
-const timeOf = (memory: Memory): number => {
-  const time = new Date(memory.timestamp).getTime()
-  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY
-}
+// NaN for a timestamp that cannot be read.
+const timeOf = (memory: Memory): number => new Date(memory.timestamp).getTime()
+
+// A pair whose time cannot be read has no place in a conversation's order.
+// Guessing one could sweep it into, or out of, the conversation being moved,
+// so the early update is skipped and the refetch shows the server's answer.
+const allPlaceable = (items: readonly Memory[]): boolean =>
+  items.every((item) => Number.isFinite(timeOf(item)))
 
 /**
  * Split a thread's cached feed the way the backend moves a conversation: the
@@ -26,9 +30,9 @@ export function splitCachedConversation(
   fromPairId: string
 ): { remaining: ConversationInfiniteData; moved: Memory[] } | null {
   if (!data) return null
-  const ordered = data.pages
-    .flatMap((page) => page.items)
-    .toSorted((a, b) => timeOf(a) - timeOf(b))
+  const loaded = data.pages.flatMap((page) => page.items)
+  if (!allPlaceable(loaded)) return null
+  const ordered = loaded.toSorted((a, b) => timeOf(a) - timeOf(b))
   const start = ordered.findIndex((item) => item.id === fromPairId)
   if (start < 0) return null
   const next = ordered.findIndex(
@@ -73,6 +77,12 @@ export function mergeCachedConversation(
 ): ConversationInfiniteData | null {
   const [first, ...rest] = data?.pages ?? []
   if (!data || !first) return null
+  if (
+    !allPlaceable(returning) ||
+    !allPlaceable(data.pages.flatMap((page) => page.items))
+  ) {
+    return null
+  }
   const present = new Set(
     data.pages.flatMap((page) => page.items.map((item) => item.id))
   )

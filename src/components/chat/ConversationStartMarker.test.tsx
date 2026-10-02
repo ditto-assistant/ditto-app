@@ -78,6 +78,20 @@ describe("ConversationStartMarker", () => {
     expect(onMove).toHaveBeenCalledOnce()
   })
 
+  it("is unavailable, not silently inert, while another conversation is being moved", () => {
+    const onMove = vi.fn()
+    render(() => (
+      <ConversationStartMarker at={new Date()} onMove={onMove} disabled />
+    ))
+
+    const action = screen.getByRole("button", { name: "Move to new chat" })
+    expect(action).toBeDisabled()
+    // Not busy itself: it is the other conversation that is moving.
+    expect(action).not.toHaveAttribute("aria-busy", "true")
+    fireEvent.click(action)
+    expect(onMove).not.toHaveBeenCalled()
+  })
+
   it("is an ordinary button when no move is waiting", () => {
     render(() => <ConversationStartMarker at={new Date()} onMove={() => {}} />)
 

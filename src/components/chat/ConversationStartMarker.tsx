@@ -12,6 +12,8 @@ interface ConversationStartMarkerProps {
   onMove?: () => void
   /** The move is in flight: the action is disabled and says so. */
   moving?: boolean
+  /** The action is unavailable for now (another conversation is being moved). */
+  disabled?: boolean
   /**
    * The move was asked for while the reply is still being written and will
    * happen when it finishes. The action says so, and pressing it again keeps
@@ -86,7 +88,7 @@ export const ConversationStartMarker: Component<
             <button
               type="button"
               onClick={() => onMove()()}
-              disabled={props.moving}
+              disabled={props.moving || props.disabled}
               aria-busy={props.moving}
               aria-pressed={props.queued ? true : undefined}
               title={

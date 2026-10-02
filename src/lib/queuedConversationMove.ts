@@ -25,6 +25,12 @@ interface QueuedConversationMove {
    * was just sent from Home, whose pair id the composer does not have yet.
    */
   pairId: string | null
+  /**
+   * When that conversation began, in ms. A request is usually made against a
+   * placeholder row whose id is replaced by the saved one before the move can
+   * happen; this is what finds the same conversation again afterwards.
+   */
+  at: number
 }
 
 const [queued, setQueued] = createSignal<QueuedConversationMove | null>(null)
@@ -32,17 +38,24 @@ const [queued, setQueued] = createSignal<QueuedConversationMove | null>(null)
 /** The move waiting to happen, if any. */
 export const queuedConversationMove = queued
 
-/** One key per chat per workspace; Main is the chat with no thread id. */
+/**
+ * One key per chat, per workspace, per signed-in user; Main is the chat with
+ * no thread id. The user is part of it because the request outlives the feed
+ * that made it: after an account switch the same workspace and thread name a
+ * different person's chat.
+ */
 export const conversationMoveScope = (
+  uid: string | undefined,
   kgID: string | undefined,
   threadId: string | null | undefined
-): string => `${kgID ?? ""}:${threadId || "main"}`
+): string => `${uid ?? ""}:${kgID ?? ""}:${threadId || "main"}`
 
 export function queueConversationMove(
   scope: string,
-  pairId: string | null = null
+  pairId: string | null = null,
+  at: number = Date.now()
 ): void {
-  setQueued({ scope, pairId })
+  setQueued({ scope, pairId, at })
 }
 
 export function cancelQueuedConversationMove(): void {
@@ -57,24 +70,36 @@ const timeOf = (memory: Memory): number => {
 
 /**
  * The pair a queued move refers to among a chat's loaded messages: the one it
- * names when that pair is loaded, and otherwise the newest pair that began a
- * conversation. The fallback covers both a request made without an id and one
- * made against a placeholder id that has since been replaced by the saved one.
+ * names when that pair is loaded, and otherwise the pair that began a
+ * conversation nearest the time the request was for.
+ *
+ * The fallback covers a request made without an id, and one made against a
+ * placeholder id that has since been replaced by the saved one. It goes by
+ * time, not "the newest": another conversation may have started in the chat
+ * since, and that one was not asked for.
  */
 export function queuedMoveTarget(
   messages: readonly Memory[],
-  pairId: string | null
+  pairId: string | null,
+  at: number
 ): Memory | undefined {
   if (pairId) {
     const named = messages.find((message) => message.id === pairId)
     if (named) return named
   }
-  let newest: Memory | undefined
+  let nearest: Memory | undefined
+  let distance = Number.POSITIVE_INFINITY
   for (const message of messages) {
     if (conversationStartOf(message) === undefined) continue
-    if (!newest || timeOf(message) >= timeOf(newest)) newest = message
+    const gap = Math.abs(timeOf(message) - at)
+    // Ties go to the later row: a placeholder and its saved pair can share a
+    // time while both are briefly loaded.
+    if (gap <= distance) {
+      nearest = message
+      distance = gap
+    }
   }
-  return newest
+  return nearest
 }
 
 /**
