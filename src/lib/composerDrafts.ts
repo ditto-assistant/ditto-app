@@ -485,7 +485,10 @@ const enqueueNetworkWrite = (
   })
   writeChains.set(key, tail)
   void tail.then(() => {
-    if (writeChains.get(key) === tail) writeChains.delete(key)
+    if (writeChains.get(key) === tail) {
+      writeChains.delete(key)
+      discardGenerations.delete(key)
+    }
   })
   return tail
 }

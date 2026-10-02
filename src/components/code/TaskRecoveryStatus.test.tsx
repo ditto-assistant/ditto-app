@@ -53,6 +53,10 @@ describe("Code task recovery", () => {
     expect(screen.getByText(/Task timed out/)).toBeTruthy()
     expect(screen.getByText(/72.0/)).toBeTruthy()
   })
+  it("never displays a negative runtime for a legacy short timeout", () => {
+    render(() => <TaskRecoveryStatus job={{ ...job, timeoutSeconds: 180 }} />)
+    expect(screen.getByText(/Runtime limit: 0.0 hours/)).toBeTruthy()
+  })
   it("claims one resume while pending and returns to the same thread", async () => {
     let resolve!: (job: AgentJob) => void
     mocks.resume.mockReturnValue(

@@ -44,6 +44,13 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
+import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
+vi.mock("@/api/agentJobs", () => ({
+  listAgentJobs: codeJobs.list,
+  cancelAgentJob: codeJobs.cancel,
+}))
+
 const agentThreads = vi.hoisted(() => ({
   create: vi.fn(),
   ensureSpaceMain: vi.fn(),
@@ -5748,6 +5755,26 @@ describe("SendMessage", () => {
       mockIsWaitingForResponse[1](false)
       renderSendMessage()
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("reports a failed Code run lookup without canceling the remembered finished job", async () => {
+      const thread = "code-stop-thread"
+      rememberCodeThread(thread, "old-completed-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockRejectedValue(new Error("network unavailable"))
+      codeJobs.cancel.mockResolvedValue(undefined)
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
+        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        expect(codeJobs.cancel).not.toHaveBeenCalled()
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+      }
     })
 
     it("keeps the response intact until a legacy stop request is acknowledged", async () => {

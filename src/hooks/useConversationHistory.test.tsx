@@ -1501,9 +1501,9 @@ describe("Ditto Router turns", () => {
     )
   })
 
-  it("keeps a sole queued bubble until durable completion when a Router turn is unassociated", async () => {
+  it("keeps an unassociated queue bubble when completion has no saved-pair identity", async () => {
     const get = renderProvider()
-    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    await vi.waitFor(() => expect(get().isLoading()).toBe(true))
     get().addCommandMessage(
       [{ type: "text", content: "Queued while running" }],
       "main",
@@ -1530,7 +1530,7 @@ describe("Ditto Router turns", () => {
         get()
           .messages()
           .some((message) => message.id === "remote-queue-turn-3")
-      ).toBe(false)
+      ).toBe(true)
     )
   })
 
@@ -1581,7 +1581,7 @@ describe("Ditto Router turns", () => {
     ).toBe(true)
   })
 
-  it("keeps ambiguous waiting bubbles until their queue rows complete", async () => {
+  it("keeps ambiguous waiting bubbles even when a later fetch has an unrelated saved pair", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
     get().addCommandMessage(
@@ -1628,7 +1628,7 @@ describe("Ditto Router turns", () => {
           .messages()
           .map((message) => message.id)
           .sort()
-      ).toEqual(["remote-queue-turn-b", "router-pair-a"])
+      ).toEqual(["remote-queue-turn-a", "remote-queue-turn-b", "router-pair-a"])
     )
   })
 
@@ -1656,6 +1656,8 @@ describe("Ditto Router turns", () => {
     const identity = routerIdentity("router-stream-live")
     get().startRemoteStream("main", "Run it", "", identity)
 
+    // The backend publishes the exact saved pair, independent of wrapped text.
+    get().setRemotePairID("main", "router-pair-live", "", identity)
     // A refetch mid-run (a socket reconnect) loads the partial recorded pair.
     queryClient.setQueryData(key, {
       pages: [
@@ -1685,6 +1687,72 @@ describe("Ditto Router turns", () => {
           .messages()
           .map((message) => message.id)
       ).toEqual(["router-pair-live", "router-pair-earlier"])
+    )
+  })
+
+  it("does not hide a different Router pair whose prompt contains the live text", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = routerIdentity("substring-live")
+    get().startRemoteStream("main", "Run it", "", identity)
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages: [
+        {
+          items: [
+            {
+              id: "unrelated-pair",
+              sourceContext: routerSourceContext,
+              input: [
+                {
+                  type: "text",
+                  content: harnessPrompt("Run it later, after review"),
+                },
+              ],
+              output: [{ type: "text", content: "Other task" }],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(
+        expect.arrayContaining(["remote-substring-live", "unrelated-pair"])
+      )
+    )
+  })
+
+  it("does not let a failed unstarted queue row claim a later unrelated stream", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Failed before stream" }],
+      "main",
+      "failed-row"
+    )
+    get().markCommandMessageRunning("main", "", "failed-row")
+    get().settleUnstartedRemoteStream("main", "", "failed-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Different task"),
+      "",
+      routerIdentity("later-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-failed-row", "remote-later-stream"])
     )
   })
 

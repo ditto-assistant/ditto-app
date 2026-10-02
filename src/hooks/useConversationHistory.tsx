@@ -95,40 +95,6 @@ const pendingCommandScopeKey = (
   sessionID: string
 ): string => `${uid}\x00${graphID}\x00${sessionID}`
 
-const promptText = (input: readonly { type: string; content: string }[] = []) =>
-  input
-    .filter((part) => part.type === "text")
-    .map((part) => part.content)
-    .join("\n")
-    .trim()
-
-/**
- * The recorded pair of the Router turn a live slot is streaming, when the
- * feed already holds it: the newest recorded pair, newer than the one that
- * was newest when the stream opened, recorded through an inference endpoint
- * as a chat turn, with the turn's own prompt. The conversation items do not
- * carry the turn key the stream names (the pair's vendor id), so the prompt
- * and recency identify it. null when there is none (or the slot is not a
- * Router turn).
- */
-export function liveRouterTurnRecordedPairID(
-  slot: {
-    sourceContext?: string
-    pendingInput: readonly { type: string; content: string }[]
-    precedingItemID?: string
-  },
-  newestFirstItems: readonly Memory[]
-): string | null {
-  if (!parseInferenceContext(slot.sourceContext)) return null
-  const newest = newestFirstItems.find((item) => !item.id.startsWith("remote-"))
-  if (!newest || newest.id === slot.precedingItemID) return null
-  const context = parseInferenceContext(newest.sourceContext, newest.input)
-  if (!context || !["chat", "tool_round"].includes(context.kind)) return null
-  const prompt = promptText(slot.pendingInput)
-  const recordedPrompt = promptText(newest.input)
-  return prompt && recordedPrompt.includes(prompt) ? newest.id : null
-}
-
 // A cache-only scope used while a non-main alias is unresolved. Network reads
 // are disabled in this state; keeping it distinct from "" prevents stale or
 // inaccessible aliases from ever borrowing Personal Main cache entries.
@@ -202,10 +168,6 @@ interface SessionStreamState {
   // message streams under its own ids; this is the queue row's turn id, so the
   // row's durable completion still finds the slot.
   queueTurnID?: string
-  // The newest recorded pair in the feed when a Router turn's stream opened:
-  // anything newer that carries the turn's prompt is that turn's own pair,
-  // which the gateway records (partially) per request.
-  precedingItemID?: string
   finalizedPairID?: string
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
@@ -1390,8 +1352,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // A refetch while a Router turn runs (a socket reconnect, a focus) loads
     // the pair the gateway has recorded for it so far; the live row already
     // shows that turn, so the partial pair must not render beside it.
-    const ownPairID =
-      slot.finalizedPairID || liveRouterTurnRecordedPairID(slot, items)
+    const ownPairID = slot.finalizedPairID
     const shownItems = ownPairID
       ? visibleItems.filter((item) => item.id !== ownPairID)
       : visibleItems
@@ -2672,8 +2633,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // prompt, which wraps what the user typed, so neither the ids nor the text
   // match the optimistic `remote-<turnID>` bubble. It answers the send this
   // slot was opened for (a started or steered follow-up). A waiting message
-  // without that explicit association retires on its queue row's durable
-  // completion; its presence alone cannot identify the Router turn.
+  // without explicit association cannot identify the Router turn.
+  const clearRunningCommandTurn = (
+    sessionId: string,
+    graphID: string,
+    turnID?: string
+  ) => {
+    if (!turnID) return
+    const scopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    if (runningCommandTurns.get(scopeKey) === turnID)
+      runningCommandTurns.delete(scopeKey)
+  }
+
   const commandTurnAnsweredByRouterTurn = (
     existing: SessionStreamState | undefined,
     identity: RemoteStreamIdentity,
@@ -2717,17 +2692,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
     return ""
   }
-
-  const newestRecordedItemID = (sessionId: string, graphID: string) =>
-    queryClient
-      .getQueryData<InfiniteData<ConversationResponse>>(
-        conversationKeys.list(
-          user()?.uid ?? "",
-          graphID,
-          getConversationSessionId(sessionId)
-        )
-      )
-      ?.pages[0]?.items.find((item) => !item.id.startsWith("remote-"))?.id ?? ""
 
   // Begin (or preserve) a remote streaming slot for a session.
   const startRemoteStream = (
@@ -2793,9 +2757,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       remoteTurnID:
         identity.turnID || (existingRemote ? existing.remoteTurnID : ""),
       queueTurnID: answeredQueueTurnID || undefined,
-      precedingItemID: existingRemote
-        ? existing.precedingItemID
-        : newestRecordedItemID(sessionId, graphID),
       finalizedPairID: existingRemote ? existing.finalizedPairID : undefined,
       output: existingRemote ? existing.output : [],
       pendingModerationText: existingRemote
@@ -3421,6 +3382,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // same thread.
     if (!identity?.streamID && !identity?.turnID) return
 
+    clearRunningCommandTurn(sessionId, graphID, identity.turnID)
+
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     const queryKey = conversationKeys.list(
@@ -3434,7 +3397,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       !!slot?.queueTurnID &&
       slot.queueTurnID === identity.turnID
     if (!answersQueueRow && !remoteStreamMatches(slot, identity)) {
-      retireAnsweredCommandMessage(sessionId, graphID, identity.turnID)
       return
     }
     const slotIdentity: RemoteStreamIdentity = answersQueueRow
@@ -3462,6 +3424,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         // `invalidateQueries` refetches only active observers by default. Mark
         // this exact key stale without starting a competing request, then fetch
         // it explicitly so a completed BACKGROUND thread retires too.
+        await queryClient.cancelQueries({ queryKey, exact: true })
         await queryClient.invalidateQueries({
           queryKey,
           exact: true,
@@ -3494,69 +3457,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })()
   }
 
-  // The queue row of a turn completed, so its durable pair is saved; an
-  // optimistic bubble for it that no stream ever claimed (its answer came from
-  // a Router turn under other ids while several messages were waiting) is now
-  // a second copy of that turn. Drop it once the feed has loaded the saved
-  // pair. A bubble a stream wrote into keeps its own lifecycle.
-  const retireAnsweredCommandMessage = (
-    sessionId: string,
-    graphID: string,
-    turnID: string | undefined
-  ) => {
-    const uid = user()?.uid
-    if (!uid || !turnID) return
-    const pendingMessageId = `remote-${turnID}`
-    const commandScopeKey = pendingCommandScopeKey(
-      uid,
-      graphID,
-      getConversationSessionId(sessionId)
-    )
-    if (
-      !pendingCommandMessages
-        .get(commandScopeKey)
-        ?.some(
-          (message) =>
-            message.id === pendingMessageId &&
-            (message.output?.length ?? 0) === 0
-        )
-    ) {
-      return
-    }
-    const queryKey = conversationKeys.list(
-      uid,
-      graphID,
-      getConversationSessionId(sessionId)
-    )
-    void (async () => {
-      try {
-        await queryClient.invalidateQueries({
-          queryKey,
-          exact: true,
-          refetchType: "none",
-        })
-        await queryClient.fetchInfiniteQuery({
-          queryKey,
-          queryFn: ({ pageParam }) =>
-            fetchConversationPage(
-              uid,
-              graphID,
-              getConversationSessionId(sessionId),
-              pageParam
-            ),
-          initialPageParam: "",
-          getNextPageParam: (lastPage: ConversationResponse) =>
-            lastPage.nextCursor || undefined,
-          maxPages: 10,
-        })
-        if (user()?.uid !== uid) return
-        discardCommandMessage(sessionId, graphID, turnID)
-      } catch (error) {
-        // Keep the bubble; the next refetch or reload settles it.
-        console.warn("Failed to load a completed chat turn", error)
-      }
-    })()
-  }
+  // With no stream association or saved-pair identity, completion alone cannot
+  // prove which recorded row answers an optimistic bubble. Preserve that bubble
+  // rather than drop user input after a possibly stale or empty REST response.
 
   // A queue row that ended without its turn ever streaming (a Ditto Code
   // follow-up stopped or failed while its continuation job was starting)
@@ -3576,6 +3479,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     options: { canceled?: boolean } = {}
   ) => {
     if (!turnID) return
+    clearRunningCommandTurn(sessionId, graphID, turnID)
     const slot =
       streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
     if (

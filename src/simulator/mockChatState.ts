@@ -1508,7 +1508,7 @@ export const addSimulatorPartsConversation = (
   sessionId: string,
   input: ContentV2[],
   output: ContentV2[],
-  pairId = `sim-pair-${Date.now()}`
+  pairId = `sim-pair-${crypto.randomUUID()}`
 ) => {
   const memory = makeSimulatorPartsMemory(
     pairId,
@@ -1526,7 +1526,7 @@ export const addSimulatorConversation = (
   sessionId: string | null | undefined,
   input: PromptV2Content[],
   response: string,
-  pairId = `sim-pair-${Date.now()}`
+  pairId = `sim-pair-${crypto.randomUUID()}`
 ) => {
   const targetSessionId = sessionId || "main"
   const memory = makeSimulatorMemory(

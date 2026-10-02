@@ -28,6 +28,7 @@ import {
   updateSimulatorAgentWorkflow,
 } from "../simulatorAgentData"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { getDittoScenarioSim } from "../scenarioSim"
 import { cancelSimulatorRouterRun } from "../scenarios/agentChat"
 import {
   createSimulatorCodeTaskThread,
@@ -326,16 +327,54 @@ export const agentJobRoutes: SimulatorRoute[] = [
         (job.status !== "failed" && job.status !== "cancelled")
       )
         return failure(409, "No saved session is available.")
-      return addSimulatorAgentJob({
+      const at = nowISO()
+      const next = addSimulatorAgentJob({
         ...job,
         id: `${job.id}-resume`,
         parentJobId: job.id,
         status: "pending",
         canResume: false,
-        createdAt: new Date().toISOString(),
+        createdAt: at,
+        updatedAt: at,
         startedAt: null,
+        firstEventAt: null,
         completedAt: null,
+        output: null,
+        errorCode: null,
+        errorMessage: null,
+        recoveryIssue: undefined,
+        cloudRunStatus: null,
+        modelCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        estimatedCostMillicents: 0,
+        runtimeSeconds: 0,
       })
+      const installed = getDittoScenarioSim()
+      if (!installed) {
+        updateSimulatorAgentJob(next.id, { status: "failed", completedAt: at })
+        return failure(503, "The scenario engine is unavailable.")
+      }
+      const run =
+        installed.sim.getRun(installed.runId) ??
+        installed.sim.createRun(installed.runId, installed.sim.defaultScenario)
+      // The new row above claims Resume before scheduling; repeated requests
+      // return that row and cannot launch another paid task or Router turn.
+      void run
+        .action("routerTurn", {
+          threadID: job.threadId,
+          jobID: next.id,
+          prompt: job.prompt,
+        })
+        .catch(() => {
+          updateSimulatorAgentJob(next.id, {
+            status: "failed",
+            completedAt: nowISO(),
+            updatedAt: nowISO(),
+          })
+        })
+      return next
     }
     return resumeSimulatorAgentJob(params.jobId)
       ? { status: "running" }

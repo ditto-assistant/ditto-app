@@ -49,7 +49,8 @@ export function TaskRecoveryStatus(props: {
       })
     }
   }
-  const hours = () => ((props.job.timeoutSeconds - 600) / 3600).toFixed(1)
+  const hours = () =>
+    (Math.max(0, props.job.timeoutSeconds - 600) / 3600).toFixed(1)
   return (
     <div
       class="flex flex-wrap items-center gap-2 text-xs"

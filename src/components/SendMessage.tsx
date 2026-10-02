@@ -246,11 +246,7 @@ import {
   codeStartViewActive,
 } from "@/components/code/codeModeState"
 import { V2CodeComposerWorkspace } from "@/components/code/V2CodeComposerWorkspace"
-import {
-  activeCodeThreadId,
-  codeThreadJobId,
-  rememberCodeThread,
-} from "@/lib/codeThreads"
+import { activeCodeThreadId, rememberCodeThread } from "@/lib/codeThreads"
 import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
 import {
   cancellationWasConfirmed,
@@ -3337,36 +3333,26 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
-  /**
-   * The code task thread's active run (pending or running), fresh from the
-   * server; the backend runs at most one per thread. When the list cannot be
-   * read, `fallBackToRecorded` returns the recorded run instead — the only
-   * candidate when no queue row could be stopped in its place.
-   */
+  /** Resolve the run that is active now; a remembered job can already be finished. */
   const activeCodeThreadRun = async (
     uid: string,
-    threadId: string,
-    fallBackToRecorded: boolean
+    threadId: string
   ): Promise<string | undefined> => {
     if (!threadId) return undefined
-    try {
-      const { jobs } = await listAgentJobs(uid, {
-        limit: 50,
-        kg: activeKgID(),
-      })
-      const active = jobs
-        .filter(
-          (job) =>
-            job.threadId === threadId &&
-            (job.status === "pending" || job.status === "running")
-        )
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
-      if (!active) return undefined
-      rememberCodeThread(threadId, active.id, active.createdAt)
-      return active.id
-    } catch {
-      return fallBackToRecorded ? codeThreadJobId(threadId) : undefined
-    }
+    const { jobs } = await listAgentJobs(uid, {
+      limit: 50,
+      kg: activeKgID(),
+    })
+    const active = jobs
+      .filter(
+        (job) =>
+          job.threadId === threadId &&
+          (job.status === "pending" || job.status === "running")
+      )
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+    if (!active) return undefined
+    rememberCodeThread(threadId, active.id, active.createdAt)
+    return active.id
   }
 
   const handleStopGeneration = async () => {
@@ -3394,9 +3380,17 @@ export default function SendMessage(props: SendMessageProps) {
         activeRunningMessages().length > 0 ||
         activeQueuedMessages().length > 0 ||
         activeCommandTurnID() !== ""
-      const jobId = uid
-        ? await activeCodeThreadRun(uid, threadId, !queueTurn())
-        : undefined
+      let jobId: string | undefined
+      try {
+        jobId = uid ? await activeCodeThreadRun(uid, threadId) : undefined
+      } catch (error) {
+        if (!codeThreadComposerActive() || activeCodeThreadId() !== threadId)
+          return
+        if (!queueTurn()) {
+          notifyError(error, t, { operation: t(msg("Couldn't stop the task")) })
+          return
+        }
+      }
       if (!codeThreadComposerActive() || activeCodeThreadId() !== threadId)
         return
       if (jobId && uid) {

@@ -773,6 +773,7 @@ function cancelRouterRow(
     const index = runs.indexOf(run)
     if (index >= 0) runs.splice(index, 1)
     routerRowsByTurn.delete(turnID)
+    if (runs.length === 0) routerRunsByThread.delete(threadID)
   }
   const ackMessage = {
     type: "message",
@@ -860,6 +861,8 @@ interface RouterTurnOptions {
   prompt: string
   /** The chat-queue row this turn answers (a follow-up); completed at the end. */
   queueMessageID?: string
+  /** Explicit task run (Resume); follow-ups create their own continuation job. */
+  jobID?: string
   tools?: number
   startMs?: number
   chunkMs?: number
@@ -917,8 +920,7 @@ function routerTurn(
   })
   const harnessPrompt = `You are working in the task's repository.\n\nTASK\n${options.prompt}\n\nWhen you are done, say what you changed.`
   let emittedSeq = 0
-  const frame = (type: string, seq: number, extra: Record<string, unknown>) => {
-    emittedSeq = seq
+  const frame = (type: string, extra: Record<string, unknown>) => {
     return ctx.streams.publish(topic, {
       type,
       streamID,
@@ -927,17 +929,15 @@ function routerTurn(
       threadID,
       agentID: threadID,
       graphID: "",
-      seq,
+      seq: ++emittedSeq,
       ...extra,
     })
   }
   const output: ContentV2[] = []
   const steps: Array<() => void> = []
-  let seq = 1
   const say = (text: string) => {
     output.push({ type: "text", content: text })
-    const s = ++seq
-    steps.push(() => frame("chat.content", s, { content: text }))
+    steps.push(() => frame("chat.content", { content: text }))
   }
   for (let i = 0; i < tools; i++) {
     const id = `${streamID}-call-${i + 1}`
@@ -956,20 +956,15 @@ function routerTurn(
         toolCallResponse: { id, output: result },
       }
     )
-    const progress = ++seq
-    const completed = ++seq
-    const toolResult = ++seq
     steps.push(() =>
-      frame("tool.call.progress", progress, {
+      frame("tool.call.progress", {
         data: { id, name: "bash", arguments: args },
       })
     )
     steps.push(() =>
-      frame("tool.call.completed", completed, { data: { id, name: "bash" } })
+      frame("tool.call.completed", { data: { id, name: "bash" } })
     )
-    steps.push(() =>
-      frame("tool.result", toolResult, { data: { id, output: result } })
-    )
+    steps.push(() => frame("tool.result", { data: { id, output: result } }))
   }
   for (let p = 1; p <= 4; p++) {
     say(
@@ -992,7 +987,7 @@ function routerTurn(
   let streamStarted = false
   let ended = false
   let runStarted = false
-  let jobID = ""
+  let jobID = options.jobID ?? ""
   let recorded: { output?: ContentV2[] } | null = null
   // The pair as recorded after the request that ran step `index` (the first
   // tool round ends with its result, four steps in).
@@ -1010,11 +1005,18 @@ function routerTurn(
     )
     memory.sourceContext = sourceContext
     recorded = memory
+    frame("pair.created", { data: { pairID } })
   }
   const firstRoundSteps = tools > 0 ? 4 : steps.length
   const firstRoundParts = tools > 0 ? 3 : output.length
   const start = () => {
     runStarted = true
+    if (jobID)
+      updateSimulatorAgentJob(jobID, {
+        status: "running",
+        startedAt: ctx.clock.iso(),
+        updatedAt: ctx.clock.iso(),
+      })
     // The queue row runs once its job starts; the job's first model request,
     // and so the stream, comes later.
     if (options.queueMessageID) {
@@ -1026,7 +1028,12 @@ function routerTurn(
       () => {
         if (ended) return
         streamStarted = true
-        frame("stream.start", 1, {
+        if (jobID)
+          updateSimulatorAgentJob(jobID, {
+            firstEventAt: ctx.clock.iso(),
+            updatedAt: ctx.clock.iso(),
+          })
+        frame("stream.start", {
           content: harnessPrompt,
           data: {
             turnKey: `turn_${streamID}`,
@@ -1051,7 +1058,7 @@ function routerTurn(
             if (ended) return
             ended = true
             record(output.length)
-            frame("stream.done", ++seq, { data: { pairID } })
+            frame("stream.done", { data: { pairID } })
             if (jobID)
               updateSimulatorAgentJob(jobID, {
                 status: "completed",
@@ -1071,8 +1078,7 @@ function routerTurn(
     if (ended) return
     ended = true
     // The next frame after the last one sent: steps not yet sent never go.
-    if (streamStarted)
-      frame("stream.error", emittedSeq + 1, { error: "the task was stopped" })
+    if (streamStarted) frame("stream.error", { error: "the task was stopped" })
     if (options.queueMessageID)
       ctx.streams.publish(topic, queueMessage("canceled"))
     finishRun()
@@ -1100,6 +1106,7 @@ const actions: ScenarioDefinition["actions"] = {
     routerTurn(ctx, {
       threadID: String(ctx.args.threadID ?? ""),
       prompt: String(ctx.args.prompt ?? "Run the task"),
+      jobID: typeof ctx.args.jobID === "string" ? ctx.args.jobID : undefined,
       tools: typeof ctx.args.tools === "number" ? ctx.args.tools : undefined,
       startMs:
         typeof ctx.args.startMs === "number" ? ctx.args.startMs : undefined,

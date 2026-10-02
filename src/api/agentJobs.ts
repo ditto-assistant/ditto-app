@@ -3,7 +3,11 @@ import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import type { PromptContextMention } from "@/api/LLM"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  fetchDittoAPIOrThrow,
+  parseDittoErrorResponse,
+} from "@/lib/fetchDittoAPI"
+import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
 
 // --- Schemas ---
 
@@ -363,14 +367,15 @@ export async function resumeCodeTask(
 export async function downloadTaskRecovery(job: AgentJob): Promise<Blob> {
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
-  if (!user || !job.workspaceArchiveUrl)
-    throw new Error("Saved work is unavailable.")
+  if (!user) throw new AuthRequiredError()
+  if (!job.workspaceArchiveUrl)
+    throw new DittoHTTPError(404, "Saved work is unavailable.")
   const response = await fetchWithDittoHeadersForUser(
     user,
     `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(user.uid)}/agent/jobs/${encodeURIComponent(job.id)}/workspace/download${job.kgId ? `?kg=${encodeURIComponent(job.kgId)}` : ""}`
   )
   if (!response.ok)
-    throw new Error("Saved work could not be downloaded. Try again.")
+    throw parseDittoErrorResponse(response, await response.text())
   return response.blob()
 }
 

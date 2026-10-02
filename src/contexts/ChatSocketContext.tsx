@@ -600,7 +600,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (sessionID) {
           conversation.confirmRemoteStreamCompletion(sessionID, event.graphID, {
             streamID: event.streamID || undefined,
-            turnID: event.turnID || event.messageID || undefined,
+            turnID: event.turnID || event.messageID || event.id || undefined,
           })
         }
       } else if (isTerminalQueueMessage(event)) {
@@ -611,7 +611,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           conversation.settleUnstartedRemoteStream(
             sessionID,
             event.graphID,
-            event.turnID || event.messageID || undefined,
+            event.turnID || event.messageID || event.id || undefined,
             // Only a Ditto Code thread: there a stopped follow-up leaves no
             // trace in the thread, while a chat thread's Stop keeps its
             // "Stopped" reply.
