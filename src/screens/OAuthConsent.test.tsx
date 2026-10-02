@@ -12,6 +12,7 @@ import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
   isAccountAgentID,
   oauthClientDisplayName,
+  orgScopeNarrowedTo,
   skipsConsent,
   usesAgentConnection,
 } from "./OAuthConsent"
@@ -46,6 +47,7 @@ const mocks = vi.hoisted(() => ({
     member: boolean
     external: boolean
     trusted: boolean
+    visibility?: string
     ownerName?: string
   },
   params: {
@@ -652,8 +654,10 @@ describe("OAuth consent for an organization's app", () => {
   })
 
   it("warns an external sharee before they consent", async () => {
+    mocks.params.scope = "openid email org"
     mocks.context = {
       isApp: true,
+      visibility: "shared",
       allowed: true,
       member: false,
       external: true,
@@ -664,6 +668,11 @@ describe("OAuth consent for an organization's app", () => {
     expect(
       await screen.findByText(/Acme shared this app with you/)
     ).toBeVisible()
+    // A non-public app only ever receives its owning organization.
+    expect(
+      screen.getByText("See whether you're in Acme and your role there")
+    ).toBeVisible()
+    expect(screen.queryByText(/organizations you're in/)).toBeNull()
     // Trust never skips consent for someone outside the organization.
     expect(screen.getByRole("button", { name: "Continue" })).toBeVisible()
     expect(mocks.authorize).not.toHaveBeenCalled()
@@ -685,6 +694,15 @@ describe("OAuth consent for an organization's app", () => {
       await screen.findByRole("button", { name: "Continue" })
     ).toBeVisible()
     expect(mocks.authorize).toHaveBeenCalledTimes(1)
+  })
+
+  it("narrows the org scope only for a non-public app", () => {
+    const app = { isApp: true, visibility: "internal", ownerName: "Acme" }
+    expect(orgScopeNarrowedTo(app)).toBe("Acme")
+    expect(orgScopeNarrowedTo({ ...app, visibility: "shared" })).toBe("Acme")
+    expect(orgScopeNarrowedTo({ ...app, visibility: "public" })).toBeNull()
+    expect(orgScopeNarrowedTo({ ...app, isApp: false })).toBeNull()
+    expect(orgScopeNarrowedTo(null)).toBeNull()
   })
 
   it("only skips a plain sign-in", () => {

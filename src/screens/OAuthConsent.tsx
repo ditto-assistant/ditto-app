@@ -175,6 +175,18 @@ export function consentScopeLabel(scope: string): string {
   }
 }
 
+/**
+ * The organization a non-public app's `org` scope is narrowed to: such an app
+ * receives only its owning organization in `did_orgs`, so the consent line
+ * must not promise it every membership. Null when the scope is unnarrowed.
+ */
+export function orgScopeNarrowedTo(
+  context: { isApp?: boolean; visibility?: string; ownerName?: string } | null
+): string | null {
+  if (!context?.isApp || context.visibility === "public") return null
+  return context.ownerName || null
+}
+
 /** Requested scopes in a stable, user-meaningful order. */
 export function consentScopes(scope?: string): string[] {
   const order = [
@@ -785,7 +797,19 @@ export default function OAuthConsent() {
                           {(s) => (
                             <li>
                               <p class="font-medium">
-                                {t(consentScopeLabel(s))}
+                                {s === "org" &&
+                                orgScopeNarrowedTo(consentContext())
+                                  ? t(
+                                      msg(
+                                        "See whether you're in {{org}} and your role there"
+                                      ),
+                                      {
+                                        org: orgScopeNarrowedTo(
+                                          consentContext()
+                                        )!,
+                                      }
+                                    )
+                                  : t(consentScopeLabel(s))}
                               </p>
                               <Show when={profile()?.rationale?.[s]}>
                                 <p class="text-xs text-muted-foreground">
