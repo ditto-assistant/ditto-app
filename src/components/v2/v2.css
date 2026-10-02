@@ -14319,13 +14319,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-composer-control) !important;
     border: 1px solid var(--v2-line) !important;
     border-radius: calc(var(--v2-composer-control) / 2) !important;
-    padding: 12px 15px 10px !important;
+    padding: 13px 15px !important;
     background: var(--v2-surface) !important;
     line-height: 20px !important;
   }
 
   .v2-product-shell .composer-message-box-row .composer-mention-overlay {
-    padding: 12px 15px 10px;
+    padding: 13px 15px;
     line-height: 20px;
   }
 
@@ -15127,14 +15127,14 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-composer-control) !important;
     border: 1px solid var(--v2-line) !important;
     border-radius: calc(var(--v2-composer-control) / 2) !important;
-    padding: 12px 15px 10px !important;
+    padding: 13px 15px !important;
     background: var(--v2-surface) !important;
     font-size: 16px !important;
     line-height: 20px !important;
   }
 
   .v2-product-shell .composer-message-box-row .composer-mention-overlay {
-    padding: 12px 15px 10px;
+    padding: 13px 15px;
     line-height: 20px;
   }
 
@@ -17944,13 +17944,13 @@ html.dark
   html.dark .v2-product-shell .composer-message-box-row textarea {
     border: 0 !important;
     border-radius: 0 !important;
-    padding: 12px 4px 10px !important;
+    padding: 13px 4px !important;
     background: transparent !important;
     box-shadow: none !important;
   }
 
   .v2-product-shell .composer-message-box-row .composer-mention-overlay {
-    padding: 12px 4px 10px;
+    padding: 13px 4px;
     line-height: 22px;
   }
 
