@@ -11,6 +11,7 @@ import BillingTabContent from "./BillingTabContent"
 
 const mocks = vi.hoisted(() => ({
   monthlyAmount: 10,
+  resourceCatalogEnabled: undefined as boolean | undefined,
   additionalTiers: [] as Array<{
     description: string
     mostPopular: boolean
@@ -84,7 +85,12 @@ vi.mock("./ResourceUsageCard", () => ({
   default: () => <div>Resource usage</div>,
 }))
 vi.mock("./ResourcePlanCard", () => ({
-  default: () => <div>Resource plans</div>,
+  default: (props: { onCatalogReady?: (enabled: boolean) => void }) => {
+    if (mocks.resourceCatalogEnabled !== undefined) {
+      props.onCatalogReady?.(mocks.resourceCatalogEnabled)
+    }
+    return <div>Resource plans</div>
+  },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -135,6 +141,7 @@ describe("BillingTabContent", () => {
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
+    mocks.resourceCatalogEnabled = undefined
     mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
@@ -156,6 +163,34 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
     expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
+  })
+
+  it("preserves legacy plan selection and checkout when the resource rollout is disabled", () => {
+    mocks.resourceCatalogEnabled = false
+    render(() => <BillingTabContent />)
+    expect(screen.getByRole("button", { name: /Flex/ })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Set up Ditto billing for $10/mo" })
+    ).toBeEnabled()
+  })
+
+  it("preserves subscription management when the resource catalog owns plan purchases", () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "stripe",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      stripeCustomerID: "cus_existing",
+      subscriptionStatus: "active",
+    }
+    render(() => <BillingTabContent />)
+    expect(
+      screen.getByRole("button", { name: "Manage subscription" })
+    ).toBeEnabled()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
   })
 
   it("hides both embedded balance copies while preserving billing controls", () => {

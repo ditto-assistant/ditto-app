@@ -202,6 +202,15 @@ const ResourceUsageCard: Component<{
                     </T>
                   </p>
                 </Show>
+                <Show when={current().wallet.paymentHold}>
+                  <p role="alert">
+                    <T>
+                      A refunded or disputed payment needs reconciliation before
+                      new funded work. Existing data remains available for
+                      reading, export and deletion.
+                    </T>
+                  </p>
+                </Show>
                 <Show when={current().periodEnd}>
                   <p class="text-xs text-muted-foreground">
                     <T>

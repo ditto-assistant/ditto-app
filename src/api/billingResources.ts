@@ -80,6 +80,7 @@ export const BillingResourcesSchema = z.object({
     overageEnabled: z.boolean(),
     spendingBudgetCreditUnits: z.number().nonnegative(),
     hostingSpendEnabled: z.boolean().optional(),
+    paymentHold: z.boolean().optional(),
   }),
   features: BillingFeaturesSchema,
   legacy: z

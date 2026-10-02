@@ -78,6 +78,15 @@ describe("resource spending controls", () => {
     )
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
   })
+  it("shows a payment reconciliation hold while keeping stored data accessible", () => {
+    const current = resourcesFixture()
+    mocks.snapshot = resourcesFixture({
+      wallet: { ...current.wallet, paymentHold: true },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/refunded or disputed payment/)).toBeTruthy()
+    expect(screen.getByText(/reading, export and deletion/)).toBeTruthy()
+  })
   it("requires separate hosting consent together with a positive paid usage budget", async () => {
     const current = resourcesFixture()
     mocks.snapshot = resourcesFixture({

@@ -87,6 +87,8 @@ const WebResourcePlanCard: Component<{
   const [busy, setBusy] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
   const [fundingUnavailable, setFundingUnavailable] = createSignal(false)
+  const [needsPaymentReconciliation, setNeedsPaymentReconciliation] =
+    createSignal(false)
   const [spaceQuantity, setSpaceQuantity] = createSignal("0")
   const [spaceQuote, setSpaceQuote] = createSignal<SpaceAddonQuote>()
   const [spaceConsent, setSpaceConsent] = createSignal(false)
@@ -103,6 +105,7 @@ const WebResourcePlanCard: Component<{
       setBusy(false)
       setNeedsBillingDetails(false)
       setFundingUnavailable(false)
+      setNeedsPaymentReconciliation(false)
       setSpaceQuote(undefined)
       setSpaceConsent(false)
       setSpaceQuantity("0")
@@ -161,7 +164,9 @@ const WebResourcePlanCard: Component<{
     !plansQuery.isError &&
     !subscriptionQuery.isError &&
     !needsBillingDetails() &&
-    !fundingUnavailable()
+    !fundingUnavailable() &&
+    !needsPaymentReconciliation() &&
+    !resources.snapshot()?.wallet.paymentHold
   const paid = () =>
     !!subscription() &&
     !["free", "canceled", "unavailable", "none"].includes(
@@ -196,7 +201,12 @@ const WebResourcePlanCard: Component<{
         setQuote(result)
       }
     } catch (error) {
-      if (owner === identity)
+      if (
+        owner === identity &&
+        getErrorCode(error) === "subscription_payment_hold"
+      )
+        setNeedsPaymentReconciliation(true)
+      else if (owner === identity)
         notifyError(error, t, {
           operation: t(msg("Unable to preview this plan change")),
           where: "Settings › Billing",
@@ -254,6 +264,8 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) {
         if (getErrorCode(error) === "billing_details_required")
           setNeedsBillingDetails(true)
+        else if (getErrorCode(error) === "subscription_payment_hold")
+          setNeedsPaymentReconciliation(true)
         else if (
           getErrorCode(error) === "funding_policy_unavailable" ||
           getErrorCode(error) === "unsupported_payment_rail"
@@ -328,6 +340,8 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) {
         if (getErrorCode(error) === "billing_details_required")
           setNeedsBillingDetails(true)
+        else if (getErrorCode(error) === "subscription_payment_hold")
+          setNeedsPaymentReconciliation(true)
         else if (getErrorCode(error) === "funding_policy_unavailable")
           setFundingUnavailable(true)
         else
@@ -650,6 +664,22 @@ const WebResourcePlanCard: Component<{
                 </p>
               </Show>
               <Show when={manager()}>
+                <Show
+                  when={
+                    resources.snapshot()?.wallet.paymentHold ||
+                    needsPaymentReconciliation()
+                  }
+                >
+                  <p role="alert">
+                    <T>
+                      A refunded or disputed payment needs reconciliation before
+                      new paid work or plan purchases. Existing data remains
+                      available for reading, export and deletion. You can still
+                      manage or cancel existing subscriptions through billing
+                      management.
+                    </T>
+                  </p>
+                </Show>
                 <Show
                   when={
                     resources.snapshot()?.status === "active" &&

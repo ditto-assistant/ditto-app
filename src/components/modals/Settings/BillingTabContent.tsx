@@ -265,7 +265,9 @@ const WebBillingTabContent: Component<{
       <CreditTopUpCard showBalance={props.showBalance} />
       <AutoTopUpCard />
       <ResourceUsageCard />
-      <ResourcePlanCard onCatalogReady={() => setHasResourceCatalog(true)} />
+      <ResourcePlanCard
+        onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
+      />
       <V2SettingsGroup
         title={
           <span class="flex items-center gap-2">

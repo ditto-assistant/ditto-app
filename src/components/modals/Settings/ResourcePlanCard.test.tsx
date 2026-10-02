@@ -95,17 +95,15 @@ describe("resource plans and voluntary migrations", () => {
     })
     mocks.checkout.mockReset()
     mocks.assign.mockReset()
-    mocks.spacePreview
-      .mockReset()
-      .mockResolvedValue({
-        quoteId: "space-bound-quote",
-        quantity: 2,
-        amountDueCents: 1000,
-        monthlyAmountCents: 1000,
-        currency: "usd",
-        effectiveAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 600000).toISOString(),
-      })
+    mocks.spacePreview.mockReset().mockResolvedValue({
+      quoteId: "space-bound-quote",
+      quantity: 2,
+      amountDueCents: 1000,
+      monthlyAmountCents: 1000,
+      currency: "usd",
+      effectiveAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+    })
     mocks.spaceConfirm.mockReset().mockResolvedValue({})
   })
   it("requires a payer-bound preview and separate consent before buying extra spaces", async () => {
@@ -227,6 +225,70 @@ describe("resource plans and voluntary migrations", () => {
       )
     )
     expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+  it("confirms the server's renewal fallback after requesting an immediate change", async () => {
+    renderCard()
+    await screen.findByRole("button", { name: "Preview plan change" })
+    fireEvent.change(screen.getByLabelText("When to change"), {
+      target: { value: "immediate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    await screen.findByText(/Quoted amount due/)
+    expect(mocks.preview).toHaveBeenCalledWith(
+      {
+        planKey: "solo",
+        paidSeats: 1,
+        interval: "month",
+        effective: "immediate",
+      },
+      undefined
+    )
+    expect(
+      (screen.getByLabelText("When to change") as HTMLSelectElement).value
+    ).toBe("renewal")
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    )
+    await waitFor(() =>
+      expect(mocks.confirm).toHaveBeenCalledWith(
+        {
+          planKey: "solo",
+          paidSeats: 1,
+          interval: "month",
+          effective: "renewal",
+        },
+        "bound-quote",
+        undefined
+      )
+    )
+  })
+  it("blocks plan and space purchases while a refunded payment needs reconciliation", async () => {
+    const current = resourcesFixture()
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ wallet: { ...current.wallet, paymentHold: true } })
+    )
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        planKey: "pro",
+        status: "payment_hold",
+      })
+    )
+    renderCard()
+    await screen.findByText(
+      /A refunded or disputed payment needs reconciliation/
+    )
+    expect(
+      screen.getByRole("button", { name: "Preview plan change" })
+    ).toBeDisabled()
+    const spaces = screen.queryByRole("button", {
+      name: "Preview extra spaces",
+    })
+    if (spaces) expect(spaces).toBeDisabled()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
   })
   it("keeps comparisons visible while the rollout is off, without enabling payment actions", async () => {
     mocks.plans.mockResolvedValue({ ...plansFixture(), enabled: false })
