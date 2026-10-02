@@ -737,9 +737,13 @@ export function cancelSimulatorRouterRun(
   threadID: string,
   jobID?: string
 ): boolean {
-  const current = routerRunsByThread.get(threadID)?.[0]
-  if (!current || !current.started()) return false
+  const runs = routerRunsByThread.get(threadID)
+  const current =
+    (jobID ? runs?.find((run) => run.jobID() === jobID) : undefined) ??
+    runs?.[0]
+  if (!current) return false
   const owner = current.jobID()
+  if (!current.started() && !owner) return false
   if (owner && jobID && owner !== jobID) return false
   current.cancel()
   return true
@@ -899,9 +903,11 @@ function routerTurn(
   routerRunsByThread.set(threadID, runs)
   const finishRun = () => {
     if (options.queueMessageID) routerRowsByTurn.delete(options.queueMessageID)
-    runs.shift()
+    const index = runs.indexOf(run)
+    if (index < 0) return
+    runs.splice(index, 1)
     if (runs.length === 0) routerRunsByThread.delete(threadID)
-    else runs[0].start()
+    else if (index === 0 && !runs[0].started()) runs[0].start()
   }
   const chunkMs = options.chunkMs ?? 40
   const tools = Math.max(0, options.tools ?? 12)
@@ -941,7 +947,9 @@ function routerTurn(
   }
   for (let i = 0; i < tools; i++) {
     const id = `${streamID}-call-${i + 1}`
-    const args = JSON.stringify({ command: `sed -n '1,40p' src/module${i}.ts` })
+    const args = JSON.stringify({
+      command: `sed -n '1,40p' src/module${i}.ts`,
+    })
     const result = Array.from(
       { length: 6 },
       (_, line) =>
@@ -1062,7 +1070,8 @@ function routerTurn(
             if (jobID)
               updateSimulatorAgentJob(jobID, {
                 status: "completed",
-                completedAt: new Date().toISOString(),
+                completedAt: ctx.clock.iso(),
+                updatedAt: ctx.clock.iso(),
               })
             if (options.queueMessageID)
               ctx.streams.publish(topic, queueMessage("completed"))

@@ -55,7 +55,10 @@ describe("buildV2ChatContacts", () => {
       "ditto:main",
       "app:telegram",
     ])
-    expect(contacts[0]).toMatchObject({ name: "Main Ditto", subtitle: "Ditto" })
+    expect(contacts[0]).toMatchObject({
+      name: "Main Ditto",
+      subtitle: "Ditto",
+    })
     expect(contacts[0].conversations.map((chat) => chat.title)).toEqual([
       "Main chat",
       "Roadmap",
@@ -318,7 +321,7 @@ describe("buildV2ChatContacts", () => {
           codeTask: { jobId: "job-1" },
         },
       }),
-      // ... and an older row known only by the endpoint's reserved slug.
+      // ... and a legacy child of that exact positively identified endpoint.
       session("external:inference-code-s2", {
         type: "external",
         title: "Rotate the certs",

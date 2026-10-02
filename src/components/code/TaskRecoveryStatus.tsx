@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { invalidateAgentJobScope } from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatMessageCost } from "@/lib/billingFormat"
+import { AuthRequiredError } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { openCodeTask } from "./codeModeState"
 
@@ -20,9 +21,16 @@ export function TaskRecoveryStatus(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const [resuming, setResuming] = createSignal(false)
+  const [downloading, setDownloading] = createSignal(false)
   const resume = async () => {
     const uid = user()?.uid
-    if (!uid || resuming()) return
+    if (resuming()) return
+    if (!uid) {
+      notifyError(new AuthRequiredError(), t, {
+        operation: t(msg("Couldn't resume the task")),
+      })
+      return
+    }
     setResuming(true)
     try {
       const next = await resumeCodeTask(uid, props.job.id, props.job.kgId)
@@ -35,6 +43,8 @@ export function TaskRecoveryStatus(props: {
     }
   }
   const download = async () => {
+    if (downloading()) return
+    setDownloading(true)
     try {
       const blob = await downloadTaskRecovery(props.job)
       const url = URL.createObjectURL(blob)
@@ -47,6 +57,8 @@ export function TaskRecoveryStatus(props: {
       notifyError(error, t, {
         operation: t(msg("Couldn't download saved work")),
       })
+    } finally {
+      setDownloading(false)
     }
   }
   const hours = () =>
@@ -126,6 +138,7 @@ export function TaskRecoveryStatus(props: {
         <button
           type="button"
           class="v2-code-task-bar-stop"
+          disabled={downloading()}
           onClick={() => void download()}
         >
           <T>Download saved work</T>

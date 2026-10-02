@@ -530,7 +530,10 @@ describe("Studio sidebar live navigation", () => {
       session("external:ditto-code-d0639fde", {
         type: "external",
         title: "ditto-code",
-        metadata: { source: "ditto-code" },
+        metadata: {
+          source: "ditto-code",
+          inference: { systemKind: "ditto-code" },
+        },
       }),
     ]
     render(() => <V2StudioSidebar />)
@@ -647,7 +650,9 @@ describe("Studio sidebar live navigation", () => {
       within(toolbar()).getByRole("button", { name: "New chat" })
     ).toBeInTheDocument()
     expect(
-      within(toolbar()).getByRole("button", { name: "Chat navigation options" })
+      within(toolbar()).getByRole("button", {
+        name: "Chat navigation options",
+      })
     ).toBeInTheDocument()
     expect(
       screen.getAllByRole("button", { name: "Chat navigation options" })
@@ -727,7 +732,11 @@ describe("Studio sidebar live navigation", () => {
     ]
     localStorage.setItem(
       "ditto.v2.studioRail",
-      JSON.stringify({ view: "recent", sort: "updated", collapsedSections: [] })
+      JSON.stringify({
+        view: "recent",
+        sort: "updated",
+        collapsedSections: [],
+      })
     )
     render(() => <V2StudioSidebar />)
     const work = screen.getByRole("region", { name: "Work" })
@@ -802,7 +811,9 @@ describe("Studio sidebar live navigation", () => {
     )
     expect(mocks.openThread).toHaveBeenLastCalledWith("slack-dm")
     expect(
-      within(slack).queryByRole("button", { name: "Coworker on slack, unread" })
+      within(slack).queryByRole("button", {
+        name: "Coworker on slack, unread",
+      })
     ).toBeNull()
 
     setRows([{ ...dm, lastActivityAt: "2026-09-21T14:00:00Z" }, channel])
@@ -1465,7 +1476,9 @@ describe("Studio sidebar live navigation", () => {
       within(rail).getByRole("button", { name: "Exit settings" })
     ).toBeVisible()
     expect(
-      within(rail).getByRole("button", { name: "Account menu for Rowan Ellis" })
+      within(rail).getByRole("button", {
+        name: "Account menu for Rowan Ellis",
+      })
     ).toBeVisible()
     // The desktop toggle belongs to the shell's top bar, never the sidebar.
     expect(

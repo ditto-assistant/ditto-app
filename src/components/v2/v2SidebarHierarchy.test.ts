@@ -55,7 +55,11 @@ describe("buildV2SidebarHierarchy", () => {
       agentId: codeAgent,
       metadata: {
         kind: "inference_endpoint",
-        inference: { endpointId: "ep-code", slug: "ditto-code" },
+        inference: {
+          endpointId: "ep-code",
+          slug: "ditto-code",
+          systemKind: "ditto-code",
+        },
       },
     })
     const task = session("external:inference-c0de7a5k0001", {
@@ -67,6 +71,7 @@ describe("buildV2SidebarHierarchy", () => {
         inference: {
           endpointId: "ep-code",
           slug: "ditto-code",
+          systemKind: "ditto-code",
           session: "code-1",
           harness: "pi",
         },

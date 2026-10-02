@@ -102,6 +102,11 @@ describe("Router Code Resume simulator", () => {
     }
     expect(simulatorAgentJobById(first.id)!.status).toBe("completed")
     expect(simulatorAgentJobById(first.id)!.firstEventAt).not.toBeNull()
+    expect(
+      Date.parse(simulatorAgentJobById(first.id)!.completedAt!)
+    ).toBeGreaterThanOrEqual(
+      Date.parse(simulatorAgentJobById(first.id)!.firstEventAt!)
+    )
     const frames = publish.mock.calls.map((call) => call[1])
     expect(frames.map((frame) => frame.type)).toEqual(
       expect.arrayContaining(["stream.start", "pair.created", "stream.done"])
@@ -118,6 +123,52 @@ describe("Router Code Resume simulator", () => {
         new URLSearchParams({ limit: "100" })
       ).items.some((pair) => pair.id === saved)
     ).toBe(true)
+  })
+  it("canceling a queued explicit job preserves the active run and never starts the canceled job", () => {
+    const id = `queued-cancel-${crypto.randomUUID()}`
+    const thread = `${id}-thread`
+    const pending: Array<() => void> = []
+    const publish = vi.fn()
+    let counter = 0
+    const action = (jobID: string) =>
+      (agentChatActions.routerTurn as (ctx: unknown) => unknown)({
+        args: { threadID: thread, jobID, prompt: jobID, tools: 0 },
+        rng: { id: (prefix: string) => `${id}-${prefix}-${++counter}` },
+        clock: {
+          iso: () => "2030-01-01T00:00:00Z",
+          after: (_ms: number, fn: () => void) => pending.push(fn),
+        },
+        streams: { publish },
+      })
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id: `${id}-active`,
+        threadId: thread,
+        prompt: "active run",
+        status: "running",
+      })
+    )
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id: `${id}-queued`,
+        threadId: thread,
+        prompt: "queued run",
+        status: "pending",
+      })
+    )
+    action(`${id}-active`)
+    action(`${id}-queued`)
+    dispatch(`/api/v2/users/qa/agent/jobs/${id}-queued/cancel`, "POST", {})
+    while (pending.length) pending.shift()!()
+    expect(simulatorAgentJobById(`${id}-queued`)!.status).toBe("cancelled")
+    expect(simulatorAgentJobById(`${id}-active`)!.status).toBe("completed")
+    expect(
+      publish.mock.calls.filter((call) => call[1].type === "stream.start")
+    ).toHaveLength(1)
+    expect(
+      listSimulatorConversations(thread, new URLSearchParams({ limit: "100" }))
+        .items
+    ).toHaveLength(1)
   })
   it("gives same-clock structured pairs distinct IDs so deleting one retains the other", () => {
     vi.useFakeTimers({ toFake: ["Date"] })

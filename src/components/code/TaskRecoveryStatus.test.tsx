@@ -4,15 +4,18 @@ import type { AgentJob } from "@/api/agentJobs"
 
 const mocks = vi.hoisted(() => ({
   resume: vi.fn(),
+  download: vi.fn(),
+  notify: vi.fn(),
+  user: { uid: "owner" } as { uid: string } | null,
   openThread: vi.fn(),
   invalidate: vi.fn(),
 }))
 vi.mock("@/api/agentJobs", () => ({
   resumeCodeTask: mocks.resume,
-  downloadTaskRecovery: vi.fn(),
+  downloadTaskRecovery: mocks.download,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "owner" }) }),
+  useAuth: () => ({ user: () => mocks.user }),
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: mocks.invalidate,
@@ -20,6 +23,7 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: mocks.openThread }),
 }))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 
 const job = {
@@ -44,6 +48,7 @@ const job = {
 describe("Code task recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.user = { uid: "owner" }
   })
   it("shows cumulative spending and incomplete usage after timeout", () => {
     render(() => <TaskRecoveryStatus job={job} />)
@@ -78,6 +83,59 @@ describe("Code task recovery", () => {
     await waitFor(() =>
       expect(mocks.openThread).toHaveBeenCalledWith("same-thread")
     )
+  })
+  it("reports signed-out Resume through the sign-in error contract", () => {
+    mocks.user = null
+    render(() => <TaskRecoveryStatus job={job} />)
+    fireEvent.click(screen.getByRole("button", { name: "Resume task" }))
+    expect(mocks.resume).not.toHaveBeenCalled()
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 401 }),
+      expect.anything(),
+      expect.anything()
+    )
+  })
+  it("claims one archive download until the pending request settles", async () => {
+    vi.useFakeTimers()
+    let resolve!: (blob: Blob) => void
+    mocks.download.mockReturnValue(
+      new Promise<Blob>((done) => {
+        resolve = done
+      })
+    )
+    const objectURL = vi.fn(() => "blob:qa-archive")
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = objectURL
+        static revokeObjectURL = vi.fn()
+      }
+    )
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {})
+    try {
+      render(() => (
+        <TaskRecoveryStatus job={{ ...job, workspaceArchiveUrl: "saved" }} />
+      ))
+      const button = screen.getByRole("button", {
+        name: "Download saved work",
+      })
+      fireEvent.click(button)
+      fireEvent.click(button)
+      expect(mocks.download).toHaveBeenCalledTimes(1)
+      expect(button).toBeDisabled()
+      resolve(new Blob(["archive"]))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(button).not.toBeDisabled()
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      click.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
   it("does not offer resume without recovery or write permission", () => {
     render(() => (
