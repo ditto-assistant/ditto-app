@@ -133,9 +133,19 @@ export function queuedMoveTarget(
   for (const message of messages) {
     if (conversationStartOf(message) === undefined) continue
     const gap = Math.abs(timeOf(message) - at)
-    // Ties go to the later row: a placeholder and its saved pair can share a
-    // time while both are briefly loaded.
-    if (gap <= distance) {
+    // A placeholder and its saved pair can share a time while both are
+    // briefly loaded. The saved pair wins the tie whatever their order, since
+    // only a saved pair can be moved.
+    const savedBeatsPlaceholder =
+      gap === distance &&
+      nearest !== undefined &&
+      isClientPlaceholderPairId(nearest.id) &&
+      !isClientPlaceholderPairId(message.id)
+    if (
+      gap < distance ||
+      (nearest === undefined && gap <= distance) ||
+      savedBeatsPlaceholder
+    ) {
       nearest = message
       distance = gap
     }

@@ -113,6 +113,17 @@ describe("conversationCacheFor", () => {
 })
 
 describe("mergeCachedConversation", () => {
+  it("returns pairs to a window the move emptied, even with older pages unloaded", () => {
+    const emptied = {
+      pages: [{ items: [], nextCursor: "c1" }],
+      pageParams: [""],
+    } as unknown as ReturnType<typeof feed>
+
+    const merged = mergeCachedConversation(emptied, [pair("weather-1", 10)])
+
+    expect(ids(merged!)).toEqual([["weather-1"]])
+  })
+
   it("puts a split conversation back exactly where it was", () => {
     const split = splitCachedConversation(feed(), "weather-1")!
 

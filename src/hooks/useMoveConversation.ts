@@ -225,7 +225,15 @@ export function useMoveConversation() {
         return
       }
       const originId = result.ok.originThreadID
-      const originKey = ["conversations", uid, kgID, originId]
+      // Main's feed is cached under "main", whichever id the server names it by.
+      const originKey = [
+        "conversations",
+        uid,
+        kgID,
+        originId === "main" || originId === main.mainThreadId
+          ? "main"
+          : originId,
+      ]
 
       // Show the conversation back where it was from what is already loaded,
       // then let that feed settle against the server.

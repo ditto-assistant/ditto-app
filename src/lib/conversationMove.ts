@@ -87,9 +87,12 @@ export function mergeCachedConversation(
     data.pages.flatMap((page) => page.items.map((item) => item.id))
   )
   const hasOlderPages = !!data.pages[data.pages.length - 1]?.nextCursor
-  const oldestLoaded = Math.min(
-    ...data.pages.flatMap((page) => page.items.map(timeOf))
-  )
+  // A window emptied by the move out has nothing to be older than, so every
+  // returning pair belongs in it.
+  const loadedTimes = data.pages.flatMap((page) => page.items.map(timeOf))
+  const oldestLoaded = loadedTimes.length
+    ? Math.min(...loadedTimes)
+    : Number.NEGATIVE_INFINITY
   const joining = returning.filter(
     (item) =>
       !present.has(item.id) && (!hasOlderPages || timeOf(item) >= oldestLoaded)

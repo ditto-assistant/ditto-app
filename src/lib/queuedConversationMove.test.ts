@@ -74,6 +74,18 @@ describe("queued conversation move", () => {
 })
 
 describe("queuedMoveTarget", () => {
+  it("prefers the saved pair when it shares a time with its placeholder, in either order", () => {
+    const placeholder = pair("remote-turn-1", 20, true)
+    const saved = pair("hotel-1", 20, true)
+
+    expect(queuedMoveTarget([saved, placeholder], null, at(20))?.id).toBe(
+      "hotel-1"
+    )
+    expect(queuedMoveTarget([placeholder, saved], null, at(20))?.id).toBe(
+      "hotel-1"
+    )
+  })
+
   const messages = [
     pair("trip-1", 0),
     pair("weather-1", 10, true),
