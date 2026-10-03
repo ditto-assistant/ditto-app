@@ -691,6 +691,25 @@ describe("OAuth consent for an organization's app", () => {
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
 
+  it("discloses organization-maintained member attributes to internal apps only", async () => {
+    mocks.params.scope = "openid email org"
+    mocks.context = {
+      isApp: true,
+      visibility: "internal",
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+      ownerName: "Acme",
+    }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(
+        "See the member attributes maintained by this organization for access to its internal apps"
+      )
+    ).toBeVisible()
+  })
+
   it("signs a member of a trusting organization straight in", async () => {
     mocks.context = {
       isApp: true,
