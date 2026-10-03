@@ -86,6 +86,10 @@ export interface Memory {
   source?: string
   // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)
   sourceContext?: string
+  // Caller-owned structured data saved with the pair. Chat turns use it for
+  // `conversationStart` (see @/lib/conversationStart); agent saves may carry
+  // anything, so read it through a helper that checks the shape.
+  metadata?: Record<string, unknown>
   // Backend-computed provenance: true when this pair was written by an
   // agent/import save path (MCP save_memory, automation, passport import)
   // rather than typed chat. Always present on new backends (false is
