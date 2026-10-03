@@ -44,6 +44,11 @@ export const FLAG_CODE_ROUTER_TASKS = "code_router_tasks"
 // the task's VM); until then the app holds replies there.
 export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
 
+// Gates chat placement: a message sent from Home goes into the existing chat it
+// most plausibly continues, or Main chat. It changes where a message lands, so
+// the frontend fails closed while flags are unresolved.
+export const FLAG_CHAT_PLACEMENT = "chat_placement"
+
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

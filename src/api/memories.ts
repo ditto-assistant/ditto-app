@@ -84,6 +84,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   authorUID: z.string().optional(),
   source: z.string().optional(),
   sourceContext: z.string().optional(),
+  // Caller-owned and therefore arbitrary JSON on agent-saved pairs. `catch`
+  // keeps a non-object value from failing the whole feed's validation.
+  metadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
@@ -167,6 +170,18 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       execution: z
         .object({
           requestID: z.string().optional(),
+          // Display-only. A record with an odd routing block drops just that
+          // block: one unparseable pair would fail the whole conversations page.
+          routing: z
+            .object({
+              mode: z.string().default(""),
+              level: z.string().default(""),
+              tier: z.string().default(""),
+              reason: z.string().default(""),
+              decisionMs: z.number().optional().default(0),
+            })
+            .optional()
+            .catch(undefined),
           requestedModel: z.string(),
           finalModel: z.string().optional(),
           finalProvider: z.string().optional(),

@@ -49,9 +49,11 @@ import {
   untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
+import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
+  FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_DOCX_ARTIFACTS,
   FLAG_GEN_UI,
@@ -159,6 +161,19 @@ import {
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
+import {
+  CONVERSATION_START_HOME,
+  type ConversationStart,
+} from "@/lib/conversationStart"
+import { isAutoModel } from "@/lib/autoModel"
+import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
+import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  cancelQueuedConversationMoveIf,
+  conversationMoveScope,
+  queueConversationMove,
+  queuedConversationMove,
+} from "@/lib/queuedConversationMove"
 import { generateThreadTitle } from "@/api/threadTitles"
 import {
   markThreadTitlePending,
@@ -417,7 +432,8 @@ export const queuedPromptMetadata = (
   a2uiAction?: A2UIClientAction,
   surfaceContext?: ConversationSurfaceContext,
   memorySourceProviders: string[] = [],
-  contextMentions: PromptContextMention[] = []
+  contextMentions: PromptContextMention[] = [],
+  conversationStart?: ConversationStart
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -430,6 +446,10 @@ export const queuedPromptMetadata = (
   ...(contextMentions.length > 0 ? { contextMentions } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
   ...(surfaceContext ? { surfaceContext } : {}),
+  // Where the user began this turn when that was not inside its thread. The
+  // worker carries it onto the saved pair, which is what draws the feed's
+  // "new conversation" divider after a reload.
+  ...(conversationStart ? { conversationStart } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -696,6 +716,9 @@ interface SendMessageProps {
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
+/** How long typing must pause on Home before the draft's placement is asked. */
+const HOME_PLACEMENT_PREFETCH_DEBOUNCE_MS = 400
+
 /** How long an accepted stop may wait for its terminal frame before Stop is
  * offered again. */
 const STOP_TERMINAL_GRACE_MS = 10_000
@@ -703,6 +726,7 @@ export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1093,6 +1117,9 @@ export default function SendMessage(props: SendMessageProps) {
       !currentModelQuery.isError ||
       preferences.isPending ||
       modelName === DEFAULT_PREFERENCES.mainModel ||
+      // Auto is not a catalog model. A failure to load its details is the
+      // base model's catalog failing, not a reason to take the user off Auto.
+      isAutoModel(modelName) ||
       lastMissingModelFallback === modelName
     ) {
       return
@@ -1103,7 +1130,10 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
     if (preferences.isError || !currentModelName()) return "error"
-    if (currentModelQuery.isError) return "error"
+    // Auto's details are the base model's. If those fail to load, Auto is
+    // still selected and still works, so it is not shown as a failed model.
+    if (currentModelQuery.isError)
+      return isAutoModel(currentModelName()) ? "ready" : "error"
     if (isCurrentModelLoading()) return "loading"
     if (!currentModelDetails()) return "loading"
     return "ready"
@@ -1113,7 +1143,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (state === "loading") return t(msg("Loading model"))
     if (state === "error") return t(msg("Model failed to load"))
     const model = currentModelDetails()
-    if (!model) return t(msg("Model"))
+    if (!model)
+      return isAutoModel(currentModelName()) ? t(msg("Auto")) : t(msg("Model"))
     const route = model.catalogLabel?.trim()
     return route ? `${route} · ${model.displayName}` : model.displayName
   })
@@ -1213,10 +1244,35 @@ export default function SendMessage(props: SendMessageProps) {
         })
       : ""
   )
+  // Auto stays selected and keeps sending text when its details fail to load
+  // (see currentModelButtonState), but what it accepts comes from those
+  // details. Without them nothing is known either way, so attachments wait
+  // and say so honestly instead of claiming Auto does not support them.
+  const autoCapabilitiesUnknown = createMemo(
+    () => isAutoModel(currentModelName()) && currentModelQuery.isError
+  )
+  const autoCapabilitiesUnknownReason = createMemo(() =>
+    autoCapabilitiesUnknown()
+      ? t(msg("Couldn't check what Auto accepts right now. Try again."))
+      : ""
+  )
+  const recheckAutoCapabilities = () => {
+    if (autoCapabilitiesUnknown() && !currentModelQuery.isFetching)
+      void currentModelQuery.refetch()
+  }
+  // Ask again while they are missing, so "Try again" can work even where the
+  // attachment buttons are disabled. Each failed attempt re-arms the timer.
+  createEffect(() => {
+    if (!autoCapabilitiesUnknown()) return
+    void currentModelQuery.errorUpdatedAt
+    const recheck = setTimeout(recheckAutoCapabilities, 30_000)
+    onCleanup(() => clearTimeout(recheck))
+  })
   const imageInputDisabledReason = createMemo(() => {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsImageInput()) {
       return t(msg("{{model}} does not support image input"), {
         model: currentModelLabel(),
@@ -1228,6 +1284,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsFileInput()) {
       return t(msg("{{model}} does not support file input"), {
         model: currentModelLabel(),
@@ -1239,6 +1296,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsAudioInput()) {
       return t(msg("{{model}} does not support audio input"), {
         model: currentModelLabel(),
@@ -1250,6 +1308,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (
       !supportsImageInput() &&
       !supportsFileInput() &&
@@ -1265,12 +1324,14 @@ export default function SendMessage(props: SendMessageProps) {
     const reason = imageInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
+    recheckAutoCapabilities()
     return true
   }
   const rejectUnsupportedAudioInput = () => {
     const reason = audioInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
+    recheckAutoCapabilities()
     return true
   }
   const { setMediaUrl } = useMediaViewer()
@@ -1446,6 +1507,44 @@ export default function SendMessage(props: SendMessageProps) {
     const timer = setTimeout(() => setIsMobileModelPickerMounted(false), 320)
     onCleanup(() => clearTimeout(timer))
   })
+  // Chat placement is asked while a Home draft is still being typed, a short
+  // pause after the last keystroke, so the answer is normally ready by the time
+  // the message is sent and the send does not wait on it. A draft that changes
+  // afterwards is simply asked about again at send time.
+  //
+  // Asking sends the unsent draft to the backend, which passes it to a model,
+  // so it is only done once the user has already allowed AI processing. The
+  // consent prompt belongs to the send; typing never opens it, and without
+  // consent the send asks at send time, after the user has agreed.
+  const { ensureAIDataConsent, hasAccepted: aiDataConsentAccepted } =
+    useAIDataConsent()
+  const homePlacementPrefetch = createHomePlacementPrefetch()
+  onCleanup(() => homePlacementPrefetch.clear())
+  createEffect(() => {
+    const pending = pendingAgentThread()
+    const draft = composerText()
+    const kgID = activeKgID()
+    if (
+      !pending?.main ||
+      activeThreadId() ||
+      !chatPlacementEnabled() ||
+      !aiDataConsentAccepted() ||
+      temporaryComposerActive() ||
+      codeComposerActive()
+    ) {
+      return
+    }
+    const timer = setTimeout(
+      () =>
+        homePlacementPrefetch.warm({
+          agentId: pending.agentId,
+          message: draft,
+          kgID,
+        }),
+      HOME_PLACEMENT_PREFETCH_DEBOUNCE_MS
+    )
+    onCleanup(() => clearTimeout(timer))
+  })
   const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
   const isCompactComposer = createMemo(
     () =>
@@ -1468,7 +1567,6 @@ export default function SendMessage(props: SendMessageProps) {
     return undefined
   })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
-  const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const currentModelProvider = createMemo(() =>
     (
@@ -4435,6 +4533,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    const queuedByUID = authUser()?.uid
     if (!requireQueueWriteTarget()) return
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) return
@@ -4520,6 +4619,12 @@ export default function SendMessage(props: SendMessageProps) {
         },
         inputModerationCallback: (payload) => {
           flagOptimisticInputForAndroidModeration(payload)
+        },
+        onModelRouting: (routing) => {
+          // The stream can outlive an account switch; the notice is for the
+          // account that sent the message.
+          if (authUser()?.uid !== queuedByUID) return
+          announceStrongestModel(routing, t)
         },
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
@@ -5031,7 +5136,168 @@ export default function SendMessage(props: SendMessageProps) {
         !!pendingAgent &&
         !targetThreadId &&
         composerSurfaces.mainDraftWritesMain()
-      if (pendingAgent && draftWritesMain) {
+      // Chat placement: a Main draft is Home, and a message typed there goes
+      // into the existing chat it continues, or Main when none fits. Asked
+      // before any thread is created, so a placed message creates nothing. An
+      // explicit New Thread is never placed: the user already chose.
+      let homePlacement: "thread" | "main" | null = null
+      let placedChatName = ""
+      if (
+        pendingAgent?.main &&
+        !targetThreadId &&
+        chatPlacementEnabled() &&
+        messageText.trim().length > 0
+      ) {
+        const placement = await homePlacementPrefetch.take({
+          agentId: pendingAgent.agentId,
+          message: messageText,
+          kgID: target.kgID,
+        })
+        if (
+          authUser()?.uid !== userID ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          pendingAgentThread() !== pendingAgent
+        ) {
+          // Nothing was sent. The draft is still in the composer unless the
+          // user moved on while placement was asked; then it is kept for
+          // recovery with its original chat, as when the chat changes above.
+          if (
+            !composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
+            )
+          ) {
+            retainFailedSubmission(
+              submissionRevision,
+              submittedDraft,
+              submittedMentions
+            )
+          }
+          toast.info(
+            t(
+              msg(
+                "The chat changed before your message was sent. Your message was kept."
+              )
+            )
+          )
+          return {
+            status: "blocked",
+            reason:
+              "The chat target changed before the message was sent. Your original draft is kept for recovery.",
+          }
+        }
+        if (placement.kind === "thread") {
+          homePlacement = "thread"
+          placedChatName = placement.title.trim()
+          targetThreadId = placement.threadId
+          clearPendingAgentThread()
+          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        } else if (!draftWritesMain) {
+          // Main already has a conversation. Its thread is known unless Main
+          // has no row yet, and then the branches below keep their behavior.
+          const mainThread = composerSurfaces.mainDraftMainThread()
+          if (mainThread !== undefined) {
+            homePlacement = "main"
+            placedChatName = mainAgentDisplayName(pendingAgent.agentName)
+            targetThreadId = mainThread
+            clearPendingAgentThread()
+          }
+        }
+      }
+      // The turn starts a new conversation in a thread that already holds one,
+      // so the feed marks where it begins.
+      const conversationStart: ConversationStart | undefined = homePlacement
+        ? CONVERSATION_START_HOME
+        : undefined
+      // Passed only when set, so an ordinary turn's optimistic row is built
+      // exactly as before.
+      const conversationStartOptions:
+        | []
+        | [{ conversationStart: ConversationStart }] = conversationStart
+        ? [{ conversationStart }]
+        : []
+      // Say where a Home message went, with the way out beside it: one press
+      // moves the conversation into a chat of its own. No dialog; the chat is
+      // created for them. Shown once the message is on screen, so a send that
+      // never started announces nothing.
+      const placedThreadId = targetThreadId
+      const placementScope = conversationMoveScope(
+        userID,
+        target.kgID,
+        placedThreadId
+      )
+      let placementAnnounced = false
+      let placementNotice: string | number | undefined
+      let placementSentAt = Number.NaN
+      // Every id this message's row carries on its way to being saved: the
+      // optimistic one, the queued turn's, and the saved pair's. A move asked
+      // for from the divider names one of them.
+      const placementPairIds = new Set<string>()
+      // The message never made it: take back the notice that says it was
+      // added, and any move that was asked for from it. Only that move: one
+      // asked for since, for another conversation in the chat, still stands.
+      const retractHomePlacement = (): void => {
+        if (!placementAnnounced) return
+        if (placementNotice !== undefined) toast.dismiss(placementNotice)
+        cancelQueuedConversationMoveIf(
+          (queued) =>
+            queued.scope === placementScope &&
+            (queued.pairId === null
+              ? queued.at === placementSentAt
+              : placementPairIds.has(queued.pairId))
+        )
+      }
+      const announceHomePlacement = (): void => {
+        if (!homePlacement || placementAnnounced) return
+        placementAnnounced = true
+        const scope = placementScope
+        const sentAt = Date.now()
+        placementSentAt = sentAt
+        placementNotice = toast.info(
+          placedChatName
+            ? t(msg("Added to {{chat}}"), { chat: placedChatName })
+            : t(msg("Added to an existing chat")),
+          {
+            duration: 10_000,
+            action: {
+              label: t(msg("Move to new chat")),
+              onClick: () => {
+                // Personal Main is "" in one place and undefined in another;
+                // they are the same memory.
+                if (
+                  authUser()?.uid !== userID ||
+                  (activeKgID() ?? "") !== (target.kgID ?? "")
+                )
+                  return
+                // The move happens in the chat the message went to. If the
+                // reader has gone elsewhere, take them back to it first.
+                if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
+                  if (placedThreadId)
+                    composerSurfaces.openThread(placedThreadId)
+                  else composerSurfaces.openMainAgent()
+                }
+                queueConversationMove(
+                  scope,
+                  placedThreadId ?? null,
+                  null,
+                  sentAt
+                )
+                // The feed carries the request out at once when the reply
+                // has already finished. If it is still held a moment later,
+                // the reply is still being written: say the press was heard.
+                queueMicrotask(() => {
+                  if (queuedConversationMove()?.scope === scope) {
+                    toast.info(t(msg("It will move when the reply finishes")))
+                  }
+                })
+              },
+            },
+          }
+        )
+      }
+      if (homePlacement) {
+        // Placed: the target is an existing thread, so nothing is created.
+      } else if (pendingAgent && draftWritesMain) {
         if (target.kgID) {
           const ensured = await ensureSpaceMain(userID, target.kgID)
           if (ensured.err || !ensured.ok) {
@@ -5118,7 +5384,11 @@ export default function SendMessage(props: SendMessageProps) {
       // before this turn's stream starts: ChatFeed leaves the draft surface
       // the moment a stream begins on the displayed feed, and a surface change
       // the draft did not carry reads as the chat having changed under it.
-      if (draftWritesMain && !targetThreadId && mainSurface() !== "chat") {
+      if (
+        (draftWritesMain || homePlacement === "main") &&
+        !targetThreadId &&
+        mainSurface() !== "chat"
+      ) {
         const mayTransferDraft = composerRevisions.owns(
           submissionRevision,
           observeComposerRevision()
@@ -5144,6 +5414,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!sameSubmissionAccount()) return "none"
         // The store rollback is transcript bookkeeping only. Recovery uses this
         // attempt's immutable snapshot, never another submission's global slot.
+        retractHomePlacement()
         rollbackOptimisticMessage({
           uid: userID,
           accountVersion: submissionAccountVersion,
@@ -5340,8 +5611,11 @@ export default function SendMessage(props: SendMessageProps) {
           optimisticPairID = addOptimisticMessage(
             optimisticInput,
             targetThreadId,
-            interactiveClientMessageID
+            interactiveClientMessageID,
+            ...conversationStartOptions
           )
+          placementPairIds.add(optimisticPairID)
+          announceHomePlacement()
           // The bubble may keep its optimistic id for a while (or, in the
           // simulator, indefinitely) — the provenance chip must not wait for
           // the pair id to land.
@@ -5366,7 +5640,6 @@ export default function SendMessage(props: SendMessageProps) {
             ownedSubmission.revision = submissionRevision
           }
         }
-
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
         if (messageText.trim().length > 0) {
@@ -5427,8 +5700,11 @@ export default function SendMessage(props: SendMessageProps) {
             optimisticPairID = addOptimisticMessage(
               optimisticInput,
               targetThreadId,
-              interactiveClientMessageID
+              interactiveClientMessageID,
+              ...conversationStartOptions
             )
+            placementPairIds.add(optimisticPairID)
+            announceHomePlacement()
           }
           addToolResult({
             id: `${providedCard.card.uiId}-call`,
@@ -5476,7 +5752,8 @@ export default function SendMessage(props: SendMessageProps) {
                 submittedGenUIAction,
                 surfaceContext,
                 memorySourceProviders(),
-                contextMentions
+                contextMentions,
+                conversationStart
               ),
             },
           })
@@ -5485,12 +5762,18 @@ export default function SendMessage(props: SendMessageProps) {
           if (!result.command) {
             throw new Error("The server did not confirm the chat turn.")
           }
-          addCommandMessage(
-            optimisticInput,
-            targetThreadId,
-            result.command.turnID,
-            { codeTask: submittedCodeThreadID === targetThreadId }
+          placementPairIds.add(
+            addCommandMessage(
+              optimisticInput,
+              targetThreadId,
+              result.command.turnID,
+              {
+                ...conversationStartOptions[0],
+                codeTask: submittedCodeThreadID === targetThreadId,
+              }
+            )
           )
+          announceHomePlacement()
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
             setActiveCommandTurnID(result.command.turnID)
@@ -5531,6 +5814,7 @@ export default function SendMessage(props: SendMessageProps) {
           contextMentions,
           a2uiAction: submittedGenUIAction,
           surfaceContext,
+          conversationStart,
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
             updateOptimisticResponse(chunk)
@@ -5551,8 +5835,13 @@ export default function SendMessage(props: SendMessageProps) {
             if (!sameSubmissionAccount()) return
             flagOptimisticInputForAndroidModeration(payload)
           },
+          onModelRouting: (routing) => {
+            if (!sameSubmissionAccount()) return
+            announceStrongestModel(routing, t)
+          },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return
+            placementPairIds.add(id)
             finalizeOptimisticMessage(id)
             // Legacy sends have no queue receipt to name the turn; record
             // under the real pair id (the optimistic id is already covered).
@@ -5672,6 +5961,10 @@ export default function SendMessage(props: SendMessageProps) {
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
           if (blockedPairID || generatedOutputBlocked) {
+            // The message is taken off the screen here rather than restored to
+            // the composer. The notice that it was added, and a move asked for
+            // from it, go with it, as for any other failed send.
+            retractHomePlacement()
             rollbackOptimisticMessage({
               uid: userID,
               accountVersion: submissionAccountVersion,
@@ -6041,26 +6334,36 @@ export default function SendMessage(props: SendMessageProps) {
 
   /** One toast per rejection category, shared by every attachment entry point. */
   const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
-    if (routing.unsupportedImageCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support image input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (routing.unsupportedAudioCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support audio input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (routing.unsupportedDocumentCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support file input"), {
-          model: currentModelLabel(),
-        })
-      )
+    const unsupportedByModel =
+      routing.unsupportedImageCount +
+      routing.unsupportedAudioCount +
+      routing.unsupportedDocumentCount
+    if (unsupportedByModel > 0 && autoCapabilitiesUnknown()) {
+      // Not known to be unsupported: Auto's details did not load.
+      toast.error(autoCapabilitiesUnknownReason())
+      recheckAutoCapabilities()
+    } else {
+      if (routing.unsupportedImageCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support image input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
+      if (routing.unsupportedAudioCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support audio input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
+      if (routing.unsupportedDocumentCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support file input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
     }
     if (routing.docxDisabledCount > 0) {
       toast.error(

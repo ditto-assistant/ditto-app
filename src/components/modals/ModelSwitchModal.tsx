@@ -13,6 +13,7 @@ import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import { ModelBillingSource } from "@/components/model-preferences/ModelBillingSource"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { FusionModeControl } from "@/components/model-preferences/FusionModeControl"
 import {
   getBestAccessibleFlavor,
@@ -37,7 +38,9 @@ import {
   useStarModel,
   useUnstarModel,
 } from "@/hooks/useModelCuration"
+import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
@@ -125,6 +128,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     fetchNextPromptModels,
   } = useAllServices()
   const modelPrefs = useModelPreferences()
+  const autoModel = useAutoModel()
   const fusion = useFusionModels()
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
@@ -399,9 +403,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     triggerHaptic(VibrationPatterns.Success)
     modelPrefs.updatePreferences({
       mainModel: model.name,
+      // Auto stores no effort. Leaving Auto for a model starts from the
+      // default effort, as turning Auto off does.
       reasoningEffort: normalizeReasoningEffortForModel(
         model,
-        modelPrefs.preferences?.reasoningEffort ?? ""
+        autoModel.level()
+          ? DEFAULT_PREFERENCES.reasoningEffort
+          : (modelPrefs.preferences?.reasoningEffort ?? "")
       ),
     })
 
@@ -618,6 +626,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     <>
       <PickerSurface>
         <div class="v2-model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
+          <AutoModelControl
+            class="mb-2.5"
+            level={autoModel.level()}
+            onChange={(level) => {
+              track("settings", { action: "update", context: "model" })
+              autoModel.setLevel(level)
+            }}
+          />
           <div class="relative">
             <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
