@@ -1,11 +1,14 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
   runNow: vi.fn(),
+  deleteRecipe: vi.fn(),
+  deleteAutomation: vi.fn(),
+  notifyError: vi.fn(),
   automations: [] as Array<{
     id: string
     enabled: boolean
@@ -26,13 +29,35 @@ vi.mock("@/hooks/useAutomations", () => ({
     isPending: false,
   }),
   useAutomationsList: () => ({
+    isSuccess: true,
     get data() {
       return { automations: mocks.automations }
     },
   }),
 }))
+vi.mock("@/api/automations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/automations")>()),
+  deleteAutomation: mocks.deleteAutomation,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
+vi.mock("./WorkflowEditDialog", () => ({
+  default: (props: {
+    recipeId: string
+    automation?: { id: string }
+    onClose: () => void
+  }) => (
+    <div role="dialog">
+      editing {props.recipeId} {props.automation?.id ?? "no schedule"}
+      <button onClick={props.onClose}>Cancel</button>
+    </div>
+  ),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutateAsync: mocks.runNow }),
+  useDeleteRecipe: () => ({ mutateAsync: mocks.deleteRecipe }),
   useRecipesList: () => ({
     get data() {
       return mocks.recipes && { recipes: mocks.recipes }
@@ -74,6 +99,9 @@ describe("WorkflowCard", () => {
   beforeEach(() => {
     mocks.setEnabled.mockReset()
     mocks.runNow.mockReset().mockResolvedValue({ id: "run1" })
+    mocks.deleteRecipe.mockReset().mockResolvedValue({ deleted: true })
+    mocks.deleteAutomation.mockReset().mockResolvedValue({ ok: {} })
+    mocks.notifyError.mockReset()
     mocks.automations = [schedule(true)]
     mocks.recipes = [{ id: "r1" }]
   })
@@ -160,5 +188,85 @@ describe("WorkflowCard", () => {
       </QueryClientProvider>
     ))
     expect(screen.getByText("Workflow created")).toBeTruthy()
+  })
+
+  // Editing and deleting happen on the card: the chat stays where it is.
+  describe("edit and delete in the chat", () => {
+    it("opens the editor over the chat on the workflow and its schedule", async () => {
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Edit/ }))
+      expect((await screen.findByRole("dialog")).textContent).toContain(
+        "editing r1 a1"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+
+    it("edits a workflow that has no schedule", async () => {
+      mocks.automations = []
+      renderCard({ state: "manual", automationId: undefined })
+      fireEvent.click(screen.getByRole("button", { name: /Edit/ }))
+      expect((await screen.findByRole("dialog")).textContent).toContain(
+        "editing r1 no schedule"
+      )
+    })
+
+    // Saving from here would add a second schedule beside the unseen one.
+    it("has no Edit when its schedule isn't listed in this workspace", () => {
+      mocks.automations = []
+      renderCard()
+      expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull()
+      expect(screen.getByRole("button", { name: /Open/ })).toBeTruthy()
+    })
+
+    it("asks before deleting, and Keep it deletes nothing", () => {
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      expect(screen.getByText(/Delete this workflow\?/)).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Keep it" }))
+      expect(screen.getByRole("button", { name: /Run now/ })).toBeTruthy()
+      expect(mocks.deleteAutomation).not.toHaveBeenCalled()
+      expect(mocks.deleteRecipe).not.toHaveBeenCalled()
+    })
+
+    it("deletes the schedule, then the workflow", async () => {
+      const order: string[] = []
+      mocks.deleteAutomation.mockImplementation(async () => {
+        order.push("schedule")
+        return { ok: {} }
+      })
+      mocks.deleteRecipe.mockImplementation(async () => {
+        order.push("workflow")
+      })
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(order).toEqual(["schedule", "workflow"]))
+      expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a1")
+      expect(mocks.deleteRecipe).toHaveBeenCalledWith("r1")
+    })
+
+    it("keeps the workflow when its schedule can't be removed", async () => {
+      mocks.deleteAutomation.mockResolvedValue({ err: new Error("nope") })
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled())
+      expect(mocks.deleteRecipe).not.toHaveBeenCalled()
+    })
+
+    it("says what changed when only the schedule went, and retries the rest", async () => {
+      mocks.deleteRecipe.mockRejectedValueOnce(new Error("nope"))
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      expect(
+        await screen.findByText(/The schedule was removed, but the workflow/)
+      ).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(2))
+      expect(mocks.deleteAutomation).toHaveBeenCalledTimes(1)
+    })
   })
 })

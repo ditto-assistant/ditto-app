@@ -72,6 +72,12 @@ import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 import { isSimpleTemplate, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
 import {
+  automationSchedule,
+  automationToSpec,
+  type EditorSchedule,
+  recipeToWriteSpec,
+} from "./workflowEditSeed"
+import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
 } from "./workflowNavigation"
@@ -325,12 +331,6 @@ const WorkflowsSurface: Component = () => {
   // inline steps + optional schedule + an in-place graph editor for branches).
   // "New workflow" opens it blank; a template or an existing workflow seeds it.
   // There is no separate editor route — the single page is the only editor.
-  type EditorSchedule = {
-    runMode: "manual" | "once" | "cron"
-    cronExpr?: string
-    runAt?: string
-    timezone?: string
-  }
   const [creatingNew, setCreatingNew] = createSignal(false)
   const [editorSeed, setEditorSeed] = createSignal<{
     name?: string
@@ -361,41 +361,6 @@ const WorkflowsSurface: Component = () => {
   } | null>(null)
   let seedNonce = 0
 
-  // A live recipe's full graph → a write spec the editor's inline graph editor
-  // seeds from (step keys = ids so edges round-trip through an edit unchanged).
-  const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
-    name: r.name,
-    description: r.description,
-    steps: r.steps.map((s) => ({
-      name: s.name,
-      // Round-trip the persisted id so an edit REWRITES each step in place
-      // rather than replacing it. A replaced step gets a new id, which
-      // invalidates the frontier of any run suspended on it.
-      id: s.id,
-      key: s.id,
-      kind: s.kind,
-      goal: s.goal,
-      script: s.script,
-      model: s.model,
-      allowedTools: s.allowedTools,
-      autoApproveTools: s.autoApproveTools,
-      inputMapping: s.inputMapping,
-      outputKey: s.outputKey,
-      control: s.control,
-      condition: s.condition,
-      onError: s.onError,
-    })),
-    edges: r.edges.map((e) => ({
-      from: e.fromStepId,
-      to: e.toStepId,
-      kind: e.kind,
-      guard: e.guard,
-      ordinal: e.ordinal,
-      maxIterations: e.maxIterations,
-    })),
-    inputSchema: r.inputSchema,
-  })
-
   // Editing a multi-step workflow needs the recipe's steps (the list omits step
   // bodies), so we fetch them, then seed the editor — unless the flow branches
   // (has edges or control nodes), in which case it opens the advanced canvas.
@@ -424,33 +389,6 @@ const WorkflowsSurface: Component = () => {
     )
   )
 
-  // The existing schedule row's full spec, so a simple-editor save preserves its
-  // budget/tools/limits (fields the editor doesn't surface).
-  const automationToSpec = (a: Automation): AutomationWriteSpec => ({
-    name: a.name,
-    description: a.description,
-    triggerType: a.triggerType,
-    cronExpr: a.cronExpr,
-    timezone: a.timezone,
-    runAt: a.runAt,
-    executionMode: a.executionMode,
-    goal: a.goal,
-    script: a.script,
-    recipeId: a.recipeId,
-    model: a.model,
-    allowedTools: a.allowedTools,
-    autoApproveTools: a.autoApproveTools,
-    maxCostMillicents: a.maxCostMillicents,
-    timeoutSeconds: a.timeoutSeconds,
-    maxToolCalls: a.maxToolCalls,
-    maxTurns: a.maxTurns,
-    budgetMillicents: a.budgetMillicents,
-    maxRuns: a.maxRuns,
-    disableOnFailureCount: a.disableOnFailureCount,
-    startAt: a.startAt,
-    expiresAt: a.expiresAt,
-    concurrencyPolicy: a.concurrencyPolicy,
-  })
   const editRecipeQ = useRecipe(() => editLoad()?.recipeId)
   createEffect(() => {
     const el = editLoad()
@@ -501,18 +439,6 @@ const WorkflowsSurface: Component = () => {
     })
     setCreatingNew(true)
   })
-
-  // <input type=datetime-local> local wall-clock from an ISO string.
-  const toLocalInput = (iso?: string | null): string => {
-    if (!iso) return ""
-    const d = new Date(iso)
-    const pad = (n: number) => String(n).padStart(2, "0")
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  }
-  const automationSchedule = (a: Automation): EditorSchedule =>
-    a.triggerType === "cron"
-      ? { runMode: "cron", cronExpr: a.cronExpr, timezone: a.timezone }
-      : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
 
   // Open a workflow in the single-page editor. Simple automations seed directly;
   // multi-step workflows load their steps first (see editLoad effect).
