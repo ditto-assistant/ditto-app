@@ -4,6 +4,7 @@ import type { GitHubStatus } from "@/api/github"
 import { codeGateAllowsStart, codeGateState } from "./codeGate"
 import {
   groupCodeTasksByRepo,
+  latestRunPerTask,
   loadCodeTaskPrefs,
   moveRepoInOrder,
   NO_REPO_KEY,
@@ -379,5 +380,18 @@ describe("groupCodeTasksByRepo with projects", () => {
     expect(groups[0].tasks.map((task) => task.id)).toEqual(["a"])
     // A listed project with no tasks still shows, as a one-click start.
     expect(groups[2].tasks).toEqual([])
+  })
+})
+
+describe("latestRunPerTask", () => {
+  it("shows a Router task's thread once, as its newest run", () => {
+    const rows = latestRunPerTask([
+      job({ id: "a1", threadId: "t-a", createdAt: "2026-09-01T00:00:00.000Z" }),
+      job({ id: "a2", threadId: "t-a", createdAt: "2026-09-02T00:00:00.000Z" }),
+      job({ id: "legacy" }),
+      job({ id: "a0", threadId: "t-a", createdAt: "2026-08-30T00:00:00.000Z" }),
+      job({ id: "b1", threadId: "t-b", createdAt: "2026-09-01T00:00:00.000Z" }),
+    ])
+    expect(rows.map((row) => row.id).sort()).toEqual(["a2", "b1", "legacy"])
   })
 })

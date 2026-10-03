@@ -3,6 +3,7 @@ import { createEffect, type JSX, on, onCleanup, onMount, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { type AgentJob, createAgentJob } from "@/api/agentJobs"
+import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
   useActiveGraphState,
@@ -14,6 +15,8 @@ import {
 } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -30,7 +33,7 @@ import {
   clearCodeTask,
   codeComposerFocusRequest,
   codeWorkspace,
-  selectCodeTask,
+  openCodeTask,
   selectedCodeTask,
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
@@ -69,6 +72,8 @@ export function V2CodeSurface(props: {
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const queryClient = useQueryClient()
+  const surfaces = useSurfaceCoordinator()
+  const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
@@ -82,6 +87,16 @@ export function V2CodeSurface(props: {
   const inlinePanel = () => props.showInlinePanel ?? false
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let mainScroller: HTMLDivElement | undefined
+
+  // A Router task selected here (a notification, an approval card's "Open
+  // task") is a chat thread: open it there.
+  createEffect(() => {
+    const current = job()
+    if (current?.threadId && selectedId() === current.id) {
+      clearCodeTask(uid(), graph().kgID)
+      openCodeTask(current, { uid: uid(), kgID: graph().kgID }, surfaces)
+    }
+  })
 
   // Opening a task starts at its top.
   createEffect(
@@ -191,6 +206,7 @@ export function V2CodeSurface(props: {
           workspace,
           projectId: picked.projectId,
           kgID: target.kgID,
+          repoUrlsSupported: repoUrlsSupported(),
         })
       )
       for (const url of repos) {
@@ -200,11 +216,11 @@ export function V2CodeSurface(props: {
         )
       }
       invalidateAgentJobScope(account.uid, target.kgID, created.id)
+      openCodeTask(created, { uid: account.uid, kgID: target.kgID }, surfaces)
       // A task with repositories may have created its project just now.
       if (repos.length > 0) {
         void queryClient.invalidateQueries({ queryKey: ["projects"] })
       }
-      selectCodeTask({ uid: account.uid, kgID: target.kgID, jobId: created.id })
       return { status: "started", jobId: created.id }
     } catch (err) {
       notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
