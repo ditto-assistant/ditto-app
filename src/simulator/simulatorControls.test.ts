@@ -16,6 +16,75 @@ import {
 } from "./simulatorControls"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
+const scenarioMocks = vi.hoisted(() => ({ installed: null as unknown }))
+vi.mock("./scenarioSim", () => ({
+  getDittoScenarioSim: () => scenarioMocks.installed,
+}))
+
+describe("first-use scenario actions", () => {
+  it("waits for a newly created run's ready promise before invoking its action", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    let resolveReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    const action = vi.fn(async () => "done")
+    scenarioMocks.installed = {
+      runId: "first",
+      sim: {
+        getRun: () => undefined,
+        createRun: () => ({ ready, action }),
+        defaultScenario: "agent-chat-live",
+      },
+    }
+    const client = new QueryClient()
+    installSimulatorControls(
+      { setActiveThreadId: vi.fn() } as unknown as Parameters<
+        typeof installSimulatorControls
+      >[0],
+      client
+    )
+    const result = window.__dittoSimulator!.runScenarioAction("action", {})
+    await Promise.resolve()
+    expect(action).not.toHaveBeenCalled()
+    resolveReady()
+    expect(await result).toBe("done")
+    expect(action).toHaveBeenCalledTimes(1)
+    client.clear()
+  })
+  afterEach(() => {
+    scenarioMocks.installed = null
+    vi.unstubAllEnvs()
+    delete window.__dittoSimulator
+  })
+  it("creates the installed engine's missing run before invoking an action", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const action = vi.fn(async () => "done")
+    const createRun = vi.fn(() => ({ action }))
+    scenarioMocks.installed = {
+      runId: "first",
+      sim: {
+        getRun: () => undefined,
+        createRun,
+        defaultScenario: "agent-chat-live",
+      },
+    }
+    const queryClient = new QueryClient()
+    installSimulatorControls(
+      { setActiveThreadId: vi.fn() } as unknown as Parameters<
+        typeof installSimulatorControls
+      >[0],
+      queryClient
+    )
+    expect(
+      await window.__dittoSimulator!.runScenarioAction("test-action", { x: 1 })
+    ).toBe("done")
+    expect(createRun).toHaveBeenCalledWith("first", "agent-chat-live")
+    expect(action).toHaveBeenCalledWith("test-action", { x: 1 })
+    queryClient.clear()
+  })
+})
+
 describe("explicit simulator navigation after ordinary launch", () => {
   afterEach(() => {
     vi.unstubAllEnvs()
