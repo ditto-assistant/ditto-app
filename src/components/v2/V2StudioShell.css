@@ -1259,20 +1259,6 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     );
     padding-top: env(safe-area-inset-top, 0px);
   }
-  body.platform-native.platform-ios
-    .v2-studio-shell.v2-product-shell
-    .v2-desktop-sidebar {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-  body.platform-native.platform-ios
-    .v2-studio-shell.v2-product-shell
-    .v2-desktop-sidebar
-    .v2-studio-brand-row {
-    height: calc(
-      var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
-    );
-    margin-top: calc(-12px + env(safe-area-inset-top, 0px));
-  }
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only {
     grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
   }
@@ -1359,10 +1345,7 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     .v2-studio-brand-row
     .v2-studio-sidebar-toggle {
     position: absolute;
-    top: calc(
-      (var(--v2-desktop-header-height) - 44px) / 2 +
-        env(safe-area-inset-top, 0px)
-    );
+    top: calc((var(--v2-desktop-header-height) - 44px) / 2);
     left: 0;
     width: 44px;
     height: 44px;
@@ -1379,6 +1362,15 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     height: var(--v2-desktop-header-height);
     margin-inline: 0;
   }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-collapsed
+    .v2-studio-brand-row {
+    height: calc(
+      var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
+    );
+  }
   .v2-studio-shell
     .v2-studio-sidebar.is-collapsed
     .v2-sidebar-nav-button.is-selected::before {
@@ -1390,6 +1382,15 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     min-height: var(--v2-desktop-header-height);
     padding-inline: 16px;
     border-left-width: 0;
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-desktop-sidebar
+    .v2-studio-brand-row {
+    height: calc(
+      var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
+    );
+    margin-top: calc(-12px + env(safe-area-inset-top, 0px));
   }
   /* A concave corner joins the horizontal header stroke to the sidebar.
      The backing owns it during motion; the header owns it when closed. */
