@@ -31,12 +31,14 @@ import {
   specHasContent,
 } from "./describeFollowUp"
 import { ConnectAppButton } from "./ConnectAppButton"
+import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
 import { simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
   briefRecipe,
+  checkRecipe,
   type RecipeWriteSpec,
   synthesizeRecipe,
   type UnmetNeed,
@@ -271,6 +273,12 @@ export const WorkflowEditor: Component<{
   // The plan for the request, shown as soon as it is known and while the steps
   // are still being written.
   const [plan, setPlan] = createSignal<WorkflowBrief | null>(null)
+  // Which pass is running while Ditto builds the workflow, and whether this
+  // run is a change to an existing one (a single pass).
+  const [stage, setStage] = createSignal<BuildStage | null>(null)
+  const [changing, setChanging] = createSignal(false)
+  // What the check fixed before the draft was shown, in Ditto's words.
+  const [fixedNotes, setFixedNotes] = createSignal<string[]>([])
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -300,6 +308,9 @@ export const WorkflowEditor: Component<{
     setDeclined(false)
     setUnfinished(false)
     setPlan(null)
+    setFixedNotes([])
+    setChanging(!!change)
+    setStage(change ? "write" : "understand")
     const stale = () =>
       disposed || leaving() || submitting() || user()?.uid !== editorUserID
     try {
@@ -339,16 +350,38 @@ export const WorkflowEditor: Component<{
           if (brief.name && !f.name.trim()) set("name", brief.name)
         }
       }
+      setStage("write")
       const res = await synthesizeRecipe(uid, desc, {
         current: change?.current,
         clarifications,
+        // A new workflow is checked as its own pass, so the person sees it
+        // happen. A change is a single pass.
+        skipCheck: !change,
       })
       if (stale()) return
       if (res.err || !res.ok) {
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
       }
-      const d = res.ok
+      let d = res.ok
+      // The last pass: check the draft against the request. Ditto may hand
+      // back a repaired draft; that is the one to show. A backend without the
+      // check simply keeps the draft it built.
+      if (!change && d.steps.length > 0) {
+        setStage("check")
+        const checked = await checkRecipe(uid, desc, d, { clarifications })
+        if (stale()) return
+        if (checked.ok && checked.ok.steps.length > 0) {
+          d = checked.ok
+          if (d.repaired && d.review) {
+            setFixedNotes([
+              ...d.review.limits,
+              ...d.review.missing,
+              ...d.review.overclaims,
+            ])
+          }
+        }
+      }
       setUnmet(d.unmet)
       switch (outcomeOf(d)) {
         case "question":
@@ -449,6 +482,7 @@ export const WorkflowEditor: Component<{
       setGenError(t(msg("Couldn't draft a workflow — try again.")))
     } finally {
       setGenerating(false)
+      setStage(null)
     }
   }
 
@@ -858,6 +892,9 @@ export const WorkflowEditor: Component<{
           <Show when={genError()}>
             <p class="mt-1 text-xs text-destructive">{genError()}</p>
           </Show>
+          <Show when={generating() && stage()}>
+            {(at) => <WorkflowBuildProgress stage={at()} change={changing()} />}
+          </Show>
           <Show when={plan()}>
             {(p) => (
               <div
@@ -867,11 +904,7 @@ export const WorkflowEditor: Component<{
                 data-testid="workflow-plan"
               >
                 <p class="font-medium">
-                  {generating() ? (
-                    <T>Here's the plan. Writing the steps now.</T>
-                  ) : (
-                    <T>Here's what it does</T>
-                  )}
+                  {generating() ? <T>The plan</T> : <T>Here's what it does</T>}
                 </p>
                 <Show when={p().task}>
                   <p class="mt-1">{p().task}</p>
@@ -883,6 +916,20 @@ export const WorkflowEditor: Component<{
                 </Show>
               </div>
             )}
+          </Show>
+          <Show when={fixedNotes().length > 0}>
+            <div
+              class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
+              role="status"
+              data-testid="workflow-fixed"
+            >
+              <p class="font-medium">
+                <T>Ditto checked this and fixed it before showing you</T>
+              </p>
+              <ul class="mt-1 flex list-disc flex-col gap-0.5 pl-5 text-muted-foreground">
+                <For each={fixedNotes()}>{(n) => <li>{n}</li>}</For>
+              </ul>
+            </div>
           </Show>
           <Show when={unfinished()}>
             <p

@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   promote: vi.fn(),
   synthesize: vi.fn(),
   brief: vi.fn(),
+  check: vi.fn(),
   uid: "workflow-user",
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/api/recipes", () => ({
   updateRecipe: (...args: unknown[]) => state.update(...args),
   synthesizeRecipe: (...args: unknown[]) => state.synthesize(...args),
   briefRecipe: (...args: unknown[]) => state.brief(...args),
+  checkRecipe: (...args: unknown[]) => state.check(...args),
 }))
 vi.mock("./ConnectAppButton", () => ({
   ConnectAppButton: (props: { requirement: { app: string } }) => (
@@ -68,6 +70,8 @@ beforeEach(() => {
   // No plan endpoint unless a test gives one: the editor goes straight to the
   // steps, as it does against a backend that has no plans.
   state.brief.mockReset().mockResolvedValue({ err: new Error("no plan") })
+  // Likewise no check: the draft Ditto built is the one shown.
+  state.check.mockReset().mockResolvedValue({ err: new Error("no check") })
 })
 afterEach(cleanup)
 
@@ -377,7 +381,7 @@ describe("the plan comes first", () => {
       "Every morning, tell me what's on my calendar"
     )
     const plan = await screen.findByTestId("workflow-plan")
-    expect(plan).toHaveTextContent("Here's the plan. Writing the steps now.")
+    expect(plan).toHaveTextContent("The plan")
     expect(plan).toHaveTextContent("Check your calendar")
     expect(screen.getByDisplayValue("Morning calendar")).toBeVisible()
     expect(screen.getByLabelText("On a schedule")).toBeChecked()
@@ -432,5 +436,83 @@ describe("the plan comes first", () => {
       await screen.findByRole("button", { name: "Connect Gmail" })
     ).toBeVisible()
     expect(state.synthesize).not.toHaveBeenCalled()
+  })
+})
+
+const stageStates = () =>
+  Array.from(
+    screen.getByTestId("workflow-build-progress").querySelectorAll("li")
+  ).map((li) => li.getAttribute("data-state"))
+
+describe("building a workflow shows each pass", () => {
+  it("moves through understanding, writing and checking as each one finishes", async () => {
+    const plan = deferred<unknown>()
+    const steps = deferred<unknown>()
+    const check = deferred<unknown>()
+    state.brief.mockReturnValueOnce(plan.promise)
+    state.synthesize.mockReturnValueOnce(steps.promise)
+    state.check.mockReturnValueOnce(check.promise)
+    renderBlankEditor()
+    describeIt(
+      "Describe the workflow",
+      "Generate",
+      "Every morning, tell me what's on my calendar"
+    )
+
+    await screen.findByTestId("workflow-build-progress")
+    expect(stageStates()).toEqual(["active", "pending", "pending"])
+
+    plan.resolve(planReply({ task: "What's on your calendar today." }))
+    await waitFor(() =>
+      expect(stageStates()).toEqual(["done", "active", "pending"])
+    )
+    expect(state.synthesize.mock.calls[0][2]).toMatchObject({ skipCheck: true })
+
+    const draft = draftReply({
+      steps: [{ key: "a", kind: "agentic", goal: "First draft" }],
+    })
+    steps.resolve(draft)
+    await waitFor(() =>
+      expect(stageStates()).toEqual(["done", "done", "active"])
+    )
+    // Nothing is shown as ready until the check has run.
+    expect(screen.queryByDisplayValue("First draft")).toBeNull()
+
+    check.resolve(
+      draftReply({
+        steps: [{ key: "a", kind: "agentic", goal: "Checked draft" }],
+        repaired: true,
+        review: {
+          limits: ["Step 1 only looked at 3 days."],
+          missing: [],
+          overclaims: [],
+        },
+      })
+    )
+    expect(await screen.findByDisplayValue("Checked draft")).toBeVisible()
+    expect(screen.queryByTestId("workflow-build-progress")).toBeNull()
+    expect(screen.getByTestId("workflow-fixed")).toHaveTextContent(
+      "Step 1 only looked at 3 days."
+    )
+  })
+
+  it("shows one pass for a change to an existing workflow", async () => {
+    const steps = deferred<unknown>()
+    state.synthesize.mockReturnValueOnce(steps.promise)
+    renderEditor({ recipeId: "recipe-1" })
+    describeIt("Describe the workflow", "Update", "Make it shorter")
+    await screen.findByTestId("workflow-build-progress")
+    expect(stageStates()).toEqual(["active"])
+    expect(screen.getByTestId("workflow-build-progress")).toHaveTextContent(
+      "Updating the steps"
+    )
+    expect(state.brief).not.toHaveBeenCalled()
+    steps.resolve(
+      draftReply({
+        steps: [{ key: "step1", kind: "agentic", goal: "Shorter goal" }],
+      })
+    )
+    expect(await screen.findByDisplayValue("Shorter goal")).toBeVisible()
+    expect(state.check).not.toHaveBeenCalled()
   })
 })

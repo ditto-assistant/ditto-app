@@ -33,6 +33,9 @@ const reply = (over: Partial<RecipeSynthesis>): RecipeSynthesis => ({
   ok: false,
   unmet: [],
   question: "",
+  assembled: false,
+  review: null,
+  repaired: false,
   ...over,
 })
 

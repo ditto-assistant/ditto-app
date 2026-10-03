@@ -531,6 +531,17 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     }
     return plan
   }),
+  // The check pass: the draft comes back as the workflow to show.
+  route("POST", `${USER}/recipes/check`, ({ body }) => {
+    const draft = body.draft as Record<string, unknown> | undefined
+    if (!draft) return failure(400, "Nothing to check.")
+    return {
+      ...draft,
+      ok: true,
+      review: { limits: [], missing: [], overclaims: [] },
+      repaired: false,
+    }
+  }),
   route("POST", `${USER}/recipes/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
     if (!description) return failure(400, "Describe the workflow first.")

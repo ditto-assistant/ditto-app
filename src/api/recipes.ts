@@ -708,6 +708,28 @@ export const RecipeSynthesisSchema = z.object({
   // The one thing Ditto needs answered before it can draft a request too open
   // to plan. Only set when there are no steps.
   question: z.string().default(""),
+  // True when the steps were assembled from a pattern. Sent back with the
+  // draft to the check so a repair keeps the same shape.
+  assembled: z.boolean().default(false),
+  // What the check of the finished draft found, and whether Ditto fixed it.
+  review: z
+    .object({
+      limits: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+      missing: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+      overclaims: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+    })
+    .nullish()
+    .transform((v) => v ?? null),
+  repaired: z.boolean().default(false),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
 
@@ -752,6 +774,28 @@ export function briefRecipe(
   })
 }
 
+/**
+ * The last pass: check a draft against the request it was built from. The
+ * reply is the workflow to show, either the same draft or one Ditto repaired.
+ */
+export function checkRecipe(
+  userId: string,
+  description: string,
+  draft: RecipeSynthesis,
+  opts: { clarifications?: SynthesisClarification[] } = {}
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/check`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: {
+      description,
+      draft,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+  })
+}
+
 /** A question Ditto asked instead of drafting, and the person's answer. */
 export interface SynthesisClarification {
   question: string
@@ -763,10 +807,13 @@ export function synthesizeRecipe(
   description: string,
   // current: the workflow being edited; `description` is then a change to it.
   // clarifications: earlier questions with their answers.
+  // skipCheck: return the draft as built; the caller runs checkRecipe next,
+  // so each pass can be shown as it happens.
   opts: {
     model?: string
     current?: unknown
     clarifications?: SynthesisClarification[]
+    skipCheck?: boolean
   } = {}
 ): Promise<Result<RecipeSynthesis>> {
   return fetchDittoAPI(`${base(userId)}/synthesize`, RecipeSynthesisSchema, {
@@ -775,6 +822,7 @@ export function synthesizeRecipe(
       description,
       model: opts.model || undefined,
       current: opts.current,
+      skipCheck: opts.skipCheck || undefined,
       clarifications: opts.clarifications?.length
         ? opts.clarifications
         : undefined,
