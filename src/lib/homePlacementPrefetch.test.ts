@@ -98,6 +98,17 @@ describe("createHomePlacementPrefetch", () => {
     expect(second.aborted).toBe(false)
   })
 
+  it("cancels the question when the draft is cut back below the threshold", () => {
+    const resolve = vi.fn().mockReturnValue(new Promise(() => {}))
+    const prefetch = createHomePlacementPrefetch(resolve)
+
+    prefetch.warm(input(draft))
+    prefetch.warm(input("hi"))
+
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect((resolve.mock.calls[0]![0].signal as AbortSignal).aborted).toBe(true)
+  })
+
   it("lets a taken question finish, and cancels a cleared one", () => {
     const resolve = vi.fn().mockReturnValue(new Promise(() => {}))
     const prefetch = createHomePlacementPrefetch(resolve)

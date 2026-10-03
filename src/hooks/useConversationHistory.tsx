@@ -2970,7 +2970,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : commandMessageConversationStart(
             sessionId,
             graphID,
-            `remote-${stableRemoteID}`
+            // The command row is stored under its turn id. A start frame with
+            // no turn id falls back to its stream id, which would miss it.
+            `remote-${answeredQueueTurnID || stableRemoteID}`
           ),
       // A command-driven local send already has the complete uploaded input,
       // including image/file parts. Keep that richer optimistic bubble when the
