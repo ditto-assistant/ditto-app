@@ -14156,14 +14156,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 }
 
 @media (min-width: 1024px) {
-  /* Native iPad's WebView extends behind the status bar. Move the entire
-     desktop shell below that system area; the sidebar and stage share this
-     grid container, so both now begin at the same safe edge. */
-  body.platform-native.platform-ios .v2-product-shell {
-    top: env(safe-area-inset-top, 0px);
-    height: calc(100dvh - env(safe-area-inset-top, 0px));
-  }
-
   .v2-product-shell {
     grid-template-columns: clamp(292px, 24vw, 310px) minmax(0, 1fr);
     gap: 10px;

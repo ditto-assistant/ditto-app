@@ -1301,6 +1301,11 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     margin: 0;
     background: var(--v2-studio-sidebar, var(--v2-raised));
   }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-desktop-sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
   .v2-desktop-sidebar
     .v2-studio-sidebar:not(.is-collapsed)
     .v2-studio-theme-toggle {
