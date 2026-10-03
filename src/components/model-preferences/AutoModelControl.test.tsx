@@ -1,0 +1,143 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { AutoLevel } from "@/lib/autoModel"
+import { AutoModelControl } from "./AutoModelControl"
+
+vi.mock("@/lib/haptics", () => ({
+  triggerHaptic: vi.fn(),
+  VibrationPatterns: { Success: "success" },
+}))
+
+afterEach(cleanup)
+
+describe("AutoModelControl", () => {
+  it("turns on at the quick level, the fastest and cheapest", () => {
+    const onChange = vi.fn()
+    render(() => <AutoModelControl level={undefined} onChange={onChange} />)
+
+    // Named by its visible label (WCAG 2.5.3), described by the line under it.
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+    expect(toggle).toHaveAccessibleDescription(
+      "Ditto picks the model for each message"
+    )
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    // The level choice is not offered until Auto is on.
+    expect(screen.queryByRole("radiogroup")).toBeNull()
+
+    fireEvent.click(toggle)
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+  })
+
+  it("offers three levels and says what the selected one does", () => {
+    const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
+    const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
+    render(() => <AutoModelControl level={level()} onChange={onChange} />)
+
+    expect(
+      screen.getAllByRole("radio").map((radio) => radio.textContent)
+    ).toEqual(["Quick", "Balanced", "Thorough"])
+    expect(screen.getByRole("radio", { name: "Quick" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByText(/Fastest replies at the lowest cost/)).toBeVisible()
+
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+
+    expect(onChange).toHaveBeenLastCalledWith("thorough")
+    expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByText(/Slowest, and costs the most/)).toBeVisible()
+
+    // Choosing the level already selected changes nothing.
+    onChange.mockClear()
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("moves between levels with the arrow keys, wrapping, and keeps one tab stop", () => {
+    const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
+    const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
+    render(() => <AutoModelControl level={level()} onChange={onChange} />)
+    const radio = (name: string) => screen.getByRole("radio", { name })
+    const tabStops = () =>
+      screen
+        .getAllByRole("radio")
+        .filter((el) => el.getAttribute("tabindex") === "0")
+        .map((el) => el.textContent)
+
+    // Tab reaches only the selected level.
+    expect(tabStops()).toEqual(["Quick"])
+    expect(radio("Balanced")).toHaveAttribute("tabindex", "-1")
+
+    radio("Quick").focus()
+    fireEvent.keyDown(radio("Quick"), { key: "ArrowRight" })
+    expect(onChange).toHaveBeenLastCalledWith("balanced")
+    expect(radio("Balanced")).toHaveFocus()
+    expect(tabStops()).toEqual(["Balanced"])
+
+    fireEvent.keyDown(radio("Balanced"), { key: "ArrowDown" })
+    expect(onChange).toHaveBeenLastCalledWith("thorough")
+    expect(radio("Thorough")).toHaveFocus()
+
+    // Past the last level it wraps to the first, and back again.
+    fireEvent.keyDown(radio("Thorough"), { key: "ArrowRight" })
+    expect(onChange).toHaveBeenLastCalledWith("quick")
+    expect(radio("Quick")).toHaveFocus()
+
+    fireEvent.keyDown(radio("Quick"), { key: "ArrowUp" })
+    expect(onChange).toHaveBeenLastCalledWith("thorough")
+    expect(radio("Thorough")).toHaveFocus()
+
+    fireEvent.keyDown(radio("Thorough"), { key: "ArrowLeft" })
+    expect(onChange).toHaveBeenLastCalledWith("balanced")
+    expect(radio("Balanced")).toHaveFocus()
+    expect(tabStops()).toEqual(["Balanced"])
+
+    // Other keys leave the selection alone.
+    onChange.mockClear()
+    fireEvent.keyDown(radio("Balanced"), { key: "a" })
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("turns off from any level", () => {
+    const onChange = vi.fn()
+    render(() => <AutoModelControl level="balanced" onChange={onChange} />)
+
+    fireEvent.click(screen.getByRole("switch"))
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
+  it("describes what it picks a model for when that is not a chat message", () => {
+    render(() => (
+      <AutoModelControl
+        level={undefined}
+        onChange={vi.fn()}
+        description="Ditto picks the model each time this step runs"
+      />
+    ))
+
+    expect(
+      screen.getByRole("switch", { name: "Auto" })
+    ).toHaveAccessibleDescription(
+      "Ditto picks the model each time this step runs"
+    )
+  })
+
+  it("explains how Auto works once it is on", () => {
+    render(() => <AutoModelControl level="quick" onChange={vi.fn()} />)
+
+    expect(screen.getByText("How Auto works")).toBeInTheDocument()
+    expect(
+      screen.getByText(/answers with the fastest model that can handle it/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/You pay for the model that answered/)
+    ).toBeInTheDocument()
+  })
+})

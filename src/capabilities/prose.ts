@@ -968,6 +968,30 @@ export const curatedCapabilities: AuthoredCapability[] = [
     keywords: ["model", "llm", "claude", "gpt", "gemini"],
   },
   {
+    id: "action.auto-model",
+    title: "Auto model",
+    summary:
+      "Let Ditto pick the model for each message instead of choosing one yourself. Ditto judges how demanding the message is and answers with the fastest model that can handle it. Three levels: Quick (fastest and cheapest, steps up only for hard questions), Balanced (a stronger model for everyday work), Thorough (the strongest model for hard questions; slowest and costs the most). You pay for the model that answered, and every reply shows which model Auto picked and why. Also available per step in workflows.",
+    category: "models",
+    kind: "action",
+    exampleQueries: [
+      "what is auto mode",
+      "pick the best model for me",
+      "which model answered this",
+      "why did Ditto use a different model",
+      "how do I turn off auto",
+    ],
+    howTo: [
+      "Open the model switcher in the chat and turn on Auto, then choose Quick, Balanced or Thorough",
+      "Open 'How Auto works' under the switch for the details",
+      "See which model Auto picked beside each reply's cost; open the cost line for the reason, cost and time",
+      "When Auto uses the strongest model, a notice says the reply will be slower and cost more; 'Don't show again' turns the notice off",
+      "Pick a model from the list to turn Auto off",
+      "In a workflow, open the graph editor, select a step, and turn on Auto under Model",
+    ],
+    keywords: ["auto", "automatic", "routing", "quick", "balanced", "thorough"],
+  },
+  {
     // NOTE: keep the bare word "artifacts" out of this TITLE. The backend
     // injects capability titles into the system prompt, and a backend test
     // (TestBuildSystemPromptAndConversationMatchesArtifactsPromptToToolAvailability)
