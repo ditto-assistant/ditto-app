@@ -313,6 +313,68 @@ function classify(
       reportable: true,
     }
   }
+  // Moving a conversation to a new chat. Each refusal says why and, where
+  // there is one, what makes it possible.
+  if (code === "move_busy") {
+    return {
+      title: t(msg("Ditto is still replying")),
+      message: t(msg("Move the conversation once the reply has finished.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "move_summarized") {
+    return {
+      title: t(msg("This conversation can't be moved anymore")),
+      message: t(msg("Ditto has already summarized this part of the chat.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_nothing_before") {
+    return {
+      title: t(msg("This is already the start of the chat")),
+      message: t(msg("There's nothing earlier here to separate it from.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_not_found") {
+    return {
+      title: t(msg("That message isn't in this chat anymore")),
+      message: t(msg("It may have been moved or deleted.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_forbidden") {
+    return {
+      title: t(msg("You can't move these messages")),
+      message: t(
+        msg("Only the people who wrote them, or a workspace admin, can.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_no_origin") {
+    return {
+      title: t(msg("This chat wasn't moved from anywhere")),
+      message: t(msg("There's no earlier chat to put it back in.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_origin_gone") {
+    return {
+      title: t(msg("The chat this came from is gone")),
+      message: t(
+        msg("It was archived or deleted, so this conversation stays here.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "workspace_access_revoked" || status === 403) {
     return {
       title: t(msg("You don't have access to this")),

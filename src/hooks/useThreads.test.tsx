@@ -999,6 +999,43 @@ describe("ThreadProvider", () => {
     ).toBeUndefined()
   })
 
+  it("takes a thread the server retired out of the loaded lanes at once", async () => {
+    // Moving a conversation back empties and retires the chat it was in. The
+    // lanes are read from the cache, so the row has to leave the cache: waiting
+    // for a refetch would keep it on screen, and for good while offline.
+    const retired = makeSession("thread-retired")
+    const kept = makeSession("thread-kept")
+    const searchKey = ["sessions", "", "user-1", "search", "trip"]
+    const otherScopeKey = [
+      "sessions",
+      "other-space",
+      "user-1",
+      "search",
+      "trip",
+    ]
+    const lane = {
+      pages: [
+        sidebarListResponse([retired, kept], "next", {
+          pinnedItems: [retired],
+        }),
+      ],
+      pageParams: [""],
+    }
+    for (const key of [searchKey, otherScopeKey])
+      queryClient.setQueryData(key, lane)
+    const threads = renderThreadProvider()
+
+    threads().forgetThread(retired.id)
+
+    expect(queryClient.getQueryData(searchKey)).toMatchObject({
+      pages: [
+        { items: [{ id: kept.id }], pinned: { items: [] }, nextCursor: "next" },
+      ],
+    })
+    // Another workspace's lanes are not this one's to edit.
+    expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
+  })
+
   it("prunes a registered search row once it is deleted or archived", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: true,

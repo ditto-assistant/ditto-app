@@ -4,6 +4,10 @@ import {
   compactionEntryTimestamp,
   type ThreadCompactionEntry,
 } from "@/api/threadCompaction"
+import {
+  type ConversationStart,
+  conversationStartOf,
+} from "@/lib/conversationStart"
 import type { Memory } from "@/types/memory"
 
 export type ChatTimelineEntry =
@@ -22,6 +26,24 @@ export type ChatTimelineEntry =
       kind: "compaction"
       entry: ThreadCompactionEntry
     }
+  | {
+      key: string
+      kind: "conversation-start"
+      start: ConversationStart
+      at: Date
+      /** The pair the conversation starts with: the one the divider sits above. */
+      pairId: string
+    }
+
+export interface ChatTimelineOptions {
+  /**
+   * The thread has older messages that are not loaded yet. A conversation that
+   * starts at the top of the loaded window still follows something, so its
+   * divider is drawn; without older messages it opens the thread and a divider
+   * above it would separate it from nothing.
+   */
+  hasEarlierMessages?: boolean
+}
 
 const FAILED_MESSAGE_TOAST_MAX_AGE_MS = 2 * 60 * 1000
 
@@ -50,11 +72,15 @@ const failedMessageKey = (message: ChatSocketEvent, index: number) =>
  * newest pair it folded (its anchor). Only the nearest boundary before the
  * loaded window belongs at the top; older passes remain in summary history
  * and regain their timeline positions when older messages are loaded.
+ *
+ * A pair that began a new conversation in this thread (see
+ * `@/lib/conversationStart`) gets a divider entry directly above it.
  */
 export function buildChatTimeline(
   messages: Memory[],
   failedMessages: ChatSocketEvent[],
-  compactions: ThreadCompactionEntry[] = []
+  compactions: ThreadCompactionEntry[] = [],
+  options: ChatTimelineOptions = {}
 ): ChatTimelineEntry[] {
   // A failed command turn has two representations: the live `remote-<turnID>`
   // row that streamed (and ended with the error text), and the durable failed
@@ -118,7 +144,43 @@ export function buildChatTimeline(
     (entry) => entry.kind !== "compaction"
   )
   const boundary = firstMessage < 0 ? timeline.length - 1 : firstMessage - 1
-  return timeline.slice(Math.max(0, boundary))
+  return withConversationStarts(
+    timeline.slice(Math.max(0, boundary)),
+    options.hasEarlierMessages === true
+  )
+}
+
+/**
+ * Insert a divider above every pair that began a new conversation. The divider
+ * is keyed by its pair, so it keeps its place and identity across refetches
+ * exactly as the pair's own row does.
+ */
+function withConversationStarts(
+  timeline: ChatTimelineEntry[],
+  hasEarlierMessages: boolean
+): ChatTimelineEntry[] {
+  const result: ChatTimelineEntry[] = []
+  for (const entry of timeline) {
+    const start =
+      entry.kind === "memory" ? conversationStartOf(entry.message) : undefined
+    if (
+      entry.kind === "memory" &&
+      start &&
+      (result.length > 0 || hasEarlierMessages)
+    ) {
+      result.push({
+        key: `conversation-start:${entry.message.id}`,
+        kind: "conversation-start",
+        start,
+        // A feed restored from the persisted cache holds its timestamps as
+        // the strings they were saved as, not as Dates.
+        at: new Date(entry.message.timestamp),
+        pairId: entry.message.id,
+      })
+    }
+    result.push(entry)
+  }
+  return result
 }
 
 /**
