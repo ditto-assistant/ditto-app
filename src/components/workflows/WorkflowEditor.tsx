@@ -261,6 +261,8 @@ export const WorkflowEditor: Component<{
   // means nothing was drafted because of it.
   const [unmet, setUnmet] = createSignal<UnmetNeed[]>([])
   const [declined, setDeclined] = createSignal(false)
+  // Ditto returned its best attempt but could not fix every problem in it.
+  const [unfinished, setUnfinished] = createSignal(false)
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -288,6 +290,7 @@ export const WorkflowEditor: Component<{
     setGenerating(true)
     setGenError("")
     setDeclined(false)
+    setUnfinished(false)
     try {
       const res = await synthesizeRecipe(uid, desc, {
         current: change?.current,
@@ -324,6 +327,7 @@ export const WorkflowEditor: Component<{
       }
       setPendingQuestion(null)
       setPrompt("")
+      setUnfinished(!d.ok)
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
       if (d.name && !f.name.trim()) set("name", d.name)
@@ -807,6 +811,18 @@ export const WorkflowEditor: Component<{
           </div>
           <Show when={genError()}>
             <p class="mt-1 text-xs text-destructive">{genError()}</p>
+          </Show>
+          <Show when={unfinished()}>
+            <p
+              class="mt-1 text-xs text-destructive"
+              role="status"
+              data-testid="workflow-unfinished"
+            >
+              <T>
+                Ditto couldn't finish this draft. Check each step before you
+                save, or describe it differently.
+              </T>
+            </p>
           </Show>
           <Show when={unmet().length > 0}>
             <div

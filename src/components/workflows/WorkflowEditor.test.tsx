@@ -220,6 +220,7 @@ const draftReply = (over: Record<string, unknown>) => ({
     issues: [],
     unmet: [],
     question: "",
+    ok: true,
     ...over,
   },
 })
@@ -294,6 +295,18 @@ describe("describing a workflow", () => {
     expect(
       screen.getByDisplayValue("Check my email each morning")
     ).toBeVisible()
+  })
+
+  it("says so when Ditto could not finish the draft", async () => {
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        ok: false,
+        steps: [{ key: "a", kind: "agentic", goal: "Half a plan" }],
+      })
+    )
+    renderBlankEditor()
+    describeIt("Describe the workflow", "Generate", "Something hard")
+    expect(await screen.findByTestId("workflow-unfinished")).toBeVisible()
   })
 
   it("sends the workflow in the editor when a change is described", async () => {
