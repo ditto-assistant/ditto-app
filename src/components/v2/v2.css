@@ -13326,6 +13326,9 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
    workspace, queue unavailable). The active workspace itself is named by the
    sidebar strip, so this never carries steady-state chrome. */
 .v2-composer-status {
+  /* Inside the composer's three-column grid a status line spans the whole
+     pill; auto-placed into the narrow first column it truncated to "F…". */
+  grid-column: 1 / -1;
   display: flex;
   min-width: 0;
   max-width: 100%;

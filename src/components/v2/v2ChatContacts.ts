@@ -1,3 +1,4 @@
+import { withoutDittoCode } from "./dittoCodeFilter"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Connection } from "@/api/connectors"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
@@ -386,6 +387,10 @@ export function buildV2ChatContacts(
   chatAgents?: readonly ChatAgent[],
   kgID?: string
 ): V2ChatContact[] {
+  // Ditto Code tasks and their endpoint live in Code, not in Chats.
+  const filtered = withoutDittoCode(sessions, chatAgents)
+  sessions = filtered.sessions
+  chatAgents = chatAgents ? filtered.agents : chatAgents
   const mainIdentity = resolveMainAgentIdentity(
     kgID,
     chatAgents ?? [],

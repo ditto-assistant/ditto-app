@@ -569,6 +569,61 @@ describe("QuickSearch keyboard navigation", () => {
     expect(first.output![0].content).toContain("provider_user_id")
   })
 
+  it("leaves Ditto Code tasks and the Ditto Code agents out of agent results", async () => {
+    const agent = (id: string, name: string, metadata = {}) => ({
+      id,
+      kind: "chat" as const,
+      name,
+      mainThreadId: `${id}-main`,
+      kgId: "",
+      status: "active" as const,
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: "2026-05-02T12:00:00.000Z",
+      metadata,
+      connections: [],
+    })
+    mockThreadSearchState.sessions = [
+      {
+        id: "external:inference-task",
+        title: "ditto-code task: add a smoke test",
+        type: "external",
+        updatedAt: "2026-05-02T12:00:00.000Z",
+        agentId: "agent-code-endpoint",
+        metadata: {
+          codeTask: { jobId: "job-1" },
+          inference: { slug: "ditto-code", systemKind: "ditto-code" },
+        },
+      },
+      {
+        id: "thread-control",
+        title: "ditto-code review notes",
+        type: "chat",
+        updatedAt: "2026-05-01T12:00:00.000Z",
+      },
+    ] as (typeof mockSessions)[number][]
+    mockThreadSearchState.agents = [
+      agent("agent-code-endpoint", "Code endpoint"),
+      agent("agent-code-inference", "inference:ditto-code", {
+        inference: { systemKind: "ditto-code" },
+      }),
+      agent("agent-source-collision", "ditto-code", { source: "ditto-code" }),
+      agent("agent-control", "ditto-code fans"),
+    ]
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto-code" } })
+
+    expect(screen.getByText("ditto-code review notes")).toBeInTheDocument()
+    expect(screen.getByText("ditto-code fans")).toBeInTheDocument()
+    expect(screen.queryByText("ditto-code task: add a smoke test")).toBeNull()
+    expect(screen.queryByText("Code endpoint")).toBeNull()
+    expect(screen.queryByText("inference:ditto-code")).toBeNull()
+    // A reserved source/name alone is not a Code identity.
+    expect(screen.getByText("ditto-code")).toBeInTheDocument()
+  })
+
   it("renders and opens standalone agent search matches", async () => {
     mockThreadSearchState.agents = [
       {
