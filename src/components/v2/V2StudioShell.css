@@ -1245,8 +1245,9 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     --v2-header-join-radius: var(--v2-shell-corner-radius);
     grid-template-columns: var(--v2-desktop-sidebar-width, 248px) minmax(0, 1fr);
   }
-  /* The desktop shell edge reaches into iOS's status bar area. Preserve the
-     48px control row while adding that inset above it on native iPad. */
+  /* The native status inset belongs inside the shared desktop header band.
+     Extend the band while preserving the same control baseline in both
+     columns; sidebar contents below it keep their normal spacing. */
   body.platform-native.platform-ios
     .v2-studio-shell.v2-product-shell
     .v2-shell-header[data-device="desktop"] {
@@ -1257,6 +1258,20 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
       var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
     );
     padding-top: env(safe-area-inset-top, 0px);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-desktop-sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-desktop-sidebar
+    .v2-studio-brand-row {
+    height: calc(
+      var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
+    );
+    margin-top: calc(-12px + env(safe-area-inset-top, 0px));
   }
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only {
     grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
@@ -1300,17 +1315,6 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     overflow: hidden;
     margin: 0;
     background: var(--v2-studio-sidebar, var(--v2-raised));
-  }
-  body.platform-native.platform-ios
-    .v2-studio-shell.v2-product-shell
-    .v2-desktop-sidebar {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-  body.platform-native.platform-ios
-    .v2-studio-shell.v2-product-shell
-    .v2-desktop-sidebar
-    .v2-studio-brand-row {
-    margin-top: 0;
   }
   .v2-desktop-sidebar
     .v2-studio-sidebar:not(.is-collapsed)
@@ -2019,11 +2023,6 @@ html[data-interface-input="keyboard"]
     /* The same stroke as the stage's edge, so the rail's divider can be the
        seam on its own once the panel folds. */
     border-right: 1px solid var(--v2-bar-border);
-  }
-  body.platform-native.platform-ios
-    .v2-studio-shell.v2-product-shell
-    .v2-studio-rail {
-    padding-top: calc(4px + env(safe-area-inset-top, 0px));
   }
   /* Folding the panel must not touch the rail: same x, height, divider and
      square corner in both states. Without this the legacy collapsed padding
