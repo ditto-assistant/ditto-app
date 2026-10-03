@@ -40,6 +40,7 @@ import {
 } from "@/hooks/useModelCuration"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
@@ -402,9 +403,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     triggerHaptic(VibrationPatterns.Success)
     modelPrefs.updatePreferences({
       mainModel: model.name,
+      // Auto stores no effort. Leaving Auto for a model starts from the
+      // default effort, as turning Auto off does.
       reasoningEffort: normalizeReasoningEffortForModel(
         model,
-        modelPrefs.preferences?.reasoningEffort ?? ""
+        autoModel.level()
+          ? DEFAULT_PREFERENCES.reasoningEffort
+          : (modelPrefs.preferences?.reasoningEffort ?? "")
       ),
     })
 

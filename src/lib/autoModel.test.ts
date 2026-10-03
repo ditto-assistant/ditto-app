@@ -1,3 +1,4 @@
+import type { TranslateFn } from "@/i18n"
 import { describe, expect, it } from "vitest"
 import type { LLMModel } from "@/api/schemas/model"
 import {
@@ -76,23 +77,33 @@ describe("autoModelLabel", () => {
   })
 })
 
+// The provider-less translator: the English text with its variables filled in.
+const t: TranslateFn = (message, params) =>
+  Object.entries(params ?? {}).reduce(
+    (text, [key, value]) => text.replaceAll(`{{${key}}}`, String(value)),
+    String(message)
+  )
+
 describe("modelRoutingSummary", () => {
   it("says which model Auto gave a workflow step, and why", () => {
     expect(
-      modelRoutingSummary({ model: "a/strong", reason: "hard", tier: "strong" })
+      modelRoutingSummary(
+        { model: "a/strong", reason: "hard", tier: "strong" },
+        t
+      )
     ).toBe("Auto chose a/strong: a hard step, so a stronger model.")
-    expect(modelRoutingSummary({ model: "a/fast", reason: "simple" })).toBe(
+    expect(modelRoutingSummary({ model: "a/fast", reason: "simple" }, t)).toBe(
       "Auto chose a/fast: a simple step, so the fastest model."
     )
     // A reason this build does not know still names the model.
-    expect(modelRoutingSummary({ model: "a/fast", reason: "new" })).toBe(
+    expect(modelRoutingSummary({ model: "a/fast", reason: "new" }, t)).toBe(
       "Auto chose a/fast."
     )
   })
 
   it("leaves a payload with no model to the raw view", () => {
-    expect(modelRoutingSummary({ reason: "hard" })).toBe("")
-    expect(modelRoutingSummary(null)).toBe("")
-    expect(modelRoutingSummary("x")).toBe("")
+    expect(modelRoutingSummary({ reason: "hard" }, t)).toBe("")
+    expect(modelRoutingSummary(null, t)).toBe("")
+    expect(modelRoutingSummary("x", t)).toBe("")
   })
 })

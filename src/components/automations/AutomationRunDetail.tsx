@@ -261,7 +261,7 @@ export const AutomationRunDetail: Component<{
                         <Show when={e.payload}>
                           <span class="truncate text-muted-foreground">
                             {(e.eventType === "model_routing" &&
-                              modelRoutingSummary(e.payload)) ||
+                              modelRoutingSummary(e.payload, t)) ||
                               JSON.stringify(e.payload)}
                           </span>
                         </Show>

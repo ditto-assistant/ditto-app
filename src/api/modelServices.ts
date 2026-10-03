@@ -18,7 +18,13 @@ export async function getLLMModel(modelId: Model): Promise<LLMModel> {
   // Auto is not a catalog model. Its details are the model every Auto message
   // starts on, under Auto's own name.
   if (isAutoModel(modelId)) {
-    return autoModelDetails(modelId, await getLLMModel(AUTO_BASE_MODEL), "Auto")
+    // Under the canonical id, so a caller comparing names matches the stored
+    // preference however the id was spelled.
+    return autoModelDetails(
+      modelId.trim().toLowerCase(),
+      await getLLMModel(AUTO_BASE_MODEL),
+      "Auto"
+    )
   }
   try {
     return await fetchDittoAPIOrThrow(

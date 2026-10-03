@@ -1112,13 +1112,14 @@ const StepTechnical: Component<{
  */
 const RunEventRow: Component<{ event: RecipeRunEvent }> = (props) => {
   const e = () => props.event
+  const t = useT()
   const payload = () => {
     const p = e().payload
     if (p == null) return ""
     // A step on Auto records which model it was given, and why, before its
     // first turn. Say it in words rather than as raw JSON.
     if (e().type === "model_routing") {
-      const summary = modelRoutingSummary(p)
+      const summary = modelRoutingSummary(p, t)
       if (summary) return summary
     }
     const s = JSON.stringify(p)

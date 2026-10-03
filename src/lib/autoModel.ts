@@ -1,5 +1,6 @@
 import type { LLMModel } from "@/api/schemas/model"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import { msg, type TranslateFn } from "@/i18n"
 import type { Model } from "@/types/llm"
 
 /**
@@ -86,18 +87,26 @@ export function autoModelLabel(model: string | undefined): string | undefined {
  * gave the step, and why. Returns "" when the payload names no model, so the
  * caller falls back to showing the raw event.
  */
-export function modelRoutingSummary(payload: unknown): string {
+export function modelRoutingSummary(payload: unknown, t: TranslateFn): string {
   if (!payload || typeof payload !== "object") return ""
   const { model, reason } = payload as { model?: unknown; reason?: unknown }
   if (typeof model !== "string" || !model) return ""
   switch (reason) {
     case "simple":
-      return `Auto chose ${model}: a simple step, so the fastest model.`
+      return t(
+        msg("Auto chose {{model}}: a simple step, so the fastest model."),
+        { model }
+      )
     case "hard":
-      return `Auto chose ${model}: a hard step, so a stronger model.`
+      return t(msg("Auto chose {{model}}: a hard step, so a stronger model."), {
+        model,
+      })
     case "unavailable":
-      return `Auto chose ${model}: its usual model was not available.`
+      return t(
+        msg("Auto chose {{model}}: its usual model was not available."),
+        { model }
+      )
     default:
-      return `Auto chose ${model}.`
+      return t(msg("Auto chose {{model}}."), { model })
   }
 }

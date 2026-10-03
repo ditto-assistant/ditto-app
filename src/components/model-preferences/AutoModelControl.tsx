@@ -87,7 +87,13 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
         aria-checked={enabled()}
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
-        onClick={() => choose(enabled() ? undefined : DEFAULT_AUTO_LEVEL)}
+        onClick={(event) => {
+          // Turning Auto off removes the level buttons. Where a click does not
+          // focus a button (Safari), focus would be left on one of them and
+          // then lost; put it on the switch first.
+          event.currentTarget.focus()
+          choose(enabled() ? undefined : DEFAULT_AUTO_LEVEL)
+        }}
         class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <span class="flex min-w-0 items-center gap-2.5">
