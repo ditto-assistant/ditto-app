@@ -49,7 +49,23 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
-  const routing = () => props.usage.execution?.routing
+  // Only a turn whose model Auto chose. Routing metadata in any other mode is
+  // not Auto's and is not labelled as such.
+  const routing = () => {
+    const chosen = props.usage.execution?.routing
+    return chosen?.mode === "auto" ? chosen : undefined
+  }
+  // The model Auto gave this turn, without the vendor prefix: short enough to
+  // sit beside the cost, so the reply says at a glance that Auto picked it.
+  const autoPickedModel = createMemo(() => {
+    if (!routing()) return ""
+    const model =
+      props.usage.execution?.finalModel ??
+      props.usage.execution?.requestedModel ??
+      props.usage.model ??
+      ""
+    return model.slice(model.lastIndexOf("/") + 1)
+  })
 
   // Why Auto chose what it chose, in a sentence. An unknown level or reason
   // (a newer backend) falls back to the plain fact that Auto chose.
@@ -118,6 +134,17 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         <span class="chat-token-usage-summary font-medium tabular-nums text-muted-foreground">
           {costLabel()}
         </span>
+        <Show when={routing()}>
+          <span
+            class="chat-token-usage-auto text-muted-foreground"
+            data-testid="token-usage-auto-summary"
+            title={t(msg("Auto picked the model for this reply"))}
+          >
+            {autoPickedModel()
+              ? t(msg("· Auto picked {{model}}"), { model: autoPickedModel() })
+              : t(msg("· Auto picked the model"))}
+          </span>
+        </Show>
         <ChevronDown
           class={cn(
             "chat-token-usage-chevron h-3 w-3 transition-transform",

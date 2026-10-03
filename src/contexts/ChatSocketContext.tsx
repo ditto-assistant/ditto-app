@@ -682,12 +682,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         } else if (streamPlan.phase === "model-routing") {
           // A turn this device did not send (another tab, a queued or
           // connector turn) is going to the strongest model. The sender's own
-          // tab hears it on its send stream; the toast id keeps it to one.
-          announceStrongestModel(
-            streamPlan.data,
-            streamPlan.identity?.turnID ?? streamPlan.sessionId,
-            t
-          )
+          // tab hears it on its send stream.
+          announceStrongestModel(streamPlan.data, t)
         } else if (streamPlan.phase === "tool-call-progress") {
           conversation.addRemoteToolCallProgress(
             streamPlan.sessionId,

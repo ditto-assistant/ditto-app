@@ -2930,7 +2930,9 @@ const StepModelField: Component<{
             }}
             toolsOnly
             hideSelectedSummary
-            defaultLabel={defaultLabel()}
+            defaultLabel={
+              autoLevel() ? "Auto — Ditto picks the model" : defaultLabel()
+            }
           />
         </Show>
       </div>

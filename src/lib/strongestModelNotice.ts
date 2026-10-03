@@ -23,6 +23,7 @@ export function strongestModelRouting(data: unknown): ModelRouting | null {
   }
 }
 
+const STRONGEST_MODEL_TOAST_ID = "strongest-model"
 const MUTED_KEY = "ditto:strongest-model-notice:muted"
 
 /**
@@ -48,20 +49,20 @@ export function muteStrongestModelNotice(): void {
 /**
  * Tells the user, as the wait begins, that this reply is coming from the
  * strongest model. It is the slowest and most expensive rung, so they hear
- * about it up front instead of wondering why the reply is slow. One toast per
- * turn: the same notice can arrive over both the send stream and the socket.
+ * about it up front instead of wondering why the reply is slow.
+ *
+ * The notice can reach a tab twice for one turn (over the send stream and over
+ * the socket), and the two paths do not share a turn id. So it has one fixed
+ * toast id: a second arrival refreshes the toast that is showing instead of
+ * stacking another, and a later turn simply shows it again.
  *
  * The toast carries "Don't show again", remembered on this device. Which model
  * answered stays on each reply's usage details either way.
  */
-export function announceStrongestModel(
-  data: unknown,
-  turnKey: string,
-  t: TranslateFn
-): boolean {
+export function announceStrongestModel(data: unknown, t: TranslateFn): boolean {
   if (!strongestModelRouting(data) || strongestModelNoticeMuted()) return false
   toast.info(t(msg("Using the strongest model for this message")), {
-    id: `strongest-model:${turnKey}`,
+    id: STRONGEST_MODEL_TOAST_ID,
     description: t(
       msg("It looked hard, so the reply will be slower and cost more.")
     ),

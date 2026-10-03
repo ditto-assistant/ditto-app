@@ -210,15 +210,19 @@ describe("TokenUsageDisplay", () => {
     ],
   })
 
-  it("keeps Auto's choice out of the way until the details are opened, then says which model, why and how long", () => {
+  it("says on the reply that Auto picked the model, and in the details why and how long", () => {
     render(() => (
       <TokenUsageDisplay
         usage={{ ...baseUsage, execution: autoExecution("hard") }}
       />
     ))
 
-    // Collapsed, a reply chosen by Auto looks like any other: the cost.
-    expect(screen.getByRole("button").textContent).toBe("$0.0083")
+    // Collapsed, the reply shows its cost and that Auto picked the model,
+    // named without its vendor prefix.
+    expect(screen.getByRole("button")).toHaveTextContent("$0.0083")
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "Auto picked gpt-6.1-sol"
+    )
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
 
     fireEvent.click(screen.getByRole("button"))
@@ -266,7 +270,27 @@ describe("TokenUsageDisplay", () => {
     fireEvent.click(screen.getByRole("button"))
 
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
     expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+  })
+
+  it("does not call a reply Auto's when its routing is in another mode", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            routing: { ...execution.routing!, mode: "" },
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
   })
 
   it("shows a measured time of zero, and no time when none was measured", () => {

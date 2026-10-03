@@ -1211,7 +1211,11 @@ export const AutomationForm: Component<{
                   }}
                   toolsOnly
                   hideSelectedSummary
-                  defaultLabel={defaultLabel()}
+                  defaultLabel={
+                    autoLevelOf(f.model)
+                      ? t(msg("Auto — Ditto picks the model"))
+                      : defaultLabel()
+                  }
                 />
               </Show>
             </div>

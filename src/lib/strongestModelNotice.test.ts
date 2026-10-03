@@ -42,31 +42,32 @@ describe("strongestModelRouting", () => {
 })
 
 describe("announceStrongestModel", () => {
-  it("tells the user once per turn, as the wait begins", () => {
-    expect(announceStrongestModel(strongest, "turn-1", t)).toBe(true)
+  it("tells the user as the wait begins, under one toast id", () => {
+    expect(announceStrongestModel(strongest, t)).toBe(true)
 
     expect(toast.info).toHaveBeenCalledTimes(1)
     const [, options] = vi.mocked(toast.info).mock.calls[0]!
-    // The same id from both stream paths collapses to one toast.
-    expect(options).toMatchObject({ id: "strongest-model:turn-1" })
+    // One id, so the same turn arriving over both stream paths refreshes the
+    // toast instead of stacking a second.
+    expect(options).toMatchObject({ id: "strongest-model" })
   })
 
   it("says nothing for a turn on any other model", () => {
-    expect(
-      announceStrongestModel({ ...strongest, tier: "strong" }, "turn-2", t)
-    ).toBe(false)
+    expect(announceStrongestModel({ ...strongest, tier: "strong" }, t)).toBe(
+      false
+    )
     expect(toast.info).not.toHaveBeenCalled()
   })
 
   it("stops telling the user once they press Don't show again", () => {
-    announceStrongestModel(strongest, "turn-3", t)
+    announceStrongestModel(strongest, t)
     const [, options] = vi.mocked(toast.info).mock.calls[0]!
     const action = (options as unknown as { action: { onClick: () => void } })
       .action
     action.onClick()
 
     expect(strongestModelNoticeMuted()).toBe(true)
-    expect(announceStrongestModel(strongest, "turn-4", t)).toBe(false)
+    expect(announceStrongestModel(strongest, t)).toBe(false)
     expect(toast.info).toHaveBeenCalledTimes(1)
   })
 })

@@ -171,6 +171,46 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             <p class="mt-2 text-[11px] leading-snug text-muted-foreground">
               {t(LEVEL_DESCRIPTIONS[level()])}
             </p>
+            <details class="mt-2 text-[11px] leading-snug text-muted-foreground">
+              <summary class="cursor-pointer rounded font-medium hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <T>How Auto works</T>
+              </summary>
+              <ul class="mt-1.5 list-disc space-y-1 pl-4">
+                <li>
+                  <T>
+                    Ditto reads each message, judges how demanding it is, and
+                    answers with the fastest model that can handle it.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Quick keeps to fast models and steps up only for hard
+                    questions. Balanced uses a stronger model for everyday work.
+                    Thorough adds the strongest model for hard questions.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    A conversation stays on a stronger model for a few minutes
+                    once it has moved up, so replies do not switch models
+                    mid-thought.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    You pay for the model that answered. Each reply shows which
+                    model Auto picked; open its cost line for the reason, the
+                    cost and the time.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Auto only uses models your plan and region allow. Pick a
+                    model from the list to turn Auto off.
+                  </T>
+                </li>
+              </ul>
+            </details>
           </div>
         )}
       </Show>

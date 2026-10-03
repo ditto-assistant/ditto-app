@@ -4620,7 +4620,7 @@ export default function SendMessage(props: SendMessageProps) {
           flagOptimisticInputForAndroidModeration(payload)
         },
         onModelRouting: (routing) => {
-          announceStrongestModel(routing, clientMessageID, t)
+          announceStrongestModel(routing, t)
         },
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
@@ -5828,7 +5828,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
           onModelRouting: (routing) => {
             if (!sameSubmissionAccount()) return
-            announceStrongestModel(routing, interactiveClientMessageID, t)
+            announceStrongestModel(routing, t)
           },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return

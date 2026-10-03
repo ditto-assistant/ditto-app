@@ -128,4 +128,16 @@ describe("AutoModelControl", () => {
       "Ditto picks the model each time this step runs"
     )
   })
+
+  it("explains how Auto works once it is on", () => {
+    render(() => <AutoModelControl level="quick" onChange={vi.fn()} />)
+
+    expect(screen.getByText("How Auto works")).toBeInTheDocument()
+    expect(
+      screen.getByText(/answers with the fastest model that can handle it/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/You pay for the model that answered/)
+    ).toBeInTheDocument()
+  })
 })
