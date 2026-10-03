@@ -23,24 +23,54 @@ export function strongestModelRouting(data: unknown): ModelRouting | null {
   }
 }
 
+const MUTED_KEY = "ditto:strongest-model-notice:muted"
+
+/**
+ * Whether the user pressed "Don't show again" on this device. Storage that
+ * cannot be read counts as not muted: the notice is the safe default.
+ */
+export function strongestModelNoticeMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTED_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function muteStrongestModelNotice(): void {
+  try {
+    localStorage.setItem(MUTED_KEY, "1")
+  } catch {
+    // Private mode or blocked storage: the notice simply shows again.
+  }
+}
+
 /**
  * Tells the user, as the wait begins, that this reply is coming from the
  * strongest model. It is the slowest and most expensive rung, so they hear
  * about it up front instead of wondering why the reply is slow. One toast per
  * turn: the same notice can arrive over both the send stream and the socket.
+ *
+ * The toast carries "Don't show again", remembered on this device. Which model
+ * answered stays on each reply's usage details either way.
  */
 export function announceStrongestModel(
   data: unknown,
   turnKey: string,
   t: TranslateFn
 ): boolean {
-  if (!strongestModelRouting(data)) return false
+  if (!strongestModelRouting(data) || strongestModelNoticeMuted()) return false
   toast.info(t(msg("Using the strongest model for this message")), {
     id: `strongest-model:${turnKey}`,
     description: t(
       msg("It looked hard, so the reply will be slower and cost more.")
     ),
     duration: 8_000,
+    action: {
+      label: t(msg("Don't show again")),
+      // Pressing the action closes the toast.
+      onClick: muteStrongestModelNotice,
+    },
   })
   return true
 }

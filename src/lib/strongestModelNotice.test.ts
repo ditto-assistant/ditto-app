@@ -3,6 +3,7 @@ import { toast } from "sonner-solid"
 import type { TranslateFn } from "@/i18n"
 import {
   announceStrongestModel,
+  strongestModelNoticeMuted,
   strongestModelRouting,
 } from "./strongestModelNotice"
 
@@ -22,6 +23,7 @@ const strongest = {
 
 beforeEach(() => {
   vi.mocked(toast.info).mockClear()
+  localStorage.clear()
 })
 
 describe("strongestModelRouting", () => {
@@ -54,5 +56,17 @@ describe("announceStrongestModel", () => {
       announceStrongestModel({ ...strongest, tier: "strong" }, "turn-2", t)
     ).toBe(false)
     expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it("stops telling the user once they press Don't show again", () => {
+    announceStrongestModel(strongest, "turn-3", t)
+    const [, options] = vi.mocked(toast.info).mock.calls[0]!
+    const action = (options as unknown as { action: { onClick: () => void } })
+      .action
+    action.onClick()
+
+    expect(strongestModelNoticeMuted()).toBe(true)
+    expect(announceStrongestModel(strongest, "turn-4", t)).toBe(false)
+    expect(toast.info).toHaveBeenCalledTimes(1)
   })
 })
