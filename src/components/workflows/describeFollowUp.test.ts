@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest"
-import type { RecipeSynthesis, RecipeWriteSpec } from "@/api/recipes"
+import type {
+  RecipeSynthesis,
+  RecipeWriteSpec,
+  WorkflowBrief,
+} from "@/api/recipes"
 import {
+  briefOutcome,
   currentForChange,
   identityFor,
   outcomeOf,
+  planSteps,
   specHasContent,
 } from "./describeFollowUp"
 
@@ -131,6 +137,8 @@ describe("outcomeOf", () => {
               need: "text you",
               kind: "not_possible",
               app: "",
+              appSlug: "",
+              appProvider: "",
               instead: "alerts you",
             },
           ],
@@ -152,6 +160,8 @@ describe("outcomeOf", () => {
               need: "read your email",
               kind: "connect_app",
               app: "Gmail",
+              appSlug: "gmail",
+              appProvider: "composio",
               instead: "",
             },
           ],
@@ -161,5 +171,57 @@ describe("outcomeOf", () => {
   })
   it("reads nothing at all as empty", () => {
     expect(outcomeOf(reply({}))).toBe("empty")
+  })
+})
+
+const brief = (over: Partial<WorkflowBrief>): WorkflowBrief => ({
+  outcome: "build",
+  name: "",
+  task: "",
+  gatherName: "",
+  reasonName: "",
+  deliverName: "",
+  delivery: "",
+  window: "",
+  cron: "",
+  unmet: [],
+  question: "",
+  ...over,
+})
+
+describe("a plan", () => {
+  it("lists only the steps it names", () => {
+    expect(
+      planSteps(
+        brief({
+          gatherName: "Check your calendar",
+          reasonName: " ",
+          deliverName: "Send it to you",
+        })
+      )
+    ).toEqual(["Check your calendar", "Send it to you"])
+  })
+  it("reads a question, a refusal and a go-ahead", () => {
+    expect(
+      briefOutcome(brief({ outcome: "ask", question: "What should I track?" }))
+    ).toBe("question")
+    expect(
+      briefOutcome(
+        brief({
+          outcome: "decline",
+          unmet: [
+            {
+              need: "read your email",
+              kind: "connect_app",
+              app: "Gmail",
+              appSlug: "gmail",
+              appProvider: "composio",
+              instead: "",
+            },
+          ],
+        })
+      )
+    ).toBe("declined")
+    expect(briefOutcome(brief({}))).toBe("drafted")
   })
 })

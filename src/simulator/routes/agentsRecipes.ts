@@ -469,6 +469,68 @@ function titleFrom(description: string) {
 }
 
 export const agentRecipeRoutes: SimulatorRoute[] = [
+  // The plan for a described workflow, before its steps are written.
+  route("POST", `${USER}/recipes/brief`, ({ body }) => {
+    const description = text(body.description).trim()
+    if (!description) return failure(400, "Describe the workflow first.")
+    const plan = {
+      outcome: "build",
+      name: titleFrom(description),
+      task: description,
+      gatherName: "Gather updates",
+      reasonName: "Write the summary",
+      deliverName: "",
+      delivery: "",
+      window: "",
+      cron: /\bevery (weekday )?morning\b/i.test(description)
+        ? /weekday/i.test(description)
+          ? "0 8 * * 1-5"
+          : "0 8 * * *"
+        : "",
+      unmet: [] as Record<string, string>[],
+      question: "",
+    }
+    const answered = Array.isArray(body.clarifications)
+      ? body.clarifications.length
+      : 0
+    if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
+      return {
+        ...plan,
+        outcome: "ask",
+        question:
+          "What should I keep track of for you: tasks, emails, or something else?",
+      }
+    }
+    if (/\b(e-?mail|inbox)\b/i.test(description)) {
+      return {
+        ...plan,
+        outcome: "decline",
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            appSlug: "gmail",
+            appProvider: "composio",
+            instead: "",
+          },
+        ],
+      }
+    }
+    if (/\btext me\b/i.test(description)) {
+      plan.unmet = [
+        {
+          need: "send a text message",
+          kind: "not_possible",
+          app: "",
+          appSlug: "",
+          appProvider: "",
+          instead: "sends you an in-app alert",
+        },
+      ]
+    }
+    return plan
+  }),
   route("POST", `${USER}/recipes/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
     if (!description) return failure(400, "Describe the workflow first.")

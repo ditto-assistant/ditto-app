@@ -3,6 +3,7 @@ import type {
   RecipeSynthesis,
   RecipeWriteSpec,
   SynthesisClarification,
+  WorkflowBrief,
 } from "@/api/recipes"
 
 type SpecStep = RecipeWriteSpec["steps"][number]
@@ -87,4 +88,22 @@ export function outcomeOf(d: RecipeSynthesis): DraftOutcome {
   if (d.question) return "question"
   if (d.unmet.length > 0) return "declined"
   return "empty"
+}
+
+/** The steps a plan promises, in the words the person will read. */
+export function planSteps(brief: WorkflowBrief): string[] {
+  return [brief.gatherName, brief.reasonName, brief.deliverName]
+    .map((s) => s.trim())
+    .filter((s) => s !== "")
+}
+
+/**
+ * A brief read the way a draft is, so a question or a refusal is handled the
+ * same wherever it came from. A "build" brief is not a draft yet: it has no
+ * steps, so it reads as "drafted" only to say "carry on and write them".
+ */
+export function briefOutcome(brief: WorkflowBrief): DraftOutcome {
+  if (brief.outcome === "ask" && brief.question) return "question"
+  if (brief.outcome === "decline" && brief.unmet.length > 0) return "declined"
+  return "drafted"
 }

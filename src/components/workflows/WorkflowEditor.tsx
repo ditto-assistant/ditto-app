@@ -22,20 +22,25 @@ import {
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
+  briefOutcome,
   currentForChange,
   identityFor,
   outcomeOf,
   type PendingQuestion,
+  planSteps,
   specHasContent,
 } from "./describeFollowUp"
+import { ConnectAppButton } from "./ConnectAppButton"
 import { simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
+  briefRecipe,
   type RecipeWriteSpec,
   synthesizeRecipe,
   type UnmetNeed,
+  type WorkflowBrief,
 } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -263,6 +268,9 @@ export const WorkflowEditor: Component<{
   const [declined, setDeclined] = createSignal(false)
   // Ditto returned its best attempt but could not fix every problem in it.
   const [unfinished, setUnfinished] = createSignal(false)
+  // The plan for the request, shown as soon as it is known and while the steps
+  // are still being written.
+  const [plan, setPlan] = createSignal<WorkflowBrief | null>(null)
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -291,13 +299,51 @@ export const WorkflowEditor: Component<{
     setGenError("")
     setDeclined(false)
     setUnfinished(false)
+    setPlan(null)
+    const stale = () =>
+      disposed || leaving() || submitting() || user()?.uid !== editorUserID
     try {
+      // A new request gets its plan first: in a couple of seconds the person
+      // sees what Ditto will do, or its question, or what is missing, instead
+      // of a spinner until every step is written. A change to an existing
+      // workflow has no plan of its own. A backend without the plan endpoint
+      // just goes on to write the steps.
+      if (!change) {
+        const planned = await briefRecipe(uid, desc, { clarifications })
+        if (stale()) return
+        const brief = planned.ok
+        if (brief) {
+          setUnmet(brief.unmet)
+          switch (briefOutcome(brief)) {
+            case "question":
+              setPendingQuestion({
+                question: brief.question,
+                request: desc,
+                answered: clarifications,
+              })
+              setPrompt("")
+              return
+            case "declined":
+              setPendingQuestion(null)
+              if (asked) setPrompt(desc)
+              setDeclined(true)
+              return
+          }
+          setPlan(brief)
+          // The request said when to run: fill it in, unless the person has
+          // already chosen a schedule themselves.
+          if (brief.cron && f.runMode === "manual") {
+            set("cronExpr", brief.cron)
+            set("runMode", "cron")
+          }
+          if (brief.name && !f.name.trim()) set("name", brief.name)
+        }
+      }
       const res = await synthesizeRecipe(uid, desc, {
         current: change?.current,
         clarifications,
       })
-      if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
-        return
+      if (stale()) return
       if (res.err || !res.ok) {
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
@@ -812,6 +858,32 @@ export const WorkflowEditor: Component<{
           <Show when={genError()}>
             <p class="mt-1 text-xs text-destructive">{genError()}</p>
           </Show>
+          <Show when={plan()}>
+            {(p) => (
+              <div
+                class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
+                role="status"
+                aria-live="polite"
+                data-testid="workflow-plan"
+              >
+                <p class="font-medium">
+                  {generating() ? (
+                    <T>Here's the plan. Writing the steps now.</T>
+                  ) : (
+                    <T>Here's what it does</T>
+                  )}
+                </p>
+                <Show when={p().task}>
+                  <p class="mt-1">{p().task}</p>
+                </Show>
+                <Show when={planSteps(p()).length > 0}>
+                  <ol class="mt-1 flex list-decimal flex-col gap-0.5 pl-5">
+                    <For each={planSteps(p())}>{(s) => <li>{s}</li>}</For>
+                  </ol>
+                </Show>
+              </div>
+            )}
+          </Show>
           <Show when={unfinished()}>
             <p
               class="mt-1 text-xs text-destructive"
@@ -850,10 +922,30 @@ export const WorkflowEditor: Component<{
                           })}
                         </Match>
                         <Match when={u.kind === "connect_app" && u.app}>
-                          {t(msg("To {{need}}, connect {{app}} first."), {
-                            need: u.need,
-                            app: u.app,
-                          })}
+                          <span>
+                            {t(msg("To {{need}}, connect {{app}} first."), {
+                              need: u.need,
+                              app: u.app,
+                            })}
+                          </span>
+                          {/* An app from Ditto's catalog connects right here. */}
+                          <Show
+                            when={u.appSlug && u.appProvider === "composio"}
+                          >
+                            <span class="ml-2 inline-block align-middle">
+                              <ConnectAppButton
+                                size="xs"
+                                requirement={{
+                                  app: u.app,
+                                  tools: [],
+                                  connect: {
+                                    kind: "composio",
+                                    toolkit: u.appSlug,
+                                  },
+                                }}
+                              />
+                            </span>
+                          </Show>
                         </Match>
                         <Match when={u.kind === "connect_app"}>
                           {t(
@@ -888,7 +980,10 @@ export const WorkflowEditor: Component<{
                     </Button>
                   </Show>
                   <span class="text-xs text-muted-foreground">
-                    <T>You can also change the request above and try again.</T>
+                    <T>
+                      Once it is connected, press Generate again. You can also
+                      change the request above.
+                    </T>
                   </span>
                 </div>
               </Show>

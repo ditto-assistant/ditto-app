@@ -660,6 +660,10 @@ export const UnmetNeedSchema = z.object({
   need: z.string(),
   kind: z.enum(["connect_app", "not_possible"]).catch("not_possible"),
   app: z.string().default(""),
+  // How to connect the app, when it is one from Ditto's catalog. Filled in by
+  // the server; empty means there is nothing to connect with one click.
+  appSlug: z.string().default(""),
+  appProvider: z.string().default(""),
   instead: z.string().default(""),
 })
 export type UnmetNeed = z.infer<typeof UnmetNeedSchema>
@@ -706,6 +710,47 @@ export const RecipeSynthesisSchema = z.object({
   question: z.string().default(""),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
+
+// The plan for a described workflow, before its steps are written (POST
+// .../recipes/brief): build, decline (what is missing) or ask (one question).
+// It arrives in a couple of seconds; synthesize then writes the steps.
+export const WorkflowBriefSchema = z.object({
+  outcome: z.enum(["build", "decline", "ask"]),
+  name: z.string().default(""),
+  // What the workflow does, in one plain sentence.
+  task: z.string().default(""),
+  // The step names the person will read, in order; empty ones are skipped.
+  gatherName: z.string().default(""),
+  reasonName: z.string().default(""),
+  deliverName: z.string().default(""),
+  // How the result reaches the person, and the time span it covers.
+  delivery: z.string().default(""),
+  window: z.string().default(""),
+  // When it should run, as a 5-field cron, or "" when the request named none.
+  cron: z.string().default(""),
+  unmet: z
+    .array(UnmetNeedSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  question: z.string().default(""),
+})
+export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
+
+export function briefRecipe(
+  userId: string,
+  description: string,
+  opts: { clarifications?: SynthesisClarification[] } = {}
+): Promise<Result<WorkflowBrief>> {
+  return fetchDittoAPI(`${base(userId)}/brief`, WorkflowBriefSchema, {
+    method: "POST",
+    body: {
+      description,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+  })
+}
 
 /** A question Ditto asked instead of drafting, and the person's answer. */
 export interface SynthesisClarification {

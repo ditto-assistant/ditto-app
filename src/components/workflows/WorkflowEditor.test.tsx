@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   promote: vi.fn(),
   synthesize: vi.fn(),
+  brief: vi.fn(),
   uid: "workflow-user",
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -27,6 +28,12 @@ vi.mock("@/api/recipes", () => ({
   createRecipe: (...args: unknown[]) => state.create(...args),
   updateRecipe: (...args: unknown[]) => state.update(...args),
   synthesizeRecipe: (...args: unknown[]) => state.synthesize(...args),
+  briefRecipe: (...args: unknown[]) => state.brief(...args),
+}))
+vi.mock("./ConnectAppButton", () => ({
+  ConnectAppButton: (props: { requirement: { app: string } }) => (
+    <button type="button">Connect {props.requirement.app}</button>
+  ),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ isPending: false, mutateAsync: state.promote }),
@@ -58,6 +65,9 @@ beforeEach(() => {
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
   state.synthesize.mockReset()
+  // No plan endpoint unless a test gives one: the editor goes straight to the
+  // steps, as it does against a backend that has no plans.
+  state.brief.mockReset().mockResolvedValue({ err: new Error("no plan") })
 })
 afterEach(cleanup)
 
@@ -326,5 +336,101 @@ describe("describing a workflow", () => {
     expect(state.synthesize.mock.calls[0][2]).toMatchObject({
       current: { steps: [{ goal: "Original goal", key: "step1" }] },
     })
+  })
+})
+
+const planReply = (over: Record<string, unknown>) => ({
+  ok: {
+    outcome: "build",
+    name: "",
+    task: "",
+    gatherName: "",
+    reasonName: "",
+    deliverName: "",
+    delivery: "",
+    window: "",
+    cron: "",
+    unmet: [],
+    question: "",
+    ...over,
+  },
+})
+
+describe("the plan comes first", () => {
+  it("shows the plan and fills in the schedule while the steps are written", async () => {
+    const steps = deferred<unknown>()
+    state.brief.mockResolvedValueOnce(
+      planReply({
+        name: "Morning calendar",
+        task: "What's on your calendar today.",
+        gatherName: "Check your calendar",
+        reasonName: "Write today's agenda",
+        deliverName: "Send it to you",
+        cron: "0 8 * * *",
+      })
+    )
+    state.synthesize.mockReturnValueOnce(steps.promise)
+    renderBlankEditor()
+    describeIt(
+      "Describe the workflow",
+      "Generate",
+      "Every morning, tell me what's on my calendar"
+    )
+    const plan = await screen.findByTestId("workflow-plan")
+    expect(plan).toHaveTextContent("Here's the plan. Writing the steps now.")
+    expect(plan).toHaveTextContent("Check your calendar")
+    expect(screen.getByDisplayValue("Morning calendar")).toBeVisible()
+    expect(screen.getByLabelText("On a schedule")).toBeChecked()
+    steps.resolve(
+      draftReply({
+        steps: [{ key: "a", kind: "agentic", goal: "Write today's agenda" }],
+      })
+    )
+    expect(
+      await screen.findByDisplayValue("Write today's agenda")
+    ).toBeVisible()
+    expect(screen.getByTestId("workflow-plan")).toHaveTextContent(
+      "Here's what it does"
+    )
+  })
+
+  it("asks its question from the plan without writing any steps", async () => {
+    state.brief.mockResolvedValueOnce(
+      planReply({ outcome: "ask", question: "What should I keep track of?" })
+    )
+    renderBlankEditor()
+    describeIt("Describe the workflow", "Generate", "Do the usual")
+    expect(await screen.findByTestId("workflow-question")).toHaveTextContent(
+      "What should I keep track of?"
+    )
+    expect(state.synthesize).not.toHaveBeenCalled()
+  })
+
+  it("offers to connect a catalog app right where it says what is missing", async () => {
+    state.brief.mockResolvedValueOnce(
+      planReply({
+        outcome: "decline",
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            appSlug: "gmail",
+            appProvider: "composio",
+            instead: "",
+          },
+        ],
+      })
+    )
+    renderBlankEditor()
+    describeIt(
+      "Describe the workflow",
+      "Generate",
+      "Check my email each morning"
+    )
+    expect(
+      await screen.findByRole("button", { name: "Connect Gmail" })
+    ).toBeVisible()
+    expect(state.synthesize).not.toHaveBeenCalled()
   })
 })

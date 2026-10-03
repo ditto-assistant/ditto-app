@@ -104,7 +104,7 @@ export function handleMockRecipes(
   const match = path.match(
     /^\/api\/v2\/users\/([^/]+)\/recipes(?:\/([^/?]+))?(?:\?.*)?$/
   )
-  if (!match || match[2] === "synthesize") return
+  if (!match || match[2] === "synthesize" || match[2] === "brief") return
   hydrate()
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined
