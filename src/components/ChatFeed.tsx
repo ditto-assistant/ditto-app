@@ -45,6 +45,8 @@ import {
   CompactionSummaryDialog,
 } from "@/components/chat/ThreadCompactionGhost"
 import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
+import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
+import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
 import { movedFromOrigin } from "@/lib/conversationMove"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
@@ -1769,6 +1771,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   externalScrollControl
                   onScrollControlChange={setMainScrollToBottomControl}
                   onAtTopChange={setMainFeedAtTop}
+                  overlay={(controls) => (
+                    <ChatTimePositionBar
+                      {...controls}
+                      olderMessages={() => ({
+                        available:
+                          conversationHistory.hasNextPage() &&
+                          !conversationHistory.isFetchingNextPage(),
+                        activate: fetchNextPageWithScrollPreservation,
+                      })}
+                    />
+                  )}
                   style={{
                     // opacity: messagesVisible() ? 1 : 0,
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -2717,6 +2730,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
   const heightFreeze = () => messageHeightFreezes[props.message.id]
 
+  // Read by the time-position bar. A feed restored from the persisted cache
+  // holds its timestamps as the strings they were saved as, not as Dates.
+  const messageTime = () => {
+    const time = new Date(props.message.timestamp).getTime()
+    return Number.isFinite(time) ? time : undefined
+  }
+
   return (
     <div
       class={cn(
@@ -2726,6 +2746,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           "message-pair-height-frozen"
       )}
       data-message-id={props.message.id}
+      data-message-time={messageTime()}
       data-streaming={isPending() ? "true" : undefined}
       style={
         heightFreeze() && !heightFreeze()?.expanded
@@ -2864,7 +2885,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       props.messages,
       props.failedPrompts,
       props.compactions ?? [],
-      { hasEarlierMessages: props.hasEarlierMessages }
+      { hasEarlierMessages: props.hasEarlierMessages, dayDividers: true }
     )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
@@ -2899,8 +2920,15 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "conversation-start" ? current : undefined
         }
+        const dayStart = () => {
+          const current = entry()
+          return current?.kind === "day" ? current.at : undefined
+        }
         return (
           <>
+            <Show when={dayStart()}>
+              {(at) => <ChatDayDivider at={at()} />}
+            </Show>
             <Show when={conversationStart()}>
               {(start) => (
                 <ConversationStartMarker
