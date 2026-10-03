@@ -1,18 +1,29 @@
-import { type Component, createSignal } from "solid-js"
+import { type Component, createSignal, onCleanup } from "solid-js"
 import { useAppLocale, useT } from "@/i18n"
 import { formatChatDayLabel, localDayKey } from "@/lib/chatTimeDistance"
 
 const [chatClock, setChatClock] = createSignal(Date.now())
 let chatClockTimer: ReturnType<typeof setInterval> | undefined
+let chatClockReaders = 0
 
 /**
  * The current time, refreshed once a minute: enough for labels counted in
- * hours and days, and one timer for every label on the page.
+ * hours and days, and one timer for every label on the page. The timer runs
+ * only while something that reads it is mounted.
  */
 export const useChatClock = (): (() => number) => {
+  chatClockReaders += 1
   if (chatClockTimer === undefined && typeof window !== "undefined") {
+    // The value went stale while nothing was reading it.
+    setChatClock(Date.now())
     chatClockTimer = setInterval(() => setChatClock(Date.now()), 60_000)
   }
+  onCleanup(() => {
+    chatClockReaders -= 1
+    if (chatClockReaders > 0 || chatClockTimer === undefined) return
+    clearInterval(chatClockTimer)
+    chatClockTimer = undefined
+  })
   return chatClock
 }
 

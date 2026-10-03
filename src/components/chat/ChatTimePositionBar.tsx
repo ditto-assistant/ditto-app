@@ -195,20 +195,24 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
           <DropdownMenuTrigger
             type="button"
             data-testid="chat-time-position-trigger"
-            aria-label={t(
-              msg("Reading messages from {{when}}. Jump to another day"),
-              {
-                when: [position()?.label, position()?.detail]
-                  .filter(Boolean)
-                  .join(", "),
-              }
-            )}
+            aria-label={
+              position()
+                ? t(
+                    msg("Reading messages from {{when}}. Jump to another day"),
+                    {
+                      when: [position()?.label, position()?.detail]
+                        .filter(Boolean)
+                        .join(", "),
+                    }
+                  )
+                : t(msg("Jump to another day"))
+            }
             // The pill is 32px tall; the pseudo-element extends its hit area
             // to a full 44px touch target without thickening the bar.
             class="pointer-events-auto relative flex h-8 max-w-full items-center gap-1.5 rounded-full bg-popover px-3 text-xs font-medium text-foreground shadow-lg ring-1 ring-border transition-colors before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span class="truncate" data-testid="chat-time-position-label">
-              {position()?.label}
+              {position()?.label ?? t(msg("Jump to another day"))}
             </span>
             <Show when={position()?.detail}>
               {(detail) => (

@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ChatDayDivider } from "./ChatDayDivider"
 
 afterEach(cleanup)
@@ -38,5 +38,25 @@ describe("ChatDayDivider", () => {
     expect(screen.getByTestId("chat-day-divider")).not.toHaveClass(
       "message-pair"
     )
+  })
+
+  it("runs one shared clock, and only while a divider is mounted", () => {
+    vi.useFakeTimers()
+    try {
+      const first = render(() => <ChatDayDivider at={new Date()} />)
+      const second = render(() => <ChatDayDivider at={daysAgo(1)} />)
+      expect(vi.getTimerCount()).toBe(1)
+
+      first.unmount()
+      expect(vi.getTimerCount()).toBe(1)
+      second.unmount()
+      expect(vi.getTimerCount()).toBe(0)
+
+      render(() => <ChatDayDivider at={new Date()} />)
+      expect(vi.getTimerCount()).toBe(1)
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
   })
 })
