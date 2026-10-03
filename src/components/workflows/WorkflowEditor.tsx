@@ -13,12 +13,21 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   on,
   onCleanup,
   Show,
+  Switch,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
+import {
+  currentForChange,
+  identityFor,
+  outcomeOf,
+  type PendingQuestion,
+  specHasContent,
+} from "./describeFollowUp"
 import { simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
@@ -26,6 +35,7 @@ import {
   updateRecipe as apiUpdateRecipe,
   type RecipeWriteSpec,
   synthesizeRecipe,
+  type UnmetNeed,
 } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
+import { requestAI } from "@/hooks/useHomeScreen"
 import {
   registerSurfaceLeaveGuard,
   runAfterSurfaceLeave,
@@ -242,14 +253,46 @@ export const WorkflowEditor: Component<{
   const [prompt, setPrompt] = createSignal("")
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // Ditto asked a question instead of drafting: the next thing typed is the
+  // answer to it, sent with the request it was about.
+  const [pendingQuestion, setPendingQuestion] =
+    createSignal<PendingQuestion | null>(null)
+  // What the last request asked for that a workflow cannot do. `declined`
+  // means nothing was drafted because of it.
+  const [unmet, setUnmet] = createSignal<UnmetNeed[]>([])
+  const [declined, setDeclined] = createSignal(false)
+  // Once the editor holds a workflow, what is typed is a change to it.
+  const describingChange = () =>
+    isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
+  const askSomethingElse = () => {
+    const q = pendingQuestion()
+    if (!q) return
+    setPendingQuestion(null)
+    setPrompt(q.request)
+  }
   const generate = async () => {
-    const desc = prompt().trim()
+    const typed = prompt().trim()
     const uid = user()?.uid
-    if (!desc || !uid) return
+    if (!typed || !uid) return
+    // An answer goes back with the request it answers; anything else is the
+    // request itself.
+    const asked = pendingQuestion()
+    const desc = asked ? asked.request : typed
+    const clarifications = asked
+      ? [...asked.answered, { question: asked.question, answer: typed }]
+      : []
+    // With a workflow already in the editor, send it: Ditto applies the change
+    // to it instead of drafting a new workflow from the change text alone.
+    const spec = recipeSpec()
+    const change = spec && specHasContent(spec) ? currentForChange(spec) : null
     setGenerating(true)
     setGenError("")
+    setDeclined(false)
     try {
-      const res = await synthesizeRecipe(uid, desc)
+      const res = await synthesizeRecipe(uid, desc, {
+        current: change?.current,
+        clarifications,
+      })
       if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
         return
       if (res.err || !res.ok) {
@@ -257,12 +300,30 @@ export const WorkflowEditor: Component<{
         return
       }
       const d = res.ok
-      if (!d.steps.length) {
-        setGenError(
-          t(msg("The draft came back empty — try describing it differently."))
-        )
-        return
+      setUnmet(d.unmet)
+      switch (outcomeOf(d)) {
+        case "question":
+          setPendingQuestion({
+            question: d.question,
+            request: desc,
+            answered: clarifications,
+          })
+          setPrompt("")
+          return
+        case "declined":
+          // Leave the request in the box so it can be reworded.
+          setPendingQuestion(null)
+          if (asked) setPrompt(desc)
+          setDeclined(true)
+          return
+        case "empty":
+          setGenError(
+            t(msg("The draft came back empty. Try describing it differently."))
+          )
+          return
       }
+      setPendingQuestion(null)
+      setPrompt("")
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
       if (d.name && !f.name.trim()) set("name", d.name)
@@ -289,6 +350,8 @@ export const WorkflowEditor: Component<{
           outputSchema: s.outputSchema,
           suggestNextSteps: s.suggestNextSteps,
           inputMapping: s.inputMapping ?? undefined,
+          // A step Ditto kept is still the same step.
+          ...identityFor(s, change?.identity),
         })),
         edges: (d.edges ?? []).map((e) => ({
           from: e.from,
@@ -313,17 +376,24 @@ export const WorkflowEditor: Component<{
       // Linear draft in simple mode → fill the step list right here.
       set(
         "steps",
-        d.steps.map((s) => ({
-          id: nextStepId++,
-          type: s.kind === "script" ? "script" : "agentic",
-          goal: s.goal ?? "",
-          script: s.script ?? "",
-          // A drafted linear flow threads data through these, so keep them.
-          name: s.name,
-          allowedTools: s.allowedTools,
-          outputKey: s.outputKey,
-          inputMapping: s.inputMapping ?? undefined,
-        }))
+        d.steps.map((s) => {
+          const kept = identityFor(s, change?.identity)
+          return {
+            id: nextStepId++,
+            type: s.kind === "script" ? "script" : "agentic",
+            goal: s.goal ?? "",
+            script: s.script ?? "",
+            // A drafted linear flow threads data through these, so keep them.
+            name: s.name,
+            allowedTools: s.allowedTools,
+            outputKey: s.outputKey,
+            inputMapping: s.inputMapping ?? undefined,
+            // A step Ditto kept is still the same step.
+            backendId: kept.id,
+            model: kept.model,
+            autoApproveTools: kept.autoApproveTools,
+          }
+        })
       )
     } catch {
       setGenError(t(msg("Couldn't draft a workflow — try again.")))
@@ -651,29 +721,58 @@ export const WorkflowEditor: Component<{
         <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
           <div class="flex items-center gap-1.5 text-sm font-medium">
             <Sparkles size={14} class="text-primary" />
-            {isEdit() ? (
-              <T>Describe changes, and Ditto redrafts the steps</T>
-            ) : (
-              <T>Describe it, and Ditto drafts the steps</T>
-            )}
+            <Switch>
+              <Match when={pendingQuestion()}>
+                <T>Ditto needs one thing first</T>
+              </Match>
+              <Match when={describingChange()}>
+                <T>Describe a change, and Ditto updates the steps</T>
+              </Match>
+              <Match when={true}>
+                <T>Describe it, and Ditto drafts the steps</T>
+              </Match>
+            </Switch>
           </div>
+          <Show when={pendingQuestion()}>
+            {(q) => (
+              <div class="mt-2" role="status" aria-live="polite">
+                <p class="text-sm" data-testid="workflow-question">
+                  {q().question}
+                </p>
+                <button
+                  type="button"
+                  class="mt-1 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  onClick={askSomethingElse}
+                >
+                  <T>Change my request instead</T>
+                </button>
+              </div>
+            )}
+          </Show>
           <div class="mt-2 flex flex-col gap-2 sm:flex-row">
             <Textarea
               value={prompt()}
               onInput={(e) => setPrompt(e.currentTarget.value)}
               rows={2}
+              aria-label={
+                pendingQuestion()
+                  ? t(msg("Your answer"))
+                  : t(msg("Describe the workflow"))
+              }
               placeholder={
-                isEdit()
-                  ? t(
-                      msg(
-                        "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                pendingQuestion()
+                  ? t(msg("Type your answer"))
+                  : describingChange()
+                    ? t(
+                        msg(
+                          "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                        )
                       )
-                    )
-                  : t(
-                      msg(
-                        "e.g. Every Monday, gather my open PRs and email me a summary"
+                    : t(
+                        msg(
+                          "e.g. Every Monday, gather my open PRs and email me a summary"
+                        )
                       )
-                    )
               }
               class="flex-1"
             />
@@ -688,7 +787,17 @@ export const WorkflowEditor: Component<{
                 fallback={
                   <>
                     <Sparkles size={14} />{" "}
-                    {isEdit() ? <T>Redraft</T> : <T>Generate</T>}
+                    <Switch>
+                      <Match when={pendingQuestion()}>
+                        <T>Answer</T>
+                      </Match>
+                      <Match when={describingChange()}>
+                        <T>Update</T>
+                      </Match>
+                      <Match when={true}>
+                        <T>Generate</T>
+                      </Match>
+                    </Switch>
                   </>
                 }
               >
@@ -698,6 +807,76 @@ export const WorkflowEditor: Component<{
           </div>
           <Show when={genError()}>
             <p class="mt-1 text-xs text-destructive">{genError()}</p>
+          </Show>
+          <Show when={unmet().length > 0}>
+            <div
+              class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
+              role="status"
+              aria-live="polite"
+              data-testid="workflow-unmet"
+            >
+              <p class="font-medium">
+                {declined() ? (
+                  <T>Ditto can't build this yet</T>
+                ) : (
+                  <T>Good to know</T>
+                )}
+              </p>
+              <ul class="mt-1 flex list-disc flex-col gap-1 pl-5">
+                <For each={unmet()}>
+                  {(u) => (
+                    <li>
+                      <Switch>
+                        <Match when={u.instead}>
+                          {t(msg("It can't {{need}}, so it {{instead}}."), {
+                            need: u.need,
+                            instead: u.instead,
+                          })}
+                        </Match>
+                        <Match when={u.kind === "connect_app" && u.app}>
+                          {t(msg("To {{need}}, connect {{app}} first."), {
+                            need: u.need,
+                            app: u.app,
+                          })}
+                        </Match>
+                        <Match when={u.kind === "connect_app"}>
+                          {t(
+                            msg(
+                              "To {{need}}, connect an app that can do it first."
+                            ),
+                            { need: u.need }
+                          )}
+                        </Match>
+                        <Match when={true}>
+                          {t(msg("A workflow can't {{need}}."), {
+                            need: u.need,
+                          })}
+                        </Match>
+                      </Switch>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={declined()}>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <Show when={unmet().some((u) => u.kind === "connect_app")}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        runAfterSurfaceLeave(() => requestAI("apps"))
+                      }
+                    >
+                      <T>Open Apps & services</T>
+                    </Button>
+                  </Show>
+                  <span class="text-xs text-muted-foreground">
+                    <T>You can also change the request above and try again.</T>
+                  </span>
+                </div>
+              </Show>
+            </div>
           </Show>
         </div>
 

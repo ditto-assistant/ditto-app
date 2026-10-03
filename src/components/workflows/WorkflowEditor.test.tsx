@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   promote: vi.fn(),
+  synthesize: vi.fn(),
   uid: "workflow-user",
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -25,7 +26,7 @@ vi.mock("@tanstack/solid-query", () => ({
 vi.mock("@/api/recipes", () => ({
   createRecipe: (...args: unknown[]) => state.create(...args),
   updateRecipe: (...args: unknown[]) => state.update(...args),
-  synthesizeRecipe: vi.fn(),
+  synthesizeRecipe: (...args: unknown[]) => state.synthesize(...args),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ isPending: false, mutateAsync: state.promote }),
@@ -56,6 +57,7 @@ beforeEach(() => {
   state.create.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
+  state.synthesize.mockReset()
 })
 afterEach(cleanup)
 
@@ -205,5 +207,111 @@ describe("workflow draft exits", () => {
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
     expect(state.promote).not.toHaveBeenCalled()
+  })
+})
+
+const draftReply = (over: Record<string, unknown>) => ({
+  ok: {
+    name: "",
+    description: "",
+    steps: [],
+    edges: [],
+    inputSchema: [],
+    issues: [],
+    unmet: [],
+    question: "",
+    ...over,
+  },
+})
+
+function renderBlankEditor() {
+  render(() => <WorkflowEditor onDone={() => {}} />)
+}
+
+function describeIt(label: string, button: string, value: string) {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } })
+  fireEvent.click(screen.getByRole("button", { name: button }))
+}
+
+describe("describing a workflow", () => {
+  it("shows Ditto's question and sends the answer with the original request", async () => {
+    state.synthesize
+      .mockResolvedValueOnce(
+        draftReply({ question: "What should I keep track of for you?" })
+      )
+      .mockResolvedValueOnce(
+        draftReply({
+          name: "Open tasks",
+          steps: [
+            { key: "tasks", kind: "agentic", goal: "List my open tasks" },
+          ],
+        })
+      )
+    renderBlankEditor()
+    describeIt("Describe the workflow", "Generate", "Do the usual")
+    expect(await screen.findByTestId("workflow-question")).toHaveTextContent(
+      "What should I keep track of for you?"
+    )
+    describeIt("Your answer", "Answer", "My open tasks")
+    expect(await screen.findByDisplayValue("List my open tasks")).toBeVisible()
+    expect(state.synthesize.mock.calls[1][1]).toBe("Do the usual")
+    expect(state.synthesize.mock.calls[1][2]).toMatchObject({
+      clarifications: [
+        {
+          question: "What should I keep track of for you?",
+          answer: "My open tasks",
+        },
+      ],
+    })
+    expect(screen.queryByTestId("workflow-question")).toBeNull()
+  })
+
+  it("says what is missing instead of drafting, and keeps the request to reword", async () => {
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            instead: "",
+          },
+        ],
+      })
+    )
+    renderBlankEditor()
+    describeIt(
+      "Describe the workflow",
+      "Generate",
+      "Check my email each morning"
+    )
+    const notice = await screen.findByTestId("workflow-unmet")
+    expect(notice).toHaveTextContent("Ditto can't build this yet")
+    expect(notice).toHaveTextContent("To {{need}}, connect {{app}} first.")
+    expect(
+      screen.getByRole("button", { name: "Open Apps & services" })
+    ).toBeVisible()
+    expect(
+      screen.getByDisplayValue("Check my email each morning")
+    ).toBeVisible()
+  })
+
+  it("sends the workflow in the editor when a change is described", async () => {
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        steps: [
+          { key: "step1", kind: "agentic", goal: "Original goal" },
+          { key: "new", kind: "agentic", goal: "Then post it to Slack" },
+        ],
+      })
+    )
+    renderEditor({ recipeId: "recipe-1" })
+    describeIt("Describe the workflow", "Update", "Also post it to Slack")
+    expect(
+      await screen.findByDisplayValue("Then post it to Slack")
+    ).toBeVisible()
+    expect(state.synthesize.mock.calls[0][2]).toMatchObject({
+      current: { steps: [{ goal: "Original goal", key: "step1" }] },
+    })
   })
 })
