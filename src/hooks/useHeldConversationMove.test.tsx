@@ -72,7 +72,11 @@ const moved = (id: string) => ({
   ok: { thread: { id, agentId: "main", title: "New Thread" }, movedPairs: 2 },
 })
 
-const mount = (streaming = () => false) => {
+const mount = (
+  streaming = () => false,
+  feedMessages?: () => Memory[],
+  refetch: () => void = vi.fn()
+) => {
   const [threadId, setThreadId] = createSignal<string | null>("thread-trip")
   mocks.activeThreadId = threadId
   mocks.openThread.mockImplementation((id: string) => setThreadId(id))
@@ -86,12 +90,12 @@ const mount = (streaming = () => false) => {
   let api!: ReturnType<typeof useHeldConversationMove>
   const Harness = () => {
     api = useHeldConversationMove({
-      messages: () => messages,
+      messages: feedMessages ?? (() => messages),
       streaming,
       uid: () => "user-1",
       kgID: () => "",
       threadId,
-      refetch: vi.fn(),
+      refetch,
     })
     return null
   }
@@ -198,5 +202,36 @@ describe("useHeldConversationMove", () => {
       "Couldn't move that conversation yet. Try again from its divider."
     )
     expect(mocks.move).not.toHaveBeenCalled()
+  })
+
+  it("still gives up on time when the feed keeps updating", () => {
+    vi.useFakeTimers()
+    const [streaming, setStreaming] = createSignal(true)
+    const [messages, setMessages] = createSignal<Memory[]>([pair("trip-1", 0)])
+    const { api } = mount(streaming, messages)
+
+    api.moveConversationFrom("gone-1")
+    setStreaming(false)
+    // The feed changes every few seconds, each time without the conversation.
+    for (let tick = 1; tick <= 5; tick++) {
+      vi.advanceTimersByTime(3_000)
+      setMessages([pair("trip-1", 0), pair(`other-${tick}`, tick)])
+    }
+
+    expect(queuedConversationMove()).toBeNull()
+    expect(toast.info).toHaveBeenCalledWith(
+      "Couldn't move that conversation yet. Try again from its divider."
+    )
+  })
+
+  it("takes a held request back on a second press, by either of its ids", () => {
+    const [streaming] = createSignal(true)
+    const { api } = mount(streaming)
+
+    api.moveConversationFrom("weather-1")
+    expect(queuedConversationMove()?.pairId).toBe("weather-1")
+    api.moveConversationFrom("weather-1")
+
+    expect(queuedConversationMove()).toBeNull()
   })
 })

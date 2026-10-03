@@ -5216,7 +5216,12 @@ export default function SendMessage(props: SendMessageProps) {
             action: {
               label: t(msg("Move to new chat")),
               onClick: () => {
-                if (authUser()?.uid !== userID || activeKgID() !== target.kgID)
+                // Personal Main is "" in one place and undefined in another;
+                // they are the same memory.
+                if (
+                  authUser()?.uid !== userID ||
+                  (activeKgID() ?? "") !== (target.kgID ?? "")
+                )
                   return
                 // The move happens in the chat the message went to. If the
                 // reader has gone elsewhere, take them back to it first.

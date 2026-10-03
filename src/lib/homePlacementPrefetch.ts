@@ -56,6 +56,9 @@ export function createHomePlacementPrefetch(
   return {
     warm(input: PlacementInput): void {
       if (input.message.trim().length < HOME_PLACEMENT_PREFETCH_MIN_CHARS) {
+        // The draft was cut back below the threshold: the request started for
+        // its longer form is for a message that no longer exists.
+        drop()
         return
       }
       const key = keyOf(input)

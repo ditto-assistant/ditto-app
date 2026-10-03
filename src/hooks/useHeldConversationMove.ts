@@ -66,7 +66,13 @@ export function useHeldConversationMove(feed: {
     // so the conversation cannot move yet. Hold the request and carry it out
     // when it can. A second press on the same conversation takes it back; a
     // press on another conversation in this chat replaces it.
-    if (queuedMove()?.id === pairId) {
+    // The held request may name the conversation by its placeholder id while
+    // the feed now shows its saved one, so either id counts as the same press.
+    const held = queuedConversationMove()
+    if (
+      held?.scope === moveScope() &&
+      (held.pairId === pairId || queuedMove()?.id === pairId)
+    ) {
       cancelQueuedConversationMove()
       return
     }
@@ -97,23 +103,51 @@ export function useHeldConversationMove(feed: {
   // saved messages: its first row still carries its placeholder id, or it is
   // not loaded. Ask for the saved feed once, and if it still does not turn
   // up, say so rather than leave a promise to move that will not be kept.
+  // The wait is measured from when the reply finished for this request, not
+  // from the last feed update: a refetch reruns the effect below, and a timer
+  // restarted on every rerun would never fire.
+  let waiting: {
+    request: unknown
+    refetched: boolean
+    giveUpAt: number
+  } | null = null
   createEffect(() => {
     const queued = queuedConversationMove()
-    if (!queued || queued.scope !== moveScope()) return
+    if (!queued || queued.scope !== moveScope()) {
+      waiting = null
+      return
+    }
     const target = queuedMove()
     if (feed.streaming()) return
     if (target && !isClientPlaceholderPairId(target.id)) return
-    const refetch = setTimeout(() => feed.refetch(), 1500)
-    const giveUp = setTimeout(() => {
-      cancelQueuedConversationMove()
-      toast.info(
-        t(
-          msg(
-            "Couldn't move that conversation yet. Try again from its divider."
+    if (waiting?.request !== queued) {
+      waiting = {
+        request: queued,
+        refetched: false,
+        giveUpAt: Date.now() + 12_000,
+      }
+    }
+    const current = waiting
+    const refetch = current.refetched
+      ? undefined
+      : setTimeout(() => {
+          current.refetched = true
+          feed.refetch()
+        }, 1500)
+    const giveUp = setTimeout(
+      () => {
+        waiting = null
+        cancelQueuedConversationMove()
+        toast.info(
+          t(
+            msg(
+              "Couldn't move that conversation yet. Try again from its divider."
+            )
           )
         )
-      )
-    }, 12_000)
+      },
+      Math.max(0, current.giveUpAt - Date.now())
+    )
     onCleanup(() => {
       clearTimeout(refetch)
       clearTimeout(giveUp)
