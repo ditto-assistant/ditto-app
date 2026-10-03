@@ -14239,8 +14239,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-shell-header,
   .v2-depth-header:not(.v2-navigation-space-header) {
-    min-height: calc(56px + env(safe-area-inset-top, 0px));
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 24px 6px;
+    min-height: 56px;
+    padding: 6px 24px;
   }
 
   .v2-navigation-space-header {
