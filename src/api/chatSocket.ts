@@ -91,6 +91,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "model.routing",
   "pair.created",
   "stream.done",
   "stream.chat.done",

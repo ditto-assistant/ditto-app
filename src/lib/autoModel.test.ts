@@ -5,7 +5,9 @@ import {
   autoLevelOf,
   autoModelDetails,
   autoModelId,
+  autoModelLabel,
   isAutoModel,
+  modelRoutingSummary,
 } from "./autoModel"
 
 describe("auto model ids", () => {
@@ -62,5 +64,35 @@ describe("autoModelDetails", () => {
 
     expect(details.reasoningEfforts).toEqual([])
     expect(details.maxReasoningLevel).toBe(0)
+  })
+})
+
+describe("autoModelLabel", () => {
+  it("names the level for an Auto id and nothing for a picked model", () => {
+    expect(autoModelLabel("ditto/auto")).toBe("Auto · Quick")
+    expect(autoModelLabel("ditto/auto-thorough")).toBe("Auto · Thorough")
+    expect(autoModelLabel("openai/gpt-6-luna")).toBeUndefined()
+    expect(autoModelLabel("")).toBeUndefined()
+  })
+})
+
+describe("modelRoutingSummary", () => {
+  it("says which model Auto gave a workflow step, and why", () => {
+    expect(
+      modelRoutingSummary({ model: "a/strong", reason: "hard", tier: "strong" })
+    ).toBe("Auto chose a/strong: a hard step, so a stronger model.")
+    expect(modelRoutingSummary({ model: "a/fast", reason: "simple" })).toBe(
+      "Auto chose a/fast: a simple step, so the fastest model."
+    )
+    // A reason this build does not know still names the model.
+    expect(modelRoutingSummary({ model: "a/fast", reason: "new" })).toBe(
+      "Auto chose a/fast."
+    )
+  })
+
+  it("leaves a payload with no model to the raw view", () => {
+    expect(modelRoutingSummary({ reason: "hard" })).toBe("")
+    expect(modelRoutingSummary(null)).toBe("")
+    expect(modelRoutingSummary("x")).toBe("")
   })
 })

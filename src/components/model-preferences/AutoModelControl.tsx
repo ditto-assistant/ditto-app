@@ -14,6 +14,11 @@ interface AutoModelControlProps {
   level: AutoLevel | undefined
   /** Called with a level to turn Auto on or change it, undefined to turn it off. */
   onChange: (level: AutoLevel | undefined) => void
+  /**
+   * What Auto picks a model for, when it is not a chat message: a workflow
+   * step, for example. Replaces the line under the switch.
+   */
+  description?: string
   class?: string
 }
 
@@ -104,7 +109,12 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
               id={descriptionId}
               class="block truncate text-[11px] text-muted-foreground"
             >
-              <T>Ditto picks the model for each message</T>
+              <Show
+                when={props.description}
+                fallback={<T>Ditto picks the model for each message</T>}
+              >
+                {props.description}
+              </Show>
             </span>
           </span>
         </span>

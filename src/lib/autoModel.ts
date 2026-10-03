@@ -68,3 +68,36 @@ export function autoModelDetails(
     reasoningEfforts: [],
   }
 }
+
+const AUTO_LEVEL_NAMES: Record<AutoLevel, string> = {
+  quick: "Quick",
+  balanced: "Balanced",
+  thorough: "Thorough",
+}
+
+/** "Auto · Quick" for an Auto id, or undefined for a picked model. */
+export function autoModelLabel(model: string | undefined): string | undefined {
+  const level = autoLevelOf(model)
+  return level ? `Auto · ${AUTO_LEVEL_NAMES[level]}` : undefined
+}
+
+/**
+ * One line for a workflow run's `model_routing` timeline event: the model Auto
+ * gave the step, and why. Returns "" when the payload names no model, so the
+ * caller falls back to showing the raw event.
+ */
+export function modelRoutingSummary(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return ""
+  const { model, reason } = payload as { model?: unknown; reason?: unknown }
+  if (typeof model !== "string" || !model) return ""
+  switch (reason) {
+    case "simple":
+      return `Auto chose ${model}: a simple step, so the fastest model.`
+    case "hard":
+      return `Auto chose ${model}: a hard step, so a stronger model.`
+    case "unavailable":
+      return `Auto chose ${model}: its usual model was not available.`
+    default:
+      return `Auto chose ${model}.`
+  }
+}

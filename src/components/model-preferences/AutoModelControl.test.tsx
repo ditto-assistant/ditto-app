@@ -112,4 +112,20 @@ describe("AutoModelControl", () => {
 
     expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined)
   })
+
+  it("describes what it picks a model for when that is not a chat message", () => {
+    render(() => (
+      <AutoModelControl
+        level={undefined}
+        onChange={vi.fn()}
+        description="Ditto picks the model each time this step runs"
+      />
+    ))
+
+    expect(
+      screen.getByRole("switch", { name: "Auto" })
+    ).toHaveAccessibleDescription(
+      "Ditto picks the model each time this step runs"
+    )
+  })
 })

@@ -49,6 +49,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
+import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
@@ -4466,6 +4467,9 @@ export default function SendMessage(props: SendMessageProps) {
         inputModerationCallback: (payload) => {
           flagOptimisticInputForAndroidModeration(payload)
         },
+        onModelRouting: (routing) => {
+          announceStrongestModel(routing, clientMessageID, t)
+        },
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
         },
@@ -5651,6 +5655,10 @@ export default function SendMessage(props: SendMessageProps) {
           inputModerationCallback: (payload) => {
             if (!sameSubmissionAccount()) return
             flagOptimisticInputForAndroidModeration(payload)
+          },
+          onModelRouting: (routing) => {
+            if (!sameSubmissionAccount()) return
+            announceStrongestModel(routing, interactiveClientMessageID, t)
           },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return

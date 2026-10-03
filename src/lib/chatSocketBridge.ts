@@ -631,6 +631,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "model.routing",
   "pair.created",
   "stream.done",
   "stream.error",
@@ -700,6 +701,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "model-routing"
         | "compaction"
       data: unknown
     } & StreamIdentityPlan)
@@ -1003,7 +1005,9 @@ export function planStreamEvent(
                     ? "artifact-present"
                     : event.type === "prompt.moderation"
                       ? "prompt-moderation"
-                      : null
+                      : event.type === "model.routing"
+                        ? "model-routing"
+                        : null
   if (dataPhase) {
     return {
       kind: "stream",

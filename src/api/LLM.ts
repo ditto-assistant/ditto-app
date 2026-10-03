@@ -129,6 +129,8 @@ export interface TokenUsage {
  * picked the model.
  */
 export interface ModelRouting {
+  /** The model the turn went to. Only on the notice sent before the reply. */
+  model?: string
   mode: string
   level: string
   tier: string
@@ -726,6 +728,11 @@ export async function prompt(opts: {
   approvedTextCallback?: TextCallback | null
   revealTextCallback?: TextCallback | null
   inputModerationCallback?: (payload: Record<string, unknown>) => void
+  /**
+   * The raw `model.routing` notice: sent before the reply starts when Auto
+   * gave this turn to the strongest model.
+   */
+  onModelRouting?: (routing: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -1160,6 +1167,12 @@ export async function prompt(opts: {
               if (moderationPayload) {
                 opts.inputModerationCallback?.(moderationPayload)
               }
+              break
+            }
+
+            case "model.routing": {
+              // Backend sends: EventContent{Data: ModelRouting} -> {"data": {...}}
+              opts.onModelRouting?.(eventData?.data)
               break
             }
 
