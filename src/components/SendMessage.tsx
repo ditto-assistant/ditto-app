@@ -4533,6 +4533,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    const queuedByUID = authUser()?.uid
     if (!requireQueueWriteTarget()) return
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) return
@@ -4620,6 +4621,9 @@ export default function SendMessage(props: SendMessageProps) {
           flagOptimisticInputForAndroidModeration(payload)
         },
         onModelRouting: (routing) => {
+          // The stream can outlive an account switch; the notice is for the
+          // account that sent the message.
+          if (authUser()?.uid !== queuedByUID) return
           announceStrongestModel(routing, t)
         },
         onPairID: (id) => {

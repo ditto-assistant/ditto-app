@@ -274,6 +274,33 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
   })
 
+  it("names no model when the one that answered is not known", () => {
+    const { finalModel: _finalModel, ...execution } = autoExecution("hard")
+    render(() => <TokenUsageDisplay usage={{ ...baseUsage, execution }} />)
+
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "Auto picked the model"
+    )
+  })
+
+  it("shows no total time when some attempts are not listed", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            totalAttempts: execution.attempts.length + 1,
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+  })
+
   it("does not call a reply Auto's when its routing is in another mode", () => {
     const execution = autoExecution("hard")
     render(() => (

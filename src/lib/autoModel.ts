@@ -70,16 +70,27 @@ export function autoModelDetails(
   }
 }
 
-const AUTO_LEVEL_NAMES: Record<AutoLevel, string> = {
-  quick: "Quick",
-  balanced: "Balanced",
-  thorough: "Thorough",
-}
+const AUTO_LEVEL_NAMES = {
+  quick: msg("Quick"),
+  balanced: msg("Balanced"),
+  thorough: msg("Thorough"),
+} as const
 
-/** "Auto · Quick" for an Auto id, or undefined for a picked model. */
-export function autoModelLabel(model: string | undefined): string | undefined {
+/**
+ * "Auto · Quick" for an Auto id, or undefined for a picked model. Pass the
+ * translator wherever the surface is localized.
+ */
+export function autoModelLabel(
+  model: string | undefined,
+  t: TranslateFn = (key, params) =>
+    key.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
+      params && name in params ? String(params[name]) : match
+    )
+): string | undefined {
   const level = autoLevelOf(model)
-  return level ? `Auto · ${AUTO_LEVEL_NAMES[level]}` : undefined
+  return level
+    ? t(msg("Auto · {{level}}"), { level: t(AUTO_LEVEL_NAMES[level]) })
+    : undefined
 }
 
 /**

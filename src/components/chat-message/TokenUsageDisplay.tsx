@@ -59,11 +59,9 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   // sit beside the cost, so the reply says at a glance that Auto picked it.
   const autoPickedModel = createMemo(() => {
     if (!routing()) return ""
-    const model =
-      props.usage.execution?.finalModel ??
-      props.usage.execution?.requestedModel ??
-      props.usage.model ??
-      ""
+    // Only the model known to have answered. Without it the line stays
+    // generic rather than name the model that was merely asked for.
+    const model = props.usage.execution?.finalModel ?? ""
     return model.slice(model.lastIndexOf("/") + 1)
   })
 
@@ -103,8 +101,15 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   // when every attempt was timed: a sum missing one would be labelled the
   // total while undercounting it.
   const totalDurationMs = createMemo(() => {
-    const attempts = execution()?.attempts ?? []
+    const provenance = execution()
+    const attempts = provenance?.attempts ?? []
     if (attempts.length === 0) return undefined
+    // Some attempts are not listed: the listed ones are not the whole turn.
+    if (
+      provenance?.totalAttempts != null &&
+      attempts.length !== provenance.totalAttempts
+    )
+      return undefined
     let total = 0
     for (const attempt of attempts) {
       if (attempt.durationMs == null) return undefined

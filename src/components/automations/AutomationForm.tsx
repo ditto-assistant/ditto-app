@@ -1156,7 +1156,7 @@ export const AutomationForm: Component<{
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
                 <div class="min-w-0">
                   <div class="truncate font-mono text-sm text-foreground">
-                    {autoModelLabel(f.model) || f.model || defaultLabel()}
+                    {autoModelLabel(f.model, t) || f.model || defaultLabel()}
                   </div>
                   <Show when={autoLevelOf(f.model)}>
                     <div class="text-xs text-muted-foreground">
