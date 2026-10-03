@@ -29,6 +29,9 @@ import type { InputParam } from "@/api/recipes"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
+import { humanizeInput, inputToText, parseInput } from "./workflowInputs"
+
+export { parseInput }
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
@@ -1106,51 +1109,4 @@ export const RecipeApprovalCard: Component<{
       )}
     </Show>
   )
-}
-
-/** "spreadsheet_id" → "Spreadsheet id". */
-function humanizeInput(name: string): string {
-  const words = name.replace(/[_-]+/g, " ").trim()
-  return words ? words[0].toUpperCase() + words.slice(1) : name
-}
-
-function inputToText(v: unknown): string {
-  if (v === undefined || v === null) return ""
-  if (Array.isArray(v)) return v.map(String).join(", ")
-  if (typeof v === "object") return JSON.stringify(v)
-  return String(v)
-}
-
-/** A field's text as the input's type; undefined when empty or unreadable. */
-export function parseInput(p: InputParam, text: string): unknown {
-  const s = text.trim()
-  if (!s) return undefined
-  switch (p.type) {
-    case "number": {
-      const n = Number(s)
-      return Number.isFinite(n) ? n : undefined
-    }
-    case "boolean":
-      return /^(true|yes|1|on)$/i.test(s)
-    case "array":
-      if (s.startsWith("["))
-        try {
-          const v: unknown = JSON.parse(s)
-          return Array.isArray(v) ? v : undefined
-        } catch {
-          return undefined
-        }
-      return s
-        .split(",")
-        .map((x) => x.trim().replace(/^#/, ""))
-        .filter(Boolean)
-    case "object":
-      try {
-        return JSON.parse(s) as unknown
-      } catch {
-        return undefined
-      }
-    default:
-      return s
-  }
 }
