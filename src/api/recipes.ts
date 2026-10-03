@@ -777,11 +777,13 @@ export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
 export function synthesizeRecipe(
   userId: string,
   description: string,
-  model?: string
+  model?: string,
+  signal?: AbortSignal
 ): Promise<Result<RecipeSynthesis>> {
   return fetchDittoAPI(`${base(userId)}/synthesize`, RecipeSynthesisSchema, {
     method: "POST",
     body: { description, model: model || undefined },
+    signal,
   })
 }
 

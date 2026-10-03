@@ -22,6 +22,8 @@ export type RehearsalStatus = (typeof REHEARSAL_STATUSES)[number]
 
 /** The backend answers this code when trying is switched off for the user. */
 export const REHEARSAL_UNAVAILABLE_CODE = "workflow_rehearsal_unavailable"
+/** 404: this one try is gone (expired or never existed). */
+export const REHEARSAL_NOT_FOUND_CODE = "workflow_rehearsal_not_found"
 /** 429: five tries started in the last 24 hours (with Retry-After). */
 export const REHEARSAL_DAILY_LIMIT_CODE = "workflow_rehearsal_daily_limit"
 /** 429: two tries are already running for this person. */
@@ -45,7 +47,9 @@ const list = <T extends z.ZodTypeAny>(item: T) =>
 
 export const RehearsalStepSchema = z.object({
   name: text,
-  status: z.enum(["completed", "failed", "skipped"]).catch("completed"),
+  // A status this app does not know (a newer backend's) is never shown as
+  // done: the step reads as one that did not run.
+  status: z.enum(["completed", "failed", "skipped"]).catch("skipped"),
   outputPreview: text,
   error: text,
   // The plain sentence for a failed step, when the backend has one.
@@ -163,6 +167,9 @@ export const isRehearsalBusy = (error: unknown): boolean =>
 /** Trying is switched off for this person (or the backend predates it). */
 export function isRehearsalUnavailable(error: unknown): boolean {
   if (getErrorCode(error) === REHEARSAL_UNAVAILABLE_CODE) return true
+  // The route exists and this one try is gone (expired): an ordinary failure,
+  // and the person can try again.
+  if (getErrorCode(error) === REHEARSAL_NOT_FOUND_CODE) return false
   // An older backend has no such route at all.
   return getErrorStatus(error) === 404 || getErrorStatus(error) === 405
 }

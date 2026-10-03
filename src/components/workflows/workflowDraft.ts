@@ -66,7 +66,12 @@ export function synthesisToWorkflowDraft(
   const name = d.name.trim() || fallbackName
   const needsGraph =
     d.edges.length > 0 ||
-    d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
+    // The simple editor has nowhere to keep a step's condition, so a
+    // conditioned step goes to the graph editor rather than lose it on save.
+    d.steps.some(
+      (s) =>
+        (s.kind !== "agentic" && s.kind !== "script") || s.condition != null
+    )
   // autoApproveTools is kept: a step that calls a gated tool without it is
   // rejected on save (a code step cannot stop to ask). The editor shows the
   // list above Create, per step, with a way to take a tool back; pressing

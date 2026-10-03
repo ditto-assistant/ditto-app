@@ -40,11 +40,11 @@ export interface RefusalStep {
 
 // The script_gated_tool lint, as the backend words it.
 const NEEDS_APPROVAL =
-  /^step (\d+)(?: \([^)]*\))?: this script calls ([\w.-]+(?:, [\w.-]+)*), which needs? approval\b/i
+  /^step (\d+)(?: \(.*?\))?: this script calls ([\w.-]+(?:, [\w.-]+)*), which needs? approval\b/i
 
 // The web-reading-beside-private-data rule, as the backend words it.
 const WEB_AND_PRIVATE =
-  /^step (\d+)(?: \([^)]*\))?: it opens web pages without asking \(([\w.-]+(?:, [\w.-]+)*)\)/i
+  /^step (\d+)(?: \(.*?\))?: it opens web pages without asking \(([\w.-]+(?:, [\w.-]+)*)\)/i
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
@@ -75,6 +75,8 @@ export function readWorkflowRefusal(
   }
   let text = raw
     // "step 2 (Write the digest): …" → "Step 2: …"
+    // The name may itself hold parentheses, so it ends at the ")" before ":".
+    .replace(/\bstep (\d+) \(.*?\)(?=:)/gi, (_, n: string) => `Step ${n}`)
     .replace(/\bstep (\d+) \([^)]*\)/gi, (_, n: string) => `Step ${n}`)
     .replace(/\bstep (\d+)\b/gi, (_, n: string) => `Step ${n}`)
   // A step named by its internal name or key, quoted: "merged" → Step 1.

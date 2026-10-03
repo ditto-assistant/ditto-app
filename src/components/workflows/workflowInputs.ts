@@ -125,13 +125,16 @@ export function inputNameFromLabel(
 export function defaultToText(type: InputType, value: unknown): string {
   if (value === undefined || value === null) return ""
   if (type === "array" && Array.isArray(value)) {
+    // Only a list that reads back as itself is shown as "a, b": the text
+    // form parses to trimmed, non-empty strings, so numbers, booleans and
+    // anything with a comma or stray space stay as JSON.
     const plain = value.every(
       (v) =>
-        (typeof v === "string" && !v.includes(",")) ||
-        typeof v === "number" ||
-        typeof v === "boolean"
+        typeof v === "string" && v !== "" && v.trim() === v && !v.includes(",")
     )
-    return plain ? value.map(String).join(", ") : JSON.stringify(value)
+    return plain && !String(value[0] ?? "").startsWith("[")
+      ? value.join(", ")
+      : JSON.stringify(value)
   }
   if (typeof value === "string") return value
   if (typeof value === "object") return JSON.stringify(value)
@@ -292,14 +295,23 @@ export type InputProblem =
 export function inputProblems(inputs: EditorInput[]): InputProblem[] {
   const out: InputProblem[] = []
   const seenNames = new Set<string>()
-  const seenLabels = new Set<string>()
+  // Label → whether every input seen with it has a label the app made up.
+  const seenLabels = new Map<string, boolean>()
   for (const [index, i] of inputs.entries()) {
     const labelKey = i.label.trim().toLocaleLowerCase()
+    // A label derived from the name of an input saved before labels existed.
+    // Two of those can read the same ("user_id", "userId") through no choice
+    // of the person's, and must not stop an untouched workflow from saving.
+    const derived = !i.labelEdited && !!i.original && !i.original.label?.trim()
+    const seenDerived = seenLabels.get(labelKey)
     if (!labelKey || !i.name) out.push({ kind: "unnamed", index })
-    else if (seenNames.has(i.name) || seenLabels.has(labelKey))
+    else if (
+      seenNames.has(i.name) ||
+      (seenDerived !== undefined && !(derived && seenDerived))
+    )
       out.push({ kind: "duplicate", index, label: i.label.trim() })
     if (i.name) seenNames.add(i.name)
-    if (labelKey) seenLabels.add(labelKey)
+    if (labelKey) seenLabels.set(labelKey, derived && seenDerived !== false)
     if (!parseDefault(i.type, i.defaultText).ok)
       out.push({
         kind: "badDefault",
@@ -331,6 +343,7 @@ const dotRef = (name: string) =>
 const bracketRef = (name: string) =>
   new RegExp(`(^|[^\\w$])inputs\\[(["'])${escapeRe(name)}\\2\\]`, "g")
 const anyDotRef = /(?:^|[^\w$])inputs\.([A-Za-z_$][\w$]*)/g
+const anyBracketRef = /(?:^|[^\w$])inputs\[(["'])([A-Za-z_$][\w$]*)\1\]/g
 
 const stepText = (s: StepRefs) => (s.type === "agentic" ? s.goal : s.script)
 
@@ -363,6 +376,8 @@ export function unknownInputRefs(
   const out = new Set<string>()
   for (const m of stepText(step).matchAll(anyDotRef))
     if (!known.has(m[1])) out.add(m[1])
+  for (const m of stepText(step).matchAll(anyBracketRef))
+    if (!known.has(m[2])) out.add(m[2])
   for (const v of mappingValues(step.inputMapping)) {
     const m = /^inputs\.([A-Za-z_$][\w$]*)/.exec(v)
     if (m && !known.has(m[1])) out.add(m[1])

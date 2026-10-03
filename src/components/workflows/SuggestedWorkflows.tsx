@@ -200,6 +200,8 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     }
   }
 
+  // Who pressed "Not interested" on each hidden suggestion.
+  const hiddenBy = new Map<string, string>()
   const commitDismiss = (uid: string, id: string) => {
     const timers = new Map(hidden())
     timers.delete(id)
@@ -213,6 +215,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const uid = user()?.uid
     if (!uid || hidden().has(rec.id)) return
     const timer = window.setTimeout(() => commitDismiss(uid, rec.id), UNDO_MS)
+    hiddenBy.set(rec.id, uid)
     setHidden(new Map(hidden()).set(rec.id, timer))
   }
 
@@ -229,9 +232,10 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   onCleanup(() => {
     disposed = true
     cancelDraft()
-    const uid = user()?.uid
     for (const [id, timer] of hidden()) {
       window.clearTimeout(timer)
+      // Sent as the account that decided, which may no longer be signed in.
+      const uid = hiddenBy.get(id)
       if (uid) void setWorkflowRecommendationStatus(uid, id, "muted")
       recs.forget(id)
     }

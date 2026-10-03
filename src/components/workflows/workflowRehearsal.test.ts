@@ -451,6 +451,13 @@ describe("what a fix changes", () => {
     expect(repairChanges(before, [before[0]], t)).toEqual([
       "Removes the last step",
     ])
+    // A step taken from the middle is named; the ones after it are not
+    // called rewritten.
+    const three = [...before, { kind: "agentic", name: "Check", goal: "c" }]
+    expect(repairChanges(three, [three[0], three[2]], t)).toEqual([
+      "Removes step 2",
+    ])
+    expect(changedStepIndexes(three, [three[0], three[2]])).toEqual([])
   })
 
   it("keeps the list short", () => {

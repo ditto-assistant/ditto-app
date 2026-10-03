@@ -177,9 +177,7 @@ export const WorkflowInputsSection: Component<{
                           value={input.label}
                           placeholder={t(msg("e.g. Topic"))}
                           class="min-h-11 md:min-h-9"
-                          aria-invalid={
-                            !!(duplicate() || (unnamed() && input.name === ""))
-                          }
+                          aria-invalid={!!(duplicate() || unnamed())}
                           aria-describedby={
                             duplicate() ? nameErrorId : undefined
                           }

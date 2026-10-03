@@ -122,8 +122,11 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
+    // A failed poll ends the try (phase is "error" or "unavailable"), so
+    // nothing keeps asking in the background.
     refetchInterval: (q) =>
-      !q.state.data || q.state.data.status === "running"
+      q.state.status !== "error" &&
+      (!q.state.data || q.state.data.status === "running")
         ? REHEARSAL_POLL_MS
         : false,
   })

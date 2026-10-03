@@ -436,7 +436,8 @@ export function workflowProposalHistory(now = new Date()): Memory[] {
   const filler = (i: number): Memory => ({
     id: `sim-workflow-proposal-long-${i}`,
     score: 1,
-    timestamp: at(90 - i * 5),
+    // The last filler follows the proposal card (60 minutes ago).
+    timestamp: at(i === 4 ? 55 : 90 - i * 5),
     vector_distance: 0.82,
     depth: 0,
     input: [text(`Where did we land on headline sources, part ${i + 1}?`)],

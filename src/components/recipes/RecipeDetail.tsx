@@ -455,7 +455,10 @@ export const RunInputsForm: Component<{
   )
 
   const coerce = (p: InputParam, raw: string): unknown => {
-    if (raw.trim() === "" && hasUsualValue(p)) return p.default
+    // Left blank or left as shown: the usual value itself, not the text the
+    // field showed it as (a list item with a comma would split in two).
+    if (hasUsualValue(p) && (raw.trim() === "" || raw === usualText(p)))
+      return p.default
     switch (p.type) {
       case "number":
         return raw === "" ? undefined : Number(raw)

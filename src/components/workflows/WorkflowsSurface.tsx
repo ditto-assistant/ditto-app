@@ -89,6 +89,7 @@ import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
+import { toast } from "sonner-solid"
 import "./workflows-surface.css"
 
 /**
@@ -538,7 +539,9 @@ const WorkflowsSurface: Component = () => {
     if (!r || r.id !== el.recipeId) return
     const linear =
       (r.edges?.length ?? 0) === 0 &&
-      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+      r.steps.every(
+        (s) => (s.kind === "agentic" || s.kind === "script") && !s.condition
+      )
     setEditLoad(null)
     if (!linear) {
       // Branches/loops → open the editor straight into its inline graph editor.
@@ -667,7 +670,12 @@ const WorkflowsSurface: Component = () => {
           r.automation.recipeId === recipeId
         : r.recipe.id === recipeId
     )
-    if (!row) return
+    if (!row) {
+      // The list settled without this workflow (deleted elsewhere): say so
+      // rather than drop the tap.
+      toast.error(t(msg("That workflow isn't in your list anymore.")))
+      return
+    }
     setParams({ a: undefined, r: undefined, run: undefined }, { replace: true })
     editWorkflow(
       row,

@@ -20,6 +20,21 @@ describe("readWorkflowRefusal", () => {
     })
   })
 
+  it("reads a step whose name has parentheses of its own", () => {
+    expect(
+      readWorkflowRefusal(
+        "step 2 (Collect (merged) pull requests): it opens web pages without asking (read_links) and holds your private data.",
+        steps
+      )
+    ).toEqual({ kind: "webAndPrivate", step: 2, tools: ["read_links"] })
+    expect(
+      readWorkflowRefusal(
+        "step 1 (Collect (merged) pull requests): this script calls read_links, which needs approval before it runs.",
+        steps
+      )
+    ).toEqual({ kind: "needsApproval", step: 1, tools: ["read_links"] })
+  })
+
   it("does not point at a step the editor doesn't have", () => {
     expect(
       readWorkflowRefusal(

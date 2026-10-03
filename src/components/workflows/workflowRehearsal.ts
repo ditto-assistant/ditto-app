@@ -30,6 +30,13 @@ export function rehearsalKey(spec: RecipeWriteSpec): string {
       condition: s.condition ?? null,
       control: s.control ?? null,
       onError: s.onError ?? "stop",
+      model: s.model ?? "",
+      outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps ?? null,
+      timeoutSeconds: s.timeoutSeconds ?? null,
+      maxToolCalls: s.maxToolCalls ?? null,
+      maxTurns: s.maxTurns ?? null,
+      budgetMillicents: s.budgetMillicents ?? null,
     })),
     edges: spec.edges ?? [],
     inputs: (spec.inputSchema ?? []).map((p) => [p.name, p.type, p.default]),
@@ -201,12 +208,68 @@ export function changedStepIndexes(
   before: readonly ComparableStep[],
   after: readonly ComparableStep[]
 ): number[] {
-  const out: number[] = []
-  after.forEach((step, i) => {
-    const prior = before[i]
-    if (!prior || stepSignature(prior) !== stepSignature(step)) out.push(i)
-  })
-  return out
+  return alignSteps(before, after).changed.map((c) => c.index)
+}
+
+/**
+ * How a repair's steps line up with the steps before it. `changed` are the
+ * steps in `after` that are new or different, each with the step it replaced
+ * when there is one; `removed` are positions in `before` with nothing in
+ * their place.
+ *
+ * Same length compares position by position. Otherwise the steps the repair
+ * left alone anchor the comparison, so taking out a middle step reads as that
+ * step removed, not as every later step rewritten.
+ */
+function alignSteps(
+  before: readonly ComparableStep[],
+  after: readonly ComparableStep[]
+): { changed: { index: number; prior?: ComparableStep }[]; removed: number[] } {
+  const a = before.map(stepSignature)
+  const b = after.map(stepSignature)
+  const changed: { index: number; prior?: ComparableStep }[] = []
+  const removed: number[] = []
+  if (a.length === b.length) {
+    b.forEach((sig, i) => {
+      if (a[i] !== sig) changed.push({ index: i, prior: before[i] })
+    })
+    return { changed, removed }
+  }
+  // Longest common subsequence of unchanged steps.
+  const lcs = a.map(() => b.map(() => 0))
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      lcs[i][j] =
+        a[i] === b[j]
+          ? 1 + (lcs[i + 1]?.[j + 1] ?? 0)
+          : Math.max(lcs[i + 1]?.[j] ?? 0, lcs[i]?.[j + 1] ?? 0)
+  // Between two anchors, steps pair up in order; what is left over on either
+  // side was removed or added.
+  const gap = (i0: number, i1: number, j0: number, j1: number) => {
+    const paired = Math.min(i1 - i0, j1 - j0)
+    for (let k = 0; k < j1 - j0; k++)
+      changed.push({
+        index: j0 + k,
+        prior: k < paired ? before[i0 + k] : undefined,
+      })
+    for (let k = paired; k < i1 - i0; k++) removed.push(i0 + k)
+  }
+  let i = 0
+  let j = 0
+  let gi = 0
+  let gj = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      gap(gi, i, gj, j)
+      i++
+      j++
+      gi = i
+      gj = j
+    } else if ((lcs[i + 1]?.[j] ?? 0) >= (lcs[i]?.[j + 1] ?? 0)) i++
+    else j++
+  }
+  gap(gi, a.length, gj, b.length)
+  return { changed, removed }
 }
 
 /** At most this many "what changes" lines; the rest are counted. */
@@ -223,9 +286,9 @@ export function repairChanges(
   t: TranslateFn
 ): string[] {
   const kindOf = (s: ComparableStep) => s.type ?? s.kind ?? ""
-  const lines = changedStepIndexes(before, after).map((i) => {
+  const { changed, removed } = alignSteps(before, after)
+  const lines = changed.map(({ index: i, prior }) => {
     const step = after[i]
-    const prior = before[i]
     const n = i + 1
     const name = (step.name ?? "").trim()
     if (!prior)
@@ -244,14 +307,20 @@ export function repairChanges(
       ? t(msg("Step {{n}} is rewritten: {{name}}"), { n, name })
       : t(msg("Step {{n}} is rewritten"), { n })
   })
-  if (after.length < before.length)
+  // Steps taken off the end are counted together; one taken from the middle
+  // is named by the number it had.
+  const fromEnd = removed.every(
+    (at, k) => at === before.length - removed.length + k
+  )
+  if (removed.length > 0 && fromEnd)
     lines.push(
-      before.length - after.length === 1
+      removed.length === 1
         ? t(msg("Removes the last step"))
-        : t(msg("Removes the last {{count}} steps"), {
-            count: before.length - after.length,
-          })
+        : t(msg("Removes the last {{count}} steps"), { count: removed.length })
     )
+  else
+    for (const at of removed)
+      lines.push(t(msg("Removes step {{n}}"), { n: at + 1 }))
   if (lines.length <= CHANGE_LINES) return lines
   return [
     ...lines.slice(0, CHANGE_LINES - 1),

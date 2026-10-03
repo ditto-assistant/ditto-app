@@ -163,8 +163,14 @@ export function workflowSuggestionFor(
   metadata?: Memory["metadata"]
 ): WorkflowSuggestion | undefined {
   const recorded = suggestions[pairId]
-  if (recorded) return recorded
   const fromHistory = metadata?.workflowSuggestion
+  // Only the server writes "open", and an answer is final: history that has
+  // moved past a recorded "open" (answered on another device) wins.
+  const answeredElsewhere =
+    recorded?.status === "open" &&
+    !!fromHistory &&
+    fromHistory.status !== "open"
+  if (recorded && !answeredElsewhere) return recorded
   // Answered on this tab before a reload the persisted cache had not caught
   // up with (it saves on a throttle): keep the answer, not the stale "open".
   const answered = fromHistory && answeredThisTab()[pairId]

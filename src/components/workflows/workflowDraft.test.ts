@@ -98,6 +98,32 @@ describe("synthesisToWorkflowDraft", () => {
     ).toBe(true)
   })
 
+  it("opens the graph editor for a step with a condition", () => {
+    // The simple editor has nowhere to keep a condition.
+    expect(
+      synthesisToWorkflowDraft(
+        synthesis({
+          steps: [
+            { name: "A", key: "a", kind: "agentic", goal: "Do A" },
+            {
+              name: "B",
+              key: "b",
+              kind: "agentic",
+              goal: "Do B",
+              condition: {
+                key: "a",
+                op: "truthy",
+                value: "",
+                otherwise: "skip",
+              },
+            },
+          ],
+        }),
+        "New workflow"
+      ).needsGraph
+    ).toBe(true)
+  })
+
   it("keeps a linear draft with inputs in the simple editor, inputs intact", () => {
     // What "Save as workflow" usually produces: the chat's per-run values
     // become inputs with the values it used as their defaults.

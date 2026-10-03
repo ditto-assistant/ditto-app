@@ -364,3 +364,41 @@ describe("goals as a person reads them", () => {
     ])
   })
 })
+
+describe("review fixes", () => {
+  it("keeps a list default that the text form would change as JSON", () => {
+    expect(defaultToText("array", [1, 2])).toBe("[1,2]")
+    expect(defaultToText("array", [true, false])).toBe("[true,false]")
+    expect(defaultToText("array", ["", "b"])).toBe('["","b"]')
+    for (const v of [
+      [1, 2],
+      [true, false],
+      ["", "b"],
+      ["a", "b"],
+    ]) {
+      const back = parseDefault("array", defaultToText("array", v))
+      expect(back).toEqual({ ok: true, value: v })
+    }
+  })
+
+  it("reports a bracket-style reference to a removed input", () => {
+    const step = {
+      type: "script" as const,
+      goal: "",
+      script: `return inputs["topic"] + inputs['kept'] + inputs.gone`,
+    }
+    expect(unknownInputRefs(step, ["kept"]).sort()).toEqual(["gone", "topic"])
+  })
+
+  it("lets two loaded inputs share a label the app derived", () => {
+    const loaded = [
+      toEditorInput(param({ name: "user_id" }), 1),
+      toEditorInput(param({ name: "userId" }), 2),
+    ]
+    expect(loaded[0].label).toBe(loaded[1].label)
+    expect(inputProblems(loaded)).toEqual([])
+    // A label someone chose still may not repeat.
+    const typed = [loaded[0], { ...loaded[1], labelEdited: true }]
+    expect(inputProblems(typed).map((p) => p.kind)).toEqual(["duplicate"])
+  })
+})

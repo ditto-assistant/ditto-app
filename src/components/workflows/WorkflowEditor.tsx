@@ -120,6 +120,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import {
   formatErrorDetails,
+  notifyError,
   toUserFacingError,
   workflowInvalidReason,
 } from "@/lib/errors"
@@ -481,7 +482,12 @@ export const WorkflowEditor: Component<{
               },
               attempt.abort.signal
             )
-          : synthesizeRecipe(uid, isEdit() ? withCurrentWorkflow(desc) : desc),
+          : synthesizeRecipe(
+              uid,
+              isEdit() ? withCurrentWorkflow(desc) : desc,
+              undefined,
+              attempt.abort.signal
+            ),
         stopped,
       ])
       if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
@@ -1010,8 +1016,7 @@ export const WorkflowEditor: Component<{
     }
   })
 
-  const copySteps = (steps: WFStep[]): WFStep[] =>
-    steps.map((s) => ({ ...s, askFirst: undefined, autoRunBefore: undefined }))
+  const copySteps = (steps: WFStep[]): WFStep[] => steps.map((s) => ({ ...s }))
   const useFix = () => {
     const fix = untrack(offeredFix)
     if (!fix) return
@@ -1333,6 +1338,13 @@ export const WorkflowEditor: Component<{
         // schedule.
         if (isEdit()) throw err
         if (!disposed) setScheduleUnsaved(true)
+        // The editor is gone, and the mutation stayed quiet for it: the toast
+        // is the only place left to say the workflow has no schedule.
+        else
+          notifyError(err, t, {
+            operation: t(msg("Couldn't schedule the workflow")),
+            where: "Workflows › schedule",
+          })
         return
       }
       if (disposed || user()?.uid !== editorUserID) return

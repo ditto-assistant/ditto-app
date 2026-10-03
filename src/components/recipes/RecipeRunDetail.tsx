@@ -230,6 +230,24 @@ export const RecipeRunDetail: Component<{
       ? runFailure(r, steps(), recipeData())
       : undefined
   })
+  // What to ask the editor for when the first-run check fell short; without
+  // one the editor falls back to its own wording.
+  const fixAsk = (r: RecipeRun): string | undefined => {
+    const check = r.firstRunCheck
+    return check && check.verdict !== "passed"
+      ? t(
+          msg(
+            "The first run fell short: {{summary}} Fix the workflow so it does all of it."
+          ),
+          { summary: firstRunCheckSummary(check, t) }
+        )
+      : undefined
+  }
+  const fix = (r: RecipeRun) => {
+    const ask = fixAsk(r)
+    if (ask) props.onFix?.(r.recipeId, ask)
+    else props.onFix?.(r.recipeId)
+  }
   // Running it again, with the inputs this run had, when that is the remedy.
   const rerun = useRunRecipeNow()
   const runAgain = () => {
@@ -521,20 +539,7 @@ export const RecipeRunDetail: Component<{
                       }
                     >
                       {" "}
-                      <TextAction
-                        class="ml-1"
-                        onClick={() =>
-                          props.onFix?.(
-                            r().recipeId,
-                            t(
-                              msg(
-                                "The first run fell short: {{summary}} Fix the workflow so it does all of it."
-                              ),
-                              { summary: firstRunCheckSummary(check(), t) }
-                            )
-                          )
-                        }
-                      >
+                      <TextAction class="ml-1" onClick={() => fix(r())}>
                         <T>Fix it</T>
                       </TextAction>
                     </Show>
@@ -580,16 +585,12 @@ export const RecipeRunDetail: Component<{
                       <Show
                         when={tone() === "fault"}
                         fallback={
-                          <TextAction
-                            onClick={() => props.onFix?.(r().recipeId)}
-                          >
+                          <TextAction onClick={() => fix(r())}>
                             <T>Fix it</T>
                           </TextAction>
                         }
                       >
-                        <PrimaryAction
-                          onClick={() => props.onFix?.(r().recipeId)}
-                        >
+                        <PrimaryAction onClick={() => fix(r())}>
                           <T>Fix it</T>
                         </PrimaryAction>
                       </Show>
