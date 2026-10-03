@@ -1306,6 +1306,12 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     .v2-desktop-sidebar {
     padding-top: env(safe-area-inset-top, 0px);
   }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-desktop-sidebar
+    .v2-studio-brand-row {
+    margin-top: 0;
+  }
   .v2-desktop-sidebar
     .v2-studio-sidebar:not(.is-collapsed)
     .v2-studio-theme-toggle {
@@ -2013,6 +2019,11 @@ html[data-interface-input="keyboard"]
     /* The same stroke as the stage's edge, so the rail's divider can be the
        seam on its own once the panel folds. */
     border-right: 1px solid var(--v2-bar-border);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-studio-rail {
+    padding-top: calc(4px + env(safe-area-inset-top, 0px));
   }
   /* Folding the panel must not touch the rail: same x, height, divider and
      square corner in both states. Without this the legacy collapsed padding
