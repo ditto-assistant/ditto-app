@@ -68,6 +68,13 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import type { LLMModel } from "@/api/services"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import {
+  autoLevelOf,
+  autoModelId,
+  autoModelLabel,
+  isAutoModel,
+} from "@/lib/autoModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
@@ -116,6 +123,8 @@ function stepCostLabel(
   defaultModelId: string
 ): string {
   if (step.kind === "script") return "No model cost"
+  // Auto picks the model when the step runs, so there is no price to project.
+  if (isAutoModel(step.model)) return "Cost depends on the model Auto picks"
   const m = stepModel(step, models, defaultModelId)
   if (!m) return "Cost set by model"
   const cost = estimateCostPerPrompt(
@@ -2849,6 +2858,9 @@ const StepModelField: Component<{
 }> = (props) => {
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
+  // A step can be left on Auto instead of a model: its goal is judged when it
+  // runs and it gets the fastest model that can handle it.
+  const autoLevel = createMemo(() => autoLevelOf(props.value))
   const effective = createMemo(() =>
     props.models.find((m) => m.name === (props.value || props.defaultModelId))
   )
@@ -2857,26 +2869,40 @@ const StepModelField: Component<{
       ? `Default — ${props.defaultModelId}`
       : "Default (fast model)"
   return (
-    <Field label="Model" hint="Leave as default to use the model shown.">
+    <Field
+      label="Model"
+      hint="Leave as default to use the model shown, or turn on Auto to let Ditto pick one each run."
+    >
       <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {props.value || defaultLabel()}
+              {autoModelLabel(props.value) || props.value || defaultLabel()}
             </div>
             <Show
-              when={effective()}
+              when={!autoLevel()}
               fallback={
-                <Show when={!props.value && props.defaultModelId}>
-                  <div class="text-xs text-muted-foreground">default model</div>
-                </Show>
+                <div class="text-xs text-muted-foreground">
+                  Ditto picks the model when this step runs
+                </div>
               }
             >
-              {(m) => (
-                <div class="text-xs text-muted-foreground">
-                  {priceLabel(m())}
-                </div>
-              )}
+              <Show
+                when={effective()}
+                fallback={
+                  <Show when={!props.value && props.defaultModelId}>
+                    <div class="text-xs text-muted-foreground">
+                      default model
+                    </div>
+                  </Show>
+                }
+              >
+                {(m) => (
+                  <div class="text-xs text-muted-foreground">
+                    {priceLabel(m())}
+                  </div>
+                )}
+              </Show>
             </Show>
           </div>
           <Button
@@ -2889,15 +2915,24 @@ const StepModelField: Component<{
           </Button>
         </div>
         <Show when={show()}>
+          <AutoModelControl
+            level={autoLevel()}
+            onChange={(level) =>
+              props.onSelect(level ? autoModelId(level) : "")
+            }
+            description="Ditto picks the model each time this step runs"
+          />
           <ModelPicker
-            value={props.value}
+            value={autoLevel() ? "" : props.value}
             onSelect={(m) => {
               props.onSelect(m)
               setShow(false)
             }}
             toolsOnly
             hideSelectedSummary
-            defaultLabel={defaultLabel()}
+            defaultLabel={
+              autoLevel() ? "Auto — Ditto picks the model" : defaultLabel()
+            }
           />
         </Show>
       </div>

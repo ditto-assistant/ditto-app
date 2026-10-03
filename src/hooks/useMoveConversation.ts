@@ -190,6 +190,13 @@ export function useMoveConversation() {
       ) {
         surfaces.openThread(thread.id)
       }
+    } catch (error) {
+      // A request that never got an answer (offline, say) is reported like a
+      // refused one, so a press never ends in silence.
+      notifyError(error, t, {
+        operation: t(msg("Couldn't move the conversation")),
+        where: "Chat",
+      })
     } finally {
       setMovingPairId(null)
     }
