@@ -1245,6 +1245,19 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     --v2-header-join-radius: var(--v2-shell-corner-radius);
     grid-template-columns: var(--v2-desktop-sidebar-width, 248px) minmax(0, 1fr);
   }
+  /* The desktop shell edge reaches into iOS's status bar area. Preserve the
+     48px control row while adding that inset above it on native iPad. */
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-shell-header[data-device="desktop"] {
+    height: calc(
+      var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
+    );
+    min-height: calc(
+      var(--v2-desktop-header-height) + env(safe-area-inset-top, 0px)
+    );
+    padding-top: env(safe-area-inset-top, 0px);
+  }
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only {
     grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
   }
