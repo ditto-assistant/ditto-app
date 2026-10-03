@@ -1087,6 +1087,23 @@ export const WorkflowEditor: Component<{
   }
   const tryStale = () =>
     !!rehearsal.triedKey() && rehearsal.triedKey() !== currentKey()
+  // Try comes first on a new, complete workflow that has not been tried as it
+  // now stands: "Try it" is then the main action and Create the quiet one.
+  // Once this draft has been tried, or the workflow exists, Create leads.
+  const tryFirst = () =>
+    tryAvailable() &&
+    !isEdit() &&
+    !createdId() &&
+    !validationError() &&
+    (rehearsal.phase() === "idle" ||
+      (rehearsal.phase() === "done" && tryStale()))
+  // The try reports near the top of the editor; bring it into view when the
+  // try is started from the action row at the bottom.
+  let tryStatusEl: HTMLDivElement | undefined
+  const tryFromActions = () => {
+    tryNow()
+    tryStatusEl?.scrollIntoView?.({ behavior: "smooth", block: "center" })
+  }
   // A try of this very draft that fell short: said once, above Create.
   const triedShort = () => {
     const view = tryView()
@@ -2125,47 +2142,49 @@ export const WorkflowEditor: Component<{
         {/* Trying it once: only ever on a tap. One line; Create never waits
           for it. */}
         <Show when={tryAvailable()}>
-          <RehearsalStatus
-            phase={rehearsal.phase()}
-            view={tryView()}
-            held={rehearsal.result()?.held}
-            limits={rehearsal.result()?.limits}
-            stale={tryStale()}
-            fix={
-              offeredFix()
-                ? {
-                    note: offeredFix()!.note,
-                    changes: offeredFix()!.changes,
-                  }
-                : undefined
-            }
-            fixUsed={usedFix() ? { note: usedFix()!.note } : undefined}
-            fixNote={
-              rehearsal.result()?.repairedSpec
-                ? undefined
-                : rehearsal.result()?.repairNote || undefined
-            }
-            firstTry={
-              usedFix() && rehearsal.result()?.firstTry?.summary
-                ? {
-                    summary: rehearsal.result()!.firstTry!.summary,
-                    steps: rehearsal.result()!.firstTry!.steps,
-                  }
-                : undefined
-            }
-            fixTry={fixTry()}
-            onUseFix={useFix}
-            onUndoFix={undoFix}
-            canTry={canTry()}
-            // Nothing to try on a blank or unfinished workflow.
-            offerTry={!validationError()}
-            needs={tryNeeds()}
-            onNeed={(name, value) =>
-              setTryValues((values) => ({ ...values, [name]: value }))
-            }
-            onTry={tryNow}
-            onCancel={rehearsal.cancel}
-          />
+          <div ref={(el) => (tryStatusEl = el)}>
+            <RehearsalStatus
+              phase={rehearsal.phase()}
+              view={tryView()}
+              held={rehearsal.result()?.held}
+              limits={rehearsal.result()?.limits}
+              stale={tryStale()}
+              fix={
+                offeredFix()
+                  ? {
+                      note: offeredFix()!.note,
+                      changes: offeredFix()!.changes,
+                    }
+                  : undefined
+              }
+              fixUsed={usedFix() ? { note: usedFix()!.note } : undefined}
+              fixNote={
+                rehearsal.result()?.repairedSpec
+                  ? undefined
+                  : rehearsal.result()?.repairNote || undefined
+              }
+              firstTry={
+                usedFix() && rehearsal.result()?.firstTry?.summary
+                  ? {
+                      summary: rehearsal.result()!.firstTry!.summary,
+                      steps: rehearsal.result()!.firstTry!.steps,
+                    }
+                  : undefined
+              }
+              fixTry={fixTry()}
+              onUseFix={useFix}
+              onUndoFix={undoFix}
+              canTry={canTry()}
+              // Nothing to try on a blank or unfinished workflow.
+              offerTry={!validationError()}
+              needs={tryNeeds()}
+              onNeed={(name, value) =>
+                setTryValues((values) => ({ ...values, [name]: value }))
+              }
+              onTry={tryNow}
+              onCancel={rehearsal.cancel}
+            />
+          </div>
         </Show>
 
         {/* Draft autosave notice (create only; a chat draft skips the
@@ -2469,6 +2488,15 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
+        <Show when={tryFirst()}>
+          <p id="wf-try-first-note" class="text-sm text-muted-foreground">
+            <T>
+              Trying it runs it once now, without posting or sending anything.
+              Free.
+            </T>
+          </p>
+        </Show>
+
         <Show when={triedShort() && !createdId()}>
           <p id="wf-tried-short" class="text-sm text-muted-foreground">
             <T>
@@ -2479,7 +2507,22 @@ export const WorkflowEditor: Component<{
         </Show>
 
         <ActionRow>
+          {/* A new workflow nobody has tried yet: trying it is the main thing
+            to do next. Creating it untried stays one tap away. */}
+          <Show when={tryFirst()}>
+            <PrimaryAction
+              type="button"
+              disabled={!canTry()}
+              aria-describedby="wf-try-first-note"
+              onClick={tryFromActions}
+            >
+              {tryStale() ? <T>Try it again</T> : <T>Try it</T>}
+            </PrimaryAction>
+          </Show>
+          {/* One button, so focus and state survive the switch: it only
+            goes quiet while Try leads. */}
           <PrimaryAction
+            quiet={tryFirst()}
             type="submit"
             disabled={saving() || !!createError()}
             aria-describedby={

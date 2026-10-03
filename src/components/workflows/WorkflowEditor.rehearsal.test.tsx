@@ -796,3 +796,41 @@ describe("a fix Ditto has is an offer", () => {
     expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
   })
 })
+
+describe("trying comes first on a new workflow", () => {
+  const tryFirstButton = () => screen.queryByRole("button", { name: "Try it" })
+  const createButton = () =>
+    screen.getByRole("button", { name: "Create workflow" })
+
+  it("makes Try it the main action and keeps Create one tap away", () => {
+    renderDraft()
+    expect(tryFirstButton()).toBeVisible()
+    expect(tryFirstButton()).toBeEnabled()
+    // Create is still there and still works; it is just not the lead.
+    expect(createButton()).toBeEnabled()
+    expect(
+      screen.getByText(
+        "Trying it runs it once now, without posting or sending anything. Free."
+      )
+    ).toBeVisible()
+  })
+
+  it("starts a try from the action row, and never by itself", () => {
+    renderDraft()
+    expect(rh.start).not.toHaveBeenCalled()
+    fireEvent.click(tryFirstButton()!)
+    expect(rh.start).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(TRYING)).toBeVisible()
+  })
+
+  it("hands the lead back to Create once this draft has been tried", async () => {
+    renderDraft()
+    fireEvent.click(tryFirstButton()!)
+    rh.ctl!.settle("done", settled({}))
+    expect(
+      await screen.findByText("Tried it: Found all 4 providers")
+    ).toBeVisible()
+    expect(tryFirstButton()).toBeNull()
+    expect(createButton()).toBeEnabled()
+  })
+})
