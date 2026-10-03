@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
+  clearComposioConnectParam,
   composioBundleStepStates,
   type ComposioLinkNavigator,
   isComposioCallbackPage,
+  matchesComposioConnectSlug,
   newComposioBundleRun,
+  readComposioConnectParam,
   readComposioBundleRun,
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
@@ -205,5 +208,46 @@ describe("callback signalling", () => {
     expect(localStorage.getItem("apps:composio-connection-complete")).not.toBe(
       first
     )
+  })
+})
+
+describe("connect requests", () => {
+  const pageWindow = (search: string) =>
+    ({
+      location: { href: `https://app.heyditto.ai/settings/apps${search}` },
+      history: { state: null, replaceState: vi.fn() },
+    }) as unknown as Window
+
+  it("reads one app slug and nothing that is not one", () => {
+    expect(readComposioConnectParam(pageWindow("?connect=Jira"))).toBe("jira")
+    expect(
+      readComposioConnectParam(pageWindow("?connect=google_calendar"))
+    ).toBe("google_calendar")
+    expect(readComposioConnectParam(pageWindow(""))).toBe("")
+    expect(readComposioConnectParam(pageWindow("?connect=%3Cscript%3E"))).toBe(
+      ""
+    )
+    expect(
+      readComposioConnectParam(pageWindow(`?connect=${"a".repeat(65)}`))
+    ).toBe("")
+  })
+
+  it("drops only the connect parameter", () => {
+    const win = pageWindow("?connect=jira&tab=apps#top")
+    clearComposioConnectParam(win)
+    expect(win.history.replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/settings/apps?tab=apps#top"
+    )
+  })
+
+  it("matches a Router tool prefix to a hyphenated toolkit slug", () => {
+    expect(
+      matchesComposioConnectSlug("google-calendar", "google_calendar")
+    ).toBe(true)
+    expect(matchesComposioConnectSlug("jira", "jira")).toBe(true)
+    expect(matchesComposioConnectSlug("jira", "")).toBe(false)
+    expect(matchesComposioConnectSlug("jira_cloud", "jira")).toBe(false)
   })
 })

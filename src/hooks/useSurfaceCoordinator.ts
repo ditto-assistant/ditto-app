@@ -1,3 +1,4 @@
+import { activeCodeThreadId } from "@/lib/codeThreads"
 import { type Accessor, batch, createSignal } from "solid-js"
 import {
   showV2Chat,
@@ -298,8 +299,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (destination !== "temporary") leaveCardSurface()
     switch (destination) {
       case "chats":
-        if (activeThreadId()) requestMainAgent()
-        else openChatDirectory()
+        // A Ditto Code task's thread belongs to Code: leaving it for Chats
+        // goes to the chat directory rather than staying on the task.
+        if (activeThreadId() && activeThreadId() !== activeCodeThreadId()) {
+          requestMainAgent()
+        } else openChatDirectory()
         break
       case "code":
         openCode()

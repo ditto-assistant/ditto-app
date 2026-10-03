@@ -1264,6 +1264,280 @@ async function runScenario(
   }
 }
 
+/**
+ * A Ditto Router turn (a Ditto Code harness run) streamed over the chat socket
+ * the way the gateway publishes it (backend pkg/services/inference/live.go):
+ * one stream whose id is also its turn id, the recording's provenance in
+ * `data.sourceContext`, tool rounds, then `stream.done` naming the recorded
+ * pair. Every frame is sampled after paint.
+ *
+ * - While the run grows, a reader at the bottom follows it: every painted
+ *   frame stays at the bottom (it used to stay put while the run grew below).
+ * - Scrolling up by hand leaves the reader where they put it; returning to
+ *   the bottom follows again.
+ * - Finishing keeps the turn rendered as its trace with every tool row (the
+ *   finalized row used to lose the turn's provenance and fall back to a plain
+ *   chat pair, dropping every tool row until a refetch).
+ */
+async function runRouterStreamFollow(page: Page, viewportId: string) {
+  const threadID = "sim-history-long"
+  const streamID = `router-follow-${viewportId}`
+  const pairID = `router-follow-pair-${viewportId}`
+  const liveID = `remote-${streamID}`
+  const sourceContext = JSON.stringify({
+    v: 1,
+    kind: "chat",
+    model: "Simulator Code Model",
+    api: "openai",
+    sessionId: "code-router-follow",
+  })
+  const base = {
+    topic: `thread:sim-user-001${String.fromCharCode(0)}${threadID}`,
+    graphID: "",
+    threadID,
+    agentID: threadID,
+    streamID,
+    turnID: streamID,
+    messageID: streamID,
+  }
+  const emit = async (frame: Record<string, unknown>) => {
+    const accepted = await page.evaluate(
+      ({ base, frame }) =>
+        window.__dittoSimulator?.emitChatFrame({ ...base, ...frame }) ?? false,
+      { base, frame }
+    )
+    if (!accepted) throw new Error(`chat socket refused ${String(frame.type)}`)
+  }
+  let step = 0
+  const toolRound = async () => {
+    step += 1
+    const id = `${streamID}-call-${step}`
+    await emit({
+      type: "chat.content",
+      content: `Step ${step}: reading the next module of the repository.\n\n`,
+    })
+    await emit({
+      type: "tool.call.progress",
+      data: {
+        id,
+        name: "bash",
+        arguments: `{"command":"cat src/m${step}.ts"}`,
+      },
+    })
+    await emit({ type: "tool.call.completed", data: { id, name: "bash" } })
+    await emit({
+      type: "tool.result",
+      data: {
+        id,
+        output: Array.from({ length: 8 }, (_, i) => `line ${i}`).join("\n"),
+      },
+    })
+    await page.waitForTimeout(90)
+  }
+  type Frame = {
+    t: number
+    id: string | null
+    trace: boolean
+    tools: number
+    dist: number
+    top: number
+  }
+  const framesSince = (since: number) =>
+    page.evaluate(
+      (since) =>
+        (
+          window as unknown as { __routerFollowFrames: Frame[] }
+        ).__routerFollowFrames.filter((frame) => frame.t >= since),
+      since
+    )
+  const now = () => page.evaluate(() => performance.now())
+
+  await page.locator('[data-message-id="sim-long-40"]').waitFor()
+  await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    view.scrollTop = view.scrollHeight
+  })
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const frames: Frame[] = []
+    ;(
+      window as unknown as { __routerFollowFrames: Frame[] }
+    ).__routerFollowFrames = frames
+    const TOOL_ROWS =
+      "[data-testid=trace-activity-row], .rounded-md.border > [aria-expanded]"
+    // Sample after the frame's paint (rAF, then a task), skipping a sample
+    // when the DOM changed after the frame began: a socket frame handled in
+    // between would be measured before the rendering step that lays it out.
+    let changedSinceFrame = false
+    new MutationObserver(() => {
+      changedSinceFrame = true
+    }).observe(view, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    })
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      if (changedSinceFrame) return
+      const rows = view.querySelectorAll<HTMLElement>(".message-pair")
+      const last = rows[rows.length - 1]
+      frames.push({
+        t: performance.now(),
+        id: last?.getAttribute("data-message-id") ?? null,
+        trace: !!last?.querySelector("[data-testid=inference-trace-turn]"),
+        tools: last?.querySelectorAll(TOOL_ROWS).length ?? 0,
+        dist: view.scrollHeight - view.clientHeight - view.scrollTop,
+        top: view.scrollTop,
+      })
+    }
+    const loop = () => {
+      if (frames.length > 20_000) return
+      changedSinceFrame = false
+      channel.port2.postMessage(0)
+      requestAnimationFrame(loop)
+    }
+    requestAnimationFrame(loop)
+  })
+
+  // 1. A reader at the bottom follows the run.
+  const started = await now()
+  await emit({
+    type: "stream.start",
+    content: "You are working in the task's repository.\n\nTASK\nRun it\n",
+    data: { turnKey: `turn_${streamID}`, requestKind: "chat", sourceContext },
+  })
+  for (let i = 0; i < 6; i++) await toolRound()
+  await page.waitForTimeout(200)
+  const following = (await framesSince(started)).filter(
+    (frame) => frame.id === liveID
+  )
+  if (following.length === 0)
+    throw new Error("the live Router turn never painted")
+  if (!following.every((frame) => frame.trace))
+    throw new Error("the live Router turn did not render as its trace")
+  const maxFollowDist = Math.max(...following.map((frame) => frame.dist))
+  if (maxFollowDist > 40) {
+    throw new Error(
+      `a reader at the bottom was left ${Math.round(maxFollowDist)}px above the growing run`
+    )
+  }
+
+  // 2. Scrolling up by hand stays put while the run keeps growing.
+  const box = await page.locator(".messages-scroll-view").boundingBox()
+  if (!box) throw new Error("missing .messages-scroll-view")
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -500)
+  await page.waitForTimeout(400)
+  const readerSince = await now()
+  const readerTop = (await readScroll(page)).scrollTop
+  for (let i = 0; i < 4; i++) await toolRound()
+  await page.waitForTimeout(200)
+  const reading = await framesSince(readerSince)
+  const moved = reading.filter((frame) => Math.abs(frame.top - readerTop) > 2)
+  if (moved.length > 0) {
+    throw new Error(
+      `a reader who scrolled up by hand was moved: ${Math.round(readerTop)} -> ${Math.round(moved[0].top)}`
+    )
+  }
+  if (reading.length === 0)
+    throw new Error(
+      "no painted frame was sampled while the reader was scrolled up"
+    )
+  if (Math.min(...reading.map((frame) => frame.dist)) < 100)
+    throw new Error("the hand scroll-up never left the bottom")
+
+  // 3. Back at the bottom by hand, the run is followed again.
+  await page.mouse.wheel(0, 100_000)
+  await page.waitForTimeout(400)
+  const resumedSince = await now()
+  for (let i = 0; i < 3; i++) await toolRound()
+  await page.waitForTimeout(200)
+  const resumed = await framesSince(resumedSince)
+  if (resumed.length === 0)
+    throw new Error(
+      "no painted frame was sampled after returning to the bottom"
+    )
+  const maxResumedDist = Math.max(...resumed.map((frame) => frame.dist))
+  if (maxResumedDist > 40)
+    throw new Error(
+      `returning to the bottom did not resume following (${Math.round(maxResumedDist)}px)`
+    )
+
+  // 3b. Back at the bottom by hand, then the run goes quiet (a long tool
+  // call, as on a preview: `sleep 60`). One more change arrives, and nothing
+  // after it re-pins the reader: the anchor kept from scrolling up must not
+  // pull them back to where they had been (observed 1.8 s after reaching the
+  // bottom, at the exact earlier position).
+  await page.mouse.wheel(0, -600)
+  await page.waitForTimeout(400)
+  await toolRound()
+  await page.waitForTimeout(300)
+  const secondReaderTop = (await readScroll(page)).scrollTop
+  await page.mouse.wheel(0, 100_000)
+  await page.waitForTimeout(400)
+  const returnedSince = await now()
+  await emit({
+    type: "chat.content",
+    content: "Waiting for the long command to finish.\n\n",
+  })
+  await page.waitForTimeout(1_500)
+  const returned = await framesSince(returnedSince)
+  const pulledBack = returned.filter((frame) => frame.dist > 40)
+  if (pulledBack.length > 0)
+    throw new Error(
+      `a reader back at the bottom was pulled back up in ${pulledBack.length} painted frame(s): top ${Math.round(pulledBack[0].top)}, ${Math.round(pulledBack[0].dist)}px above the run (scrolled up to ${Math.round(secondReaderTop)})`
+    )
+
+  // 4. The finished turn keeps its trace and every tool row.
+  const beforeDone = await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const rows = view.querySelectorAll<HTMLElement>(".message-pair")
+    const last = rows[rows.length - 1]
+    return {
+      trace: !!last?.querySelector("[data-testid=inference-trace-turn]"),
+      tools:
+        last?.querySelectorAll(
+          "[data-testid=trace-activity-row], .rounded-md.border > [aria-expanded]"
+        ).length ?? 0,
+    }
+  })
+  if (!beforeDone.trace || beforeDone.tools === 0)
+    throw new Error(
+      "the live Router turn has no trace or tool rows before completion"
+    )
+  const doneSince = await now()
+  await emit({ type: "stream.done", data: { pairID } })
+  await page.waitForTimeout(2_500)
+  const finished = await framesSince(doneSince)
+  const lostTrace = finished.filter(
+    (frame) =>
+      (frame.id === liveID || frame.id === pairID) &&
+      (!frame.trace || frame.tools < beforeDone.tools)
+  )
+  if (lostTrace.length > 0) {
+    throw new Error(
+      `the finished Router turn lost its trace in ${lostTrace.length} painted frame(s): tools ${beforeDone.tools} -> ${lostTrace[0].tools}, trace=${lostTrace[0].trace}`
+    )
+  }
+  if (finished[finished.length - 1]?.id !== pairID)
+    throw new Error(
+      `the finished turn is not the recorded pair (${finished[finished.length - 1]?.id})`
+    )
+
+  return {
+    followFrames: following.length,
+    maxFollowDist: Math.round(maxFollowDist),
+    readerFrames: reading.length,
+    readerTop: Math.round(readerTop),
+    maxResumedDist: Math.round(maxResumedDist),
+    returnedFrames: returned.length,
+    toolRows: beforeDone.tools,
+    finishedFrames: finished.length,
+  }
+}
+
 /** Real navigation buttons; route canonicalization is tested by ViewUrlSync.test. */
 async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   await page.evaluate(async () => {
@@ -7372,6 +7646,10 @@ async function main() {
             anchor: before.anchor?.messageId,
           }
         },
+      },
+      {
+        id: "router-stream-follows-tail-keeps-trace",
+        run: () => runRouterStreamFollow(page, viewport.id),
       },
       {
         id: "stream-end-reader-position",

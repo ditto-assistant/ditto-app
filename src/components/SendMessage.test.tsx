@@ -44,6 +44,13 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
+import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
+vi.mock("@/api/agentJobs", () => ({
+  listAgentJobs: codeJobs.list,
+  cancelAgentJob: codeJobs.cancel,
+}))
+
 const agentThreads = vi.hoisted(() => ({
   create: vi.fn(),
   ensureSpaceMain: vi.fn(),
@@ -54,15 +61,17 @@ vi.mock("@/api/chatAgents", () => ({
   ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
 
-const localCards = vi.hoisted(() => ({ enabled: false }))
+const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
 const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
-    (key === "gen_ui" && localCards.enabled) ||
-    (key === "chat_placement" && homePlacement.enabled),
+    key === "code_task_followups"
+      ? localCards.codeFollowups
+      : (key === "gen_ui" && localCards.enabled) ||
+        (key === "chat_placement" && homePlacement.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -1546,6 +1555,7 @@ beforeEach(() => {
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
   localCards.enabled = false
+  localCards.codeFollowups = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
@@ -5758,6 +5768,147 @@ describe("SendMessage", () => {
   })
 
   describe("stop generation", () => {
+    it.each(["canceled", "completed"])(
+      "settles Code waiting when its %s event precedes the queue snapshot",
+      async (status) => {
+        const thread = `code-terminal-snapshot-${status}`
+        rememberCodeThread(thread, "code-job")
+        setActiveCodeThreadId(thread)
+        mockActiveThreadId[1](thread)
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ [thread]: true })
+        mockIsWaitingForResponse[1](true)
+        const row = mockQueueRestEvent(thread, {
+          id: "last-row",
+          messageID: "last-row",
+          threadID: thread,
+        })
+        mockChatQueueState = { items: [row] }
+        try {
+          renderSendMessage()
+          await waitFor(() =>
+            expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+          )
+          emitSocketEvent({ ...row, status })
+          expect(mockThreadWaiting[0]()[thread]).toBe(false)
+          await waitFor(() =>
+            expect(screen.queryByLabelText("Stop generation")).toBeNull()
+          )
+        } finally {
+          setActiveCodeThreadId(null)
+        }
+      }
+    )
+    it("finds the newest active Code run beyond the first jobs page", async () => {
+      const thread = "code-paginated-stop-thread"
+      rememberCodeThread(thread, "old-completed-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockImplementation(async (_uid, options) => {
+        if (!options.offset)
+          return {
+            jobs: Array.from({ length: 50 }, (_, i) => ({
+              id: `finished-${i}`,
+              threadId: `other-${i}`,
+              status: "completed",
+              createdAt: "2026-10-02T15:00:00Z",
+            })),
+            total: 999,
+          }
+        return {
+          jobs: [
+            {
+              id: "older-active",
+              threadId: thread,
+              status: "running",
+              createdAt: "2026-10-02T10:00:00Z",
+            },
+            {
+              id: "newest-active",
+              threadId: thread,
+              status: "running",
+              createdAt: "2026-10-02T11:00:00Z",
+            },
+          ],
+          total: 999,
+        }
+      })
+      codeJobs.cancel.mockResolvedValue(undefined)
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        await waitFor(() =>
+          expect(codeJobs.cancel).toHaveBeenCalledWith(
+            "test-user-123",
+            "newest-active"
+          )
+        )
+        const scopeCall = mockQueryClient.invalidateQueries.mock.calls.find(
+          ([options]) => typeof options.predicate === "function"
+        )
+        expect(scopeCall).toBeDefined()
+        const matches = scopeCall![0].predicate
+        expect(
+          matches({ queryKey: ["agent-jobs", "code", "", "test-user-123"] })
+        ).toBe(true)
+        expect(
+          matches({
+            queryKey: ["agent-jobs", "code", "another-graph", "test-user-123"],
+          })
+        ).toBe(false)
+        expect(
+          matches({ queryKey: ["agent-jobs", "code", "", "another-user"] })
+        ).toBe(false)
+        expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+          queryKey: ["agent-job", "newest-active", "", "test-user-123"],
+          exact: true,
+        })
+        expect(codeJobs.list).toHaveBeenCalledTimes(2)
+        expect(codeJobs.list.mock.calls[1]?.[1]).toEqual(
+          expect.objectContaining({ offset: 50, limit: 50 })
+        )
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
+    it("keeps Code Stop available when a terminal row leaves a queued follow-up", async () => {
+      const thread = "code-followups-waiting"
+      rememberCodeThread(thread, "code-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        items: [
+          mockQueueRestEvent(thread, {
+            id: "still-queued",
+            messageID: "still-queued",
+          }),
+        ],
+      }
+      try {
+        renderSendMessage()
+        await waitFor(() =>
+          expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        )
+        emitSocketEvent(
+          mockQueueRestEvent(thread, {
+            id: "finished-row",
+            messageID: "finished-row",
+            status: "completed",
+            threadID: thread,
+          })
+        )
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
     it("shows stop button when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
@@ -5769,6 +5920,77 @@ describe("SendMessage", () => {
       renderSendMessage()
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
     })
+
+    it("reports a failed Code run lookup without canceling the remembered finished job", async () => {
+      const thread = "code-stop-thread"
+      rememberCodeThread(thread, "old-completed-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockRejectedValue(new Error("network unavailable"))
+      codeJobs.cancel.mockResolvedValue(undefined)
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
+        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        expect(codeJobs.cancel).not.toHaveBeenCalled()
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
+
+    it.each(["lookup", "cancel"])(
+      "reports a Code Stop %s failure even when a queue row is present",
+      async (mode) => {
+        const thread = `code-stop-failure-${mode}`
+        rememberCodeThread(thread, "old-job")
+        setActiveCodeThreadId(thread)
+        mockActiveThreadId[1](thread)
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ [thread]: true })
+        mockIsWaitingForResponse[1](true)
+        mockChatQueueState = {
+          items: [
+            mockQueueRestEvent(thread, {
+              id: "queued-stop-row",
+              messageID: "queued-stop-row",
+              threadID: thread,
+              status: "running",
+            }),
+          ],
+        }
+        if (mode === "lookup")
+          codeJobs.list.mockRejectedValue(new Error("lookup failed"))
+        else {
+          codeJobs.list.mockResolvedValue({
+            jobs: [
+              {
+                id: "active-stop-job",
+                threadId: thread,
+                status: "running",
+                createdAt: "2026-10-02T12:00:00Z",
+              },
+            ],
+            total: 1,
+          })
+          codeJobs.cancel.mockRejectedValue(new Error("cancel failed"))
+        }
+        try {
+          renderSendMessage()
+          await Promise.resolve()
+          fireEvent.click(screen.getByLabelText("Stop generation"))
+          await waitFor(() => expect(toast.error).toHaveBeenCalled())
+          expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+          expect(mockCancelPrompt).not.toHaveBeenCalled()
+          expect(mockIsWaitingForResponse[0]()).toBe(true)
+        } finally {
+          setActiveCodeThreadId(null)
+        }
+      }
+    )
 
     it("keeps the response intact until a legacy stop request is acknowledged", async () => {
       const stop = createDeferred<boolean>()
@@ -7271,70 +7493,81 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("submits an idle turn through the command protocol instead of /prompt", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockActiveThreadId[1]("agent-b")
-      mockStreamingSessionId[1]("main")
-      mockMessage[1]("parallel agent turn")
-      mockSocketExecuteCommand.mockImplementationOnce(
-        async (command: { payload: Record<string, unknown> }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-1",
-            messageID: "turn-command-1",
-            disposition: "starting",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-1",
-              messageID: "turn-command-1",
-              clientMessageID: command.payload.clientMessageID,
-              agentID: "agent-b",
-              content: "parallel agent turn",
-            }),
-          },
-        })
-      )
-      renderSendMessage()
+    it.each([false, true])(
+      "submits an idle command with submission-time Code ownership %s",
+      async (codeTask) => {
+        setActiveCodeThreadId(codeTask ? "agent-b" : null)
+        localCards.codeFollowups = codeTask
+        try {
+          mockCommandProtocolEnabled[1](true)
+          mockActiveThreadId[1]("agent-b")
+          mockStreamingSessionId[1]("main")
+          mockMessage[1]("parallel agent turn")
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => ({
+              type: "command.ack",
+              data: {
+                turnID: "turn-command-1",
+                messageID: "turn-command-1",
+                disposition: "starting",
+                revision: 1,
+                message: queueRow({
+                  id: "turn-command-1",
+                  messageID: "turn-command-1",
+                  clientMessageID: command.payload.clientMessageID,
+                  agentID: "agent-b",
+                  content: "parallel agent turn",
+                }),
+              },
+            })
+          )
+          renderSendMessage()
 
-      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Send message"))
+          expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+          fireEvent.click(screen.getByLabelText("Send message"))
 
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "turn.submit",
-          target: expect.objectContaining({ threadID: "agent-b" }),
-          payload: expect.objectContaining({
-            content: "parallel agent turn",
-            metadata: expect.objectContaining({
-              input: [{ type: "text", content: "parallel agent turn" }],
-              requestContext: expect.objectContaining({
-                deviceID: "test-device",
-                platform: "web",
-                timezoneOffset: 0,
+          await waitFor(() => {
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          })
+          expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: "turn.submit",
+              target: expect.objectContaining({ threadID: "agent-b" }),
+              payload: expect.objectContaining({
+                content: "parallel agent turn",
+                metadata: expect.objectContaining({
+                  input: [{ type: "text", content: "parallel agent turn" }],
+                  requestContext: expect.objectContaining({
+                    deviceID: "test-device",
+                    platform: "web",
+                    timezoneOffset: 0,
+                  }),
+                }),
               }),
-            }),
-          }),
-        })
-      )
-      expect(mockPrompt).not.toHaveBeenCalled()
-      await waitFor(() => {
-        expect(mockAddCommandMessage).toHaveBeenCalledWith(
-          [{ type: "text", content: "parallel agent turn" }],
-          "agent-b",
-          "turn-command-1"
-        )
-        expect(mockStartRemoteStream).toHaveBeenCalledWith(
-          "agent-b",
-          "parallel agent turn",
-          "",
-          { turnID: "turn-command-1" },
-          [{ type: "text", content: "parallel agent turn" }]
-        )
-      })
-    })
+            })
+          )
+          expect(mockPrompt).not.toHaveBeenCalled()
+          await waitFor(() => {
+            expect(mockAddCommandMessage).toHaveBeenCalledWith(
+              [{ type: "text", content: "parallel agent turn" }],
+              "agent-b",
+              "turn-command-1",
+              { codeTask }
+            )
+            expect(mockStartRemoteStream).toHaveBeenCalledWith(
+              "agent-b",
+              "parallel agent turn",
+              "",
+              { turnID: "turn-command-1" },
+              [{ type: "text", content: "parallel agent turn" }]
+            )
+          })
+        } finally {
+          setActiveCodeThreadId(null)
+          localCards.codeFollowups = false
+        }
+      }
+    )
 
     it("uses the prompt transport when chat commands are disabled locally", async () => {
       vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "true")
@@ -10227,6 +10460,38 @@ describe("Code mode new-task composer", () => {
     await waitFor(() => expect(textarea.value).toBe(""))
     unregister()
   })
+
+  it.each(["substring", "retyped"])(
+    "keeps a %s draft edited while a code task starts",
+    async (kind) => {
+      let resolve!: (result: { status: "started"; jobId: string }) => void
+      const starter = vi.fn(
+        () =>
+          new Promise<{ status: "started"; jobId: string }>((done) => {
+            resolve = done
+          })
+      )
+      const unregister = registerCodeTaskStarter(starter)
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+      fireEvent.input(textarea, { target: { value: "" } })
+      const next = kind === "substring" ? "changelog" : "Write the changelog"
+      fireEvent.input(textarea, { target: { value: next } })
+      resolve({ status: "started", jobId: "new-run" })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+      )
+      expect(codeTaskDraft()).toBe(next)
+      expect(textarea.value).toBe(next)
+      unregister()
+    }
+  )
 
   it("keeps the draft when the task does not start", async () => {
     const starter = vi.fn(async () => ({

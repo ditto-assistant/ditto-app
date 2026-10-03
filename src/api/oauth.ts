@@ -17,6 +17,12 @@ export type OAuthAuthorizeRequest = {
   code_challenge_method: string
   response_type: string
   scope?: string
+  /**
+   * RFC 8707 resource indicator from the authorize request. Bound to the code
+   * at consent; the token exchange must name the same resource, so dropping
+   * it here makes every non-MCP client fail with invalid_grant.
+   */
+  resource?: string
   state: string
   /** Daily spending cap in Ditto tokens; required when credits:spend is approved. */
   spend_limit_tokens?: number
@@ -100,6 +106,41 @@ export async function getConsentProfile(
     ),
     ConsentProfileSchema
   )
+  if (res.err) return null
+  return res.ok ?? null
+}
+
+/**
+ * How the consent screen should treat the signed-in account for a client:
+ * outside the app's audience (`allowed` false), signing in from outside the
+ * owning organization (`external`), or a member of an organization that
+ * trusts the app (`trusted`), who skips consent. Advisory: the authorize call
+ * re-checks all of it.
+ */
+export const ConsentContextSchema = z.object({
+  isApp: z.boolean().default(false),
+  allowed: z.boolean().default(true),
+  member: z.boolean().default(false),
+  external: z.boolean().default(false),
+  trusted: z.boolean().default(false),
+  visibility: z.string().optional(),
+  ownerName: z.string().optional(),
+})
+
+export type ConsentContext = z.infer<typeof ConsentContextSchema>
+
+export async function getConsentContext(
+  clientId: string,
+  apiBaseOverride?: string
+): Promise<ConsentContext | null> {
+  const res = await fetchDittoAPI(
+    consentAPIURL(
+      `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientId)}`,
+      apiBaseOverride
+    ),
+    ConsentContextSchema
+  )
+  // An older backend has no such route: behave as before rather than block.
   if (res.err) return null
   return res.ok ?? null
 }

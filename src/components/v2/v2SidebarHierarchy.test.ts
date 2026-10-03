@@ -47,6 +47,54 @@ beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse(at)))
 afterEach(() => vi.restoreAllMocks())
 
 describe("buildV2SidebarHierarchy", () => {
+  it("leaves Ditto Code tasks and their endpoint out of Chats", () => {
+    const codeAgent = "external:inference-c0dec0dec0de"
+    const codeEndpoint = session(codeAgent, {
+      type: "external",
+      title: "inference:ditto-code",
+      agentId: codeAgent,
+      metadata: {
+        kind: "inference_endpoint",
+        inference: {
+          endpointId: "ep-code",
+          slug: "ditto-code",
+          systemKind: "ditto-code",
+        },
+      },
+    })
+    const task = session("external:inference-c0de7a5k0001", {
+      type: "external",
+      title: "Add a smoke test",
+      agentId: codeAgent,
+      metadata: {
+        kind: "inference_endpoint",
+        inference: {
+          endpointId: "ep-code",
+          slug: "ditto-code",
+          systemKind: "ditto-code",
+          session: "code-1",
+          harness: "pi",
+        },
+      },
+    })
+    const chat = session("chat-kept", { title: "Weekend plans" })
+    const result = buildV2SidebarHierarchy(
+      [codeEndpoint, task, chat],
+      [],
+      undefined,
+      [
+        agent(codeAgent, {
+          kind: "inference_endpoint",
+          name: "inference:ditto-code",
+        }),
+      ]
+    )
+    const rendered = JSON.stringify(result)
+    expect(rendered).toContain("Weekend plans")
+    expect(rendered).not.toContain("Add a smoke test")
+    expect(rendered).not.toContain("ditto-code")
+  })
+
   it("uses scoped provider totals to retain apps beyond the recent page", () => {
     const recent = session("telegram-recent", {
       type: "external",

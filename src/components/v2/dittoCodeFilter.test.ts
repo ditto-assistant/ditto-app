@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest"
+import { ChatAgentSchema } from "@/api/chatAgents"
+import { DITTO_CODE_SYSTEM_KIND } from "@/lib/codeThreads"
+import type { Session } from "@/api/sessions"
+import { isDittoCodeAgent, withoutDittoCode } from "./dittoCodeFilter"
+
+describe("Ditto Code agent identity", () => {
+  it.each([
+    { name: "inference:ditto-code" },
+    { name: "Ordinary", metadata: { source: "ditto-code" } },
+  ])("preserves an unrelated agent sharing reserved text: %j", (values) => {
+    const agent = ChatAgentSchema.parse({ id: "ordinary", ...values })
+    expect(withoutDittoCode([], [agent]).agents).toEqual([agent])
+  })
+  it.each(["ditto-code", "inference:ditto-code"])(
+    "preserves an unrelated session sharing source %s",
+    (source) => {
+      const session = {
+        id: "ordinary-thread",
+        agentId: "ordinary-agent",
+        metadata: { source },
+      } as Session
+      expect(withoutDittoCode([session]).sessions).toEqual([session])
+    }
+  )
+  it("preserves a user endpoint with the reserved Code slug", () => {
+    const session = {
+      id: "user-endpoint-thread",
+      metadata: {
+        kind: "inference_endpoint",
+        inference: { slug: "ditto-code", systemKind: "" },
+      },
+    } as Session
+    expect(withoutDittoCode([session]).sessions).toEqual([session])
+  })
+  it("recognizes a legacy child through the same marked endpoint ID", () => {
+    const parent = {
+      id: "marked-endpoint",
+      metadata: {
+        inference: { endpointId: "code-ep", systemKind: "ditto-code" },
+      },
+    } as Session
+    const child = {
+      id: "legacy-child",
+      metadata: {
+        inference: { endpointId: "code-ep", slug: "old-custom-slug" },
+      },
+    } as Session
+    expect(withoutDittoCode([parent, child]).sessions).toEqual([])
+  })
+  it("uses known Code identities outside displayed search rows without adding those rows", () => {
+    const known = {
+      id: "known-task",
+      agentId: "code-agent",
+      metadata: {
+        codeTask: { jobId: "job" },
+        inference: { endpointId: "code-ep" },
+      },
+    } as Session
+    const childByAgent = {
+      id: "legacy-agent-child",
+      agentId: "code-agent",
+      metadata: {},
+    } as Session
+    const childByEndpoint = {
+      id: "legacy-endpoint-child",
+      metadata: { inference: { endpointId: "code-ep" } },
+    } as Session
+    const ordinary = {
+      id: "ordinary",
+      agentId: "ordinary-agent",
+      metadata: {
+        source: "ditto-code",
+        inference: { endpointId: "ordinary-ep" },
+      },
+    } as Session
+    expect(
+      withoutDittoCode([childByAgent, childByEndpoint, ordinary], [], [known])
+        .sessions
+    ).toEqual([ordinary])
+  })
+  it("recognizes an endpoint's system marker and known agent ID", () => {
+    const marked = ChatAgentSchema.parse({
+      id: "marked",
+      metadata: { inference: { systemKind: DITTO_CODE_SYSTEM_KIND } },
+    })
+    const known = ChatAgentSchema.parse({ id: "known" })
+    expect(withoutDittoCode([], [marked]).agents).toEqual([])
+    expect(isDittoCodeAgent(known, new Set(["known"]))).toBe(true)
+  })
+})
