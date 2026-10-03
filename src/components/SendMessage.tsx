@@ -49,6 +49,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
+import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
@@ -164,6 +165,7 @@ import {
   CONVERSATION_START_HOME,
   type ConversationStart,
 } from "@/lib/conversationStart"
+import { isAutoModel } from "@/lib/autoModel"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
@@ -1115,6 +1117,9 @@ export default function SendMessage(props: SendMessageProps) {
       !currentModelQuery.isError ||
       preferences.isPending ||
       modelName === DEFAULT_PREFERENCES.mainModel ||
+      // Auto is not a catalog model. A failure to load its details is the
+      // base model's catalog failing, not a reason to take the user off Auto.
+      isAutoModel(modelName) ||
       lastMissingModelFallback === modelName
     ) {
       return
@@ -1125,7 +1130,10 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
     if (preferences.isError || !currentModelName()) return "error"
-    if (currentModelQuery.isError) return "error"
+    // Auto's details are the base model's. If those fail to load, Auto is
+    // still selected and still works, so it is not shown as a failed model.
+    if (currentModelQuery.isError)
+      return isAutoModel(currentModelName()) ? "ready" : "error"
     if (isCurrentModelLoading()) return "loading"
     if (!currentModelDetails()) return "loading"
     return "ready"
@@ -1135,7 +1143,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (state === "loading") return t(msg("Loading model"))
     if (state === "error") return t(msg("Model failed to load"))
     const model = currentModelDetails()
-    if (!model) return t(msg("Model"))
+    if (!model)
+      return isAutoModel(currentModelName()) ? t(msg("Auto")) : t(msg("Model"))
     const route = model.catalogLabel?.trim()
     return route ? `${route} · ${model.displayName}` : model.displayName
   })
@@ -1235,10 +1244,35 @@ export default function SendMessage(props: SendMessageProps) {
         })
       : ""
   )
+  // Auto stays selected and keeps sending text when its details fail to load
+  // (see currentModelButtonState), but what it accepts comes from those
+  // details. Without them nothing is known either way, so attachments wait
+  // and say so honestly instead of claiming Auto does not support them.
+  const autoCapabilitiesUnknown = createMemo(
+    () => isAutoModel(currentModelName()) && currentModelQuery.isError
+  )
+  const autoCapabilitiesUnknownReason = createMemo(() =>
+    autoCapabilitiesUnknown()
+      ? t(msg("Couldn't check what Auto accepts right now. Try again."))
+      : ""
+  )
+  const recheckAutoCapabilities = () => {
+    if (autoCapabilitiesUnknown() && !currentModelQuery.isFetching)
+      void currentModelQuery.refetch()
+  }
+  // Ask again while they are missing, so "Try again" can work even where the
+  // attachment buttons are disabled. Each failed attempt re-arms the timer.
+  createEffect(() => {
+    if (!autoCapabilitiesUnknown()) return
+    void currentModelQuery.errorUpdatedAt
+    const recheck = setTimeout(recheckAutoCapabilities, 30_000)
+    onCleanup(() => clearTimeout(recheck))
+  })
   const imageInputDisabledReason = createMemo(() => {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsImageInput()) {
       return t(msg("{{model}} does not support image input"), {
         model: currentModelLabel(),
@@ -1250,6 +1284,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsFileInput()) {
       return t(msg("{{model}} does not support file input"), {
         model: currentModelLabel(),
@@ -1261,6 +1296,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsAudioInput()) {
       return t(msg("{{model}} does not support audio input"), {
         model: currentModelLabel(),
@@ -1272,6 +1308,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (
       !supportsImageInput() &&
       !supportsFileInput() &&
@@ -1287,12 +1324,14 @@ export default function SendMessage(props: SendMessageProps) {
     const reason = imageInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
+    recheckAutoCapabilities()
     return true
   }
   const rejectUnsupportedAudioInput = () => {
     const reason = audioInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
+    recheckAutoCapabilities()
     return true
   }
   const { setMediaUrl } = useMediaViewer()
@@ -4494,6 +4533,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    const queuedByUID = authUser()?.uid
     if (!requireQueueWriteTarget()) return
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) return
@@ -4579,6 +4619,12 @@ export default function SendMessage(props: SendMessageProps) {
         },
         inputModerationCallback: (payload) => {
           flagOptimisticInputForAndroidModeration(payload)
+        },
+        onModelRouting: (routing) => {
+          // The stream can outlive an account switch; the notice is for the
+          // account that sent the message.
+          if (authUser()?.uid !== queuedByUID) return
+          announceStrongestModel(routing, t)
         },
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
@@ -5789,6 +5835,10 @@ export default function SendMessage(props: SendMessageProps) {
             if (!sameSubmissionAccount()) return
             flagOptimisticInputForAndroidModeration(payload)
           },
+          onModelRouting: (routing) => {
+            if (!sameSubmissionAccount()) return
+            announceStrongestModel(routing, t)
+          },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return
             placementPairIds.add(id)
@@ -6284,26 +6334,36 @@ export default function SendMessage(props: SendMessageProps) {
 
   /** One toast per rejection category, shared by every attachment entry point. */
   const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
-    if (routing.unsupportedImageCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support image input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (routing.unsupportedAudioCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support audio input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (routing.unsupportedDocumentCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support file input"), {
-          model: currentModelLabel(),
-        })
-      )
+    const unsupportedByModel =
+      routing.unsupportedImageCount +
+      routing.unsupportedAudioCount +
+      routing.unsupportedDocumentCount
+    if (unsupportedByModel > 0 && autoCapabilitiesUnknown()) {
+      // Not known to be unsupported: Auto's details did not load.
+      toast.error(autoCapabilitiesUnknownReason())
+      recheckAutoCapabilities()
+    } else {
+      if (routing.unsupportedImageCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support image input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
+      if (routing.unsupportedAudioCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support audio input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
+      if (routing.unsupportedDocumentCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support file input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
     }
     if (routing.docxDisabledCount > 0) {
       toast.error(

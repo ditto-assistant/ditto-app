@@ -95,6 +95,7 @@ import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconc
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
+import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 
 interface ChatSocketContextValue {
@@ -678,6 +679,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.graphId,
             streamPlan.identity
           )
+        } else if (streamPlan.phase === "model-routing") {
+          // A turn this device did not send (another tab, a queued or
+          // connector turn) is going to the strongest model. The sender's own
+          // tab hears it on its send stream. A frame from a socket whose
+          // account is no longer signed in is not this user's to hear.
+          if (auth.user()?.uid === uid) {
+            announceStrongestModel(streamPlan.data, t)
+          }
         } else if (streamPlan.phase === "tool-call-progress") {
           conversation.addRemoteToolCallProgress(
             streamPlan.sessionId,

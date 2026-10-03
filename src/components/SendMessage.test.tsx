@@ -210,6 +210,7 @@ let mockModelDetailsData:
 }
 let mockModelDetailsIsLoading = false
 let mockModelDetailsIsError = false
+const mockModelDetailsRefetch = vi.fn()
 let mockModelDetailsSuspendsOnDataAccess = false
 const mockPlatformInfo = {
   isMobile: false,
@@ -666,6 +667,9 @@ vi.mock("@/hooks/useModelDetails", () => ({
       isLoading: mockModelDetailsIsLoading,
       isError: mockModelDetailsIsError,
       isPending: mockModelDetailsIsLoading,
+      isFetching: false,
+      errorUpdatedAt: 0,
+      refetch: mockModelDetailsRefetch,
     },
 }))
 
@@ -1641,6 +1645,7 @@ beforeEach(() => {
   }
   mockModelDetailsIsLoading = false
   mockModelDetailsIsError = false
+  mockModelDetailsRefetch.mockReset()
   mockModelDetailsSuspendsOnDataAccess = false
   Object.assign(mockPlatformInfo, {
     isMobile: false,
@@ -4129,6 +4134,75 @@ describe("SendMessage", () => {
       expect(modelBtn).toBeInTheDocument()
       expect(modelBtn).toHaveTextContent("Model failed to load")
       expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("keeps showing Auto, not a failed model, when its details fail to load", () => {
+      // Auto's details are the base model's. Their failing to load does not
+      // make Auto unusable, and must not read as a broken selection.
+      mockModelPreferences.mainModel = "ditto/auto-balanced"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText("Selected model failed to load")
+      ).toBeNull()
+      expect(screen.getByLabelText("Switch model: Auto")).toHaveTextContent(
+        "Auto"
+      )
+      // And the user is not taken off Auto.
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+    })
+
+    it("does not claim Auto rejects an image when its details failed to load", async () => {
+      // What Auto accepts comes from its details. Without them it is unknown,
+      // not unsupported: say so, ask again, and keep text sending as before.
+      mockModelPreferences.mainModel = "ditto/auto-balanced"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+      mockMessage[1]("hello")
+
+      renderSendMessage()
+      const container = screen
+        .getByTestId("chat-composer-textarea")
+        .closest(".px-3")!
+      const image = new File(["image-data"], "pasted-image.png", {
+        type: "image/png",
+      })
+      const pasteEvent = new Event("paste", { bubbles: true })
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        value: { items: [{ type: "image/png", getAsFile: () => image }] },
+      })
+      fireEvent(container, pasteEvent)
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't check what Auto accepts right now. Try again."
+      )
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "Auto does not support image input"
+      )
+      expect(mockModelDetailsRefetch).toHaveBeenCalledOnce()
+      expect(mockImages[0]()).toEqual([])
+
+      // Dropped files take the same routing and get the same answer.
+      vi.mocked(toast.error).mockClear()
+      window.dispatchEvent(
+        createMockDragEvent("drop", [
+          createTestFile("photo.png", "image/png"),
+          createTestFile("notes.pdf", "application/pdf"),
+        ])
+      )
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+          "Couldn't check what Auto accepts right now. Try again."
+        )
+      )
+      expect(mockModelDetailsRefetch).toHaveBeenCalledTimes(2)
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
     })
 
     it("falls back to the default model when the selected model disappears", () => {
