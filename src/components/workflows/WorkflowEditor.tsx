@@ -1,11 +1,10 @@
 import {
-  ArrowLeft,
-  Code2,
   Loader2,
   Network,
-  Plus,
+  Pencil,
+  ShieldCheck,
   Sparkles,
-  Trash2,
+  X,
 } from "lucide-solid"
 import {
   Component,
@@ -16,28 +15,123 @@ import {
   on,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
-import { simpleStepsToSpec } from "./simpleStepSpec"
+import { toast } from "sonner-solid"
+import { cn } from "@/lib/utils"
+import { GoalText } from "./GoalText"
+import { readWorkflowRefusal } from "./workflowRefusal"
+import {
+  type SimpleSeedStep,
+  type SimpleStep,
+  simpleStepsToSpec,
+} from "./simpleStepSpec"
+import {
+  blankEditorInput,
+  type EditorInput,
+  editorInputsToSchema,
+  exposeInputs,
+  goalPieces,
+  humanizeInputName,
+  inputKind,
+  inputProblems,
+  insertToken,
+  parseDefault,
+  relabelInput,
+  stepUsesInput,
+  toEditorInput,
+  unknownInputRefs,
+} from "./workflowInputs"
+import { WorkflowInputsSection } from "./WorkflowInputsSection"
+import {
+  ActionRow,
+  BackAction,
+  cardBox,
+  DeleteAction,
+  fieldLabel,
+  fieldStack,
+  helperText,
+  insetBox,
+  itemTitle,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  sectionStack,
+  TextAction,
+  viewStack,
+  viewTitle,
+} from "./WorkflowActions"
+import {
+  RehearsalStatus,
+  type RehearsalView,
+  type TryNeed,
+} from "./RehearsalStatus"
+import {
+  andList,
+  changedStepIndexes,
+  fellShort,
+  inputLabel,
+  missingUsualValues,
+  rehearsalKey,
+  repairChanges,
+  repairedDraft,
+  repairWidensAuthority,
+  tryInputs,
+} from "./workflowRehearsal"
+import { missingApps, stepToolNames } from "./workflowConnections"
+import { ConnectAppButton } from "./ConnectAppButton"
+import {
+  DRAFT_TIMEOUT_MS,
+  synthesisToWorkflowDraft,
+  type WorkflowDraft,
+} from "./workflowDraft"
+import { useWorkflowRehearsal } from "@/hooks/useWorkflowRehearsal"
+import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { trackWorkflow, type WorkflowEntry } from "@/lib/workflowEvents"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
+  type InputParam,
+  type InputType,
+  type RecipeSource,
+  type RecipeSynthesis,
   type RecipeWriteSpec,
+  type SuggestedSchedule,
   synthesizeRecipe,
+  synthesizeRecipeFromThread,
 } from "@/api/recipes"
-import { Button } from "@/components/ui/button"
+import {
+  abilityList,
+  scriptDescription,
+  scriptToolCalls,
+  toolAbility,
+  toolAction,
+  toolActionTitle,
+  toolActsOutward,
+} from "@/components/recipes/stepDescription"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
+import {
+  formatErrorDetails,
+  notifyError,
+  toUserFacingError,
+  workflowInvalidReason,
+} from "@/lib/errors"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import type { Result } from "@/types/common"
 import {
   registerSurfaceLeaveGuard,
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import {
+  useAutomationTools,
   useCreateAutomation,
   useDeleteAutomation,
   useUpdateAutomation,
@@ -52,39 +146,44 @@ import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
-interface WFStep {
+// Everything else on SimpleStep is carried straight through from the loaded
+// workflow or draft so a save preserves what this editor does not expose (see
+// simpleStepsToSpec for what each field protects).
+interface WFStep extends SimpleStep {
   // Editor-local key for <For>; NOT the persisted step id.
   id: number
-  type: "agentic" | "script"
-  goal: string
-  script: string
-  // Carried straight through from the loaded workflow so a save preserves what
-  // this editor does not expose. Without backendId a save replaces the step,
-  // which mints a new id and breaks any run suspended on it; without
-  // autoApproveTools a save silently disarms the pre-authorization that keeps a
-  // scheduled workflow from parking on its first gated tool call; without model
-  // a save quietly moves a step the author pinned to a model back onto the
-  // default one; without outputKey a save renames the variable later steps read
-  // this step's result by; without inputMapping the step forgets which earlier
-  // results it reads.
-  backendId?: string
-  name?: string
-  autoApproveTools?: string[]
-  allowedTools?: string[]
-  model?: string
-  outputKey?: string
-  inputMapping?: unknown
+  // Tools the person took off this step's "runs on its own" list here, so the
+  // step says it will now stop and ask, and the list as it was, for Undo.
+  // Editor-only; simpleStepsToSpec never saves them.
+  askFirst?: string[]
+  autoRunBefore?: string[]
+  // The goal or code is open for editing. A review of a draft from a chat
+  // starts with every step closed to a plain summary; the editor starts with
+  // goals that name an input shown as text with labels, not `inputs.x`.
+  open?: boolean
 }
 
 type RunMode = "manual" | "once" | "cron"
 
 interface WFState {
   name: string
+  // "Things that change each time": the workflow's declared inputs.
+  inputs: EditorInput[]
   steps: WFStep[]
   runMode: RunMode
   cronExpr: string
   runAt: string // <input type=datetime-local> local wall-clock
   timezone: string
+}
+
+/** A seeded "When it runs". `suggestedNote` marks one prefilled from a chat. */
+export interface WorkflowEditorSchedule {
+  runMode: RunMode
+  cronExpr?: string
+  runAt?: string
+  timezone?: string
+  // How the chat said it ("Mondays at 9:00"); "" when it said no more.
+  suggestedNote?: string
 }
 
 const browserTimezone = (): string => {
@@ -95,6 +194,15 @@ const browserTimezone = (): string => {
   }
 }
 
+// One per review session; crypto.randomUUID needs a secure context.
+const newIdempotencyKey = (): string => {
+  try {
+    return `wf-${crypto.randomUUID()}`
+  } catch {
+    return `wf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+  }
+}
+
 let nextStepId = 1
 const blankStep = (): WFStep => ({
   id: nextStepId++,
@@ -102,6 +210,10 @@ const blankStep = (): WFStep => ({
   goal: "",
   script: "",
 })
+
+let nextInputId = 1
+const toEditorInputs = (params: InputParam[] = []): EditorInput[] =>
+  params.map((p) => toEditorInput(p, nextInputId++))
 
 /**
  * WorkflowEditor is the single page for building a workflow: a name, one or more
@@ -118,24 +230,11 @@ export const WorkflowEditor: Component<{
   // edited). Steps derived from a linear step flow; branches live in the
   // advanced editor.
   seedName?: string
-  seedSteps?: {
-    type: "agentic" | "script"
-    goal?: string
-    script?: string
-    backendId?: string
-    name?: string
-    autoApproveTools?: string[]
-    allowedTools?: string[]
-    model?: string
-    outputKey?: string
-    inputMapping?: unknown
-  }[]
-  seedSchedule?: {
-    runMode: RunMode
-    cronExpr?: string
-    runAt?: string
-    timezone?: string
-  }
+  seedSteps?: SimpleSeedStep[]
+  // The workflow's declared inputs, for the simple editor. Saved back exactly
+  // as given unless the person edits them.
+  seedInputs?: InputParam[]
+  seedSchedule?: WorkflowEditorSchedule
   // Open straight into the graph editor, seeded with this spec (a graph template,
   // a branchy synthesis, or an existing multi-step workflow being edited).
   seedAdvancedSpec?: RecipeWriteSpec
@@ -144,32 +243,54 @@ export const WorkflowEditor: Component<{
   // carries the existing schedule row's full spec so a save preserves its
   // advanced settings (budget, tools, limits) the simple editor doesn't expose.
   existing?: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  // The chat this new workflow was drafted from ("Save as workflow"). Sent on
+  // create so the workflow links back to it.
+  source?: RecipeSource
+  // Tools the drafted workflow calls that the chat never used.
+  toolsNotInTrace?: string[]
+  // Opened on a draft from a chat ("Save as workflow"): the page is about
+  // reviewing that draft, so it leads with its name and keeps "describe it"
+  // folded away as "Change something…".
+  fromChat?: boolean
   // Open the run history for the workflow being edited.
   onViewRuns?: () => void
+  // Open with "Change something…" already asking for this ("Fix it" on a run
+  // that found nothing).
+  revisePrompt?: string
+  // Where the person started this draft (the chip, a Details row, the chat
+  // menu, a suggested workflow, the starter prompt). Sent with the create so
+  // the funnel can be read end to end; absent for a workflow built by hand.
+  entry?: WorkflowEntry
+  // The draft is already kept as this draft workflow (it finished drafting
+  // while the person was elsewhere): continue that row, don't start another.
+  seedDraftId?: string
+  // The workflow has just become real (once per editor, on a new workflow).
+  // This, not opening the draft, is when a suggestion it came from is
+  // accepted.
+  onCreated?: (recipeId: string) => void
   onDone: () => void
   // The rows the save wrote, so the caller can open the workflow it just made.
   onSaved?: (saved: { recipeId: string; automationId?: string }) => void
 }> = (props) => {
   const t = useT()
-  const seeded = (): WFStep[] => {
-    if (props.seedSteps && props.seedSteps.length)
-      return props.seedSteps.map((s) => ({
-        id: nextStepId++,
-        type: s.type,
-        goal: s.goal ?? "",
-        script: s.script ?? "",
-        backendId: s.backendId,
-        name: s.name,
-        autoApproveTools: s.autoApproveTools,
-        allowedTools: s.allowedTools,
-        model: s.model,
-        outputKey: s.outputKey,
-        inputMapping: s.inputMapping,
-      }))
-    return [blankStep()]
-  }
+  const toWFSteps = (steps: SimpleSeedStep[]): WFStep[] =>
+    steps.map((s) => ({
+      ...s,
+      id: nextStepId++,
+      goal: s.goal ?? "",
+      script: s.script ?? "",
+    }))
+  const seeded = (): WFStep[] =>
+    props.seedSteps && props.seedSteps.length
+      ? toWFSteps(props.seedSteps)
+      : [blankStep()]
+  // A draft from a chat is reviewed, not built: its inputs start as one line
+  // each and its steps closed to a plain summary (see WFStep.open). Read
+  // once, as the seed is.
+  const reviewing = !!props.fromChat && !props.existing
   const [f, set] = createStore<WFState>({
     name: props.seedName ?? "",
+    inputs: toEditorInputs(props.seedInputs),
     steps: seeded(),
     runMode: props.seedSchedule?.runMode ?? "manual",
     cronExpr: props.seedSchedule?.cronExpr || "0 9 * * *",
@@ -178,6 +299,55 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  const fromChat = () => !!props.fromChat && !isEdit()
+
+  // "When it runs", prefilled from what the chat said. It is labelled as a
+  // suggestion until the person changes it.
+  const seededSuggestion = (): { cron: string; note: string } | null =>
+    props.seedSchedule?.suggestedNote !== undefined &&
+    props.seedSchedule.runMode === "cron" &&
+    props.seedSchedule.cronExpr
+      ? {
+          cron: props.seedSchedule.cronExpr,
+          note: props.seedSchedule.suggestedNote,
+        }
+      : null
+  const [suggested, setSuggested] = createSignal(seededSuggestion())
+  // A suggested schedule reads as one line; Change opens the picker.
+  const [cronOpen, setCronOpen] = createSignal(!suggested())
+  const scheduleSuggested = () => {
+    const s = suggested()
+    return !!s && f.runMode === "cron" && f.cronExpr === s.cron ? s : null
+  }
+  const applySuggestedSchedule = (s: SuggestedSchedule | undefined) => {
+    if (!s || s.runMode !== "recurring" || !s.cron) return
+    // Only over a schedule the person hasn't set themselves.
+    if (f.runMode !== "manual" && !scheduleSuggested()) return
+    set({
+      runMode: "cron",
+      cronExpr: s.cron,
+      timezone: s.timezone || browserTimezone(),
+    })
+    setSuggested({ cron: s.cron, note: s.note })
+    setCronOpen(false)
+  }
+
+  // The name, as the page title: click it to rename (a draft from a chat
+  // shows no separate Name field, so the name is not shown twice).
+  const [renaming, setRenaming] = createSignal(false)
+  let nameBeforeRename = ""
+  const startRename = () => {
+    nameBeforeRename = f.name
+    setRenaming(true)
+  }
+  const finishRename = (keep: boolean) => {
+    if (!keep || !f.name.trim()) set("name", nameBeforeRename)
+    setRenaming(false)
+    queueMicrotask(() => document.getElementById("wf-title-button")?.focus())
+  }
+
+  // Review shows each input as one line; Edit opens the full form.
+  const [inputsOpen, setInputsOpen] = createSignal(!reviewing)
   const { user } = useAuth()
   const editorUserID = user()?.uid
   const [leaving, setLeaving] = createSignal(false)
@@ -188,9 +358,20 @@ export const WorkflowEditor: Component<{
     disposed = true
   })
   const queryClient = useQueryClient()
-  const createRecipe = useCreateRecipe()
-  const updateRecipe = useUpdateRecipe()
-  const createAutomation = useCreateAutomation()
+  // A workflow the backend won't save as written comes back as a sentence
+  // shown next to Create (serverError), not as a toast. Creating opens the new
+  // workflow's page, which is the confirmation; a toast would cover its title.
+  // (Create may promote the autosaved draft, so that is an update too.)
+  const saveOptions = { invalidInline: true, quietSuccess: !isEdit() }
+  const createRecipe = useCreateRecipe(saveOptions)
+  const updateRecipe = useUpdateRecipe(saveOptions)
+  const [serverError, setServerError] = createSignal("")
+  // A new workflow whose schedule didn't save says so next to Create (the
+  // workflow itself was created), so that failure is not also a toast.
+  const createAutomation = useCreateAutomation({
+    quietSuccess: !isEdit(),
+    quietError: !isEdit(),
+  })
   const updateAutomation = useUpdateAutomation()
   const deleteAutomation = useDeleteAutomation()
 
@@ -223,6 +404,7 @@ export const WorkflowEditor: Component<{
     onDraftCreated: () =>
       queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
+  if (props.seedDraftId && !props.existing) draft.setDraftId(props.seedDraftId)
 
   const saving = () =>
     leaving() ||
@@ -239,97 +421,154 @@ export const WorkflowEditor: Component<{
   // control flow (branches, bounded loops, parallel, fan-out) when the goal needs
   // it. A branchy result opens the graph editor; a linear one fills the step list.
   // Regenerating while the graph editor is open reloads it in place.
-  const [prompt, setPrompt] = createSignal("")
+  const [prompt, setPrompt] = createSignal(props.revisePrompt ?? "")
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // A draft from a chat keeps "describe it" folded into "Change something…".
+  const [reviseOpen, setReviseOpen] = createSignal(!!props.revisePrompt)
+  const [toolsNotInTrace, setToolsNotInTrace] = createSignal(
+    props.toolsNotInTrace ?? []
+  )
+  // Drafting takes a while: it can be cancelled, and gives up after a minute.
+  let genAttempt:
+    | { abort: AbortController; stopped?: "cancelled" | "timeout" }
+    | undefined
+  const cancelGenerate = () => {
+    if (!genAttempt || genAttempt.stopped) return
+    genAttempt.stopped = "cancelled"
+    genAttempt.abort.abort()
+  }
+  onCleanup(cancelGenerate)
   const generate = async () => {
     const desc = prompt().trim()
     const uid = user()?.uid
-    if (!desc || !uid) return
+    if (!desc || !uid || generating()) return
+    const attempt: NonNullable<typeof genAttempt> = {
+      abort: new AbortController(),
+    }
+    genAttempt = attempt
+    const timer = setTimeout(() => {
+      attempt.stopped ??= "timeout"
+      attempt.abort.abort()
+    }, DRAFT_TIMEOUT_MS)
+    const stopped = new Promise<"stopped">((resolve) =>
+      attempt.abort.signal.addEventListener("abort", () => resolve("stopped"), {
+        once: true,
+      })
+    )
     setGenerating(true)
     setGenError("")
+    // A chat draft is revised against the chat it came from ("…and email me
+    // the result"), so the change is applied to what was done there rather
+    // than a fresh workflow drafted from the change alone.
+    const chat = fromChat() ? props.source : undefined
     try {
-      const res = await synthesizeRecipe(uid, desc)
+      const res:
+        | Result<
+            RecipeSynthesis & {
+              toolsNotInTrace?: string[]
+              suggestedSchedule?: SuggestedSchedule
+            }
+          >
+        | "stopped" = await Promise.race([
+        chat
+          ? synthesizeRecipeFromThread(
+              uid,
+              {
+                sessionId: chat.sessionId,
+                pairIds: chat.pairIds,
+                request: desc,
+                entry: chatEntry(),
+              },
+              attempt.abort.signal
+            )
+          : synthesizeRecipe(
+              uid,
+              isEdit() ? withCurrentWorkflow(desc) : desc,
+              undefined,
+              attempt.abort.signal
+            ),
+        stopped,
+      ])
       if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
         return
+      if (res === "stopped" || attempt.stopped) {
+        if (attempt.stopped === "timeout")
+          setGenError(
+            t(
+              msg(
+                "Drafting took more than a minute, so it was stopped. Nothing changed. Try again."
+              )
+            )
+          )
+        return
+      }
       if (res.err || !res.ok) {
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
       }
-      const d = res.ok
-      if (!d.steps.length) {
+      if (!res.ok.steps.length) {
         setGenError(
           t(msg("The draft came back empty — try describing it differently."))
         )
         return
       }
+      const d = synthesisToWorkflowDraft(
+        res.ok,
+        f.name.trim() || t(msg("New workflow"))
+      )
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
-      if (d.name && !f.name.trim()) set("name", d.name)
-      const branchy =
-        (d.edges?.length ?? 0) > 0 ||
-        d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
-      // Full write spec preserving control nodes, guards, conditions, and inputs
-      // (not just name/goal/script) so a rich draft survives into the graph editor.
-      const spec: RecipeWriteSpec = {
-        name: d.name || f.name.trim() || "New workflow",
-        description: d.description,
-        status: "draft",
-        steps: d.steps.map((s) => ({
-          name: s.name,
-          key: s.key,
-          kind: s.kind,
-          goal: s.goal,
-          script: s.script,
-          outputKey: s.outputKey,
-          onError: s.onError,
-          control: s.control,
-          condition: s.condition,
-          allowedTools: s.allowedTools,
-          outputSchema: s.outputSchema,
-          suggestNextSteps: s.suggestNextSteps,
-          inputMapping: s.inputMapping ?? undefined,
-        })),
-        edges: (d.edges ?? []).map((e) => ({
-          from: e.from,
-          to: e.to,
-          kind: e.kind,
-          guard: e.guard,
-          maxIterations: e.maxIterations,
-        })),
-        inputSchema: d.inputSchema,
+      if (res.ok.name.trim() && !f.name.trim()) set("name", d.name)
+      if (chat) {
+        setToolsNotInTrace(res.ok.toolsNotInTrace ?? [])
+        applySuggestedSchedule(res.ok.suggestedSchedule)
+        setPrompt("")
+        setReviseOpen(false)
       }
       // Route into whichever surface is active.
       if (advanced()) {
         const h = advHandle()
-        if (h) h.load(spec)
-        else goAdvanced(spec)
+        if (h) h.load(d.spec)
+        else goAdvanced(d.spec)
         return
       }
-      if (branchy) {
-        goAdvanced(spec)
+      if (d.needsGraph) {
+        goAdvanced(d.spec)
         return
       }
-      // Linear draft in simple mode → fill the step list right here.
-      set(
-        "steps",
-        d.steps.map((s) => ({
-          id: nextStepId++,
-          type: s.kind === "script" ? "script" : "agentic",
-          goal: s.goal ?? "",
-          script: s.script ?? "",
-          // A drafted linear flow threads data through these, so keep them.
-          name: s.name,
-          allowedTools: s.allowedTools,
-          outputKey: s.outputKey,
-          inputMapping: s.inputMapping ?? undefined,
-        }))
-      )
+      // Linear draft in simple mode → fill the step list (and the things that
+      // change each time) right here.
+      set("inputs", toEditorInputs(d.spec.inputSchema))
+      set("steps", toWFSteps(d.steps))
     } catch {
-      setGenError(t(msg("Couldn't draft a workflow — try again.")))
+      if (!attempt.stopped)
+        setGenError(t(msg("Couldn't draft a workflow — try again.")))
     } finally {
-      setGenerating(false)
+      clearTimeout(timer)
+      if (genAttempt === attempt) genAttempt = undefined
+      if (!disposed) setGenerating(false)
     }
+  }
+  // synthesize-from-thread only knows the chat entries.
+  const chatEntry = () =>
+    props.entry === "chip" ||
+    props.entry === "details_row" ||
+    props.entry === "chat_menu"
+      ? props.entry
+      : undefined
+
+  // Redrafting a saved workflow describes the change; the drafter needs the
+  // workflow it applies to, or "make it find results" drafts something new.
+  const withCurrentWorkflow = (change: string) => {
+    const steps = f.steps
+      .map((s, i) => {
+        const body =
+          s.type === "script" ? scriptDescription(s.script, t) : s.goal
+        return `${i + 1}. ${s.name?.trim() || `Step ${i + 1}`}: ${body.trim()}`
+      })
+      .join("\n")
+    return `${change}\n\nThe workflow to change, "${f.name.trim()}":\n${steps}`
   }
 
   const addStep = () =>
@@ -348,6 +587,193 @@ export const WorkflowEditor: Component<{
       })
     )
 
+  // ---- Tools a step runs on its own ---------------------------------------
+  // A step's autoApproveTools run without stopping to ask. Taking one back
+  // means the step stops at that call and waits for the person.
+  const askBefore = (step: WFStep, tool: string) => {
+    const current = step.autoApproveTools ?? []
+    setStep(step.id, {
+      autoApproveTools: current.filter((x) => x !== tool),
+      askFirst: [...(step.askFirst ?? []), tool],
+      autoRunBefore: step.autoRunBefore ?? [...current],
+    })
+  }
+  const undoAskBefore = (step: WFStep) =>
+    setStep(step.id, {
+      autoApproveTools: step.autoRunBefore ?? step.autoApproveTools,
+      askFirst: undefined,
+      autoRunBefore: undefined,
+    })
+  const toolPhrases = (tools: string[]) =>
+    tools.map((name) => toolAction(name, t)).join(", ")
+  const abilities = (tools: string[]) =>
+    abilityList(
+      tools.map((name) => toolAbility(name, t)),
+      t
+    )
+  // A code step can't stop to ask, so a tool taken back from it that it
+  // still calls is one it can no longer use: that blocks Create.
+  const cantAsk = (step: WFStep): string[] => {
+    if (step.type !== "script" || !step.askFirst?.length) return []
+    const calls = scriptToolCalls(step.script)
+    return step.askFirst.filter((tool) => calls.includes(tool))
+  }
+  const cantAskSentence = (step: WFStep, n: number, own: boolean) =>
+    own
+      ? t(
+          msg(
+            "This step can't stop to ask. Without this, it can't {{abilities}}."
+          ),
+          {
+            abilities: abilities(cantAsk(step)),
+          }
+        )
+      : t(
+          msg(
+            "Step {{n}} can't stop to ask. Without this, it can't {{abilities}}."
+          ),
+          {
+            n,
+            abilities: abilities(cantAsk(step)),
+          }
+        )
+
+  // A refusal about approvals, on the step it is about (see
+  // workflowRefusal.ts): the tools to allow there, and the backend's own
+  // words for "Copy details".
+  const [needsOk, setNeedsOk] = createSignal<{
+    stepId: number
+    tools: string[]
+    error: unknown
+    raw: string
+  } | null>(null)
+  const needsOkSentence = (n: number, tools: string[]) =>
+    t(msg("Step {{n}} needs your OK to {{abilities}}."), {
+      n,
+      abilities: abilities(tools),
+    })
+  const allow = (step: WFStep, tools: string[]) => {
+    const current = step.autoApproveTools ?? []
+    setStep(step.id, {
+      autoApproveTools: [
+        ...current,
+        ...tools.filter((x) => !current.includes(x)),
+      ],
+      askFirst: step.askFirst?.filter((x) => !tools.includes(x)),
+    })
+    setNeedsOk(null)
+    setServerError("")
+  }
+  const copyRefusalDetails = async (error: unknown, raw: string) => {
+    const details = `${formatErrorDetails(
+      toUserFacingError(error, t, {
+        operation: t(msg("Couldn't create the workflow")),
+      }),
+      { where: t(msg("Workflows › Review")) }
+    )}\nDetail: ${raw}`
+    if (await copyTextToClipboard(details))
+      toast.success(t(msg("Error details copied")))
+  }
+  // Every tool the workflow will run without asking, in either editor.
+  const autoRunTools = createMemo((): string[] => {
+    const steps: { autoApproveTools?: string[] }[] = advanced()
+      ? (advHandle()?.spec().steps ?? [])
+      : f.steps
+    return [...new Set(steps.flatMap((s) => s.autoApproveTools ?? []))]
+  })
+
+  // ---- Things that change each time --------------------------------------
+  const setInput = (id: number, patch: Partial<EditorInput>) =>
+    set(
+      "inputs",
+      produce((list) => {
+        const i = list.findIndex((x) => x.id === id)
+        if (i >= 0) Object.assign(list[i], patch)
+      })
+    )
+  const addInput = () =>
+    set(
+      "inputs",
+      produce((list) => list.push(blankEditorInput(nextInputId++)))
+    )
+  const removeInput = (id: number) =>
+    set("inputs", (list) => list.filter((x) => x.id !== id))
+  // The Name field edits the label. A new input's machine name follows its
+  // label until the person leaves the field (or a step starts reading it, or
+  // the workflow is saved); from then on it is fixed, so renaming an input
+  // never touches the steps or anything that calls the workflow.
+  const renameInput = (id: number, label: string) => {
+    const input = f.inputs.find((x) => x.id === id)
+    if (!input) return
+    const others = f.inputs.filter((x) => x.id !== id).map((o) => o.name)
+    const referenced =
+      !!input.name && f.steps.some((s) => stepUsesInput(s, input.name))
+    setInput(id, relabelInput(input, label, others, referenced))
+  }
+  const fixInputName = (id: number) => {
+    const input = f.inputs.find((x) => x.id === id)
+    if (input && input.name && !input.nameFixed)
+      setInput(id, { nameFixed: true })
+  }
+  const setInputType = (id: number, type: InputType) => {
+    const input = f.inputs.find((x) => x.id === id)
+    if (!input) return
+    // A different kind reads the usual value afresh. Yes/no has no text to
+    // fix, so a value that is not yes or no starts over rather than hiding
+    // behind the picker.
+    const fits = parseDefault(type, input.defaultText).ok
+    setInput(id, {
+      type,
+      defaultEdited: true,
+      ...(type === "boolean" && !fits ? { defaultText: "" } : {}),
+    })
+  }
+  const setInputDefault = (id: number, defaultText: string) =>
+    setInput(id, { defaultText, defaultEdited: true })
+  const inputIssues = createMemo(() => inputProblems(f.inputs))
+  // The step numbers (1-based) reading an input.
+  const stepsUsing = (input: EditorInput): number[] =>
+    f.steps.flatMap((s, i) => (stepUsesInput(s, input.name) ? [i + 1] : []))
+  const namedInputs = () => f.inputs.filter((i) => i.name && i.label.trim())
+  const inputLabelsFor = (s: WFStep) =>
+    f.inputs
+      .filter((i) => stepUsesInput(s, i.name))
+      .map((i) => i.label.trim() || humanizeInputName(i.name))
+  const missingInputsFor = (s: WFStep) =>
+    unknownInputRefs(
+      s,
+      f.inputs.map((i) => i.name)
+    )
+
+  // "Insert an input": the reference the runner actually resolves, at the
+  // caret. An AI goal names it (`inputs.topic`, read off the inputs the runner
+  // appends to the goal); code reads it (`context.inputs.topic`). A step that
+  // picks what it reads (inputMapping) also gets `inputs` added to that list.
+  const goalFields = new Map<number, HTMLTextAreaElement>()
+  const [insertOpen, setInsertOpen] = createSignal<number | null>(null)
+  const insertInput = (step: WFStep, input: EditorInput) => {
+    const field = goalFields.get(step.id)
+    const isCode = step.type === "script"
+    const text = isCode ? step.script : step.goal
+    const start = field?.selectionStart ?? text.length
+    const end = field?.selectionEnd ?? text.length
+    // A step reads it now, so its name is fixed from here on.
+    fixInputName(input.id)
+    const token = `${isCode ? "context." : ""}inputs.${input.name}`
+    const next = insertToken(text, start, end, token)
+    setStep(step.id, {
+      ...(isCode ? { script: next.text } : { goal: next.text }),
+      inputMapping: exposeInputs(step.inputMapping),
+      open: true,
+    })
+    setInsertOpen(null)
+    queueMicrotask(() => {
+      if (!field) return
+      field.focus()
+      field.setSelectionRange(next.caret, next.caret)
+    })
+  }
+
   const stepFilled = (s: WFStep) =>
     s.type === "agentic" ? s.goal.trim() !== "" : s.script.trim() !== ""
 
@@ -362,19 +788,42 @@ export const WorkflowEditor: Component<{
     // outputKey or drop its inputMapping.
     steps: simpleStepsToSpec(f.steps),
     edges: [],
-    inputSchema: [],
+    // Untouched inputs go back exactly as loaded (see editorInputsToSchema).
+    inputSchema: editorInputsToSchema(f.inputs),
   })
 
   // The recipe spec to persist: the graph editor's live spec when advanced (with
   // the name WorkflowEditor owns), else the simple step flow. Null while the
   // embedded editor is mounting and hasn't reported its handle yet.
   const recipeSpec = (): RecipeWriteSpec | null => {
+    let spec: RecipeWriteSpec
     if (advanced()) {
       const h = advHandle()
       if (!h) return null
-      return { ...h.spec(), name: f.name.trim() }
-    }
-    return toRecipeSpec()
+      spec = { ...h.spec(), name: f.name.trim() }
+    } else spec = toRecipeSpec()
+    // The source is written on create only, and the first write may be the
+    // draft autosave (Create then promotes that row), so every spec carries it.
+    return props.source && !isEdit() ? { ...spec, source: props.source } : spec
+  }
+
+  // Where the draft went beyond the chat it came from, in plain words, on
+  // the step that does it. A tool no step can be pinned to (the graph
+  // editor, or an AI step free to pick) is named under the title instead.
+  const stepCalls = (s: WFStep, tool: string) =>
+    !!s.allowedTools?.includes(tool) ||
+    !!s.autoApproveTools?.includes(tool) ||
+    (s.type === "script" && scriptToolCalls(s.script).includes(tool))
+  const extraToolsFor = (s: WFStep) =>
+    advanced() ? [] : toolsNotInTrace().filter((tool) => stepCalls(s, tool))
+  const toolsNotInTraceLine = () => {
+    const tools = toolsNotInTrace().filter(
+      (tool) => advanced() || !f.steps.some((s) => stepCalls(s, tool))
+    )
+    if (!tools.length) return ""
+    return t(msg("Your chat didn't do this: {{tools}}"), {
+      tools: toolPhrases(tools),
+    })
   }
 
   const scheduleSpec = (recipeId: string): AutomationWriteSpec => ({
@@ -393,14 +842,294 @@ export const WorkflowEditor: Component<{
     timezone: f.timezone,
   })
 
+  // The schedule's own key: the review's key plus what was asked for, so the
+  // same schedule sent twice is one, and a changed one is a new request.
+  const scheduleKey = (key: string) =>
+    `${key}:${f.runMode}:${f.runMode === "cron" ? f.cronExpr : f.runAt}:${f.timezone}`
+
   const validationError = (): string | null => {
     if (!f.name.trim()) return t(msg("Give your workflow a name."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
     if (advanced()) return advHandle()?.validationError() ?? null
+    const problem = inputIssues()[0]
+    if (problem?.kind === "unnamed") return t(msg("Give each input a name."))
+    if (problem?.kind === "duplicate")
+      return t(
+        msg(
+          "Two inputs are both called “{{name}}”. Give each one its own name."
+        ),
+        { name: problem.label }
+      )
+    if (problem?.kind === "badDefault")
+      return problem.type === "number"
+        ? t(msg("The usual value for “{{name}}” needs to be a number."), {
+            name: problem.label,
+          })
+        : problem.type === "array"
+          ? t(
+              msg(
+                "The usual value for “{{name}}” needs to be a list, separated by commas."
+              ),
+              { name: problem.label }
+            )
+          : t(msg("The usual value for “{{name}}” doesn't fit its kind."), {
+              name: problem.label,
+            })
     if (!f.steps.every(stepFilled))
       return t(msg("Every step needs a goal or some code."))
+    const stuck = f.steps.findIndex((s) => cantAsk(s).length > 0)
+    if (stuck >= 0) return cantAskSentence(f.steps[stuck], stuck + 1, false)
     return null
   }
+
+  // ---- A scheduled run can't ask ---------------------------------------------
+  // Nobody is there to fill a value in on a scheduled run, so a needed input
+  // with no usual value would stop every one of them. Create waits, and the
+  // input says why and what to do.
+  const scheduled = () => f.runMode !== "manual"
+  const unanswerable = createMemo((): InputParam[] => {
+    if (!scheduled()) return []
+    const spec = recipeSpec()
+    return spec ? missingUsualValues(spec.inputSchema) : []
+  })
+  // What keeps Create (not a try) waiting.
+  const createError = (): string | null => {
+    const invalid = validationError()
+    if (invalid) return invalid
+    const first = unanswerable()[0]
+    if (!first) return null
+    return advanced()
+      ? t(
+          msg(
+            "A scheduled run can't ask for “{{name}}”. Add a usual value, or run it only when you start it."
+          ),
+          { name: inputLabel(first) }
+        )
+      : t(msg("“{{name}}” needs a usual value before this can be scheduled."), {
+          name: inputLabel(first),
+        })
+  }
+
+  // ---- Trying it once -------------------------------------------------------
+  // A try only ever starts from a tap ("Try it once", "Try again"): it runs a
+  // workflow the person hasn't agreed to yet, with real reads. Opening a draft
+  // never starts one, and neither does editing it. Create never waits for one.
+  // The whole thing is behind workflow_from_chat: with the flag off nothing
+  // about trying is shown.
+  const tryAvailable = useFeature(FLAG_WORKFLOW_FROM_CHAT)
+  const rehearsal = useWorkflowRehearsal()
+  // A fix the person took ("Use fix"), with the draft as it was for Undo.
+  // `changed` marks the steps it touched.
+  interface UsedFix {
+    note: string
+    changed: number[]
+    originalKey: string
+    before: {
+      inputs: EditorInput[]
+      steps: WFStep[]
+      advanced: boolean
+      advSpec: RecipeWriteSpec | null
+    }
+  }
+  const [usedFix, setUsedFix] = createSignal<UsedFix | null>(null)
+  const currentKey = createMemo(() => {
+    const spec = recipeSpec()
+    return spec ? rehearsalKey(spec) : ""
+  })
+  // Values typed for this try only, for needed inputs with no usual value.
+  const [tryValues, setTryValues] = createSignal<Record<string, string>>({})
+  const tryNeeds = createMemo((): TryNeed[] => {
+    const spec = recipeSpec()
+    if (!spec) return []
+    return missingUsualValues(spec.inputSchema).map((p) => ({
+      name: p.name,
+      label: inputLabel(p),
+      type: p.type,
+      value: tryValues()[p.name] ?? "",
+    }))
+  })
+  const tryRun = () => {
+    const spec = recipeSpec()
+    return spec ? tryInputs(spec.inputSchema, tryValues()) : undefined
+  }
+  const canTry = () =>
+    !!recipeSpec() && !validationError() && !saving() && !!tryRun()?.ok
+  const tryNow = () => {
+    const spec = recipeSpec()
+    const run = tryRun()
+    if (!spec || validationError() || !run?.ok) return
+    const {
+      source: _source,
+      idempotencyKey: _key,
+      entry: _entry,
+      scheduled: _scheduled,
+      ...body
+    } = spec
+    setUsedFix(null)
+    trackWorkflow({ action: "try_started" })
+    rehearsal.start(
+      {
+        spec: { ...body, status: "active" },
+        inputs: run.inputs,
+        source: props.source,
+      },
+      rehearsalKey(spec)
+    )
+  }
+
+  // The steps as either editor holds them, for comparing with a fix.
+  const comparableSteps = () =>
+    advanced()
+      ? (advHandle()?.spec().steps ?? [])
+      : f.steps.map((s) => ({ ...s, kind: s.type }))
+
+  // A fix Ditto found for the draft on screen. It is an offer: nothing here
+  // applies it. It is only offered for the very draft that was tried (never
+  // over the person's edits), and never when it would let the workflow use a
+  // tool or skip an approval the draft didn't have.
+  interface OfferedFix {
+    note: string
+    draft: WorkflowDraft
+    changes: string[]
+    changed: number[]
+  }
+  const offeredFix = createMemo((): OfferedFix | null => {
+    const r = rehearsal.result()
+    if (!r?.repairedSpec || usedFix()) return null
+    if (rehearsal.triedKey() !== currentKey()) return null
+    const d = repairedDraft(
+      r.repairedSpec,
+      f.name.trim() || t(msg("New workflow"))
+    )
+    if (!d) return null
+    const before = comparableSteps()
+    const after =
+      d.needsGraph || advanced()
+        ? d.spec.steps
+        : d.steps.map((step) => ({ ...step, kind: step.type }))
+    if (repairWidensAuthority(before, after)) return null
+    return {
+      note: r.repairNote,
+      draft: d,
+      changes: repairChanges(before, after, t),
+      changed: changedStepIndexes(before, after),
+    }
+  })
+
+  const copySteps = (steps: WFStep[]): WFStep[] => steps.map((s) => ({ ...s }))
+  const useFix = () => {
+    const fix = untrack(offeredFix)
+    if (!fix) return
+    const originalKey = untrack(currentKey)
+    const graph = untrack(advanced)
+    const before = {
+      inputs: f.inputs.map((x) => ({ ...x })),
+      steps: copySteps(f.steps),
+      advanced: graph,
+      advSpec: graph ? (advHandle()?.spec() ?? null) : null,
+    }
+    if (fix.draft.needsGraph || graph) {
+      const h = advHandle()
+      if (h && graph) h.load(fix.draft.spec)
+      else goAdvanced(fix.draft.spec)
+    } else {
+      set("inputs", toEditorInputs(fix.draft.spec.inputSchema))
+      set("steps", toWFSteps(fix.draft.steps))
+    }
+    setUsedFix({ note: fix.note, changed: fix.changed, originalKey, before })
+    trackWorkflow({ action: "repair_used" })
+    // The draft on screen is now the one the second try ran.
+    queueMicrotask(() => rehearsal.adopt(currentKey()))
+  }
+  const undoFix = () => {
+    const used = usedFix()
+    if (!used) return
+    const { before } = used
+    set("inputs", before.inputs)
+    set("steps", before.steps)
+    if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
+    else {
+      setAdvanced(false)
+      // The draft was in the simple editor: the graph forgets the fix, so
+      // opening it later seeds it from the restored steps, not from what was
+      // undone. A draft that was in the graph keeps its graph.
+      if (!before.advanced) {
+        setAdvSpec(null)
+        setAdvEntered(false)
+      }
+    }
+    setUsedFix(null)
+    trackWorkflow({ action: "repair_undone" })
+    // Back on the draft the first try ran; the fix is on offer again.
+    queueMicrotask(() => rehearsal.adopt(used.originalKey))
+  }
+  const stepChanged = (i: number) => !!usedFix()?.changed.includes(i)
+
+  const verdict = (status: string): RehearsalView["status"] =>
+    status === "passed" || status === "partial" || status === "failed"
+      ? status
+      : "partial"
+  // What the status line reports: the try of the draft that is on screen.
+  // When a fix came back and hasn't been taken, that is the first try; the
+  // result's own status and steps are the fixed draft's (see fixTry).
+  const reportsFirstTry = () => {
+    const r = rehearsal.result()
+    return !!r?.repairedSpec && !!r.firstTry && !usedFix()
+  }
+  const tryView = createMemo((): RehearsalView | undefined => {
+    const r = rehearsal.result()
+    if (!r) return undefined
+    if (reportsFirstTry())
+      return {
+        status: verdict(r.firstTry!.status),
+        summary: r.firstTry!.summary,
+        steps: r.firstTry!.steps ?? [],
+      }
+    return { status: r.status, summary: r.summary, steps: r.steps }
+  })
+  // What the fix on offer did when Ditto tried it, for "Show what happened".
+  const fixTry = () => {
+    const r = rehearsal.result()
+    return r && reportsFirstTry() && offeredFix()
+      ? { summary: r.summary, steps: r.steps }
+      : undefined
+  }
+  const tryStale = () =>
+    !!rehearsal.triedKey() && rehearsal.triedKey() !== currentKey()
+  // A try of this very draft that fell short: said once, above Create.
+  const triedShort = () => {
+    const view = tryView()
+    return (
+      tryAvailable() &&
+      rehearsal.phase() === "done" &&
+      !!view &&
+      !tryStale() &&
+      fellShort(view)
+    )
+  }
+  // How each try ended, once.
+  createEffect(
+    on(
+      () => rehearsal.phase(),
+      (phase) => {
+        if (phase === "done") {
+          const view = untrack(tryView)
+          if (view && view.status !== "running")
+            trackWorkflow({
+              action: "try_result",
+              verdict: view.status,
+              repair_offered: !!untrack(offeredFix),
+            })
+        } else if (
+          phase === "error" ||
+          phase === "limit" ||
+          phase === "timeout"
+        )
+          trackWorkflow({ action: "try_result", verdict: phase })
+      },
+      { defer: true }
+    )
+  )
 
   // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
   // draft pattern; `defer` skips the initial run so an untouched form never
@@ -416,6 +1145,18 @@ export const WorkflowEditor: Component<{
       )
     )
   }
+
+  // The backend's reason goes stale once the workflow changes.
+  createEffect(
+    on(
+      () => recipeSpec(),
+      () => {
+        setServerError("")
+        setNeedsOk(null)
+      },
+      { defer: true }
+    )
+  )
 
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
@@ -456,84 +1197,211 @@ export const WorkflowEditor: Component<{
   )
   const requestClose = () => runAfterSurfaceLeave(() => props.onDone())
 
+  const showRefusal = (err: unknown) => {
+    const raw = workflowInvalidReason(err)
+    if (!raw) {
+      setServerError("")
+      return
+    }
+    const graph = advanced() ? advHandle()?.spec().steps : undefined
+    const refusal = readWorkflowRefusal(raw, graph ?? f.steps)
+    if (refusal.kind === "other") {
+      setServerError(refusal.text)
+      return
+    }
+    if (refusal.kind === "webAndPrivate") {
+      // Said in the editor's words, with the way out it already offers on
+      // that step: take the web reading off its "Runs on its own" list.
+      setServerError(
+        t(
+          msg(
+            "Step {{n}} reads web pages without asking, and it can also see your private data. A page could trick it into sending that data out. Take “{{action}}” off that step's “Runs on its own” list, or read the web in an earlier step."
+          ),
+          { n: refusal.step, action: toolPhrases(refusal.tools) }
+        )
+      )
+      return
+    }
+    setServerError(needsOkSentence(refusal.step, refusal.tools))
+    // The graph editor has no step card to ask on; the sentence says it.
+    if (!graph) {
+      const step = f.steps[refusal.step - 1]
+      setNeedsOk({ stepId: step.id, tools: refusal.tools, error: err, raw })
+    }
+  }
+
+  // ---- Creating it once -------------------------------------------------------
+  // One key for this review, sent with the recipe create, so a create that is
+  // repeated (a retry, a lost answer) returns the workflow already made
+  // instead of making a second one.
+  const idempotencyKey = newIdempotencyKey()
+  // The workflow this review has already created, and the spec it was written
+  // with. Creating is two writes (the workflow, then its schedule); when the
+  // second fails, a retry reuses this id and only writes the schedule.
+  let created: { recipeId: string; specKey: string } | null = null
+  const [createdId, setCreatedId] = createSignal<string | null>(null)
+  const [scheduleUnsaved, setScheduleUnsaved] = createSignal(false)
+  // Any change to "When it runs" makes the next press a fresh attempt.
+  createEffect(
+    on(
+      () => [f.runMode, f.cronExpr, f.runAt, f.timezone],
+      () => setScheduleUnsaved(false),
+      { defer: true }
+    )
+  )
+  const openCreated = () => {
+    const recipeId = createdId()
+    if (!recipeId) return
+    submitted = true
+    props.onSaved?.({ recipeId })
+    props.onDone()
+  }
+
   const save = async (e: Event) => {
     e.preventDefault()
     if (
       submitting() ||
       leaving() ||
-      validationError() ||
+      createError() ||
       user()?.uid !== editorUserID
     )
       return
     const base = recipeSpec()
     if (!base) return
+    // Saved inputs keep the names they were saved with.
+    for (const i of f.inputs) fixInputName(i.id)
+    setServerError("")
+    setScheduleUnsaved(false)
     setSubmitting(true)
     try {
-      // 1. The steps always live in a recipe. Reuse the autosaved draft row (or
-      // the existing recipe) and promote/update it; otherwise create fresh.
-      const existingId = props.existing?.recipeId ?? (await draft.stop())
+      // 1. The steps always live in a recipe. Reuse the workflow this review
+      // already created, the autosaved draft row, or the existing recipe, and
+      // promote/update it; otherwise create fresh.
+      const existingId =
+        props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
       if (disposed || user()?.uid !== editorUserID) return
       const spec: RecipeWriteSpec = {
         ...base,
         name: f.name.trim(),
         status: "active",
+        // For the backend's created event only; never stored.
+        scheduled: scheduled(),
+        ...(props.entry && !isEdit() ? { entry: props.entry } : {}),
       }
+      const specKey = JSON.stringify(spec)
       let recipeId = existingId ?? ""
-      if (recipeId) {
+      if (created && created.specKey === specKey) {
+        // Already written exactly like this: only the schedule is left.
+      } else if (recipeId) {
         await updateRecipe.mutateAsync({ id: recipeId, spec })
       } else {
-        recipeId = (await createRecipe.mutateAsync(spec)).id
+        recipeId = (await createRecipe.mutateAsync({ ...spec, idempotencyKey }))
+          .id
+      }
+      if (!isEdit()) {
+        const first = !created
+        created = { recipeId, specKey }
+        setCreatedId(recipeId)
+        if (first) {
+          trackWorkflow({
+            action: "workflow_created",
+            entry: props.entry ?? "manual",
+            scheduled: scheduled(),
+          })
+          // The workflow exists now: this is when the chip or the suggested
+          // workflow it came from is accepted.
+          props.onCreated?.(recipeId)
+        }
       }
       // 2. Reconcile the schedule (an automation that triggers the recipe).
       if (disposed || user()?.uid !== editorUserID) return
-      const plan = planWorkflowSave(
-        props.existing ?? {},
-        f.runMode !== "manual"
-      )
+      const plan = planWorkflowSave(props.existing ?? {}, scheduled())
       let automationId = props.existing?.automationId
-      switch (plan.automation) {
-        case "create":
-          automationId = (
-            await createAutomation.mutateAsync(scheduleSpec(recipeId))
-          ).id
-          break
-        case "update":
-          await updateAutomation.mutateAsync({
-            id: props.existing!.automationId!,
-            spec: scheduleSpec(recipeId),
+      try {
+        switch (plan.automation) {
+          case "create":
+            automationId = (
+              await createAutomation.mutateAsync({
+                ...scheduleSpec(recipeId),
+                // The same schedule asked for twice is one schedule.
+                ...(isEdit()
+                  ? {}
+                  : { idempotencyKey: scheduleKey(idempotencyKey) }),
+              })
+            ).id
+            break
+          case "update":
+            await updateAutomation.mutateAsync({
+              id: props.existing!.automationId!,
+              spec: scheduleSpec(recipeId),
+            })
+            break
+          case "delete":
+            await deleteAutomation.mutateAsync(props.existing!.automationId!)
+            automationId = undefined
+            break
+        }
+      } catch (err) {
+        // The workflow was created and its schedule wasn't: say exactly that,
+        // keep the editor open, and let the next press write only the
+        // schedule.
+        if (isEdit()) throw err
+        if (!disposed) setScheduleUnsaved(true)
+        // The editor is gone, and the mutation stayed quiet for it: the toast
+        // is the only place left to say the workflow has no schedule.
+        else
+          notifyError(err, t, {
+            operation: t(msg("Couldn't schedule the workflow")),
+            where: "Workflows › schedule",
           })
-          break
-        case "delete":
-          await deleteAutomation.mutateAsync(props.existing!.automationId!)
-          automationId = undefined
-          break
+        return
       }
       if (disposed || user()?.uid !== editorUserID) return
       submitted = true
       props.onSaved?.({ recipeId, automationId })
       props.onDone()
-    } catch {
-      // Mutation onError surfaces a toast; keep the editor open and re-enable
-      // autosave so the user can retry.
-      draft.resume()
+    } catch (err) {
+      // A workflow the backend won't save as written: say why, in the
+      // person's words, where it can be fixed. Anything else was raised as a
+      // toast by the mutation. Either way keep the editor open and re-enable
+      // autosave so the draft is kept. Once the workflow exists it is no
+      // longer a draft, so autosave stays off: it would turn it back into one.
+      if (!disposed) showRefusal(err)
+      if (!created) draft.resume()
     } finally {
       if (!disposed) setSubmitting(false)
     }
+    // A step that needs an OK: take the person to its Allow.
+    const ask = needsOk()
+    if (ask && !disposed)
+      requestAnimationFrame(() => {
+        const allowButton = document.getElementById(`wf-allow-${ask.stepId}`)
+        allowButton?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+        allowButton?.focus({ preventScroll: true })
+      })
   }
 
+  // The zone a schedule's times are in, as people read it ("America/New
+  // York"): a 9:00 that is someone else's 9:00 is a different schedule.
+  const zoneName = () => f.timezone.replace(/_/g, " ")
   const runSummary = createMemo(() => {
     if (f.runMode === "manual") return t(msg("Runs only when you start it."))
-    if (f.runMode === "once") return t(msg("Runs once at the time you pick."))
-    return t(msg("Runs on a repeating schedule."))
+    if (f.runMode === "once")
+      return t(msg("Runs once at the time you pick. Times are in {{zone}}."), {
+        zone: zoneName(),
+      })
+    return t(msg("Runs on a repeating schedule. Times are in {{zone}}."), {
+      zone: zoneName(),
+    })
   })
 
   // The "When it runs" controls, shared by the simple and advanced views.
   const scheduleFieldset = () => (
-    <fieldset class="flex flex-col gap-2">
-      <legend class="text-sm font-medium">
+    <fieldset class={sectionStack}>
+      <legend class={cn(sectionHeading, "mb-3")}>
         <T>When it runs</T>
       </legend>
-      <div class="flex flex-wrap gap-3 text-sm">
+      <div class="flex flex-wrap gap-x-4 text-sm">
         <For
           each={
             [
@@ -544,7 +1412,7 @@ export const WorkflowEditor: Component<{
           }
         >
           {([mode, label]) => (
-            <label class="flex items-center gap-1.5">
+            <label class="flex min-h-11 items-center gap-2 md:min-h-8">
               <input
                 type="radio"
                 name="runmode"
@@ -556,7 +1424,44 @@ export const WorkflowEditor: Component<{
           )}
         </For>
       </div>
-      <p class="text-xs text-muted-foreground">{runSummary()}</p>
+      <Show
+        when={scheduleSuggested()}
+        fallback={<p class={helperText}>{runSummary()}</p>}
+      >
+        {(s) => (
+          <p class="text-sm" data-suggested-schedule>
+            <Show when={s().note}>
+              <span class="font-medium text-foreground">{s().note}</span>
+              <span class="text-muted-foreground" aria-hidden="true">
+                {" · "}
+              </span>
+            </Show>
+            {/* The zone, unless the note already names it. */}
+            <Show when={!s().note.includes(f.timezone)}>
+              <span class="text-muted-foreground" data-schedule-timezone>
+                {zoneName()}
+              </span>
+              <span class="text-muted-foreground" aria-hidden="true">
+                {" · "}
+              </span>
+            </Show>
+            <span class="text-muted-foreground">
+              <T>Suggested from your chat</T>
+            </span>
+            <Show when={!cronOpen()}>
+              {" "}
+              <TextAction
+                class="ml-2"
+                aria-expanded="false"
+                aria-label={t(msg("Edit when it runs"))}
+                onClick={() => setCronOpen(true)}
+              >
+                <T>Edit</T>
+              </TextAction>
+            </Show>
+          </p>
+        )}
+      </Show>
       <Show when={f.runMode === "once"}>
         <Input
           type="datetime-local"
@@ -565,53 +1470,731 @@ export const WorkflowEditor: Component<{
           class="max-w-xs"
         />
       </Show>
-      <Show when={f.runMode === "cron"}>
+      <Show when={f.runMode === "cron" && (cronOpen() || !scheduleSuggested())}>
         <CronBuilder value={f.cronExpr} onChange={(c) => set("cronExpr", c)} />
       </Show>
     </fieldset>
   )
 
-  return (
-    <form onSubmit={save} class="flex flex-col gap-5">
-      <fieldset disabled={leaving() || submitting()} class="contents">
-        <button
-          type="button"
-          class="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
-          onClick={requestClose}
+  // ---- Apps a step needs ----------------------------------------------------
+  // The person's tool catalog says which apps are connected. A step that
+  // uses an app with no tools in it would stop every run there, so it is
+  // said on the step, with a way to connect it right here. Read untracked
+  // behind dataUpdatedAt: this must never suspend the surface. Nothing is
+  // claimed until the catalog has loaded.
+  const toolCatalog = useAutomationTools()
+  const availableTools = createMemo((): string[] | null => {
+    if (!toolCatalog.isSuccess) return null
+    void toolCatalog.dataUpdatedAt
+    const tools = untrack(() => toolCatalog.data)?.tools ?? []
+    return tools.length ? tools.map((tool) => tool.name) : null
+  })
+  const missingAppsFor = (step: {
+    allowedTools?: string[]
+    autoApproveTools?: string[]
+    script?: string
+  }) => {
+    const available = availableTools()
+    return available ? missingApps(stepToolNames(step), available) : []
+  }
+  // Every app the workflow needs that isn't connected, once each.
+  const notConnected = createMemo(() => {
+    const steps: {
+      allowedTools?: string[]
+      autoApproveTools?: string[]
+      script?: string
+    }[] = advanced() ? (advHandle()?.spec().steps ?? []) : f.steps
+    const seen = new Set<string>()
+    return steps.flatMap(missingAppsFor).filter((r) => {
+      if (seen.has(r.app)) return false
+      seen.add(r.app)
+      return true
+    })
+  })
+
+  // ---- Review: things that change each time, one line each ---------------
+  // With no usual value: you are asked when you start a run. A scheduled
+  // run has nobody to ask, so it says what that run gets instead.
+  const noUsualValueText = () =>
+    scheduled() ? t(msg("no usual value")) : t(msg("asked each run"))
+  const inputValueText = (input: EditorInput): string => {
+    const value = input.defaultText.trim()
+    switch (inputKind(input.type)) {
+      case "yesno":
+        return value === "true"
+          ? t(msg("Yes"))
+          : value === "false"
+            ? t(msg("No"))
+            : noUsualValueText()
+      case "structured":
+        return t(msg("set in the graph editor"))
+      default:
+        return value || noUsualValueText()
+    }
+  }
+  const inputsSummary = () => (
+    <section
+      aria-labelledby="wf-inputs-summary"
+      class={sectionStack}
+      data-inputs-summary
+    >
+      {/* Edit sits by the heading it edits, not across the page. */}
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h4 id="wf-inputs-summary" class={sectionHeading}>
+          <T>Things that change each time</T>
+        </h4>
+        <Show when={f.inputs.length}>
+          <TextAction
+            aria-expanded="false"
+            aria-label={t(msg("Edit the things that change each time"))}
+            onClick={() => setInputsOpen(true)}
+          >
+            <T>Edit</T>
+          </TextAction>
+        </Show>
+      </div>
+      <Show
+        when={f.inputs.length}
+        fallback={
+          <ActionRow>
+            <TextAction
+              onClick={() => {
+                setInputsOpen(true)
+                addInput()
+              }}
+            >
+              <T>Add an input</T>
+            </TextAction>
+          </ActionRow>
+        }
+      >
+        <ul class="flex flex-col gap-1 text-sm" role="list">
+          <For each={f.inputs}>
+            {(input) => (
+              <li class="min-w-0 break-words">
+                <span class="font-medium">
+                  {input.label.trim() || humanizeInputName(input.name)}
+                </span>
+                <span class="text-muted-foreground">
+                  {" · "}
+                  {inputValueText(input)}
+                </span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </section>
+  )
+
+  // ---- One step ------------------------------------------------------------
+  // One side of the AI goal / Code toggle. In Customize the shell draws a
+  // pressed button as its choice chip, the same as the schedule's day picker.
+  const segmentClass =
+    "min-h-11 rounded-md border border-border px-3 text-sm! transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 md:min-h-8"
+  const goalNamesInput = (s: WFStep) =>
+    goalPieces(s.goal, f.inputs).some((p) => "input" in p)
+  // What a step's body shows: its goal or code to edit, or (reviewing a
+  // draft, or a goal that names an input) a plain version with Edit.
+  const stepEditing = (s: WFStep) => {
+    if (s.open) return true
+    if (s.type === "script") return !fromChat() || !s.script.trim()
+    if (!s.goal.trim()) return true
+    return !fromChat() && !goalNamesInput(s)
+  }
+  // Whether an open step can be closed again to its plain version.
+  const stepClosable = (s: WFStep) =>
+    !!s.open &&
+    (s.type === "script"
+      ? fromChat() && !!s.script.trim()
+      : !!s.goal.trim() && (fromChat() || goalNamesInput(s)))
+  const openStep = (s: WFStep) => {
+    setStep(s.id, { open: true })
+    queueMicrotask(() => goalFields.get(s.id)?.focus())
+  }
+  const closeStep = (s: WFStep) => {
+    setStep(s.id, { open: undefined })
+    setInsertOpen((open) => (open === s.id ? null : open))
+    queueMicrotask(() =>
+      document.getElementById(`wf-step-toggle-${s.id}`)?.focus()
+    )
+  }
+
+  const stepCard = (step: WFStep, i: () => number) => {
+    const n = () => i() + 1
+    const named = () => !!step.name?.trim()
+    const title = () => step.name?.trim() || t(msg("Step {{n}}"), { n: n() })
+    const titleId = `wf-step-title-${step.id}`
+    const bodyId = `wf-step-body-${step.id}`
+    const quietTools = () =>
+      (step.autoApproveTools ?? []).filter((tool) => !toolActsOutward(tool))
+    const loudTools = () =>
+      (step.autoApproveTools ?? []).filter((tool) => toolActsOutward(tool))
+    const extraOutward = () =>
+      extraToolsFor(step).filter(
+        (tool) => toolActsOutward(tool) && !loudTools().includes(tool)
+      )
+    const extraOther = () =>
+      extraToolsFor(step).filter((tool) => !toolActsOutward(tool))
+    const ask = () => {
+      const current = needsOk()
+      return current && current.stepId === step.id ? current : null
+    }
+    return (
+      <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h5
+            id={titleId}
+            class={cn("flex min-w-0 flex-1 items-baseline gap-2", itemTitle)}
+          >
+            <Show when={named()}>
+              <span
+                class="shrink-0 tabular-nums text-muted-foreground"
+                aria-hidden="true"
+              >
+                {n()}
+              </span>
+            </Show>
+            <span class="min-w-0 break-words">{title()}</span>
+            <Show when={stepChanged(i())}>
+              <span
+                data-step-changed
+                class="shrink-0 rounded-full border border-border px-1.5 text-xs font-normal text-muted-foreground"
+              >
+                <T>Changed</T>
+              </span>
+            </Show>
+          </h5>
+          <ActionRow class="shrink-0 gap-x-3">
+            <Show
+              when={stepEditing(step)}
+              fallback={
+                <TextAction
+                  id={`wf-step-toggle-${step.id}`}
+                  disclosure={step.type === "script"}
+                  aria-expanded="false"
+                  aria-controls={bodyId}
+                  aria-label={
+                    step.type === "script"
+                      ? t(msg("Show the code for step {{n}}"), { n: n() })
+                      : t(msg("Edit step {{n}}"), { n: n() })
+                  }
+                  onClick={() => openStep(step)}
+                >
+                  <Show when={step.type === "script"} fallback={<T>Edit</T>}>
+                    <T>Show code</T>
+                  </Show>
+                </TextAction>
+              }
+            >
+              <Show when={stepClosable(step)}>
+                <TextAction
+                  id={`wf-step-toggle-${step.id}`}
+                  disclosure={step.type === "script"}
+                  open
+                  aria-expanded="true"
+                  aria-controls={bodyId}
+                  onClick={() => closeStep(step)}
+                >
+                  <Show when={step.type === "script"} fallback={<T>Done</T>}>
+                    <T>Hide code</T>
+                  </Show>
+                </TextAction>
+              </Show>
+              {/* AI goal vs code — a two-way toggle, the only choice a step
+                offers. The chosen side is marked, not filled: the filled
+                button on this page is Create. */}
+              <div
+                role="group"
+                aria-label={t(msg("How step {{n}} runs"), { n: n() })}
+                class="inline-flex gap-1"
+              >
+                <button
+                  type="button"
+                  class={segmentClass}
+                  classList={{
+                    "bg-muted text-foreground": step.type === "agentic",
+                    "text-muted-foreground hover:bg-muted/50":
+                      step.type !== "agentic",
+                  }}
+                  aria-pressed={step.type === "agentic"}
+                  onClick={() => setStep(step.id, { type: "agentic" })}
+                >
+                  <T>AI goal</T>
+                </button>
+                <button
+                  type="button"
+                  class={segmentClass}
+                  classList={{
+                    "bg-muted text-foreground": step.type === "script",
+                    "text-muted-foreground hover:bg-muted/50":
+                      step.type !== "script",
+                  }}
+                  aria-pressed={step.type === "script"}
+                  onClick={() => setStep(step.id, { type: "script" })}
+                >
+                  <T>Code</T>
+                </button>
+              </div>
+              <Show when={f.steps.length > 1}>
+                <DeleteAction
+                  aria-label={t(msg("Remove step {{n}}"), {
+                    n: n(),
+                  })}
+                  title={t(msg("Remove step"))}
+                  onClick={() => removeStep(step.id)}
+                />
+              </Show>
+            </Show>
+          </ActionRow>
+        </div>
+        <div id={bodyId}>
+          <Show
+            when={stepEditing(step)}
+            fallback={
+              <p class="whitespace-pre-wrap break-words text-sm">
+                <Show
+                  when={step.type === "script"}
+                  fallback={
+                    <GoalText
+                      text={step.goal}
+                      inputs={f.inputs}
+                      earlier={f.steps.slice(0, i()).map((e, k) => ({
+                        outputKey: e.outputKey,
+                        name:
+                          e.name?.trim() || t(msg("Step {{n}}"), { n: k + 1 }),
+                      }))}
+                    />
+                  }
+                >
+                  {scriptDescription(step.script, t)}
+                </Show>
+              </p>
+            }
+          >
+            <Show
+              when={step.type === "agentic"}
+              fallback={
+                <Textarea
+                  ref={(el: HTMLTextAreaElement) => {
+                    goalFields.set(step.id, el)
+                    // A removed step leaves no textarea behind.
+                    onCleanup(() => {
+                      if (goalFields.get(step.id) === el)
+                        goalFields.delete(step.id)
+                    })
+                  }}
+                  aria-label={t(msg("Code for step {{n}}"), {
+                    n: n(),
+                  })}
+                  value={step.script}
+                  onInput={(e) =>
+                    setStep(step.id, { script: e.currentTarget.value })
+                  }
+                  rows={4}
+                  class="font-mono text-xs"
+                  placeholder={t(
+                    msg(
+                      'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
+                    )
+                  )}
+                />
+              }
+            >
+              <Textarea
+                ref={(el: HTMLTextAreaElement) => {
+                  goalFields.set(step.id, el)
+                  // A removed step leaves no textarea behind.
+                  onCleanup(() => {
+                    if (goalFields.get(step.id) === el)
+                      goalFields.delete(step.id)
+                  })
+                }}
+                aria-label={t(msg("Goal for step {{n}}"), { n: n() })}
+                value={step.goal}
+                onInput={(e) =>
+                  setStep(step.id, { goal: e.currentTarget.value })
+                }
+                rows={2}
+                placeholder={t(
+                  msg(
+                    "What should this step do? e.g. Search my memories from the past week and summarize the themes."
+                  )
+                )}
+              />
+            </Show>
+            {/* Which things that change each time this step reads, in
+              their own names; and a way to add one where the caret is. */}
+            <Show
+              when={
+                inputLabelsFor(step).length ||
+                missingInputsFor(step).length ||
+                namedInputs().length
+              }
+            >
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div class="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+                  <Show when={inputLabelsFor(step).length}>
+                    <p class="text-muted-foreground">
+                      {t(msg("Uses: {{inputs}}"), {
+                        inputs: inputLabelsFor(step).join(", "),
+                      })}
+                    </p>
+                  </Show>
+                  <Show when={missingInputsFor(step).length}>
+                    <p class="text-[var(--v2-warning,var(--foreground))]">
+                      {t(
+                        msg(
+                          "Mentions an input that no longer exists: {{names}}"
+                        ),
+                        { names: missingInputsFor(step).join(", ") }
+                      )}
+                    </p>
+                  </Show>
+                </div>
+                <Show when={namedInputs().length}>
+                  <ActionRow>
+                    <TextAction
+                      disclosure
+                      open={insertOpen() === step.id}
+                      aria-expanded={insertOpen() === step.id}
+                      aria-controls={`wf-insert-${step.id}`}
+                      onClick={() =>
+                        setInsertOpen((open) =>
+                          open === step.id ? null : step.id
+                        )
+                      }
+                    >
+                      <T>Insert an input</T>
+                    </TextAction>
+                  </ActionRow>
+                </Show>
+              </div>
+            </Show>
+            <Show when={insertOpen() === step.id && namedInputs().length}>
+              <div
+                id={`wf-insert-${step.id}`}
+                role="group"
+                aria-label={t(msg("Insert an input into step {{n}}"), {
+                  n: n(),
+                })}
+                class="mt-2 flex flex-wrap gap-2"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return
+                  e.preventDefault()
+                  setInsertOpen(null)
+                  goalFields.get(step.id)?.focus()
+                }}
+              >
+                <For each={namedInputs()}>
+                  {(input, k) => (
+                    <button
+                      type="button"
+                      ref={(el) => {
+                        if (k() === 0) queueMicrotask(() => el.focus())
+                      }}
+                      class="min-h-11 rounded-full border border-border px-3 text-sm! hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+                      onClick={() => insertInput(step, input)}
+                    >
+                      {input.label.trim()}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Show>
+        </div>
+        <Show when={!stepEditing(step) && missingInputsFor(step).length}>
+          <p class="mt-2 text-xs text-[var(--v2-warning,var(--foreground))]">
+            {t(msg("Mentions an input that no longer exists: {{names}}"), {
+              names: missingInputsFor(step).join(", "),
+            })}
+          </p>
+        </Show>
+        {/* An app this step uses isn't connected: connect it right here. */}
+        <For each={missingAppsFor(step)}>
+          {(requirement) => (
+            <p class="mt-2 text-sm" data-connect-app={requirement.app}>
+              <ConnectAppButton requirement={requirement} look="text" />{" "}
+              <span class="text-muted-foreground">
+                <T>to use this.</T>
+              </span>
+            </p>
+          )}
+        </For>
+        {/* What this step does without stopping to ask, each with a way to
+          take it back. Sending or posting is said as a sentence of its own,
+          since it reaches other people on every run. */}
+        <Show when={quietTools().length}>
+          <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            <span>
+              <T>Runs on its own:</T>
+            </span>
+            <For each={quietTools()}>
+              {(tool) => (
+                <span class="inline-flex items-center rounded-full border border-border pl-2 text-foreground">
+                  {toolAction(tool, t)}
+                  <button
+                    type="button"
+                    class="-my-3 inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:my-0 md:size-6"
+                    aria-label={t(msg("Ask before step {{n}} {{action}}"), {
+                      n: n(),
+                      action: toolAction(tool, t),
+                    })}
+                    onClick={() => askBefore(step, tool)}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
+        <For each={loudTools()}>
+          {(tool) => (
+            <p class="mt-2 text-sm font-medium text-foreground">
+              {t(msg("{{action}} every time it runs, without asking."), {
+                action: toolActionTitle(tool, t),
+              })}{" "}
+              <TextAction
+                class="ml-1"
+                aria-label={t(msg("Ask before step {{n}} {{action}}"), {
+                  n: n(),
+                  action: toolAction(tool, t),
+                })}
+                onClick={() => askBefore(step, tool)}
+              >
+                <T>Ask first</T>
+              </TextAction>
+            </p>
+          )}
+        </For>
+        {/* Beyond the chat: what this step also does. */}
+        <For each={extraOutward()}>
+          {(tool) => (
+            <p class="mt-2 text-sm font-medium text-foreground">
+              {t(
+                msg("{{action}} every time it runs. Your chat didn't do this."),
+                {
+                  action: toolActionTitle(tool, t),
+                }
+              )}
+            </p>
+          )}
+        </For>
+        <Show when={extraOther().length}>
+          <p class="mt-2 text-xs text-muted-foreground">
+            {t(msg("Your chat didn't do this: {{tools}}"), {
+              tools: toolPhrases(extraOther()),
+            })}
+          </p>
+        </Show>
+        {/* A tool taken back. An AI step stops and asks; a code step can't,
+          so it says what it can no longer do (and Create waits). */}
+        <Show
+          when={
+            step.type === "script"
+              ? cantAsk(step).length
+              : step.askFirst?.length
+          }
         >
-          <ArrowLeft size={14} /> <T>Cancel</T>
-        </button>
+          <p
+            role="status"
+            class="mt-2 text-sm text-[var(--v2-warning,var(--foreground))]"
+          >
+            {step.type === "script"
+              ? cantAskSentence(step, n(), true)
+              : t(
+                  msg(
+                    "This step will stop and wait for you each time it {{actions}}."
+                  ),
+                  { actions: toolPhrases(step.askFirst ?? []) }
+                )}{" "}
+            <TextAction class="ml-1" onClick={() => undoAskBefore(step)}>
+              <T>Undo</T>
+            </TextAction>
+          </p>
+        </Show>
+        {/* The backend's refusal, as a question on this step. */}
+        <Show when={ask()}>
+          {(current) => (
+            <div
+              data-needs-ok
+              class={cn(
+                "mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between",
+                insetBox
+              )}
+            >
+              <p
+                id={`wf-needs-ok-${step.id}`}
+                class="text-sm font-medium text-foreground"
+              >
+                {needsOkSentence(n(), current().tools)}
+              </p>
+              <ActionRow class="shrink-0 gap-x-3">
+                <PrimaryAction
+                  id={`wf-allow-${step.id}`}
+                  aria-describedby={`wf-needs-ok-${step.id}`}
+                  onClick={() => allow(step, current().tools)}
+                >
+                  <T>Allow</T>
+                </PrimaryAction>
+                <TextAction
+                  onClick={() =>
+                    void copyRefusalDetails(current().error, current().raw)
+                  }
+                >
+                  <T>Copy details</T>
+                </TextAction>
+              </ActionRow>
+            </div>
+          )}
+        </Show>
+      </section>
+    )
+  }
+
+  return (
+    <form onSubmit={save} class={viewStack}>
+      <fieldset disabled={leaving() || submitting()} class="contents">
+        <BackAction onClick={requestClose}>
+          <T>Cancel</T>
+        </BackAction>
 
         <div class="flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-lg font-semibold">
-              {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
-            </h3>
-            <p class="mt-0.5 text-sm text-muted-foreground">
-              <T>
-                One or more steps Ditto runs for you. Each step is an AI goal or
-                a bit of code; results flow from one step to the next.
-              </T>
+          <div class="min-w-0">
+            <Show
+              when={fromChat()}
+              fallback={
+                <h3 class={viewTitle}>
+                  {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
+                </h3>
+              }
+            >
+              {/* The draft's name is the title; click it to rename. */}
+              <span id="wf-title-hint" class="sr-only">
+                <T>Rename</T>
+              </span>
+              <Show
+                when={renaming()}
+                fallback={
+                  <h3 class={viewTitle}>
+                    <button
+                      id="wf-title-button"
+                      type="button"
+                      class="group -mx-1 inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+                      aria-describedby="wf-title-hint"
+                      onClick={startRename}
+                    >
+                      <span>{f.name.trim() || <T>New workflow</T>}</span>
+                      <Pencil
+                        size={14}
+                        aria-hidden="true"
+                        class="shrink-0 text-muted-foreground group-hover:text-foreground"
+                      />
+                    </button>
+                  </h3>
+                }
+              >
+                <Input
+                  ref={(el: HTMLInputElement) =>
+                    queueMicrotask(() => {
+                      el.focus()
+                      el.select()
+                    })
+                  }
+                  aria-label={t(msg("Workflow name"))}
+                  value={f.name}
+                  class="text-xl! font-semibold"
+                  onInput={(e) => set("name", e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      finishRename(true)
+                    } else if (e.key === "Escape") {
+                      e.preventDefault()
+                      finishRename(false)
+                    }
+                  }}
+                  onBlur={() => renaming() && finishRename(true)}
+                />
+              </Show>
+            </Show>
+            <p class="mt-1 text-sm text-muted-foreground">
+              {fromChat() ? (
+                <T>From your chat · review and create</T>
+              ) : (
+                <T>
+                  One or more steps Ditto runs for you. Each step is an AI goal
+                  or a bit of code; results flow from one step to the next.
+                </T>
+              )}
             </p>
+            <Show when={toolsNotInTraceLine()}>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {toolsNotInTraceLine()}
+              </p>
+            </Show>
           </div>
           <Show when={isEdit() && props.onViewRuns}>
-            <button
-              type="button"
-              class="shrink-0 text-sm text-primary hover:underline"
-              onClick={() => props.onViewRuns?.()}
-            >
-              <T>View runs</T>
-            </button>
+            <ActionRow class="shrink-0">
+              <TextAction onClick={() => props.onViewRuns?.()}>
+                <T>View runs</T>
+              </TextAction>
+            </ActionRow>
           </Show>
         </div>
 
-        {/* Draft autosave notice + failure warning (create only). */}
-        <Show when={!isEdit()}>
-          <p
-            class="text-xs text-muted-foreground"
-            role="status"
-            aria-live="polite"
-          >
+        {/* Trying it once: only ever on a tap. One line; Create never waits
+          for it. */}
+        <Show when={tryAvailable()}>
+          <RehearsalStatus
+            phase={rehearsal.phase()}
+            view={tryView()}
+            held={rehearsal.result()?.held}
+            limits={rehearsal.result()?.limits}
+            stale={tryStale()}
+            fix={
+              offeredFix()
+                ? {
+                    note: offeredFix()!.note,
+                    changes: offeredFix()!.changes,
+                  }
+                : undefined
+            }
+            fixUsed={usedFix() ? { note: usedFix()!.note } : undefined}
+            fixNote={
+              rehearsal.result()?.repairedSpec
+                ? undefined
+                : rehearsal.result()?.repairNote || undefined
+            }
+            firstTry={
+              usedFix() && rehearsal.result()?.firstTry?.summary
+                ? {
+                    summary: rehearsal.result()!.firstTry!.summary,
+                    steps: rehearsal.result()!.firstTry!.steps,
+                  }
+                : undefined
+            }
+            fixTry={fixTry()}
+            onUseFix={useFix}
+            onUndoFix={undoFix}
+            canTry={canTry()}
+            // Nothing to try on a blank or unfinished workflow.
+            offerTry={!validationError()}
+            needs={tryNeeds()}
+            onNeed={(name, value) =>
+              setTryValues((values) => ({ ...values, [name]: value }))
+            }
+            onTry={tryNow}
+            onCancel={rehearsal.cancel}
+          />
+        </Show>
+
+        {/* Draft autosave notice (create only; a chat draft skips the
+          reassurance to keep the page to the draft itself) + failure warning. */}
+        <Show when={!isEdit() && !fromChat()}>
+          <p class={helperText} role="status" aria-live="polite">
             {draft.pending() && !draft.lastError() ? (
               <T>Saving draft…</T>
             ) : draft.draftId() && !draft.lastError() ? (
@@ -625,7 +2208,7 @@ export const WorkflowEditor: Component<{
         <Show when={!isEdit() && draft.lastError()}>
           <div
             role="alert"
-            class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-[var(--v2-danger,var(--destructive))]"
+            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--v2-danger,var(--destructive))]"
           >
             <p>
               <T>
@@ -633,214 +2216,189 @@ export const WorkflowEditor: Component<{
                 Stay here and retry before leaving.
               </T>
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void saveDraftBeforeLeave()}
-            >
+            <SecondaryAction onClick={() => void saveDraftBeforeLeave()}>
               <T>Retry saving draft</T>
-            </Button>
+            </SecondaryAction>
           </div>
         </Show>
 
         {/* Describe it, Ditto drafts the steps. Always available — for a new or
           existing workflow, in the simple list or the graph editor. Rich goals
           ("until X", "at the same time", "if Y then Z") become branches, bounded
-          loops, and parallel steps in the graph editor. */}
-        <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
-          <div class="flex items-center gap-1.5 text-sm font-medium">
-            <Sparkles size={14} class="text-primary" />
-            {isEdit() ? (
-              <T>Describe changes, and Ditto redrafts the steps</T>
-            ) : (
-              <T>Describe it, and Ditto drafts the steps</T>
-            )}
-          </div>
-          <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-            <Textarea
-              value={prompt()}
-              onInput={(e) => setPrompt(e.currentTarget.value)}
-              rows={2}
-              placeholder={
-                isEdit()
-                  ? t(
-                      msg(
-                        "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
-                      )
-                    )
-                  : t(
-                      msg(
-                        "e.g. Every Monday, gather my open PRs and email me a summary"
-                      )
-                    )
-              }
-              class="flex-1"
-            />
-            <Button
-              type="button"
-              class="shrink-0 self-start"
-              onClick={generate}
-              disabled={generating() || !prompt().trim()}
-            >
-              <Show
-                when={generating()}
-                fallback={
-                  <>
-                    <Sparkles size={14} />{" "}
-                    {isEdit() ? <T>Redraft</T> : <T>Generate</T>}
-                  </>
-                }
+          loops, and parallel steps in the graph editor. A draft from a chat
+          already has its steps, so there it waits behind "Change something…"
+          and redrafts from the same chat. */}
+        <Show
+          when={!fromChat() || reviseOpen()}
+          fallback={
+            <ActionRow>
+              <TextAction
+                aria-expanded="false"
+                onClick={() => setReviseOpen(true)}
               >
-                <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
-              </Show>
-            </Button>
+                <T>Change something…</T>
+              </TextAction>
+            </ActionRow>
+          }
+        >
+          <div class="rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <label
+              for="wf-describe"
+              class={cn("flex items-center gap-1.5", fieldLabel)}
+            >
+              <Sparkles size={14} class="text-primary" aria-hidden="true" />
+              {fromChat() || props.revisePrompt ? (
+                <T>What should change?</T>
+              ) : isEdit() ? (
+                <T>Describe changes, and Ditto redrafts the steps</T>
+              ) : (
+                <T>Describe it, and Ditto drafts the steps</T>
+              )}
+            </label>
+            <div class="mt-1 flex flex-col gap-3">
+              <Textarea
+                id="wf-describe"
+                ref={(el: HTMLTextAreaElement) => {
+                  if (fromChat() || props.revisePrompt)
+                    queueMicrotask(() => el.focus())
+                }}
+                value={prompt()}
+                onInput={(e) => setPrompt(e.currentTarget.value)}
+                rows={2}
+                placeholder={
+                  fromChat()
+                    ? t(msg("e.g. also email me the result"))
+                    : isEdit()
+                      ? t(
+                          msg(
+                            "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                          )
+                        )
+                      : t(
+                          msg(
+                            "e.g. Every Monday, gather my open PRs and email me a summary"
+                          )
+                        )
+                }
+              />
+              <ActionRow>
+                <PrimaryAction
+                  onClick={generate}
+                  disabled={generating() || !prompt().trim()}
+                >
+                  <Show
+                    when={generating()}
+                    fallback={
+                      isEdit() || fromChat() ? <T>Redraft</T> : <T>Generate</T>
+                    }
+                  >
+                    <Loader2
+                      size={14}
+                      class="animate-spin motion-reduce:animate-none"
+                    />{" "}
+                    <T>Drafting…</T>
+                  </Show>
+                </PrimaryAction>
+                {/* While it drafts, Cancel stops the draft; otherwise (a
+                    draft from a chat) it folds "Change something…" away. */}
+                <Show when={fromChat() || generating()}>
+                  <SecondaryAction
+                    data-cancel-drafting={generating() ? "" : undefined}
+                    onClick={() => {
+                      if (generating()) {
+                        cancelGenerate()
+                        return
+                      }
+                      setReviseOpen(false)
+                      setGenError("")
+                    }}
+                  >
+                    <T>Cancel</T>
+                  </SecondaryAction>
+                </Show>
+              </ActionRow>
+            </div>
+            <Show when={genError()}>
+              <p class="mt-2 text-xs text-destructive">{genError()}</p>
+            </Show>
           </div>
-          <Show when={genError()}>
-            <p class="mt-1 text-xs text-destructive">{genError()}</p>
-          </Show>
-        </div>
+        </Show>
 
-        <label class="flex flex-col gap-1.5">
-          <span class="text-sm font-medium">
-            <T>Name</T>
-          </span>
-          <Input
-            value={f.name}
-            onInput={(e) => set("name", e.currentTarget.value)}
-            placeholder={t(msg("e.g. Weekly research digest"))}
-          />
-        </label>
+        <Show when={!fromChat()}>
+          <label class={fieldStack}>
+            <span class={fieldLabel}>
+              <T>Name</T>
+            </span>
+            <Input
+              value={f.name}
+              onInput={(e) => set("name", e.currentTarget.value)}
+              placeholder={t(msg("e.g. Weekly research digest"))}
+            />
+          </label>
+        </Show>
 
         {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
-        <div class="flex flex-col gap-3" classList={{ hidden: advanced() }}>
-          <span class="text-sm font-medium">
-            <T>Steps</T>
-          </span>
-          <For each={f.steps}>
-            {(step, i) => (
-              <div class="rounded-lg border border-border p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    <T>
-                      Step <Var>{i() + 1}</Var>
-                    </T>
-                  </span>
-                  <div class="flex items-center gap-2">
-                    {/* AI goal vs code — a two-way toggle, the only choice a step
-                    offers. */}
-                    <div class="inline-flex overflow-hidden rounded-md border border-border text-xs">
-                      <button
-                        type="button"
-                        class="flex items-center gap-1 px-2 py-1 transition-colors"
-                        classList={{
-                          "bg-primary text-primary-foreground":
-                            step.type === "agentic",
-                          "text-muted-foreground hover:bg-muted/50":
-                            step.type !== "agentic",
-                        }}
-                        onClick={() => setStep(step.id, { type: "agentic" })}
-                      >
-                        <Sparkles size={12} /> <T>AI goal</T>
-                      </button>
-                      <button
-                        type="button"
-                        class="flex items-center gap-1 px-2 py-1 transition-colors"
-                        classList={{
-                          "bg-primary text-primary-foreground":
-                            step.type === "script",
-                          "text-muted-foreground hover:bg-muted/50":
-                            step.type !== "script",
-                        }}
-                        onClick={() => setStep(step.id, { type: "script" })}
-                      >
-                        <Code2 size={12} /> <T>Code</T>
-                      </button>
-                    </div>
-                    <Show when={f.steps.length > 1}>
-                      <button
-                        type="button"
-                        class="text-muted-foreground hover:text-destructive"
-                        aria-label={t(msg("Remove step {{n}}"), { n: i() + 1 })}
-                        onClick={() => removeStep(step.id)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </Show>
-                  </div>
-                </div>
-                <Show
-                  when={step.type === "agentic"}
-                  fallback={
-                    <Textarea
-                      value={step.script}
-                      onInput={(e) =>
-                        setStep(step.id, { script: e.currentTarget.value })
-                      }
-                      rows={4}
-                      class="font-mono text-xs"
-                      placeholder={t(
-                        msg(
-                          'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
-                        )
-                      )}
-                    />
-                  }
-                >
-                  <Textarea
-                    value={step.goal}
-                    onInput={(e) =>
-                      setStep(step.id, { goal: e.currentTarget.value })
-                    }
-                    rows={2}
-                    placeholder={t(
-                      msg(
-                        "What should this step do? e.g. Search my memories from the past week and summarize the themes."
-                      )
-                    )}
-                  />
-                </Show>
-              </div>
-            )}
-          </For>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              class="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-              onClick={addStep}
-            >
-              <Plus size={15} /> <T>Add step</T>
-            </button>
-            {/* Branches/loops/parallel — the same page, inline, no navigation. */}
-            <button
-              type="button"
-              class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => goAdvanced()}
-            >
-              <Network size={13} />{" "}
-              <T>Need branches or loops? Open the graph editor</T>
-            </button>
-          </div>
+        <div class={viewStack} classList={{ hidden: advanced() }}>
+          {/* A problem on an input opens the form, so it is said on the
+              input it is about. */}
+          <Show
+            when={
+              inputsOpen() ||
+              inputIssues().length > 0 ||
+              unanswerable().length > 0
+            }
+            fallback={inputsSummary()}
+          >
+            <WorkflowInputsSection
+              inputs={f.inputs}
+              problems={inputIssues()}
+              usedBy={stepsUsing}
+              scheduled={scheduled()}
+              onAdd={addInput}
+              onLabel={renameInput}
+              onLabelDone={fixInputName}
+              onType={setInputType}
+              onDefault={setInputDefault}
+              onRequired={(id, required) => setInput(id, { required })}
+              onRemove={removeInput}
+            />
+          </Show>
+          <section aria-labelledby="wf-steps-heading" class={sectionStack}>
+            <h4 id="wf-steps-heading" class={sectionHeading}>
+              <T>Steps</T>
+            </h4>
+            <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
+            {/* Two rows on a phone, so each link keeps its own 44px. */}
+            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:justify-between sm:gap-x-4">
+              <ActionRow>
+                <TextAction onClick={addStep}>
+                  <T>Add step</T>
+                </TextAction>
+              </ActionRow>
+              {/* Branches/loops/parallel — the same page, inline, no navigation. */}
+              <ActionRow>
+                <TextAction onClick={() => goAdvanced()}>
+                  <T>Need branches or loops? Open the graph editor</T>
+                </TextAction>
+              </ActionRow>
+            </div>
+          </section>
         </div>
 
         {/* Graph editor: an in-place expansion of this same page. Mounted once
           opened and toggled with the simple list via `hidden` so no work is lost. */}
         <Show when={advEntered()}>
-          <div class="flex flex-col gap-3" classList={{ hidden: !advanced() }}>
+          <div class={sectionStack} classList={{ hidden: !advanced() }}>
             <div class="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                class="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-                onClick={() => setAdvanced(false)}
-              >
-                <ArrowLeft size={14} /> <T>Back to simple steps</T>
-              </button>
-              <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Network size={13} /> <T>Graph editor</T>
+              <BackAction onClick={() => setAdvanced(false)}>
+                <T>Back to simple steps</T>
+              </BackAction>
+              <span class={cn("flex items-center gap-1.5", helperText)}>
+                <Network size={13} aria-hidden="true" /> <T>Graph editor</T>
               </span>
             </div>
-            <div class="rounded-lg border border-border bg-muted/10 p-3">
+            <div class={cardBox}>
               <RecipeForm
                 embedded
                 initialSpec={advSpec() ?? undefined}
@@ -853,24 +2411,144 @@ export const WorkflowEditor: Component<{
 
         {scheduleFieldset()}
 
-        <Show when={validationError()}>
-          <p class="text-sm text-destructive">{validationError()}</p>
+        {/* The consent for what runs without asking: pressing Create (or
+          Save) is the agreement, so it sits right above that button. */}
+        <Show when={autoRunTools().length}>
+          <p
+            id="wf-auto-run"
+            class="flex items-start gap-2 text-sm text-foreground"
+          >
+            <ShieldCheck
+              size={16}
+              class="mt-0.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span>
+              {t(msg("Runs on its own without asking: {{tools}}."), {
+                tools: toolPhrases(autoRunTools()),
+              })}{" "}
+              {isEdit() ? (
+                <T>Saving the workflow allows this.</T>
+              ) : (
+                <T>Creating the workflow allows this.</T>
+              )}
+            </span>
+          </p>
         </Show>
 
-        <div class="flex items-center gap-2">
-          <Button type="submit" disabled={saving() || !!validationError()}>
+        {/* An app a step needs isn't connected: said, never a silent block.
+          Create still works; runs stop where the app is needed. */}
+        <Show when={notConnected().length}>
+          <p
+            id="wf-missing-apps"
+            class="text-sm text-muted-foreground"
+            data-missing-apps
+          >
+            {t(
+              msg(
+                "{{apps}} isn't connected yet. You can create this now; runs will stop where it's needed until you connect it."
+              ),
+              {
+                apps: andList(
+                  notConnected().map((r) => r.app),
+                  t
+                ),
+              }
+            )}
+            <Show when={advanced()}>
+              <For each={notConnected()}>
+                {(requirement) => (
+                  <>
+                    {" "}
+                    <ConnectAppButton requirement={requirement} look="text" />
+                  </>
+                )}
+              </For>
+            </Show>
+          </p>
+        </Show>
+
+        <Show when={createError()}>
+          <p id="wf-create-error" class="text-sm text-destructive">
+            {createError()}
+          </p>
+        </Show>
+        <Show when={!createError() && serverError()}>
+          <p id="wf-save-error" role="alert" class="text-sm text-destructive">
+            {serverError()}
+          </p>
+        </Show>
+        {/* The workflow exists; only its schedule is missing. */}
+        <Show when={scheduleUnsaved()}>
+          <p
+            id="wf-schedule-unsaved"
+            role="alert"
+            class="text-sm text-destructive"
+          >
+            <T>
+              The workflow was created, but its schedule wasn't saved. Try
+              again.
+            </T>
+          </p>
+        </Show>
+
+        <Show when={triedShort() && !createdId()}>
+          <p id="wf-tried-short" class="text-sm text-muted-foreground">
+            <T>
+              It didn't work fully when tried. You can still create it, or
+              change something first.
+            </T>
+          </p>
+        </Show>
+
+        <ActionRow>
+          <PrimaryAction
+            type="submit"
+            disabled={saving() || !!createError()}
+            aria-describedby={
+              [
+                autoRunTools().length ? "wf-auto-run" : "",
+                notConnected().length ? "wf-missing-apps" : "",
+                createError() ? "wf-create-error" : "",
+                serverError() ? "wf-save-error" : "",
+                scheduleUnsaved() ? "wf-schedule-unsaved" : "",
+                triedShort() && !createdId() ? "wf-tried-short" : "",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+          >
             {saving() ? (
               <T>Saving…</T>
             ) : isEdit() ? (
               <T>Save workflow</T>
+            ) : createdId() ? (
+              // Created already: what is left is its schedule.
+              scheduled() ? (
+                <T>Try again</T>
+              ) : (
+                <T>Open workflow</T>
+              )
             ) : (
               <T>Create workflow</T>
             )}
-          </Button>
-          <Button type="button" variant="outline" onClick={requestClose}>
-            <T>Cancel</T>
-          </Button>
-        </div>
+          </PrimaryAction>
+          <Show
+            when={createdId()}
+            fallback={
+              <SecondaryAction onClick={requestClose}>
+                <T>Cancel</T>
+              </SecondaryAction>
+            }
+          >
+            {/* "Cancel" would be untrue: the workflow is there. */}
+            <Show when={scheduled()}>
+              <SecondaryAction onClick={openCreated}>
+                <T>Open it without a schedule</T>
+              </SecondaryAction>
+            </Show>
+          </Show>
+        </ActionRow>
       </fieldset>
     </form>
   )

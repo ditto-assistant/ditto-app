@@ -1,3 +1,4 @@
+import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   createEffect,
   createMemo,
@@ -214,6 +215,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
               >
                 <span aria-hidden="true">{item.icon}</span>
                 <strong>{t(item.label)}</strong>
+                <SettingsNavCount tab={item.id} />
               </button>
             )}
           </For>
@@ -263,6 +265,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                             >
                               <span aria-hidden="true">{item.icon}</span>
                               <strong>{t(item.label)}</strong>
+                              <SettingsNavCount tab={item.id} />
                             </button>
                           )}
                         </For>

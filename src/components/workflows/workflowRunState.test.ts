@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
 import {
+  lastRunFoundNothing,
   needsApproval,
   runStateForAutomation,
   runStateForRecipe,
@@ -129,13 +130,40 @@ describe("needsApproval", () => {
         status: "awaiting_approval",
         lastRunAt: null,
         pendingActions: 0,
+        outcome: null,
       })
     ).toBe(true)
   })
 
   it("triggers on a pending count alone", () => {
     expect(
-      needsApproval({ status: "running", lastRunAt: null, pendingActions: 1 })
+      needsApproval({
+        status: "running",
+        lastRunAt: null,
+        pendingActions: 1,
+        outcome: null,
+      })
     ).toBe(true)
+  })
+})
+
+describe("lastRunFoundNothing", () => {
+  it("is a completed run whose outcome is empty, and nothing else", () => {
+    const state = (status: string, outcome: "ok" | "empty" | null) => ({
+      status,
+      lastRunAt: null,
+      pendingActions: 0,
+      outcome,
+    })
+    expect(lastRunFoundNothing(state("completed", "empty"))).toBe(true)
+    expect(lastRunFoundNothing(state("completed", "ok"))).toBe(false)
+    // An older backend sends no outcome: no claim either way.
+    expect(lastRunFoundNothing(state("completed", null))).toBe(false)
+    expect(lastRunFoundNothing(state("failed", "empty"))).toBe(false)
+  })
+
+  it("reads the recipe's lastRunOutcome through both row kinds", () => {
+    const r = recipe({ lastRunStatus: "completed", lastRunOutcome: "empty" })
+    expect(lastRunFoundNothing(runStateForRecipe(r))).toBe(true)
   })
 })

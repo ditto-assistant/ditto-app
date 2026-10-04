@@ -92,6 +92,19 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+const starterMocks = vi.hoisted(() => ({
+  recommendation: undefined as { id: string; title: string } | undefined,
+  open: vi.fn(),
+  dismiss: vi.fn(),
+}))
+vi.mock("@/hooks/useWorkflowRecommendations", () => ({
+  useWorkflowStarter: () => ({
+    recommendation: () => starterMocks.recommendation,
+    open: starterMocks.open,
+    dismiss: starterMocks.dismiss,
+  }),
+}))
+
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({ count: () => 2 }),
 }))
@@ -110,6 +123,40 @@ describe("V2ThreadEmptyState", () => {
     vi.clearAllMocks()
     setMainSurface("new-chat")
     welcomeMocks.pending = false
+    starterMocks.recommendation = undefined
+  })
+
+  it("offers this week's suggested workflow in place of the last starter", () => {
+    const recommendation = { id: "rec-1", title: "Weekly PR digest" }
+    starterMocks.recommendation = recommendation
+    render(() => <V2ThreadEmptyState />)
+
+    const starters = screen.getByRole("group", { name: "Start with a prompt" })
+    // Two everyday starters, the suggested workflow, and its small ×.
+    expect(starters.querySelectorAll("button")).toHaveLength(4)
+    expect(
+      screen.queryByRole("button", { name: "Unblock a team priority" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Turn your weekly PR digest into a workflow",
+      })
+    )
+    expect(starterMocks.open).toHaveBeenCalledWith(recommendation)
+    // It opens Workflows; nothing lands in the composer.
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
+  })
+
+  it("closes the suggested workflow starter with its ×, without opening it", () => {
+    const recommendation = { id: "rec-1", title: "Weekly PR digest" }
+    starterMocks.recommendation = recommendation
+    render(() => <V2ThreadEmptyState />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don't show this suggestion" })
+    )
+    expect(starterMocks.dismiss).toHaveBeenCalledWith(recommendation)
+    expect(starterMocks.open).not.toHaveBeenCalled()
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
   })
 
   it("renders the idle Ditto surface without the retired product tour", () => {

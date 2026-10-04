@@ -8852,6 +8852,11 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
+/* A quiet count (new suggested workflows) after the label. */
+.v2-sidebar-settings-link:has(> .settings-nav-count) {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+
 @media (min-width: 1024px) {
   .v2-settings-nav-trigger {
     display: none;
