@@ -82,6 +82,10 @@ type AppVerb = "email" | "post" | "delete" | "add" | "update" | "read" | "use"
 function appVerb(app: string, action: string): AppVerb {
   if (/^(send|post|chat_post|reply|forward|publish|share)/.test(action))
     return EMAIL_APPS.has(app) || /mail/.test(action) ? "email" : "post"
+  // Creating a message, post, comment or reply puts words in front of other
+  // people: it is a post, not an addition to the person's own things.
+  if (/^(create|add|new)_(message|post|comment|reply|tweet|dm)\b/.test(action))
+    return "post"
   if (/^(delete|remove|trash|archive|cancel)/.test(action)) return "delete"
   if (/^(create|add|insert|new|upload|schedule)/.test(action)) return "add"
   if (/^(update|edit|modify|patch|set|move|rename)/.test(action))
