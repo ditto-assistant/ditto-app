@@ -1,0 +1,114 @@
+/// <reference lib="dom" />
+import { render, screen } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { describe, expect, it, vi } from "vitest"
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  // The executor's fallback model. It must not be shown as what an unset step
+  // runs on: that step runs on Auto.
+  useRecipeTools: () => ({
+    data: { tools: [], defaultModel: "google/gemini-2.5-flash" },
+    isSuccess: true,
+    isLoading: false,
+    isError: false,
+  }),
+}))
+vi.mock("@/hooks/useModelsSync", () => ({
+  useModelsSync: () => ({
+    allModels: () => [
+      {
+        name: "google/gemini-2.5-flash",
+        costPerMillionInputTokens: 1,
+        costPerMillionOutputTokens: 10,
+      },
+      {
+        name: "openai/gpt-6-luna",
+        costPerMillionInputTokens: 2,
+        costPerMillionOutputTokens: 20,
+      },
+    ],
+  }),
+}))
+vi.mock("@/components/automations/CodeModeEditor", () => ({
+  CodeModeEditor: () => null,
+}))
+vi.mock("@/components/automations/CodeModeValidator", () => ({
+  CodeModeValidator: () => null,
+}))
+vi.mock("@/components/automations/ToolAccessMatrix", () => ({
+  ToolAccessMatrix: () => null,
+}))
+vi.mock("@/components/model-preferences/ModelPicker", () => ({
+  ModelPicker: () => null,
+  priceLabel: () => "picked model price",
+}))
+
+import { RecipeForm } from "./RecipeForm"
+
+function renderStep(model?: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={queryClient}>
+      <RecipeForm
+        onDone={() => {}}
+        initialSpec={{
+          name: "One step",
+          steps: [
+            {
+              name: "Decide",
+              kind: "agentic",
+              goal: "Quick or deep?",
+              outputKey: "plan",
+              ...(model ? { model } : {}),
+            },
+          ],
+        }}
+      />
+    </QueryClientProvider>
+  ))
+}
+
+const AUTO_COST = "Cost depends on the model Auto picks"
+
+describe("RecipeForm step model", () => {
+  it("says a step with no model chosen runs on Auto, and prices no model", () => {
+    const { container } = renderStep()
+
+    expect(screen.getByText("Auto (default)")).toBeTruthy()
+    expect(
+      screen.getByText("Ditto picks the model when this step runs")
+    ).toBeTruthy()
+    expect(screen.getAllByText(AUTO_COST).length).toBeGreaterThan(0)
+    expect(
+      screen.getByText("Cost depends on the models Auto picks")
+    ).toBeTruthy()
+    expect(container.textContent).not.toContain("google/gemini-2.5-flash")
+    expect(container.textContent).not.toContain("picked model price")
+    expect(container.textContent).not.toContain("/ run")
+  })
+
+  it("names the level for a step set to Auto", () => {
+    renderStep("ditto/auto-balanced")
+
+    expect(screen.getByText("Auto · Balanced")).toBeTruthy()
+    expect(screen.getAllByText(AUTO_COST).length).toBeGreaterThan(0)
+  })
+
+  it("keeps a picked model and projects its cost", () => {
+    const { container } = renderStep("openai/gpt-6-luna")
+
+    expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
+    expect(screen.getByText("picked model price")).toBeTruthy()
+    // 6000 input and 900 output tokens at $2 and $20 per million.
+    expect(screen.getByText("~$0.030 / run (est.)")).toBeTruthy()
+    expect(container.textContent).not.toContain("Auto (default)")
+    expect(container.textContent).not.toContain(AUTO_COST)
+  })
+})

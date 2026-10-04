@@ -12,12 +12,12 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationRuns,
-  useAutomationTools,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
+import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
@@ -44,24 +44,16 @@ export const AutomationDetail: Component<{
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
-  const tools = useAutomationTools()
   const [editing, setEditing] = createSignal(false)
 
   createEffect(() => {
     if (!props.writable) setEditing(false)
   })
 
-  // The exact model a run uses: the pinned one, else the backend default —
-  // shown explicitly rather than the opaque "default" for cost transparency.
-  const modelLabel = () => {
-    const x = a()
-    if (x.model) return x.model
-    if (tools.isPending) return t(msg("default"))
-    const def = tools.data?.defaultModel
-    return def
-      ? t(msg("{{model}} (default)"), { model: def })
-      : t(msg("default"))
-  }
+  // The model a run uses: the picked one, else Auto, which is what a run with
+  // no model chosen gets.
+  const modelLabel = () =>
+    autoModelLabel(a().model, t) || a().model || t(msg("Auto (default)"))
 
   // A one-time automation fires a single occurrence, so pause/resume is
   // meaningless (there is no recurring schedule to suspend) — hide it and let
