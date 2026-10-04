@@ -524,6 +524,8 @@ export const WorkflowEditor: Component<{
     setGenError("")
     setDeclined(false)
     setUnfinished(false)
+    // What the last request could not do says nothing about this one.
+    setUnmet([])
     try {
       const res:
         | Result<

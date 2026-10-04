@@ -91,6 +91,27 @@ describe("currentForChange", () => {
     })
   })
 
+  it("never gives a step without a key the key another step has", () => {
+    const { current, identity } = currentForChange(
+      spec([
+        {
+          id: "step-a",
+          name: "Send",
+          kind: "agentic",
+          goal: "s",
+          key: "step2",
+        },
+        { id: "step-b", name: "Write", kind: "agentic", goal: "w" },
+      ])
+    )
+    const keys = (current as { steps: { key: string }[] }).steps.map(
+      (s) => s.key
+    )
+    expect(keys).toEqual(["step2", "step2_"])
+    expect(identity.get("step2")?.id).toBe("step-a")
+    expect(identity.get("step2_")?.id).toBe("step-b")
+  })
+
   it("gives a kept step its identity back and a new step none", () => {
     const { identity } = currentForChange(
       spec([
