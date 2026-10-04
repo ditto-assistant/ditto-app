@@ -661,7 +661,15 @@ const WorkflowsSurface: Component = () => {
     setPendingFix({ recipeId, ask })
   createEffect(() => {
     const fix = pendingFix()
-    if (!fix || listPending()) return
+    if (!fix) return
+    // The list failed to load: it stays "pending" with no data, so say so
+    // here rather than hold the tap until someone retries the list.
+    if (listError()) {
+      setPendingFix(null)
+      toast.error(t(msg("Couldn't load your workflows. Try again.")))
+      return
+    }
+    if (listPending()) return
     const { recipeId, ask } = fix
     setPendingFix(null)
     const row = rows().find((r) =>

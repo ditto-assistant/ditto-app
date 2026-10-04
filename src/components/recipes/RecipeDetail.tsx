@@ -508,9 +508,7 @@ export const RunInputsForm: Component<{
     props.params
       .filter(
         (p) =>
-          p.required &&
-          p.default === undefined &&
-          resolved()[p.name] === undefined
+          p.required && !hasUsualValue(p) && resolved()[p.name] === undefined
       )
       .map((p) => inputLabel(p))
   )
