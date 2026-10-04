@@ -12,6 +12,7 @@ import {
   Component,
   createMemo,
   createSignal,
+  ErrorBoundary,
   For,
   lazy,
   Show,
@@ -35,6 +36,7 @@ import {
 } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { hasErrorStatus } from "@/types/errors"
 import { humanizeInput, inputsToCollect, parseInput } from "./workflowInputs"
 
 // The editor is the whole Workflows editor; load it only when Edit is pressed.
@@ -104,11 +106,14 @@ export const WorkflowCard: Component<{
   // The live schedule when the active workspace lists it; otherwise the
   // snapshot the backend drew the card with.
   const schedule = createMemo(() =>
-    automations.data?.automations.find(
-      (a) =>
-        a.id === props.card.automationId ||
-        (a.executionMode === "recipe" && a.recipeId === props.card.recipeId)
-    )
+    // Removed from this card a moment ago: the list may not have caught up.
+    scheduleRemoved()
+      ? undefined
+      : automations.data?.automations.find(
+          (a) =>
+            a.id === props.card.automationId ||
+            (a.executionMode === "recipe" && a.recipeId === props.card.recipeId)
+        )
   )
   const state = createMemo(() => {
     const live = schedule()
@@ -169,7 +174,7 @@ export const WorkflowCard: Component<{
   // a schedule this workspace doesn't list can't be edited in place: saving
   // would add a second schedule beside the one that can't be seen.
   const canEdit = () =>
-    automations.isSuccess && (!!schedule() || !props.card.automationId)
+    automations.isSuccess && (!!schedule() || !automationId())
 
   const onDelete = async () => {
     setDeleting(true)
@@ -179,7 +184,9 @@ export const WorkflowCard: Component<{
       const id = automationId()
       if (id && !scheduleRemoved()) {
         const r = await deleteAutomation(user()!.uid, id)
-        if (r.err) {
+        // Already gone (removed elsewhere since the card was drawn) is as good
+        // as removed: carry on to the workflow.
+        if (r.err && !hasErrorStatus(r.err, 404)) {
           notifyError(r.err, t, {
             operation: t(msg("Couldn't delete the workflow")),
             where: "Chat › workflow card",
@@ -413,16 +420,35 @@ export const WorkflowCard: Component<{
               )}
             </Show>
 
-            {/* Its own boundary: loading the editor must not suspend the
-                chat. */}
+            {/* Its own boundaries: loading the editor must not suspend the
+                chat, and an editor that fails to load must not take the
+                chat down with it. */}
             <Show when={editing()}>
-              <Suspense>
-                <WorkflowEditDialog
-                  recipeId={props.card.recipeId}
-                  automation={schedule()}
-                  onClose={() => setEditing(false)}
-                />
-              </Suspense>
+              <ErrorBoundary
+                fallback={
+                  <div class="mt-3" role="alert">
+                    <p class="text-sm">
+                      <T>Couldn't open the editor. Try again in a moment.</T>
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="mt-2"
+                      onClick={() => setEditing(false)}
+                    >
+                      <T>Dismiss</T>
+                    </Button>
+                  </div>
+                }
+              >
+                <Suspense>
+                  <WorkflowEditDialog
+                    recipeId={props.card.recipeId}
+                    automation={schedule()}
+                    onClose={() => setEditing(false)}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             </Show>
           </Show>
         </div>
