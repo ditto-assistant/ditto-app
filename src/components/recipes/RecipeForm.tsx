@@ -2855,6 +2855,7 @@ const StepModelField: Component<{
   models: LLMModel[]
   onSelect: (name: string) => void
 }> = (props) => {
+  const t = useT()
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
   // A step runs on Auto unless a model is picked for it: its goal is judged
@@ -2867,19 +2868,25 @@ const StepModelField: Component<{
   return (
     <Field
       label="Model"
-      hint="Steps run on Auto unless you pick a model: Ditto chooses one each time the step runs."
+      hint={t(
+        msg(
+          "Steps run on Auto unless you pick a model: Ditto chooses one each time the step runs."
+        )
+      )}
     >
       <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {autoModelLabel(props.value) || props.value || "Auto (default)"}
+              {autoModelLabel(props.value, t) ||
+                props.value ||
+                t(msg("Auto (default)"))}
             </div>
             <Show
               when={!autoLevel()}
               fallback={
                 <div class="text-xs text-muted-foreground">
-                  Ditto picks the model when this step runs
+                  {t(msg("Ditto picks the model when this step runs"))}
                 </div>
               }
             >
@@ -2910,7 +2917,9 @@ const StepModelField: Component<{
             onChange={(level) => {
               if (level) props.onSelect(autoModelId(level))
             }}
-            description="Ditto picks the model each time this step runs"
+            description={t(
+              msg("Ditto picks the model each time this step runs")
+            )}
           />
           <ModelPicker
             value={autoLevel() ? "" : props.value}
@@ -2920,7 +2929,7 @@ const StepModelField: Component<{
             }}
             toolsOnly
             hideSelectedSummary
-            defaultLabel="Auto: Ditto picks the model"
+            defaultLabel={t(msg("Auto: Ditto picks the model"))}
           />
         </Show>
       </div>
