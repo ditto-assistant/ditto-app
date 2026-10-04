@@ -555,6 +555,8 @@ export const WorkflowEditor: Component<{
     // goes away when the build ends any other way: an error, a question, a
     // refusal, Cancel or the time limit.
     let built = false
+    // What the plan filled in ahead of the draft, to take back with it.
+    let undoPlanFill: (() => void) | undefined
     // Every pass can be cancelled, and together they share the time limit.
     const signal = attempt.abort.signal
     const pass = <T,>(request: Promise<T>): Promise<T | "stopped"> =>
@@ -606,6 +608,7 @@ export const WorkflowEditor: Component<{
           // or drafts in its own right.
           if (brief.outcome === "build") {
             setPlan(brief)
+            const { cronExpr, runMode, name } = f
             // The request said when to run: fill it in, unless the person has
             // already chosen a schedule themselves. A schedule Ditto got wrong
             // is left out, so "When it runs" never holds one that cannot run.
@@ -618,6 +621,18 @@ export const WorkflowEditor: Component<{
               set("runMode", "cron")
             }
             if (brief.name && !f.name.trim()) set("name", brief.name)
+            const before = { cronExpr, runMode, name }
+            const after = {
+              cronExpr: f.cronExpr,
+              runMode: f.runMode,
+              name: f.name,
+            }
+            // Only what the person has not touched since goes back.
+            undoPlanFill = () => {
+              if (f.runMode === after.runMode && f.cronExpr === after.cronExpr)
+                set({ runMode: before.runMode, cronExpr: before.cronExpr })
+              if (f.name === after.name) set("name", before.name)
+            }
           }
         }
       }
@@ -767,7 +782,12 @@ export const WorkflowEditor: Component<{
       if (!disposed) {
         setGenerating(false)
         setStage(null)
-        if (!built) setPlan(null)
+        // No draft: the plan goes, and so do the name and schedule it filled
+        // in, so a build that was stopped or failed changes nothing.
+        if (!built) {
+          setPlan(null)
+          undoPlanFill?.()
+        }
       }
     }
   }

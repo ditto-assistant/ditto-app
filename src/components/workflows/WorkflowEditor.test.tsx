@@ -512,7 +512,11 @@ describe("the plan comes first", () => {
   it("takes the plan away when the steps could not be written", async () => {
     const steps = deferred<unknown>()
     state.brief.mockResolvedValueOnce(
-      planReply({ task: "What's on your calendar today." })
+      planReply({
+        name: "Morning calendar",
+        task: "What's on your calendar today.",
+        cron: "0 8 * * *",
+      })
     )
     state.synthesize.mockReturnValueOnce(steps.promise)
     renderBlankEditor()
@@ -522,11 +526,16 @@ describe("the plan comes first", () => {
       "Tell me what's on my calendar"
     )
     expect(await screen.findByTestId("workflow-plan")).toBeVisible()
+    expect(screen.getByDisplayValue("Morning calendar")).toBeVisible()
+    expect(screen.getByLabelText("On a schedule")).toBeChecked()
     steps.resolve({ err: new Error("boom") })
     expect(
       await screen.findByText("Couldn't draft a workflow — try rephrasing.")
     ).toBeVisible()
     expect(screen.queryByTestId("workflow-plan")).toBeNull()
+    // The name and schedule the plan filled in go with it.
+    expect(screen.queryByDisplayValue("Morning calendar")).toBeNull()
+    expect(screen.getByLabelText("On a schedule")).not.toBeChecked()
   })
 
   it("takes the plan away when writing the steps ends in a question", async () => {
