@@ -1776,7 +1776,14 @@ export const WorkflowEditor: Component<{
               when={step.type === "agentic"}
               fallback={
                 <Textarea
-                  ref={(el: HTMLTextAreaElement) => goalFields.set(step.id, el)}
+                  ref={(el: HTMLTextAreaElement) => {
+                    goalFields.set(step.id, el)
+                    // A removed step leaves no textarea behind.
+                    onCleanup(() => {
+                      if (goalFields.get(step.id) === el)
+                        goalFields.delete(step.id)
+                    })
+                  }}
                   aria-label={t(msg("Code for step {{n}}"), {
                     n: n(),
                   })}
@@ -1795,7 +1802,14 @@ export const WorkflowEditor: Component<{
               }
             >
               <Textarea
-                ref={(el: HTMLTextAreaElement) => goalFields.set(step.id, el)}
+                ref={(el: HTMLTextAreaElement) => {
+                  goalFields.set(step.id, el)
+                  // A removed step leaves no textarea behind.
+                  onCleanup(() => {
+                    if (goalFields.get(step.id) === el)
+                      goalFields.delete(step.id)
+                  })
+                }}
                 aria-label={t(msg("Goal for step {{n}}"), { n: n() })}
                 value={step.goal}
                 onInput={(e) =>

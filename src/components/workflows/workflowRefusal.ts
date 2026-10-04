@@ -75,8 +75,12 @@ export function readWorkflowRefusal(
   }
   let text = raw
     // "step 2 (Write the digest): …" → "Step 2: …"
-    // The name may itself hold parentheses, so it ends at the ")" before ":".
-    .replace(/\bstep (\d+) \(.*?\)(?=:)/gi, (_, n: string) => `Step ${n}`)
+    // The name may itself hold a pair of parentheses, colon and all, so the
+    // match takes balanced pairs and ends at the ")" before ":".
+    .replace(
+      /\bstep (\d+) \((?:[^()]|\([^()]*\))*\)(?=:)/gi,
+      (_, n: string) => `Step ${n}`
+    )
     .replace(/\bstep (\d+) \([^)]*\)/gi, (_, n: string) => `Step ${n}`)
     .replace(/\bstep (\d+)\b/gi, (_, n: string) => `Step ${n}`)
   // A step named by its internal name or key, quoted: "merged" → Step 1.

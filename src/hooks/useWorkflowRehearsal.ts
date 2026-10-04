@@ -186,8 +186,11 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
       { uid, req },
       {
         onSuccess: (ok) => {
-          if (disposed || mine !== attempt || user()?.uid !== uid) return
+          if (disposed || mine !== attempt) return
+          // The start has answered whoever is signed in now, so nothing is
+          // left "starting" for the account that asked to come back to.
           setStarting(false)
+          if (user()?.uid !== uid) return
           setRehearsalId(ok.rehearsalId)
         },
         onError: (err) => {
