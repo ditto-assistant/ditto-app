@@ -1030,6 +1030,18 @@ export const WorkflowEditor: Component<{
     spec: recipeSpec,
     planned: () => (generating() ? (plan()?.outline ?? []) : []),
   })
+  // With an outline to read, the step list is detail: it folds away behind
+  // "Edit steps". It opens by itself whenever a step has something to say
+  // that the outline does not: a tool that needs an OK, a draft Ditto could
+  // not finish, or a tool the chat it came from never used.
+  const [stepsOpen, setStepsOpen] = createSignal(false)
+  const stepsFoldable = () => outline.blocks().length > 0
+  const stepsFolded = () =>
+    stepsFoldable() &&
+    !stepsOpen() &&
+    !needsOk() &&
+    !unfinished() &&
+    toolsNotInTrace().length === 0
 
   // Where the draft went beyond the chat it came from, in plain words, on
   // the step that does it. A tool no step can be pinned to (the graph
@@ -2801,23 +2813,49 @@ export const WorkflowEditor: Component<{
             />
           </Show>
           <section aria-labelledby="wf-steps-heading" class={sectionStack}>
-            <h4 id="wf-steps-heading" class={sectionHeading}>
+            <h4
+              id="wf-steps-heading"
+              class={sectionHeading}
+              classList={{ "sr-only": stepsFoldable() }}
+            >
               <T>Steps</T>
             </h4>
-            <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
-            {/* Two rows on a phone, so each link keeps its own 44px. */}
-            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:justify-between sm:gap-x-4">
+            <Show when={stepsFoldable()}>
               <ActionRow>
-                <TextAction onClick={addStep}>
-                  <T>Add step</T>
+                <TextAction
+                  disclosure
+                  open={!stepsFolded()}
+                  aria-expanded={!stepsFolded()}
+                  aria-controls="wf-steps-body"
+                  data-testid="workflow-edit-steps"
+                  onClick={() => setStepsOpen(stepsFolded())}
+                >
+                  <T>Edit steps</T>
                 </TextAction>
               </ActionRow>
-              {/* Branches/loops/parallel — the same page, inline, no navigation. */}
-              <ActionRow>
-                <TextAction onClick={() => goAdvanced()}>
-                  <T>Need branches or loops? Open the graph editor</T>
-                </TextAction>
-              </ActionRow>
+            </Show>
+            {/* Folded, not unmounted: what is typed in a step stays, and a
+                step's Allow button can still be found and scrolled to. */}
+            <div
+              id="wf-steps-body"
+              class={sectionStack}
+              classList={{ hidden: stepsFolded() }}
+            >
+              <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
+              {/* Two rows on a phone, so each link keeps its own 44px. */}
+              <div class="flex flex-col sm:flex-row sm:flex-wrap sm:justify-between sm:gap-x-4">
+                <ActionRow>
+                  <TextAction onClick={addStep}>
+                    <T>Add step</T>
+                  </TextAction>
+                </ActionRow>
+                {/* Branches/loops/parallel — the same page, inline, no navigation. */}
+                <ActionRow>
+                  <TextAction onClick={() => goAdvanced()}>
+                    <T>Need branches or loops? Open the graph editor</T>
+                  </TextAction>
+                </ActionRow>
+              </div>
             </div>
           </section>
         </div>

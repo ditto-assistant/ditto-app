@@ -569,6 +569,42 @@ describe("the plan comes first", () => {
     expect(screen.getByLabelText("On a schedule")).not.toBeChecked()
   })
 
+  it("shows the outline and folds the steps away behind Edit steps", async () => {
+    state.brief.mockResolvedValueOnce(planReply({ task: "Recap the day." }))
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        ok: true,
+        steps: [{ key: "a", kind: "agentic", goal: "Recap the day" }],
+        outline: [
+          {
+            id: "a",
+            kind: "think",
+            parts: [{ text: "Write the recap", slot: "instruction" }],
+            detail: "",
+            step: "a",
+            children: [],
+          },
+        ],
+      })
+    )
+    renderBlankEditor()
+    describeIt(
+      "Describe it, and Ditto drafts the steps",
+      "Generate",
+      "Every morning, recap my day"
+    )
+    expect(await screen.findByText("Write the recap")).toBeVisible()
+    const toggle = screen.getByRole("button", { name: "Edit steps" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    const body = document.getElementById("wf-steps-body")
+    expect(body).toHaveClass("hidden")
+    // Folded, not gone: the step Ditto wrote is still in the editor.
+    expect(screen.getByDisplayValue("Recap the day")).toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(body).not.toHaveClass("hidden")
+  })
+
   it("goes on to write the steps when the plan asks without a question", async () => {
     state.brief.mockResolvedValueOnce(
       planReply({ outcome: "ask", question: "", cron: "0 8 * * *" })
