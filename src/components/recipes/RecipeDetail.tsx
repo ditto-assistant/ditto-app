@@ -15,7 +15,9 @@ import {
   useRecipeRuns,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
+import { useAutomationTools } from "@/hooks/useAutomations"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import { WorkflowSourcesSummary } from "@/components/workflows/WorkflowSources"
 import {
   fmtCost,
   fmtDateTime,
@@ -92,6 +94,10 @@ export const RecipeDetail: Component<{
   const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
 
   const inputParams = () => recipe().inputSchema ?? []
+  // Which apps the steps can read needs both the full steps (the list row has
+  // none) and the owner's tool catalog; guarded so neither read suspends.
+  const tools = useAutomationTools()
+  const toolCatalog = () => (tools.isSuccess ? (tools.data?.tools ?? []) : [])
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
   // The flow diagram earns its space only when the workflow branches, loops
@@ -224,6 +230,15 @@ export const RecipeDetail: Component<{
             pending={runNow.isPending}
             onRun={startRun}
             onCancel={() => setShowInputs(false)}
+          />
+        </Show>
+
+        {/* What the owner types in, and which connected apps it reads. */}
+        <Show when={detail.isSuccess && tools.isSuccess}>
+          <WorkflowSourcesSummary
+            inputs={inputParams()}
+            steps={recipe().steps ?? []}
+            catalog={toolCatalog()}
           />
         </Show>
 
