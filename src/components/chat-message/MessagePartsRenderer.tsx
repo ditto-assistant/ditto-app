@@ -126,6 +126,10 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { parseTurnCompaction } from "@/api/turnCompaction"
 import { TurnCompactionPart } from "./TurnCompactionPart"
+import {
+  SaveAsWorkflowButton,
+  type SaveAsWorkflowSource,
+} from "./SaveAsWorkflowButton"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import {
   captureChatScrollState,
@@ -564,6 +568,11 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
+  /**
+   * The saved turn this reply belongs to. When set, a finished turn that used
+   * two or more tools offers "Save as workflow" on its Details row.
+   */
+  saveAsWorkflow?: SaveAsWorkflowSource
 }
 
 export const MAX_INLINE_TOOL_RESULT_CHARS = 64 * 1024
@@ -2875,8 +2884,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         isActive,
         label,
         title,
+        toolCallCount,
       }
     })
+    // One quiet action on the Details row of a finished assistant turn that
+    // did real work: replaying a single tool call is not worth a workflow.
+    const saveAsWorkflow = createMemo(() =>
+      props.compactAssistant &&
+      !props.isMessageStreaming &&
+      !activitySummary().isActive &&
+      activitySummary().toolCallCount >= 2
+        ? props.saveAsWorkflow
+        : undefined
+    )
     const timelineItems = createMemo(() => groupProps.items.slice(-8))
     const hiddenTimelineCount = createMemo(() =>
       Math.max(0, groupProps.items.length - timelineItems().length)
@@ -2986,6 +3006,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </Show>
               </div>
             </CollapsibleTrigger>
+            <Show when={saveAsWorkflow()}>
+              {(source) => (
+                <SaveAsWorkflowButton
+                  sessionId={source().sessionId}
+                  pairId={source().pairId}
+                  suggested={source().suggested}
+                  entry="details_row"
+                />
+              )}
+            </Show>
           </div>
           <CollapsibleContent
             aria-hidden={!getActivityOpen()}

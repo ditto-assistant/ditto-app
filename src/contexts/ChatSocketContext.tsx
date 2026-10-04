@@ -70,6 +70,9 @@ import {
 import { useThreads } from "@/hooks/useThreads"
 import {
   captureChatScrollState,
+  DEFAULT_CHAT_SCROLL_SELECTOR,
+  growIntoGestureBuffer,
+  holdChatElementInPlace,
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import {
@@ -89,7 +92,9 @@ import {
   planQueueSnapshot,
   planStreamEvent,
   type QueueSnapshotPatch,
+  workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
+import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
@@ -547,6 +552,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           turnID: event.turnID || event.messageID || undefined,
         })
         conversation.invalidateConversation(event.threadID, event.graphID)
+        return
+      }
+
+      // Workflow suggestion: decided after the turn and sent on the author's
+      // user stream (no streamID/seq), seconds after stream.done. Pair-keyed,
+      // so it lands on the right turn whichever device ran it and however
+      // long ago it finished; the chip renders under the reply in place.
+      if (event.type === "workflow.suggestion") {
+        const suggestion = workflowSuggestionFromChatEvent(event, uid)
+        if (!suggestion) return
+        // The chip lands under a reply the reader may be looking at, and an
+        // older offer above it stops asking: hold that reply where it is.
+        const reply = document.querySelector<HTMLElement>(
+          `${DEFAULT_CHAT_SCROLL_SELECTOR} .message-pair[data-message-id="${CSS.escape(suggestion.pairId)}"]`
+        )
+        if (reply) holdChatElementInPlace(reply, 800, { yieldToScroll: true })
+        const settle = reply ? growIntoGestureBuffer(reply) : undefined
+        applyWorkflowSuggestion(queryClient, suggestion)
+        settle?.()
         return
       }
 

@@ -4,19 +4,26 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   AppToaster,
   labelToastCloseButtons,
+  TOAST_CLASS,
   TOAST_CLOSE_BUTTON_CLASS,
 } from "./AppToaster"
 
 vi.mock("sonner-solid", () => ({
   Toaster: (props: {
-    toastOptions?: { classNames?: { closeButton?: string } }
+    toastOptions?: { classNames?: { toast?: string; closeButton?: string } }
   }) => (
-    <button
-      data-close-button
-      class={props.toastOptions?.classNames?.closeButton}
+    <li
+      data-sonner-toast
+      data-testid="toast"
+      class={props.toastOptions?.classNames?.toast}
     >
-      <svg aria-hidden="true" />
-    </button>
+      <button
+        data-close-button
+        class={props.toastOptions?.classNames?.closeButton}
+      >
+        <svg aria-hidden="true" />
+      </button>
+    </li>
   ),
 }))
 
@@ -59,6 +66,26 @@ describe("AppToaster", () => {
 
     expect(globalStyles).toMatch(
       /\.ditto-toast-close-button\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s
+    )
+  })
+
+  it("stacks a toast's buttons under its text at phone width", () => {
+    render(() => <AppToaster offset={50} />)
+    expect(screen.getByTestId("toast")).toHaveClass(TOAST_CLASS)
+
+    const globalStyles = readFileSync("src/styles/global.css", "utf8")
+    const phone = globalStyles.match(
+      /@media \(max-width: 480px\) \{([\s\S]*?)\n\}/
+    )?.[1]
+    expect(phone).toBeDefined()
+    // The toast wraps, the text takes the full first row...
+    expect(phone).toMatch(/\.ditto-toast \{[^}]*flex-wrap:\s*wrap;/)
+    expect(phone).toMatch(
+      /\.ditto-toast \[data-content\] \{[^}]*flex:\s*1 1 calc\(100% - 40px\);/
+    )
+    // ...and the buttons share the row beneath it as 44px targets.
+    expect(phone).toMatch(
+      /\.ditto-toast \[data-button\] \{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*44px;/
     )
   })
 })

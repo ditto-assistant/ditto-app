@@ -41,12 +41,12 @@ export const WorkflowTemplateGallery: Component<{
   const inCat = (c: string) => templates().filter((t) => t.category === c)
 
   return (
-    <div class="rounded-lg border border-border bg-muted/20">
+    <div class="rounded-xl border border-border bg-card">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open()}
-        class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left"
+        class="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <span class="flex items-center gap-2 text-sm font-medium">
           <Sparkles size={14} class="text-primary" />
@@ -60,7 +60,7 @@ export const WorkflowTemplateGallery: Component<{
       </button>
 
       <Show when={open()}>
-        <div class="border-t border-border p-1.5">
+        <div class="border-t border-border p-2">
           <Show when={query.isError && templates().length === 0}>
             <p class="px-2 py-1.5 text-xs text-muted-foreground">
               <T>Templates couldn't load. Try again in a moment.</T>
@@ -80,10 +80,10 @@ export const WorkflowTemplateGallery: Component<{
                     class="text-muted-foreground transition-transform"
                     classList={{ "rotate-90": isExpanded(cat) }}
                   />
-                  <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <span class="text-xs font-medium text-muted-foreground">
                     {cat}
                   </span>
-                  <span class="text-[11px] text-muted-foreground/60">
+                  <span class="text-xs text-muted-foreground/60">
                     {inCat(cat).length}
                   </span>
                 </button>
@@ -128,7 +128,7 @@ const TemplateRow: Component<{
         >
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span class="truncate text-sm font-medium">{t().label}</span>
-            <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
               <Plural
                 n={(t().spec.steps ?? []).length}
                 one="{n} step"
@@ -172,7 +172,7 @@ export const TemplateAppChips: Component<{ template: WorkflowTemplate }> = (
     <For each={props.template.apps}>
       {(app) => (
         <span
-          class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+          class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium"
           classList={{
             "bg-primary/10 text-primary": props.template.ready,
             "bg-amber-500/10 text-amber-700 dark:text-amber-300":
@@ -190,7 +190,7 @@ export const TemplateAppChips: Component<{ template: WorkflowTemplate }> = (
     >
       {(e) => (
         <span
-          class="shrink-0 rounded border border-dashed border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+          class="shrink-0 rounded border border-dashed border-border px-1.5 py-0.5 text-xs text-muted-foreground"
           title={e.why || undefined}
         >
           + {e.app}

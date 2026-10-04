@@ -44,6 +44,8 @@
     "test:friend-search-layout:ci": "bash scripts/tests/run-simulator-friend-search-layout-ci.sh",
     "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
     "test:simulator-empty-account:ci": "bash scripts/tests/run-simulator-empty-account-ci.sh",
+    "test:simulator-workflow-from-chat": "bun scripts/tests/simulator-workflow-from-chat.ts",
+    "test:simulator-workflow-from-chat:ci": "bash scripts/tests/run-simulator-workflow-from-chat-ci.sh",
     "test:native-ios-selection": "bun scripts/tests/native-ios-selection-smoke.ts",
     "test:native-ios-touch-highlight": "bun scripts/tests/native-ios-touch-highlight-smoke.ts",
     "test:native-ios-notification-layout": "bun scripts/tests/native-ios-notification-layout.ts",

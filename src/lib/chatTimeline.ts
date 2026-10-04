@@ -8,6 +8,7 @@ import {
   type ConversationStart,
   conversationStartOf,
 } from "@/lib/conversationStart"
+import { localDayKey } from "@/lib/chatTimeDistance"
 import type { Memory } from "@/types/memory"
 
 export type ChatTimelineEntry =
@@ -34,6 +35,13 @@ export type ChatTimelineEntry =
       /** The pair the conversation starts with: the one the divider sits above. */
       pairId: string
     }
+  | {
+      /** `day:2026-09-30`: stable while older rows of that day page in above. */
+      key: string
+      kind: "day"
+      /** The first row of the day, which the divider sits above. */
+      at: Date
+    }
 
 export interface ChatTimelineOptions {
   /**
@@ -43,6 +51,11 @@ export interface ChatTimelineOptions {
    * above it would separate it from nothing.
    */
   hasEarlierMessages?: boolean
+  /**
+   * Mark where each calendar day begins. Only a timeline that spans more than
+   * one day gets any: a chat held in a single sitting has nothing to separate.
+   */
+  dayDividers?: boolean
 }
 
 const FAILED_MESSAGE_TOAST_MAX_AGE_MS = 2 * 60 * 1000
@@ -144,10 +157,47 @@ export function buildChatTimeline(
     (entry) => entry.kind !== "compaction"
   )
   const boundary = firstMessage < 0 ? timeline.length - 1 : firstMessage - 1
-  return withConversationStarts(
+  const withStarts = withConversationStarts(
     timeline.slice(Math.max(0, boundary)),
     options.hasEarlierMessages === true
   )
+  return options.dayDividers ? withDayDividers(withStarts) : withStarts
+}
+
+const rowTimestamp = (entry: ChatTimelineEntry) =>
+  entry.kind === "memory"
+    ? timestampOrInfinity(entry.message.timestamp)
+    : entry.kind === "failed"
+      ? failedMessageTimestamp(entry.message)
+      : Number.NaN
+
+/**
+ * Insert a divider above the first row of each calendar day (the reader's
+ * local day). A day that opens with a new conversation needs none: that
+ * marker already carries the date.
+ */
+function withDayDividers(timeline: ChatTimelineEntry[]): ChatTimelineEntry[] {
+  const days = new Set<string>()
+  for (const entry of timeline) {
+    const day = localDayKey(rowTimestamp(entry))
+    if (day) days.add(day)
+  }
+  if (days.size < 2) return timeline
+
+  const result: ChatTimelineEntry[] = []
+  let currentDay = ""
+  for (const entry of timeline) {
+    const at = rowTimestamp(entry)
+    const day = localDayKey(at)
+    if (day && day !== currentDay) {
+      currentDay = day
+      if (result.at(-1)?.kind !== "conversation-start") {
+        result.push({ key: `day:${day}`, kind: "day", at: new Date(at) })
+      }
+    }
+    result.push(entry)
+  }
+  return result
 }
 
 /**

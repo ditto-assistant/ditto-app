@@ -172,12 +172,16 @@ export const AutomationDetail: Component<{
           <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
-        <div class="flex items-start justify-between gap-3">
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h3 class="truncate text-lg font-semibold">{a().name}</h3>
+            <div class="flex items-start gap-2">
+              <h3 class="line-clamp-2 text-lg font-semibold break-words text-pretty">
+                {a().name}
+              </h3>
               <Show when={!a().enabled && !attentionFor(a())}>
-                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                   <T>paused</T>
                 </span>
               </Show>

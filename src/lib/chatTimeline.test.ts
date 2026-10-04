@@ -147,6 +147,74 @@ describe("buildChatTimeline conversation starts", () => {
   })
 })
 
+describe("buildChatTimeline day dividers", () => {
+  // Local-time constructors keep these independent of the runner's timezone.
+  const local = (day: number, hour: number) =>
+    new Date(2026, 8, day, hour).toISOString()
+  const keys = (messages: Memory[], hasEarlierMessages = false) =>
+    buildChatTimeline(messages, [], [], {
+      dayDividers: true,
+      hasEarlierMessages,
+    }).map((entry) => entry.key)
+
+  it("leaves a chat held within one day undivided", () => {
+    expect(
+      keys([memory("a", local(29, 9)), memory("b", local(29, 17))])
+    ).toEqual(["memory:a", "memory:b"])
+  })
+
+  it("marks the first row of every day once the chat spans several", () => {
+    expect(
+      keys([
+        memory("a", local(28, 22)),
+        memory("b", local(29, 9)),
+        memory("c", local(29, 17)),
+        memory("d", local(30, 8)),
+      ])
+    ).toEqual([
+      "day:2026-09-28",
+      "memory:a",
+      "day:2026-09-29",
+      "memory:b",
+      "memory:c",
+      "day:2026-09-30",
+      "memory:d",
+    ])
+  })
+
+  it("lets a new-conversation marker stand in for the day it opens", () => {
+    expect(
+      keys([memory("a", local(28, 22)), homeStart("b", local(29, 9))])
+    ).toEqual([
+      "day:2026-09-28",
+      "memory:a",
+      "conversation-start:b",
+      "memory:b",
+    ])
+  })
+
+  it("keeps a day's key when older rows of that day load above it", () => {
+    const loaded = keys([memory("b", local(29, 17)), memory("c", local(30, 8))])
+    const older = keys([
+      memory("a", local(29, 9)),
+      memory("b", local(29, 17)),
+      memory("c", local(30, 8)),
+    ])
+    expect(loaded[0]).toBe("day:2026-09-29")
+    expect(older.slice(0, 2)).toEqual(["day:2026-09-29", "memory:a"])
+  })
+
+  it("is off unless asked for", () => {
+    expect(
+      buildChatTimeline(
+        [memory("a", local(28, 22)), memory("b", local(29, 9))],
+        [],
+        []
+      ).map((entry) => entry.key)
+    ).toEqual(["memory:a", "memory:b"])
+  })
+})
+
 describe("buildChatTimeline", () => {
   it("shows a failed turn once, as its Retry card, not also as the live error row (#2845)", () => {
     const timeline = buildChatTimeline(
