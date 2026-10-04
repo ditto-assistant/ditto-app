@@ -441,6 +441,14 @@ const WebResourcePlanCard: Component<{
         <Show when={subscription()}>
           {(current) => (
             <>
+              <Show when={current().testOnlyEconomics}>
+                <p role="status" class="text-sm">
+                  <T>
+                    Stripe test mode. Use test cards for subscription payments.
+                    Some resource usage remains unavailable during testing.
+                  </T>
+                </p>
+              </Show>
               <p class="text-sm font-medium">
                 <Show
                   when={current().legacy}

@@ -3,6 +3,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const ResourceSubscriptionSchema = z.object({
   available: z.boolean(),
+  testOnlyEconomics: z.boolean().optional().default(false),
   planVersion: z.string(),
   planKey: z.string(),
   legacy: z.boolean(),

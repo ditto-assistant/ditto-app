@@ -5,7 +5,12 @@ import {
   capacityQuantity,
   hasBillingFeature,
 } from "@/api/billingResources"
-import { billingPlan, resourcesFixture } from "./resourceBilling.test.fixtures"
+import { ResourceSubscriptionSchema } from "@/api/resourceSubscriptions"
+import {
+  billingPlan,
+  resourcesFixture,
+  subscriptionFixture,
+} from "./resourceBilling.test.fixtures"
 
 describe("resource billing display invariants", () => {
   it("shows voice minutes while preserving seconds-based billing", () => {
@@ -58,8 +63,32 @@ describe("resource billing display invariants", () => {
           "review"
         )
       ).toBe(false)
-    expect(hasBillingFeature(resourcesFixture(), "review")).toBe(false)
+    expect(hasBillingFeature(resourcesFixture(), "review")).toBe(true)
+    expect(
+      hasBillingFeature(
+        resourcesFixture({ features: billingPlan("free").features }),
+        "review"
+      )
+    ).toBe(false)
     expect(hasBillingFeature(undefined, "review")).toBe(false)
+  })
+  it("defaults the server test subscription flag to false and rejects a non-boolean flag", () => {
+    const { testOnlyEconomics: _testOnlyEconomics, ...oldResponse } =
+      subscriptionFixture()
+    expect(
+      ResourceSubscriptionSchema.parse(oldResponse).testOnlyEconomics
+    ).toBe(false)
+    expect(
+      ResourceSubscriptionSchema.parse(
+        subscriptionFixture({ testOnlyEconomics: true })
+      ).testOnlyEconomics
+    ).toBe(true)
+    expect(
+      ResourceSubscriptionSchema.safeParse({
+        ...oldResponse,
+        testOnlyEconomics: "true",
+      }).success
+    ).toBe(false)
   })
   it("requires an exact positive integer seat count without silently rounding or imposing a seat cap", () => {
     expect(billedSeatQuantity("100000")).toBe(100000)

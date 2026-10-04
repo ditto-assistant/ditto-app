@@ -20,6 +20,7 @@ const unavailablePayment = () =>
 
 const unavailableSubscription = () => ({
   available: false,
+  testOnlyEconomics: false,
   planVersion: "",
   planKey: "",
   legacy: false,
@@ -33,8 +34,18 @@ const unavailableSubscription = () => ({
   pendingChange: null,
 })
 
-// This catalog mirrors the approved backend catalog for comparison only. No
-// payment method, checkout URL, purchase, subscription or grant is simulated.
+// Preserve the frozen catalog, and mirror the backend's effective paid-plan
+// Review policy for comparison only. No payment, subscription or grant is simulated.
+const comparisonCatalog = {
+  ...catalog,
+  plans: catalog.plans.map((plan) => ({
+    ...plan,
+    features: {
+      ...plan.features,
+      review: ["solo", "pro", "business"].includes(plan.planKey),
+    },
+  })),
+}
 export const billingRoutes: SimulatorRoute[] = [
   route(
     "POST",
@@ -56,7 +67,7 @@ export const billingRoutes: SimulatorRoute[] = [
     "/api/v5/companies/:companyId/billing/subscription/spaces/change",
     unavailablePayment
   ),
-  route("GET", "/api/v5/billing/plans", () => catalog),
+  route("GET", "/api/v5/billing/plans", () => comparisonCatalog),
   route("GET", "/api/v5/billing/resources", ({ query }) => ({
     enabled: false,
     status: "unavailable",

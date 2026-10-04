@@ -162,6 +162,27 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(table).getByText("20,000")).toBeTruthy()
     expect(within(table).getByText("500,000")).toBeTruthy()
     expect(within(table).getByText("250")).toBeTruthy()
+    const reviewRow = within(table).getByRole("row", {
+      name: /Review: unlimited connected repositories/,
+    })
+    expect(
+      within(reviewRow)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent)
+    ).toEqual(["Not included", "Included", "Included", "Included"])
+    expect(screen.queryByText(/Stripe test mode/)).toBeNull()
+  })
+  it("labels subscriptions as test mode only when the server confirms the test path", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ testOnlyEconomics: true })
+    )
+    renderCard()
+    expect(await screen.findByText(/Stripe test mode/)).toBeTruthy()
+    expect(
+      screen.getByText(/Some resource usage remains unavailable/)
+    ).toBeTruthy()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
   })
   it("defaults to renewal and binds confirmation to a real quote and explicit consent", async () => {
     renderCard()

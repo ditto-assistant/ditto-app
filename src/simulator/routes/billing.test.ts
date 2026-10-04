@@ -108,6 +108,18 @@ describe("resource billing simulator", () => {
       "pro",
       "business",
     ])
+    expect(
+      result.ok?.plans.map((plan) => [plan.planKey, plan.features.review])
+    ).toEqual([
+      ["free", false],
+      ["solo", true],
+      ["pro", true],
+      ["business", true],
+    ])
+    expect(
+      result.ok?.plans.find((plan) => plan.planKey === "solo")?.features
+        .customDomains
+    ).toBe(false)
   })
   it.each(["", "?companyId=demo-company"])(
     "returns no new resource grants for unavailable scope %s",
@@ -129,6 +141,7 @@ describe("resource billing simulator", () => {
         ResourceSubscriptionSchema
       )
       expect(result.ok?.available).toBe(false)
+      expect(result.ok?.testOnlyEconomics).toBe(false)
       expect(result.ok?.assignedMemberUIDs).toEqual([])
     }
   )

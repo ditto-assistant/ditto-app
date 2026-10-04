@@ -8,34 +8,35 @@ import type { ResourceSubscription } from "@/api/resourceSubscriptions"
 export function billingPlan(planKey = "solo"): BillingPlan {
   const business = planKey === "business"
   const pro = planKey === "pro"
+  const free = planKey === "free"
   return {
     planKey,
     planVersion: "2026_10_resource_buckets_v3",
     name: `Ditto ${planKey[0]!.toUpperCase()}${planKey.slice(1)}`,
-    monthlyAmountCents: business ? 2500 : pro ? 10000 : 2000,
+    monthlyAmountCents: free ? 0 : business ? 2500 : pro ? 10000 : 2000,
     payerScope: business ? "company" : "personal",
     perSeat: business,
     minimumSeats: 1,
-    traceRetentionDays: pro || business ? 90 : 30,
+    traceRetentionDays: free ? 7 : pro || business ? 90 : 30,
     resources: [
       {
         resource: "inference",
         quantityUnit: "credit_unit",
-        included: pro ? 20_000_000_000 : 5_000_000_000,
+        included: free ? 100_000_000 : pro ? 20_000_000_000 : 5_000_000_000,
         creditUnitsPerQuantity: 1,
         rateQuantity: 1,
       },
       {
         resource: "memory_save",
         quantityUnit: "standard_unit",
-        included: pro ? 20000 : 2000,
+        included: free ? 100 : pro ? 20000 : 2000,
         creditUnitsPerQuantity: 5_000_000,
         rateQuantity: 1,
       },
       {
         resource: "voice",
         quantityUnit: "active_second",
-        included: pro ? 9000 : 1800,
+        included: free ? 120 : pro ? 9000 : 1800,
         creditUnitsPerQuantity: 100_000_000,
         rateQuantity: 60,
       },
@@ -43,32 +44,41 @@ export function billingPlan(planKey = "solo"): BillingPlan {
     capacities: [
       {
         resource: "managed_object_bytes",
-        limit: (pro ? 250 : 50) * 1_000_000_000,
+        limit: (free ? 1 : pro ? 250 : 50) * 1_000_000_000,
         perSeat: business,
       },
       {
         resource: "indexed_memories",
-        limit: pro ? 500000 : 50000,
+        limit: free ? 5000 : pro ? 500000 : 50000,
         perSeat: business,
       },
-      { resource: "space", limit: pro || business ? 10 : 3, perSeat: false },
+      {
+        resource: "space",
+        limit: free ? 1 : pro || business ? 10 : 3,
+        perSeat: false,
+      },
       {
         resource: "published_site",
-        limit: business ? 5 : pro ? 10 : 1,
+        limit: free ? 0 : business ? 5 : pro ? 10 : 1,
         perSeat: false,
       },
     ],
     features: {
-      review: pro || business,
+      review: !free,
       customDomains: pro || business,
-      remoteControl: true,
+      remoteControl: !free,
     },
   }
 }
 export const plansFixture = (): BillingPlans => ({
   enabled: true,
   creditUnitsPerUSD: 1_000_000_000,
-  plans: [billingPlan(), billingPlan("pro"), billingPlan("business")],
+  plans: [
+    billingPlan("free"),
+    billingPlan(),
+    billingPlan("pro"),
+    billingPlan("business"),
+  ],
 })
 export function resourcesFixture(
   overrides: Partial<BillingResources> = {}
@@ -114,6 +124,7 @@ export function subscriptionFixture(
 ): ResourceSubscription {
   return {
     available: true,
+    testOnlyEconomics: false,
     planVersion: "legacy_v1",
     planKey: "legacy_flex",
     legacy: true,
