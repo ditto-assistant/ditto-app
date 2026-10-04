@@ -18,6 +18,7 @@ import type {
 import { findSimulatorRecipe, saveSimulatorRecipe } from "../mockRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
+import { simulatorFlagOn } from "../simulatorFlags"
 
 const USER = "/api/v2/users/:userId"
 const nowISO = () => new Date().toISOString()
@@ -69,8 +70,39 @@ const slug = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "result"
 
+/**
+ * "Weekly AI news" (workflow-from-chat scenario): the real failure end-to-end
+ * testing found. Its first step finds nothing and says so in JSON text, its
+ * second step is skipped by its condition, and the run completes with an
+ * empty outcome: "Finished, but found nothing", never "Done".
+ */
+export const SIM_AI_NEWS_RECIPE_ID = "sim-recipe-ai-news"
+const AI_NEWS_FIRST_OUTPUT = JSON.stringify({
+  reasoning: "",
+  results: [],
+  note: "no AI news found this week",
+  count: 0,
+})
+
 function stepOutput(recipe: Recipe, step: Recipe["steps"][number]) {
+  if (recipe.id === SIM_AI_NEWS_RECIPE_ID) return AI_NEWS_FIRST_OUTPUT
   if (step.kind === "script") return { status: "ok", itemsProcessed: 12 }
+  // A research step answers in JSON text, as real AI steps often do; the run
+  // page lays it out instead of dumping it.
+  if (step.allowedTools.includes("search_web"))
+    return JSON.stringify({
+      reasoning: "",
+      results: [
+        {
+          name: "zod 3.24",
+          detail: "Deprecates z.string().ip(); nothing we call.",
+        },
+        {
+          name: "pgx 5.7",
+          detail: "Fixes a pool leak on cancelled queries; worth taking.",
+        },
+      ],
+    })
   if (step.allowedTools.includes("save_artifact"))
     return `Saved **${recipe.name}** to \`${savedPath(recipe)}\`.`
   return [
@@ -193,6 +225,84 @@ function scriptFailure(step: Recipe["steps"][number]) {
   return thrown ? `script error: Error: ${thrown[2]}` : ""
 }
 
+/**
+ * "Pricing comparison" (workflow-from-chat scenario): the failure a real
+ * preview run hit. Its first step does the research, then its answer can't be
+ * put in the output the step declares, so the run fails with the
+ * `output_format` code. Nothing in the workflow is wrong: its first run
+ * fails this way and running it again completes.
+ */
+export const SIM_PRICING_RECIPE_ID = "sim-recipe-pricing"
+
+/**
+ * How a scripted run fails. `output_format` is the failure the backend
+ * explains (failureCode and failureReason on the run and the step, with the
+ * technical text in errorMessage); `error` is any other failure, which
+ * carries errorMessage alone.
+ */
+export type SimulatorRunFailure = "output_format" | "error"
+const FAILURES: Record<
+  SimulatorRunFailure,
+  { error: string; code?: string; reason?: string }
+> = {
+  output_format: {
+    error:
+      "output_format: the step's answer did not match its declared output: the answer was not JSON",
+    code: "output_format",
+    // pkg/services/recipes/types.go failureOutputFormatReason.
+    reason:
+      "Ditto finished the work but couldn't format the result. Run it again.",
+  },
+  error: { error: "search_web: the request timed out after 30s" },
+}
+
+let nextRunFailure: SimulatorRunFailure | null = null
+const scriptedFailures = new Map<string, SimulatorRunFailure>()
+/**
+ * Make the next run started fail at its first AI step (its first step when it
+ * has none). Scripted through `__dittoSimulator.failNextRun`.
+ */
+export function failNextSimulatorRun(kind: SimulatorRunFailure | null) {
+  nextRunFailure = kind
+}
+
+/** The step a scripted failure stops at. */
+const failsAt = (steps: Recipe["steps"], index: number) => {
+  const firstAI = steps.findIndex((s) => s.kind === "agentic")
+  return index === (firstAI >= 0 ? firstAI : 0)
+}
+
+/**
+ * Fails the run at a step, as the runner records it: the step keeps its own
+ * error, and the run's says which step, counting from zero ("step 0 (Name)
+ * failed: …", pkg/services/recipes/runner.go). A failure the backend knows
+ * also carries its code and plain reason on both.
+ */
+function failStep(
+  run: RecipeRun,
+  step: Recipe["steps"][number],
+  stepRun: RecipeStepRun,
+  finishedAt: string,
+  failure: { error: string; code?: string; reason?: string }
+) {
+  const known = failure.code
+    ? { failureCode: failure.code, failureReason: failure.reason }
+    : {}
+  Object.assign(stepRun, {
+    status: "failed",
+    errorMessage: failure.error,
+    finishedAt,
+    ...known,
+  })
+  Object.assign(run, {
+    status: "failed",
+    errorMessage: `step ${step.position} (${step.name}) failed: ${failure.error}`,
+    finishedAt,
+    ...known,
+  })
+  pushEvent(run, "run_failed", { error: run.errorMessage })
+}
+
 function totals(run: RecipeRun) {
   run.inputTokens = run.stepRuns.reduce((sum, s) => sum + s.inputTokens, 0)
   run.outputTokens = run.stepRuns.reduce((sum, s) => sum + s.outputTokens, 0)
@@ -202,6 +312,48 @@ function totals(run: RecipeRun) {
   )
 }
 
+/** "empty" when the step that should have produced the result didn't. */
+function runOutcome(run: RecipeRun): RecipeRun["outcome"] {
+  const last = run.stepRuns.at(-1)
+  if (!last || last.status === "skipped") return "empty"
+  const out = last.output
+  const blank =
+    out == null ||
+    (typeof out === "string" && !out.trim()) ||
+    (Array.isArray(out) && out.length === 0)
+  return blank ? "empty" : "ok"
+}
+
+/**
+ * The first-run check (backend §11.3): on a workflow saved from a chat, its
+ * first completed run is checked against what the chat did, and only that
+ * run carries the verdict. Off with the `workflow_from_chat` flag. The
+ * verdict is scripted through `__dittoSimulator.setFirstRunCheck`.
+ */
+type FirstRunCheck = NonNullable<RecipeRun["firstRunCheck"]>
+const DEFAULT_FIRST_RUN_CHECK: FirstRunCheck = {
+  verdict: "passed",
+  summary: "It covered what your chat covered.",
+}
+let firstRunCheck: FirstRunCheck | null = DEFAULT_FIRST_RUN_CHECK
+export function setSimulatorFirstRunCheck(check: FirstRunCheck | null) {
+  firstRunCheck = check
+}
+function firstRunCheckFor(
+  run: RecipeRun,
+  recipe: Recipe
+): RecipeRun["firstRunCheck"] {
+  if (!recipe.sourceSessionId || !simulatorFlagOn("workflow_from_chat"))
+    return null
+  const earlier = runs.some(
+    (other) =>
+      other.id !== run.id &&
+      other.recipeId === run.recipeId &&
+      other.status === "completed"
+  )
+  return earlier ? null : firstRunCheck
+}
+
 function syncRecipe(run: RecipeRun) {
   const recipe = findSimulatorRecipe(run.recipeId)
   if (!recipe) return
@@ -209,6 +361,8 @@ function syncRecipe(run: RecipeRun) {
     ...recipe,
     lastRunAt: run.startedAt ?? recipe.lastRunAt,
     lastRunStatus: run.status,
+    lastRunOutcome:
+      run.status === "completed" ? run.outcome : recipe.lastRunOutcome,
     pendingActionsCount: run.actions.filter((a) => a.status === "pending")
       .length,
   })
@@ -253,6 +407,8 @@ function advance(run: RecipeRun) {
     const step = steps[cursor.index]
     if (!step) {
       run.status = "completed"
+      run.outcome = runOutcome(run)
+      run.firstRunCheck = firstRunCheckFor(run, recipe)
       run.finishedAt = new Date(cursor.stepStartedMs).toISOString()
       run.currentStep = Math.max(0, steps.length - 1)
       pushEvent(run, "run_completed", {})
@@ -323,17 +479,25 @@ function advance(run: RecipeRun) {
       )
       break
     }
-    const failure = step.kind === "script" ? scriptFailure(step) : ""
-    if (failure) {
+    // Weekly AI news: nothing found, so the write-up is skipped.
+    if (recipe.id === SIM_AI_NEWS_RECIPE_ID && cursor.index > 0) {
       Object.assign(stepRun, {
-        status: "failed",
-        errorMessage: failure,
+        status: "skipped",
+        errorMessage: "Skipped: there was nothing to write about.",
         finishedAt,
       })
-      run.status = "failed"
-      run.errorMessage = `step "${step.name}": ${failure}`
-      run.finishedAt = finishedAt
-      pushEvent(run, "run_failed", { error: run.errorMessage })
+      cursor.index += 1
+      cursor.stepStartedMs = doneAt
+      continue
+    }
+    const scripted = scriptedFailures.get(run.id)
+    if (scripted && failsAt(steps, cursor.index)) {
+      failStep(run, step, stepRun, finishedAt, FAILURES[scripted])
+      break
+    }
+    const thrown = step.kind === "script" ? scriptFailure(step) : ""
+    if (thrown) {
+      failStep(run, step, stepRun, finishedAt, { error: thrown })
       break
     }
     completeStep(run, recipe, step, stepRun, finishedAt)
@@ -362,12 +526,22 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     outputTokens: 0,
     costMillicents: 0,
     errorMessage: "",
+    outcome: null,
+    firstRunCheck: null,
     createdAt: at,
     stepRuns: [],
     actions: [],
     events: [],
   }
   pushEvent(run, "run_started", { trigger: "manual" })
+  // The pricing comparison's first run can't format its answer; any run can
+  // be scripted to fail.
+  const firstPricingRun =
+    recipe.id === SIM_PRICING_RECIPE_ID &&
+    !runs.some((other) => other.recipeId === recipe.id)
+  const scripted = nextRunFailure ?? (firstPricingRun ? "output_format" : null)
+  nextRunFailure = null
+  if (scripted) scriptedFailures.set(run.id, scripted)
   cursors.set(run.id, { index: 0, stepStartedMs: Date.parse(at) })
   runs.unshift(run)
   advance(run)

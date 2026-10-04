@@ -28,6 +28,16 @@ import V2HomeSurface from "./V2HomeSurface"
 import V2Shell from "./V2Shell"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 
+// Suggested workflows (the nav count, the weekly starter) have their own
+// tests; this suite does not set up the account's suggestions.
+vi.mock("@/hooks/useWorkflowRecommendations", () => ({
+  useUnseenWorkflowRecommendationCount: () => () => 0,
+  useWorkflowStarter: () => ({
+    recommendation: () => undefined,
+    open: () => {},
+  }),
+}))
+
 vi.mock("@/components/appearance-provider", () => ({
   useAppearance: () => ({
     appearance: () => ({ theme: "tide-dark" }),

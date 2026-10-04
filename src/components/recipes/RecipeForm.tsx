@@ -78,6 +78,7 @@ import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import { suggestNextStepsToSend } from "@/components/workflows/simpleStepSpec"
 import { RECIPE_TIPS } from "./recipeTemplates"
 import {
   type WorkflowTemplate,
@@ -191,6 +192,9 @@ interface StepForm {
   // The fields an AI step promises in its answer (a JSON Schema the backend
   // enforces), preserved verbatim: authored in chat or by synthesis, not here.
   outputSchema: unknown
+  // Whether an AI step finishes with suggested next steps, as loaded: true,
+  // false, or not said. No control here either; it rides through a save.
+  suggestNextSteps?: boolean
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -209,6 +213,9 @@ interface EdgeForm {
 // value, coerced to the declared type on save.
 interface InputParamForm {
   name: string
+  // The label people see. This editor edits the machine name; it carries the
+  // label through untouched so a save here never drops it.
+  label: string
   type: InputType
   required: boolean
   defaultText: string
@@ -270,6 +277,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -311,6 +319,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -362,6 +371,7 @@ function recipeToForm(r: Recipe): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -376,6 +386,7 @@ function recipeToForm(r: Recipe): FormState {
     })),
     inputSchema: r.inputSchema.map((p) => ({
       name: p.name,
+      label: p.label ?? "",
       type: p.type,
       required: p.required,
       defaultText:
@@ -404,6 +415,7 @@ function edgeSpecToForm(e: RecipeEdgeSpec): EdgeForm {
 function inputParamToForm(p: InputParam): InputParamForm {
   return {
     name: p.name,
+    label: p.label ?? "",
     type: p.type,
     required: p.required,
     // A string default shows raw (no JSON quotes) so it round-trips through
@@ -451,6 +463,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     outputKey: s.outputKey.trim(),
     outputSchema:
       s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
+    suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
@@ -492,6 +505,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
     .filter((p) => p.name.trim())
     .map((p) => ({
       name: p.name.trim(),
+      ...(p.label.trim() ? { label: p.label.trim() } : {}),
       type: p.type,
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
@@ -2129,6 +2143,7 @@ export const RecipeForm: Component<{
               ...arr,
               {
                 name: "",
+                label: "",
                 type: "string" as InputType,
                 required: false,
                 defaultText: "",

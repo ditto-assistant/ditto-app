@@ -11,6 +11,12 @@ import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
 
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
 afterEach(cleanup)
 
 describe("shared Settings navigation", () => {

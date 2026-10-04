@@ -2,6 +2,7 @@ export {
   toUserFacingError,
   getErrorReference,
   formatErrorDetails,
+  workflowInvalidReason,
   type UserFacingError,
   type UserErrorAction,
 } from "./userFacingError"
