@@ -95,9 +95,13 @@ export const WorkflowCard: Component<{
   // The list is being re-read after a removal. Until it lands, a replacement
   // schedule may exist unseen, so the card can't be edited as one without.
   const [rereadingSchedules, setRereadingSchedules] = createSignal(false)
+  // This card deleted the workflow: it says so before the list is re-read.
+  const [deletedHere, setDeletedHere] = createSignal(false)
 
   // Deleted since the card was drawn: nothing left to run, open or pause.
   const deleted = createMemo(() => {
+    // From this card a moment ago: the list may not have caught up.
+    if (deletedHere()) return true
     const list = recipes.data?.recipes
     return !!list && !list.some((r) => r.id === props.card.recipeId)
   })
@@ -130,15 +134,12 @@ export const WorkflowCard: Component<{
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
-  const automationId = () => {
-    const snapshot = props.card.automationId
-    return (
-      schedule()?.id ??
-      (snapshot && !removedSchedules().includes(snapshot)
-        ? snapshot
-        : undefined)
-    )
-  }
+  // The snapshot's id stands in only until this card has removed a schedule.
+  // After that the list is the only word on what is live: a retry must not
+  // delete a schedule by an id the card never saw listed.
+  const automationId = () =>
+    schedule()?.id ??
+    (removedSchedules().length === 0 ? props.card.automationId : undefined)
   // When it runs, from the live schedule when there is one: an edit made on
   // the workflow's page since the card was drawn must show here too.
   const when = createMemo(() => {
@@ -199,17 +200,17 @@ export const WorkflowCard: Component<{
     try {
       // The schedule first, so a failure never leaves a schedule pointing at
       // a deleted workflow. Quietly: the workflow toast says it all.
+      const uid = user()?.uid
+      if (!uid) {
+        // Signed out since the card was drawn: nothing was deleted, say so.
+        notifyError(new Error("workflow card: delete without a user"), t, {
+          operation: t(msg("Couldn't delete the workflow")),
+          where: "Chat › workflow card",
+        })
+        return
+      }
       const id = automationId()
       if (id) {
-        const uid = user()?.uid
-        if (!uid) {
-          // Signed out since the card was drawn: nothing was deleted, say so.
-          notifyError(new Error("workflow card: delete without a user"), t, {
-            operation: t(msg("Couldn't delete the workflow")),
-            where: "Chat › workflow card",
-          })
-          return
-        }
         const r = await deleteAutomation(uid, id)
         // Already gone (removed elsewhere since the card was drawn) is as good
         // as removed: carry on to the workflow.
@@ -227,6 +228,7 @@ export const WorkflowCard: Component<{
           .finally(() => setRereadingSchedules(false))
       }
       await delRecipe.mutateAsync(props.card.recipeId)
+      setDeletedHere(true)
     } catch {
       // The hook already reported the error with its reference.
     } finally {

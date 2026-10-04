@@ -372,6 +372,45 @@ describe("WorkflowCard", () => {
       expect(mocks.deleteAutomation).toHaveBeenLastCalledWith("u1", "a2")
     })
 
+    // The replacement was removed but the workflow wasn't: the retry goes
+    // straight to the workflow, not to the snapshot's id, which the card never
+    // saw listed.
+    it("doesn't fall back to the snapshot's schedule once it has removed one", async () => {
+      mocks.automations = [{ ...schedule(true), id: "a2" }]
+      mocks.deleteRecipe.mockRejectedValueOnce(new Error("nope"))
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await screen.findByText(/The schedule was removed, but the workflow/)
+      expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a2")
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(2))
+      expect(mocks.deleteAutomation).toHaveBeenCalledTimes(1)
+    })
+
+    // The workflow list hasn't been re-read yet: the card already says it's
+    // gone, and never that the delete fell short.
+    it("says the workflow is deleted as soon as the delete succeeds", async () => {
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      expect(
+        await screen.findByText("This workflow has been deleted.")
+      ).toBeTruthy()
+      expect(screen.queryByText(/wasn't\s+deleted/)).toBeNull()
+      expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull()
+    })
+
+    it("reports it, and deletes nothing, when signed out with no schedule", async () => {
+      mocks.user = null
+      mocks.automations = []
+      renderCard({ state: "manual", automationId: undefined })
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledTimes(1))
+      expect(mocks.deleteRecipe).not.toHaveBeenCalled()
+    })
+
     // Signed out since the card was drawn: nothing is deleted, and it says so.
     it("reports it, and deletes nothing, when there is no signed-in user", async () => {
       mocks.user = null
