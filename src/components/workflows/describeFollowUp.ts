@@ -114,6 +114,11 @@ export function planSteps(brief: WorkflowBrief): string[] {
  * A brief read the way a draft is, so a question or a refusal is handled the
  * same wherever it came from. A "build" brief is not a draft yet: it has no
  * steps, so it reads as "drafted" only to say "carry on and write them".
+ *
+ * An "ask" without a question, or a "decline" that names nothing missing, also
+ * reads as "carry on": stopping there would leave the person with a blank
+ * question or a refusal with no reason, and nothing to do next. Writing the
+ * steps then asks, declines or drafts in its own right.
  */
 export function briefOutcome(brief: WorkflowBrief): DraftOutcome {
   if (brief.outcome === "ask" && brief.question) return "question"

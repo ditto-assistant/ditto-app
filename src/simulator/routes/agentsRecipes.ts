@@ -642,6 +642,24 @@ function titleFrom(description: string) {
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : "New workflow"
 }
 
+// "every morning" runs at 8:00, or at the time the request names ("every
+// weekday morning at 9:30am"); "" when the request names no schedule.
+function morningCron(description: string): string {
+  const said =
+    /\bevery (weekday )?morning(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i.exec(
+      description
+    )
+  if (!said) return ""
+  const [, weekday, hourSaid, minuteSaid, half] = said
+  let hour = hourSaid === undefined ? 8 : Number(hourSaid)
+  const minute = minuteSaid === undefined ? 0 : Number(minuteSaid)
+  if (half?.toLowerCase() === "pm" && hour < 12) hour += 12
+  if (half?.toLowerCase() === "am" && hour === 12) hour = 0
+  // A time that is not one ("at 99") is left for the person to set.
+  if (hour > 23 || minute > 59) return ""
+  return `${minute} ${hour} * * ${weekday ? "1-5" : "*"}`
+}
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
   // The plan for a described workflow, before its steps are written.
   route("POST", `${USER}/recipes/brief`, ({ body }) => {
@@ -656,11 +674,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
       deliverName: "",
       delivery: "",
       window: "",
-      cron: /\bevery (weekday )?morning\b/i.test(description)
-        ? /weekday/i.test(description)
-          ? "0 8 * * 1-5"
-          : "0 8 * * *"
-        : "",
+      cron: morningCron(description),
       unmet: [] as Record<string, string>[],
       question: "",
     }
@@ -707,11 +721,17 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   }),
   // The check pass: the draft comes back as the workflow to show.
   route("POST", `${USER}/recipes/check`, ({ body }) => {
-    const draft = body.draft as Record<string, unknown> | undefined
+    const draft =
+      typeof body.draft === "object" &&
+      body.draft !== null &&
+      !Array.isArray(body.draft)
+        ? (body.draft as Record<string, unknown>)
+        : undefined
     if (!draft) return failure(400, "Nothing to check.")
+    // The check does not repair anything here, so a draft that was not
+    // finished (`ok: false`) comes back unfinished.
     return {
       ...draft,
-      ok: true,
       review: { limits: [], missing: [], overclaims: [] },
       repaired: false,
     }

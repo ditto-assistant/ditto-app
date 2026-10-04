@@ -44,7 +44,11 @@ export const WorkflowBuildProgress: Component<{
       class="mt-2 flex flex-col gap-1 text-sm"
       role="status"
       aria-live="polite"
-      aria-label={t(msg("Building your workflow"))}
+      aria-label={
+        props.change
+          ? t(msg("Updating the steps"))
+          : t(msg("Building your workflow"))
+      }
       data-testid="workflow-build-progress"
     >
       <For each={stages()}>

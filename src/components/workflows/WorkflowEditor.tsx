@@ -156,6 +156,7 @@ import {
 } from "@/hooks/useAutomations"
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/useRecipes"
 import { CronBuilder } from "@/components/automations/CronBuilder"
+import { cronError } from "@/components/automations/cronFormat"
 import {
   RecipeForm,
   type RecipeFormHandle,
@@ -548,6 +549,10 @@ export const WorkflowEditor: Component<{
     setStage(multipass ? "understand" : "write")
     const stale = () =>
       disposed || leaving() || submitting() || user()?.uid !== editorUserID
+    // Set once there is a draft to show. The plan describes that draft, so it
+    // goes away when the build ends any other way: an error, a question, a
+    // refusal, Cancel or the time limit.
+    let built = false
     // Every pass can be cancelled, and together they share the time limit.
     const signal = attempt.abort.signal
     const pass = <T,>(request: Promise<T>): Promise<T | "stopped"> =>
@@ -593,14 +598,25 @@ export const WorkflowEditor: Component<{
               setDeclined(true)
               return
           }
-          setPlan(brief)
-          // The request said when to run: fill it in, unless the person has
-          // already chosen a schedule themselves.
-          if (brief.cron && f.runMode === "manual") {
-            set("cronExpr", brief.cron)
-            set("runMode", "cron")
+          // Only a plan to build is shown and used. An "ask" with no question
+          // or a "decline" that names nothing gives the person nothing to act
+          // on, so writing the steps decides instead: that pass asks, declines
+          // or drafts in its own right.
+          if (brief.outcome === "build") {
+            setPlan(brief)
+            // The request said when to run: fill it in, unless the person has
+            // already chosen a schedule themselves. A schedule Ditto got wrong
+            // is left out, so "When it runs" never holds one that cannot run.
+            if (
+              brief.cron &&
+              !cronError(brief.cron) &&
+              f.runMode === "manual"
+            ) {
+              set("cronExpr", brief.cron)
+              set("runMode", "cron")
+            }
+            if (brief.name && !f.name.trim()) set("name", brief.name)
           }
-          if (brief.name && !f.name.trim()) set("name", brief.name)
         }
       }
       setStage("write")
@@ -684,6 +700,7 @@ export const WorkflowEditor: Component<{
           )
           return
       }
+      built = true
       setPendingQuestion(null)
       setPrompt("")
       setUnfinished(!reply.ok)
@@ -748,6 +765,7 @@ export const WorkflowEditor: Component<{
       if (!disposed) {
         setGenerating(false)
         setStage(null)
+        if (!built) setPlan(null)
       }
     }
   }

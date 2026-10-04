@@ -113,6 +113,8 @@ import {
 import { backfillWhatsAppThread } from "@/api/connectors"
 import {
   applyRecipeAction,
+  briefRecipe,
+  checkRecipe,
   createRecipe,
   getRecipe,
   getRecipeRun,
@@ -486,6 +488,46 @@ describe("recipe routes", () => {
       recipeId: "sim-recipe-1",
     })
     expect(status.ok).toEqual({ status: "applied", recipeId: "sim-recipe-1" })
+  })
+})
+
+describe("building a workflow in passes", () => {
+  it("plans a morning workflow for the time the request names", async () => {
+    const cron = async (description: string) =>
+      (await briefRecipe(uid, description)).ok!.cron
+    expect(await cron("Every morning, recap my notes")).toBe("0 8 * * *")
+    expect(await cron("Every weekday morning, recap my notes")).toBe(
+      "0 8 * * 1-5"
+    )
+    expect(await cron("Every morning at 9am, recap my notes")).toBe("0 9 * * *")
+    expect(await cron("Every weekday morning at 7:30, recap my notes")).toBe(
+      "30 7 * * 1-5"
+    )
+    expect(await cron("Recap my notes")).toBe("")
+  })
+
+  it("checks a draft without calling an unfinished one finished", async () => {
+    const draft = (
+      await synthesizeRecipe(uid, "Weekly partner recap", { skipCheck: true })
+    ).ok!
+    expect((await checkRecipe(uid, "Weekly partner recap", draft)).ok!.ok).toBe(
+      draft.ok
+    )
+    const unfinished = { ...draft, ok: false }
+    expect(
+      (await checkRecipe(uid, "Weekly partner recap", unfinished)).ok!.ok
+    ).toBe(false)
+  })
+
+  it("refuses to check a draft that is not a workflow", async () => {
+    for (const draft of ["x", ["x"], null]) {
+      const res = await fetchDittoAPI(
+        `/api/v2/users/${uid}/recipes/check`,
+        z.unknown(),
+        { method: "POST", body: { description: "Weekly recap", draft } }
+      )
+      expect(getErrorStatus(res.err)).toBe(400)
+    }
   })
 })
 

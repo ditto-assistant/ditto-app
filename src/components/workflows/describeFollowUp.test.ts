@@ -228,6 +228,14 @@ describe("a plan", () => {
     ).toBe("declined")
     expect(briefOutcome(brief({}))).toBe("drafted")
   })
+  it("carries on when a question or refusal has nothing to show", () => {
+    expect(briefOutcome(brief({ outcome: "ask", question: "" }))).toBe(
+      "drafted"
+    )
+    expect(briefOutcome(brief({ outcome: "decline", unmet: [] }))).toBe(
+      "drafted"
+    )
+  })
 })
 
 describe("a redrafted step's pre-authorized tools", () => {
