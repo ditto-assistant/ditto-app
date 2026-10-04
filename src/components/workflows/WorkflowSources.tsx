@@ -2,11 +2,13 @@ import { Plug, Plus, X } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import type { AutomationTool } from "@/api/automations"
 import type { InputParam } from "@/api/recipes"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, Plural, T, useT, Var } from "@/i18n"
+import { ConnectAppButton } from "./ConnectAppButton"
 import {
   allowApp,
   connectedApps,
   disallowApp,
+  disconnectedApps,
   stepSources,
   workflowApps,
 } from "./workflowSources"
@@ -118,6 +120,7 @@ export const WorkflowSourcesSummary: Component<{
 }> = (props) => {
   const t = useT()
   const apps = () => workflowApps(props.steps, props.catalog)
+  const disconnected = () => disconnectedApps(props.steps, props.catalog)
   const unreached = () => {
     const reached = new Set(apps())
     return connectedApps(props.catalog)
@@ -178,6 +181,34 @@ export const WorkflowSourcesSummary: Component<{
               a step to let it read one.
             </T>
           </p>
+        </Show>
+        <Show when={disconnected().length > 0}>
+          <div
+            class="flex flex-col gap-1.5 rounded bg-amber-500/10 p-2 text-amber-800 dark:text-amber-200"
+            data-testid="workflow-sources-disconnected"
+          >
+            <p>
+              <T>
+                Not connected any more:{" "}
+                <Var name="apps">
+                  {disconnected()
+                    .map((r) => r.app)
+                    .join(", ")}
+                </Var>
+                .
+              </T>{" "}
+              <Plural
+                n={disconnected().length}
+                one="A step uses it, and runs can't read from it until it's connected again."
+                other="Steps use them, and runs can't read from them until they're connected again."
+              />
+            </p>
+            <div class="flex flex-wrap gap-1.5">
+              <For each={disconnected()}>
+                {(req) => <ConnectAppButton requirement={req} size="xs" />}
+              </For>
+            </div>
+          </div>
         </Show>
         <p class="text-muted-foreground">
           <T>

@@ -1,4 +1,5 @@
 import type { AutomationTool } from "@/api/automations"
+import type { TemplateRequirement } from "@/api/workflowTemplates"
 
 /**
  * Which connected apps a workflow step can read, stated from what the step is
@@ -128,4 +129,81 @@ export function workflowApps(
   return connectedApps(catalog)
     .map((a) => a.app)
     .filter((a) => seen.has(a))
+}
+
+// Native Google services, by tool-name prefix, for a Connect offer.
+const GOOGLE_SERVICES: Record<string, string> = {
+  calendar: "calendar",
+  gmail: "gmail",
+  drive: "drive",
+  docs: "docs",
+  sheets: "sheets",
+}
+
+// Composio toolkit slugs whose display name isn't the slug itself.
+const TOOLKIT_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googlesheets: "Google Sheets",
+  googledrive: "Google Drive",
+}
+
+/**
+ * How to connect the app behind a tool the catalog no longer has, read from
+ * the tool's name: native Google tools are `calendar_…`/`gmail_…`, Composio
+ * tools `<toolkit>__…`, Slack's `slack_…`. Null when the name says nothing.
+ */
+export function connectForTool(name: string): TemplateRequirement | null {
+  const i = name.indexOf("__")
+  if (i > 0) {
+    const toolkit = name.slice(0, i)
+    return {
+      app:
+        TOOLKIT_NAMES[toolkit] ??
+        toolkit.charAt(0).toUpperCase() + toolkit.slice(1),
+      tools: [name],
+      connect: { kind: "composio", toolkit },
+    }
+  }
+  const prefix = name.split("_")[0]
+  if (GOOGLE_SERVICES[prefix])
+    return {
+      app: GOOGLE_APPS[prefix],
+      tools: [name],
+      connect: { kind: "google", service: GOOGLE_SERVICES[prefix] },
+    }
+  if (prefix === "slack")
+    return { app: "Slack", tools: [name], connect: { kind: "slack" } }
+  return null
+}
+
+/**
+ * The apps a workflow's steps name tools from that the catalog doesn't have —
+ * the app was disconnected or its service switched off after the workflow was
+ * saved — one Connect offer per app. The save path drops unknown tools, so
+ * this only happens when a connection goes away later, and then the step
+ * silently loses that source.
+ */
+export function disconnectedApps(
+  steps: { allowedTools?: string[] }[],
+  catalog: AutomationTool[]
+): TemplateRequirement[] {
+  const known = new Set(catalog.map((t) => t.name))
+  // An app that is still connected is not offered again, even when the one
+  // tool the step names is gone: a provider can retire a single action, and
+  // "Connect Gmail" beside a connected Gmail would be wrong.
+  const connected = new Set(connectedApps(catalog).map((a) => a.app))
+  const out: TemplateRequirement[] = []
+  for (const s of steps) {
+    for (const name of s.allowedTools ?? []) {
+      if (known.has(name)) continue
+      const req = connectForTool(name)
+      if (!req || connected.has(req.app)) continue
+      const have = out.find((r) => r.app === req.app)
+      if (!have) out.push(req)
+      else if (!have.tools.includes(name)) have.tools.push(name)
+    }
+  }
+  return out
 }

@@ -48,9 +48,12 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
+// Only the workflow page's summary uses it; its OAuth hooks need a real app.
+vi.mock("./ConnectAppButton", () => ({ ConnectAppButton: () => null }))
 vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
+  Plural: () => null,
   useT: () => (text: string) => text,
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
