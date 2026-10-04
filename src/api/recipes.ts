@@ -755,6 +755,51 @@ export const UnmetNeedSchema = z.object({
 })
 export type UnmetNeed = z.infer<typeof UnmetNeedSchema>
 
+// A workflow as the sentences a person reads (automationexec.OutlineBlock): one
+// block per thing it does. A repeat or a condition holds the blocks it applies
+// to. A part with a `slot` is a choice the person made (where it reads from,
+// the time span, how many, what to work out, where the result goes).
+export const OUTLINE_KINDS = [
+  "get",
+  "think",
+  "agent",
+  "decide",
+  "repeat",
+  "when",
+  "do",
+] as const
+export type OutlineKind = (typeof OUTLINE_KINDS)[number]
+export type OutlinePart = { text: string; slot: string }
+export type OutlineBlock = {
+  id: string
+  // A kind this build does not know is shown as a plain step.
+  kind: OutlineKind
+  parts: OutlinePart[]
+  detail: string
+  step: string
+  children: OutlineBlock[]
+}
+export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    kind: z.enum(OUTLINE_KINDS).catch("do"),
+    parts: z
+      .array(z.object({ text: z.string(), slot: z.string().default("") }))
+      .nullish()
+      .transform((v) => v ?? []),
+    detail: z.string().default(""),
+    step: z.string().default(""),
+    children: z
+      .array(OutlineBlockSchema)
+      .nullish()
+      .transform((v) => v ?? []),
+  })
+)
+const outlineField = z
+  .array(OutlineBlockSchema)
+  .nullish()
+  .transform((v) => v ?? [])
+
 export const RecipeSynthesisSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
@@ -817,6 +862,8 @@ export const RecipeSynthesisSchema = z.object({
     .nullish()
     .transform((v) => v ?? null),
   repaired: z.boolean().default(false),
+  // The workflow as an outline. Set whenever there are steps.
+  outline: outlineField,
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
 
@@ -842,6 +889,9 @@ export const WorkflowBriefSchema = z.object({
     .nullish()
     .transform((v) => v ?? []),
   question: z.string().default(""),
+  // The outline of the workflow this plan becomes, when Ditto already knows
+  // it; empty when the steps still have to be written to find out.
+  outline: outlineField,
 })
 export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
 
@@ -863,6 +913,25 @@ export function briefRecipe(
     },
     signal: opts.signal,
   })
+}
+
+const RecipeOutlineSchema = z.object({ outline: outlineField })
+
+/**
+ * The outline of a workflow the editor holds: a saved one, or one whose steps
+ * were changed by hand. It calls no model, so the same steps always read the
+ * same.
+ */
+export function outlineRecipe(
+  userId: string,
+  workflow: { steps: unknown[]; edges?: unknown[] },
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<OutlineBlock[]>> {
+  return fetchDittoAPI(`${base(userId)}/outline`, RecipeOutlineSchema, {
+    method: "POST",
+    body: { steps: workflow.steps, edges: workflow.edges ?? [] },
+    signal: opts.signal,
+  }).then((r) => (r.err ? { err: r.err } : { ok: r.ok.outline }))
 }
 
 /**

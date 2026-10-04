@@ -95,6 +95,8 @@ import {
 import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
+import { WorkflowOutline } from "./WorkflowOutline"
+import { useWorkflowOutline } from "./useWorkflowOutline"
 import {
   DRAFT_TIMEOUT_MS,
   synthesisToWorkflowDraft,
@@ -747,10 +749,12 @@ export const WorkflowEditor: Component<{
         const spec = withDescription(d.spec)
         if (h) h.load(spec)
         else goAdvanced(spec)
+        outline.adopt(reply.outline)
         return
       }
       if (d.needsGraph) {
         goAdvanced(withDescription(d.spec))
+        outline.adopt(reply.outline)
         return
       }
       // Linear draft in simple mode → fill the step list (and the things that
@@ -758,6 +762,7 @@ export const WorkflowEditor: Component<{
       set("inputs", toEditorInputs(d.spec.inputSchema))
       set("steps", toWFSteps(d.steps))
       setDescription(draftDescription(d.spec.description))
+      outline.adopt(reply.outline)
     } catch {
       if (!attempt.stopped)
         setGenError(t(msg("Couldn't draft a workflow — try again.")))
@@ -1017,6 +1022,14 @@ export const WorkflowEditor: Component<{
     // draft autosave (Create then promotes that row), so every spec carries it.
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
+
+  // The workflow as sentences (see WorkflowOutline). While Ditto builds, it is
+  // the outline of the plan; after that, of the steps in the editor.
+  const outline = useWorkflowOutline({
+    userId: () => user()?.uid,
+    spec: recipeSpec,
+    planned: () => (generating() ? (plan()?.outline ?? []) : []),
+  })
 
   // Where the draft went beyond the chat it came from, in plain words, on
   // the step that does it. A tool no step can be pinned to (the graph
@@ -2603,7 +2616,12 @@ export const WorkflowEditor: Component<{
                   <Show when={p().task}>
                     <p class="mt-1">{p().task}</p>
                   </Show>
-                  <Show when={planSteps(p()).length > 0}>
+                  {/* The outline below says the same in full once known. */}
+                  <Show
+                    when={
+                      planSteps(p()).length > 0 && outline.blocks().length === 0
+                    }
+                  >
                     <ol class="mt-1 flex list-decimal flex-col gap-0.5 pl-5">
                       <For each={planSteps(p())}>{(s) => <li>{s}</li>}</For>
                     </ol>
@@ -2741,6 +2759,18 @@ export const WorkflowEditor: Component<{
               placeholder={t(msg("e.g. Weekly research digest"))}
             />
           </label>
+        </Show>
+
+        <Show when={outline.blocks().length > 0}>
+          <section aria-labelledby="wf-outline-heading" class={sectionStack}>
+            <h4 id="wf-outline-heading" class={sectionHeading}>
+              <T>What it does</T>
+            </h4>
+            <WorkflowOutline
+              blocks={outline.blocks()}
+              aria-labelledby="wf-outline-heading"
+            />
+          </section>
         </Show>
 
         {/* Simple step list. Stays mounted (hidden) under the graph editor so

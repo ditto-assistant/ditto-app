@@ -660,6 +660,93 @@ function morningCron(description: string): string {
   return `${minute} ${hour} * * ${weekday ? "1-5" : "*"}`
 }
 
+// The outline the backend reads off a workflow's steps: one block per step, a
+// fan-out as a repeat holding its per-item work, a step's condition as an
+// "only if" around it.
+type SimBlock = {
+  id: string
+  kind: string
+  parts: { text: string; slot?: string }[]
+  detail?: string
+  step?: string
+  children?: SimBlock[]
+}
+function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
+  return steps.map((s, i) => {
+    const id = text(s.key) || `step${i + 1}`
+    const name = text(s.name) || "Step"
+    const tools = Array.isArray(s.allowedTools) ? s.allowedTools : []
+    let block: SimBlock = { id, kind: "do", step: id, parts: [{ text: name }] }
+    if (s.kind === "agentic") {
+      block = {
+        id,
+        kind: tools.length === 1 && tools[0] === "none" ? "think" : "agent",
+        step: id,
+        parts: [{ text: name, slot: "instruction" }],
+        detail: text(s.goal),
+      }
+    } else if (s.kind === "fanout") {
+      const control = (s.control ?? {}) as Record<string, unknown>
+      block = {
+        id,
+        kind: "repeat",
+        step: id,
+        parts: [
+          { text: "For each item, up to " },
+          { text: String(control.maxItems ?? 12), slot: "count" },
+        ],
+        children: [
+          {
+            id: `${id}.each`,
+            kind: "agent",
+            step: id,
+            parts: [{ text: name, slot: "instruction" }],
+            detail: text(control.subGoal),
+          },
+        ],
+      }
+    }
+    const condition = s.condition as Record<string, unknown> | null | undefined
+    if (!condition) return block
+    return {
+      id: `${id}.when`,
+      kind: "when",
+      parts: [
+        { text: "Only if " },
+        {
+          text: `${text(condition.key)} ${text(condition.op)}`,
+          slot: "condition",
+        },
+      ],
+      children: [block],
+    }
+  })
+}
+
+// The outline of the workflow the simulated plan becomes, known before its
+// steps are written.
+const plannedOutline: SimBlock[] = [
+  {
+    id: "get1",
+    kind: "get",
+    step: "gather",
+    parts: [
+      { text: "Get " },
+      { text: "updates", slot: "what" },
+      { text: " from " },
+      { text: "your memories", slot: "source" },
+    ],
+  },
+  {
+    id: "reason",
+    kind: "think",
+    step: "reason",
+    parts: [{ text: "Write the summary", slot: "instruction" }],
+    detail:
+      "Summarize the updates in a few short points, most important first.",
+  },
+]
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
   // The plan for a described workflow, before its steps are written.
   route("POST", `${USER}/recipes/brief`, ({ body }) => {
@@ -677,6 +764,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
       cron: morningCron(description),
       unmet: [] as Record<string, string>[],
       question: "",
+      outline: plannedOutline,
     }
     const answered = Array.isArray(body.clarifications)
       ? body.clarifications.length
@@ -684,6 +772,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
       return {
         ...plan,
+        outline: [],
         outcome: "ask",
         question:
           "What should I keep track of for you: tasks, emails, or something else?",
@@ -692,6 +781,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     if (/\b(e-?mail|inbox)\b/i.test(description)) {
       return {
         ...plan,
+        outline: [],
         outcome: "decline",
         unmet: [
           {
@@ -719,6 +809,12 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     }
     return plan
   }),
+  // A workflow's steps as an outline. No model is involved.
+  route("POST", `${USER}/recipes/outline`, ({ body }) => ({
+    outline: outlineOfSteps(
+      Array.isArray(body.steps) ? (body.steps as Record<string, unknown>[]) : []
+    ),
+  })),
   // The check pass: the draft comes back as the workflow to show.
   route("POST", `${USER}/recipes/check`, ({ body }) => {
     const draft =
@@ -840,6 +936,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
           ]
         : [],
       question: "",
+      outline: plannedOutline,
       name: titleFrom(description),
       description,
       steps: [
