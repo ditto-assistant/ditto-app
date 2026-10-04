@@ -823,6 +823,47 @@ describe("trying comes first on a new workflow", () => {
     expect(screen.getByText(TRYING)).toBeVisible()
   })
 
+  it("moves focus to the try's report when the pressed button goes away", () => {
+    renderDraft()
+    const button = tryFirstButton()!
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(button)
+    // Starting the try removes the button; focus must not fall to the page.
+    expect(tryFirstButton()).toBeNull()
+    const report = screen.getByRole("group", { name: "Trying it once" })
+    expect(document.activeElement).toBe(report)
+    expect(report).toContainElement(screen.getByText(TRYING))
+    // Reachable from code only: it is not a stop in the tab order.
+    expect(report).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("does not create the workflow on Enter in a field while Try leads", () => {
+    renderDraft(false)
+    const name = screen.getByDisplayValue("Vector DB pricing")
+    expect(tryFirstButton()).toBeVisible()
+    // fireEvent returns false when the default (the implicit submit through
+    // Create) was prevented.
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false)
+    expect(rh.start).not.toHaveBeenCalled()
+    // Other keys, and Enter on the buttons themselves, are left alone.
+    expect(fireEvent.keyDown(name, { key: "a" })).toBe(true)
+    expect(fireEvent.keyDown(createButton(), { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(tryFirstButton()!, { key: "Enter" })).toBe(true)
+  })
+
+  it("lets Enter in a field create again once Create leads", async () => {
+    renderDraft(false)
+    const name = screen.getByDisplayValue("Vector DB pricing")
+    fireEvent.click(tryFirstButton()!)
+    rh.ctl!.settle("done", settled({}))
+    expect(
+      await screen.findByText("Tried it: Found all 4 providers")
+    ).toBeVisible()
+    expect(tryFirstButton()).toBeNull()
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(true)
+  })
+
   it("hands the lead back to Create once this draft has been tried", async () => {
     renderDraft()
     fireEvent.click(tryFirstButton()!)

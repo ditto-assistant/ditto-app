@@ -1133,11 +1133,25 @@ export const WorkflowEditor: Component<{
     (rehearsal.phase() === "idle" ||
       (rehearsal.phase() === "done" && tryStale()))
   // The try reports near the top of the editor; bring it into view when the
-  // try is started from the action row at the bottom.
+  // try is started from the action row at the bottom. Starting it removes the
+  // button that was pressed, so focus goes to the report too: left alone it
+  // would fall to the page and a keyboard user would lose their place.
   let tryStatusEl: HTMLDivElement | undefined
   const tryFromActions = () => {
     tryNow()
+    // Nothing started (the button is still there): focus stays on it.
+    if (tryFirst()) return
+    tryStatusEl?.focus({ preventScroll: true })
     tryStatusEl?.scrollIntoView?.({ behavior: "smooth", block: "center" })
+  }
+  // Enter in a one-line field submits a form through its submit button, which
+  // is Create. While Try leads, that would create the workflow untried from a
+  // key that reads as "done with this field", so Enter there does nothing.
+  // Create itself, and Enter on any button, work as usual.
+  const holdEnterWhileTryLeads = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.defaultPrevented) return
+    if (!(e.target instanceof HTMLInputElement)) return
+    if (tryFirst()) e.preventDefault()
   }
   // A try of this very draft that fell short: said once, above Create.
   const triedShort = () => {
@@ -2098,7 +2112,7 @@ export const WorkflowEditor: Component<{
   }
 
   return (
-    <form onSubmit={save} class={viewStack}>
+    <form onSubmit={save} onKeyDown={holdEnterWhileTryLeads} class={viewStack}>
       <fieldset disabled={leaving() || submitting()} class="contents">
         <BackAction onClick={requestClose}>
           <T>Cancel</T>
@@ -2191,7 +2205,15 @@ export const WorkflowEditor: Component<{
         {/* Trying it once: only ever on a tap. One line; Create never waits
           for it. */}
         <Show when={tryAvailable()}>
-          <div ref={(el) => (tryStatusEl = el)}>
+          <div
+            ref={(el) => (tryStatusEl = el)}
+            // Focusable from code only: where focus lands when a try starts
+            // from the action row.
+            tabIndex={-1}
+            role="group"
+            aria-label={t(msg("Trying it once"))}
+            class="rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
             <RehearsalStatus
               phase={rehearsal.phase()}
               view={tryView()}
