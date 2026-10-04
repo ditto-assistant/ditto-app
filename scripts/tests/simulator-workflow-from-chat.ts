@@ -2187,7 +2187,7 @@ async function recommendations(
     .locator(".workflow-suggestion")
     .filter({ hasText: "Weekly backend PR digest" })
     .first()
-  await digest.getByRole("button", { name: "Create", exact: true }).click()
+  await digest.getByRole("button", { name: "Review", exact: true }).click()
   await page
     .getByText("From your chat · review and create", { exact: true })
     .waitFor({ timeout: 20_000 })
@@ -2198,11 +2198,11 @@ async function recommendations(
   )
   await page.getByRole("button", { name: "Cancel" }).first().click()
   await digest.waitFor({ timeout: 10_000 })
-  await digest.getByRole("button", { name: "Create", exact: true }).waitFor()
+  await digest.getByRole("button", { name: "Review", exact: true }).waitFor()
   await shot(page, `${label}-02-still-suggested-after-cancel`)
 
   // Created: now it is accepted, and gone.
-  await digest.getByRole("button", { name: "Create", exact: true }).click()
+  await digest.getByRole("button", { name: "Review", exact: true }).click()
   await page
     .getByText("From your chat · review and create", { exact: true })
     .waitFor({ timeout: 20_000 })

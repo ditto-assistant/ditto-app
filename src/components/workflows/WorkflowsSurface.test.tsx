@@ -837,7 +837,7 @@ describe("suggested workflows", () => {
   const client = () =>
     new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-  it("Create opens the review editor on the draft; the suggestion is accepted only when the workflow is created", async () => {
+  it("Review opens the review editor on the draft; the suggestion is accepted only when the workflow is created", async () => {
     state.recommendations = [digest]
     state.draftRecommendation.mockImplementation(async () => {
       state.events.push("draft")
@@ -886,7 +886,7 @@ describe("suggested workflows", () => {
       )
     ).toEqual(["rec-digest"])
 
-    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review" }))
     expect(
       await screen.findByText("Editor: Weekly backend PR digest")
     ).toBeVisible()
@@ -912,7 +912,7 @@ describe("suggested workflows", () => {
     expect(state.answerRecommendation).not.toHaveBeenCalled()
 
     // Created: now it is accepted, and gone from the list.
-    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review" }))
     await screen.findByText("Editor: Weekly backend PR digest")
     fireEvent.click(screen.getByRole("button", { name: "Editor creates it" }))
     expect(state.events).toEqual(["draft", "draft", "status:accepted"])

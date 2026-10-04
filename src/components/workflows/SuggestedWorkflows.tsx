@@ -70,7 +70,7 @@ export interface SuggestedWorkflowsProps {
  * nothing to suggest (or while loading), and answering one never moves the
  * page.
  *
- * Create drafts the workflow from the suggestion and opens the same review
+ * Review drafts the workflow from the suggestion and opens the same review
  * editor as "Save as workflow". Opening the draft doesn't use the suggestion
  * up: it is marked accepted only when the workflow is created (the Workflows
  * page does that), so cancelling the review leaves it here. Drafting can be
@@ -420,7 +420,7 @@ const Suggestion: Component<{
           aria-busy={props.drafting}
           onClick={() => props.onCreate()}
         >
-          <Show when={props.drafting} fallback={<T>Create</T>}>
+          <Show when={props.drafting} fallback={<T>Review</T>}>
             <Loader2
               size={14}
               class="animate-spin motion-reduce:animate-none"

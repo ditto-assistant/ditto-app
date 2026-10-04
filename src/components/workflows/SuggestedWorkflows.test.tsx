@@ -289,7 +289,7 @@ describe("SuggestedWorkflows", () => {
     state.list = [rec(1)]
     state.draft.mockResolvedValue({ err: new Error("boom") })
     const { onDraft } = renderSection()
-    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     expect(onDraft).not.toHaveBeenCalled()
     expect(state.answer).not.toHaveBeenCalled()
@@ -339,7 +339,7 @@ describe("SuggestedWorkflows", () => {
     state.list = [rec(1)]
     state.draft.mockResolvedValue(drafted)
     const { onDraft } = renderSection()
-    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
     await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
     expect(state.draft.mock.calls[0][2]).toMatchObject({
       entry: "recommendation",
@@ -362,7 +362,7 @@ describe("SuggestedWorkflows", () => {
     state.list = [rec(1)]
     state.draft.mockResolvedValue(drafted)
     const { onDraft } = renderSection({ starterId: () => "rec-1" })
-    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
     await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
     expect(state.draft.mock.calls[0][2]).toMatchObject({ entry: "starter" })
     expect(onDraft.mock.calls[0][0].origin.entry).toBe("starter")
@@ -377,7 +377,7 @@ describe("SuggestedWorkflows", () => {
       })
     )
     const { onDraft } = renderSection()
-    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
     expect(screen.getByRole("button", { name: /Drafting/ })).toBeDisabled()
     // The way out replaces "Don't suggest this" while it drafts.
     expect(
@@ -385,7 +385,7 @@ describe("SuggestedWorkflows", () => {
     ).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(
-      await screen.findByRole("button", { name: "Create" })
+      await screen.findByRole("button", { name: "Review" })
     ).not.toBeDisabled()
     expect(state.draft.mock.calls[0][2].signal.aborted).toBe(true)
     finish(drafted)
@@ -399,7 +399,7 @@ describe("SuggestedWorkflows", () => {
     state.list = [rec(1)]
     state.draft.mockReturnValue(new Promise(() => {}))
     const { onDraft } = renderSection()
-    const create = await screen.findByRole("button", { name: "Create" })
+    const create = await screen.findByRole("button", { name: "Review" })
     vi.useFakeTimers()
     fireEvent.click(create)
     await vi.advanceTimersByTimeAsync(DRAFT_TIMEOUT_MS)
@@ -410,7 +410,7 @@ describe("SuggestedWorkflows", () => {
           "It was stopped after a minute. Nothing was saved. Try again.",
       }
     )
-    expect(screen.getByRole("button", { name: "Create" })).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: "Review" })).not.toBeDisabled()
     expect(onDraft).not.toHaveBeenCalled()
   })
 
