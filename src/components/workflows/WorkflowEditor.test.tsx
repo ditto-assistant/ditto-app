@@ -605,6 +605,88 @@ describe("the plan comes first", () => {
     expect(body).not.toHaveClass("hidden")
   })
 
+  it("saves an assembled draft with the plan it was assembled from", async () => {
+    const plan = {
+      outcome: "build",
+      pattern: "gather_reason_deliver",
+      reason: "Recap the day.",
+      outline: [],
+    }
+    state.brief.mockResolvedValueOnce(planReply({ task: "Recap the day." }))
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        ok: true,
+        assembled: true,
+        brief: plan,
+        outline: [],
+        steps: [{ key: "a", kind: "agentic", goal: "Recap the day" }],
+      })
+    )
+    renderBlankEditor()
+    describeIt(
+      "Describe it, and Ditto drafts the steps",
+      "Generate",
+      "Every morning, recap my day"
+    )
+    expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
+    // The draft autosaves; the plan travels with it, exactly as it came.
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.create.mock.calls.at(-1)?.[1].plan).toEqual(plan)
+  })
+
+  it("sends no plan for steps Ditto wrote without one", async () => {
+    state.brief.mockResolvedValueOnce(planReply({ task: "Recap the day." }))
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        ok: true,
+        outline: [],
+        steps: [{ key: "a", kind: "agentic", goal: "Recap the day" }],
+      })
+    )
+    renderBlankEditor()
+    describeIt(
+      "Describe it, and Ditto drafts the steps",
+      "Generate",
+      "Every morning, recap my day"
+    )
+    expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.create.mock.calls.at(-1)?.[1].plan).toBeUndefined()
+  })
+
+  it("opens a saved workflow on the outline of its plan", () => {
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r1" }}
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day" }]}
+        seedPlan={{
+          outline: [
+            {
+              id: "get1",
+              kind: "get",
+              parts: [
+                { text: "Get ", slot: "" },
+                { text: "events", slot: "what" },
+              ],
+              detail: "",
+              step: "gather",
+              children: [],
+            },
+          ],
+        }}
+        onDone={() => {}}
+      />
+    ))
+    expect(screen.getByTestId("workflow-outline")).toHaveTextContent(
+      "Get events"
+    )
+    expect(screen.getByRole("button", { name: "Edit steps" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
   it("goes on to write the steps when the plan asks without a question", async () => {
     state.brief.mockResolvedValueOnce(
       planReply({ outcome: "ask", question: "", cron: "0 8 * * *" })

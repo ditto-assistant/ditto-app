@@ -937,6 +937,14 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
         : [],
       question: "",
       outline: plannedOutline,
+      // Assembled from a plan, which is saved with the workflow.
+      assembled: true,
+      brief: {
+        outcome: "build",
+        pattern: "gather_reason_deliver",
+        task: description,
+        outline: plannedOutline,
+      },
       name: titleFrom(description),
       description,
       steps: [

@@ -122,6 +122,7 @@ import {
   synthesizeRecipeFromThread,
   type UnmetNeed,
   type WorkflowBrief,
+  type WorkflowPlan,
 } from "@/api/recipes"
 import {
   abilityList,
@@ -258,6 +259,8 @@ export const WorkflowEditor: Component<{
   // The workflow's description. The simple editor has no field for it, so it
   // is carried through a save: as loaded, or as the latest draft wrote it.
   seedDescription?: string
+  // The plan a saved workflow's steps were assembled from, when it has one.
+  seedPlan?: WorkflowPlan
   seedSchedule?: WorkflowEditorSchedule
   // Open straight into the graph editor, seeded with this spec (a graph template,
   // a branchy synthesis, or an existing multi-step workflow being edited).
@@ -474,6 +477,11 @@ export const WorkflowEditor: Component<{
   // The plan for the request, shown as soon as it is known and while the steps
   // are still being written.
   const [plan, setPlan] = createSignal<WorkflowBrief | null>(null)
+  // The plan the steps in the editor were assembled from: a saved workflow's,
+  // or the latest draft's. Null when Ditto wrote the steps without one.
+  const [keptPlan, setKeptPlan] = createSignal<WorkflowPlan | null>(
+    props.seedPlan ?? null
+  )
   // Which pass is running while Ditto builds the workflow, and whether this
   // run is a change to an existing one (a single pass).
   const [stage, setStage] = createSignal<BuildStage | null>(null)
@@ -705,6 +713,7 @@ export const WorkflowEditor: Component<{
           return
       }
       built = true
+      setKeptPlan(reply.assembled ? (reply.brief ?? null) : null)
       setPendingQuestion(null)
       setPrompt("")
       setUnfinished(!reply.ok)
@@ -1020,6 +1029,10 @@ export const WorkflowEditor: Component<{
     } else spec = toRecipeSpec()
     // The source is written on create only, and the first write may be the
     // draft autosave (Create then promotes that row), so every spec carries it.
+    // The plan goes with every save. The backend keeps it only while it still
+    // assembles into these steps, so a step changed by hand quietly drops it.
+    const p = keptPlan()
+    if (p) spec = { ...spec, plan: p }
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
 
@@ -1034,6 +1047,8 @@ export const WorkflowEditor: Component<{
   // "Edit steps". It opens by itself whenever a step has something to say
   // that the outline does not: a tool that needs an OK, a draft Ditto could
   // not finish, or a tool the chat it came from never used.
+  // A saved workflow opens on the outline of its plan.
+  if (props.seedPlan) outline.adopt(props.seedPlan.outline)
   const [stepsOpen, setStepsOpen] = createSignal(false)
   const stepsFoldable = () => outline.blocks().length > 0
   const stepsFolded = () =>

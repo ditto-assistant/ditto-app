@@ -185,6 +185,58 @@ export const InputParamSchema = z.object({
 })
 export type InputParam = z.infer<typeof InputParamSchema>
 
+// A workflow as the sentences a person reads (automationexec.OutlineBlock): one
+// block per thing it does. A repeat or a condition holds the blocks it applies
+// to. A part with a `slot` is a choice the person made (where it reads from,
+// the time span, how many, what to work out, where the result goes).
+export const OUTLINE_KINDS = [
+  "get",
+  "think",
+  "agent",
+  "decide",
+  "repeat",
+  "when",
+  "do",
+] as const
+export type OutlineKind = (typeof OUTLINE_KINDS)[number]
+export type OutlinePart = { text: string; slot: string }
+export type OutlineBlock = {
+  id: string
+  // A kind this build does not know is shown as a plain step.
+  kind: OutlineKind
+  parts: OutlinePart[]
+  detail: string
+  step: string
+  children: OutlineBlock[]
+}
+export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    kind: z.enum(OUTLINE_KINDS).catch("do"),
+    parts: z
+      .array(z.object({ text: z.string(), slot: z.string().default("") }))
+      .nullish()
+      .transform((v) => v ?? []),
+    detail: z.string().default(""),
+    step: z.string().default(""),
+    children: z
+      .array(OutlineBlockSchema)
+      .nullish()
+      .transform((v) => v ?? []),
+  })
+)
+const outlineField = z
+  .array(OutlineBlockSchema)
+  .nullish()
+  .transform((v) => v ?? [])
+
+// The plan a workflow's steps were assembled from (the backend's compile
+// brief). The app reads its outline and otherwise carries it as it came: it is
+// sent back on save, and the backend keeps it only while it still assembles
+// into the steps saved beside it.
+export const WorkflowPlanSchema = z.looseObject({ outline: outlineField })
+export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
+
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -248,6 +300,9 @@ export const RecipeSchema = z.object({
   // workflows made any other way, and on older backends.
   sourceSessionId: z.string().nullish(),
   sourcePairIds: z.array(z.string()).nullish(),
+  // The plan the steps were assembled from, when Ditto built the workflow
+  // that way and no step has been changed by hand since.
+  plan: WorkflowPlanSchema.nullish(),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
 export type RecipeIssue = Recipe["issues"][number]
@@ -466,6 +521,9 @@ export interface RecipeWriteSpec {
   edges?: RecipeEdgeSpec[]
   // Declared input signature (typed params with defaults).
   inputSchema?: InputParam[]
+  // The plan the steps were assembled from, sent back as it came. The backend
+  // stores it only when it still assembles into exactly these steps.
+  plan?: WorkflowPlan
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
@@ -755,51 +813,6 @@ export const UnmetNeedSchema = z.object({
 })
 export type UnmetNeed = z.infer<typeof UnmetNeedSchema>
 
-// A workflow as the sentences a person reads (automationexec.OutlineBlock): one
-// block per thing it does. A repeat or a condition holds the blocks it applies
-// to. A part with a `slot` is a choice the person made (where it reads from,
-// the time span, how many, what to work out, where the result goes).
-export const OUTLINE_KINDS = [
-  "get",
-  "think",
-  "agent",
-  "decide",
-  "repeat",
-  "when",
-  "do",
-] as const
-export type OutlineKind = (typeof OUTLINE_KINDS)[number]
-export type OutlinePart = { text: string; slot: string }
-export type OutlineBlock = {
-  id: string
-  // A kind this build does not know is shown as a plain step.
-  kind: OutlineKind
-  parts: OutlinePart[]
-  detail: string
-  step: string
-  children: OutlineBlock[]
-}
-export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
-  z.object({
-    id: z.string(),
-    kind: z.enum(OUTLINE_KINDS).catch("do"),
-    parts: z
-      .array(z.object({ text: z.string(), slot: z.string().default("") }))
-      .nullish()
-      .transform((v) => v ?? []),
-    detail: z.string().default(""),
-    step: z.string().default(""),
-    children: z
-      .array(OutlineBlockSchema)
-      .nullish()
-      .transform((v) => v ?? []),
-  })
-)
-const outlineField = z
-  .array(OutlineBlockSchema)
-  .nullish()
-  .transform((v) => v ?? [])
-
 export const RecipeSynthesisSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
@@ -864,6 +877,8 @@ export const RecipeSynthesisSchema = z.object({
   repaired: z.boolean().default(false),
   // The workflow as an outline. Set whenever there are steps.
   outline: outlineField,
+  // The plan the steps were assembled from, when they were (`assembled`).
+  brief: WorkflowPlanSchema.nullish(),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
 

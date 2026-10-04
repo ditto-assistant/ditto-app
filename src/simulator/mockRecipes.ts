@@ -124,6 +124,9 @@ function writeRecipe(
       : {}),
     id,
     userId,
+    // Every write stores the plan it was given, or none: a plan never
+    // outlives the steps it was assembled into.
+    plan: spec.plan ?? null,
     enabled: spec.enabled ?? existing?.enabled ?? true,
     createdAt: existing?.createdAt ?? at,
     updatedAt: at,

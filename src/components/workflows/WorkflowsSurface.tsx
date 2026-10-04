@@ -22,6 +22,7 @@ import {
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type RecipeWriteSpec,
+  type WorkflowPlan,
 } from "@/api/recipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
@@ -414,6 +415,8 @@ const WorkflowsSurface: Component = () => {
     // Its description, which the simple editor does not show: saved back as
     // loaded (or as drafted) rather than cleared.
     description?: string
+    // The plan a saved workflow's steps were assembled from, when it has one.
+    plan?: WorkflowPlan
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
@@ -582,6 +585,7 @@ const WorkflowsSurface: Component = () => {
         limits: keptStepLimits(s),
       })),
       description: r.description,
+      plan: r.plan ?? undefined,
       inputs: r.inputSchema,
       schedule: el.schedule,
       revisePrompt: el.revisePrompt,
@@ -1310,6 +1314,7 @@ const WorkflowsSurface: Component = () => {
                     seedSteps={editorSeed()?.steps}
                     seedInputs={editorSeed()?.inputs}
                     seedDescription={editorSeed()?.description}
+                    seedPlan={editorSeed()?.plan}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}
