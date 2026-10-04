@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
+  autoApproveFor,
   currentForChange,
   identityFor,
   outcomeOf,
@@ -601,8 +602,8 @@ export const WorkflowEditor: Component<{
         reply,
         f.name.trim() || t(msg("New workflow"))
       )
-      // A step Ditto kept is still the same step: it keeps its id and model,
-      // and its pre-authorized tools unless the draft says which it needs.
+      // A step Ditto kept is still the same step: it keeps its id, its model
+      // and its pre-authorized tools (plus any the draft says it now needs).
       const kept = reply.steps.map((s) => identityFor(s, change?.identity))
       const d: WorkflowDraft = {
         ...drafted,
@@ -612,14 +613,14 @@ export const WorkflowEditor: Component<{
             ...s,
             id: kept[i]?.id,
             model: kept[i]?.model,
-            autoApproveTools: s.autoApproveTools ?? kept[i]?.autoApproveTools,
+            autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
           })),
         },
         steps: drafted.steps.map((s, i) => ({
           ...s,
           backendId: kept[i]?.id,
           model: kept[i]?.model,
-          autoApproveTools: s.autoApproveTools ?? kept[i]?.autoApproveTools,
+          autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
         })),
       }
       // Keep the user's name if they've already set one; otherwise adopt the
