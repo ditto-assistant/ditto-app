@@ -17,6 +17,7 @@ const rh = vi.hoisted(() => ({
   cancel: vi.fn(),
   track: vi.fn(),
   autosave: vi.fn(),
+  reducedMotion: false,
   ctl: null as null | {
     settle: (phase: RehearsalPhase, result?: RecipeRehearsal) => void
   },
@@ -57,6 +58,10 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
     },
   }
 })
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => false,
+  useReducedMotion: () => () => rh.reducedMotion,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
@@ -114,6 +119,7 @@ beforeEach(() => {
   rh.track.mockReset()
   rh.autosave.mockReset()
   rh.ctl = null
+  rh.reducedMotion = false
   setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(cleanup)
@@ -836,6 +842,44 @@ describe("trying comes first on a new workflow", () => {
     expect(report).toContainElement(screen.getByText(TRYING))
     // Reachable from code only: it is not a stop in the tab order.
     expect(report).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("scrolls to the report smoothly, or at once for reduced motion", () => {
+    const scrolled = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      renderDraft()
+      fireEvent.click(tryFirstButton()!)
+      expect(scrolled).toHaveBeenLastCalledWith({
+        behavior: "smooth",
+        block: "center",
+      })
+      cleanup()
+
+      rh.reducedMotion = true
+      renderDraft()
+      fireEvent.click(tryFirstButton()!)
+      expect(scrolled).toHaveBeenLastCalledWith({
+        behavior: "auto",
+        block: "center",
+      })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it("leaves the Enter that commits composed text (an IME) alone", () => {
+    renderDraft(false)
+    const name = screen.getByDisplayValue("Vector DB pricing")
+    expect(tryFirstButton()).toBeVisible()
+    expect(fireEvent.keyDown(name, { key: "Enter", isComposing: true })).toBe(
+      true
+    )
+    // Some browsers report the composing key as 229 without isComposing.
+    expect(fireEvent.keyDown(name, { key: "Enter", keyCode: 229 })).toBe(true)
+    // An ordinary Enter is still held.
+    expect(fireEvent.keyDown(name, { key: "Enter", keyCode: 13 })).toBe(false)
   })
 
   it("does not create the workflow on Enter in a field while Try leads", () => {

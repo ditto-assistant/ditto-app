@@ -118,6 +118,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import {
   formatErrorDetails,
   notifyError,
@@ -1137,12 +1138,17 @@ export const WorkflowEditor: Component<{
   // button that was pressed, so focus goes to the report too: left alone it
   // would fall to the page and a keyboard user would lose their place.
   let tryStatusEl: HTMLDivElement | undefined
+  const reducedMotion = useReducedMotion()
   const tryFromActions = () => {
     tryNow()
     // Nothing started (the button is still there): focus stays on it.
     if (tryFirst()) return
     tryStatusEl?.focus({ preventScroll: true })
-    tryStatusEl?.scrollIntoView?.({ behavior: "smooth", block: "center" })
+    // Someone who asked for less motion gets the report in view at once.
+    tryStatusEl?.scrollIntoView?.({
+      behavior: reducedMotion() ? "auto" : "smooth",
+      block: "center",
+    })
   }
   // Enter in a one-line field submits a form through its submit button, which
   // is Create. While Try leads, that would create the workflow untried from a
@@ -1151,6 +1157,10 @@ export const WorkflowEditor: Component<{
   const holdEnterWhileTryLeads = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.defaultPrevented) return
     if (!(e.target instanceof HTMLInputElement)) return
+    // The Enter that commits text being composed (an IME) belongs to the
+    // composition: holding it would drop what was typed. Some browsers report
+    // that key as 229 without setting isComposing.
+    if (e.isComposing || e.keyCode === 229) return
     if (tryFirst()) e.preventDefault()
   }
   // A try of this very draft that fell short: said once, above Create.
