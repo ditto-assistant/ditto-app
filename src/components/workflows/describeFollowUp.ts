@@ -80,6 +80,19 @@ export function identityFor(
   return (step.key ? identity?.get(step.key) : undefined) ?? {}
 }
 
+/**
+ * The tools a redrafted step may run without asking. A kept step keeps the
+ * ones it had, so a described change never silently takes a pre-authorization
+ * away, and gains any the draft says the step now needs.
+ */
+export function autoApproveFor(
+  drafted: string[] | undefined,
+  kept: StepIdentity | undefined
+): string[] | undefined {
+  if (!kept?.autoApproveTools?.length) return drafted
+  return [...new Set([...kept.autoApproveTools, ...(drafted ?? [])])]
+}
+
 export type DraftOutcome = "question" | "declined" | "empty" | "drafted"
 
 /** What a reply from Ditto is: a question, a refusal with reasons, or a draft. */

@@ -5,6 +5,7 @@ import type {
   WorkflowBrief,
 } from "@/api/recipes"
 import {
+  autoApproveFor,
   briefOutcome,
   currentForChange,
   identityFor,
@@ -226,5 +227,24 @@ describe("a plan", () => {
       )
     ).toBe("declined")
     expect(briefOutcome(brief({}))).toBe("drafted")
+  })
+})
+
+describe("a redrafted step's pre-authorized tools", () => {
+  it("keeps the ones a kept step had, even when the draft lists none", () => {
+    expect(autoApproveFor([], { autoApproveTools: ["send_email"] })).toEqual([
+      "send_email",
+    ])
+  })
+  it("adds the ones the draft says a kept step now needs", () => {
+    expect(
+      autoApproveFor(["send_email", "read_links"], {
+        autoApproveTools: ["send_email"],
+      })
+    ).toEqual(["send_email", "read_links"])
+  })
+  it("is the draft's own list for a new step", () => {
+    expect(autoApproveFor(["read_links"], {})).toEqual(["read_links"])
+    expect(autoApproveFor(["read_links"], undefined)).toEqual(["read_links"])
   })
 })
