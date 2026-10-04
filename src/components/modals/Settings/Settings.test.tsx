@@ -13,6 +13,12 @@ import { visibleNavigationSpaceItems } from "./settingsNav"
 import V2StudioSettingsNav from "@/components/v2/V2StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
 
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
 async function press(element: HTMLElement) {
   await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
   await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })

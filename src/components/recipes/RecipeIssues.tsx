@@ -1,7 +1,7 @@
 import { TriangleAlert } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import type { RecipeIssue } from "@/api/recipes"
-import { Button } from "@/components/ui/button"
+import { PrimaryAction } from "@/components/workflows/WorkflowActions"
 import { T, Var } from "@/i18n"
 
 /**
@@ -63,14 +63,12 @@ export const RecipeIssues: Component<{
                 props.onAllow
               }
             >
-              <Button
-                size="sm"
-                variant="outline"
+              <PrimaryAction
                 disabled={props.pending}
                 onClick={() => props.onAllow?.(issue)}
               >
                 <T>Allow</T>
-              </Button>
+              </PrimaryAction>
             </Show>
           </div>
         )}

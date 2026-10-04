@@ -84,6 +84,8 @@ const WorkflowEditDialog: Component<{
               <WorkflowEditor
                 seedName={s().name}
                 seedSteps={s().steps}
+                seedInputs={s().inputs}
+                seedDescription={s().description}
                 seedAdvancedSpec={s().advancedSpec}
                 seedSchedule={s().schedule}
                 existing={s().existing}

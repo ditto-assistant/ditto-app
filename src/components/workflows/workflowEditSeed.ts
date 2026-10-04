@@ -1,5 +1,6 @@
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
-import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
+import type { InputParam, Recipe, RecipeWriteSpec } from "@/api/recipes"
+import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { WorkflowBacking } from "./workflowSavePlan"
 
 /**
@@ -13,26 +14,20 @@ export type EditorSchedule = {
   cronExpr?: string
   runAt?: string
   timezone?: string
-}
-
-export interface EditorSeedStep {
-  type: "agentic" | "script"
-  goal?: string
-  script?: string
-  // Carried so a simple-editor save preserves the step's identity and its
-  // pre-authorized tools instead of silently recreating and disarming it.
-  backendId?: string
-  name?: string
-  autoApproveTools?: string[]
-  allowedTools?: string[]
-  model?: string
-  outputKey?: string
-  inputMapping?: unknown
+  // Prefilled from what the chat said ("Mondays at 9:00").
+  suggestedNote?: string
 }
 
 export interface WorkflowEditSeed {
   name: string
-  steps?: EditorSeedStep[]
+  // Carries each step's identity and the settings the simple editor does not
+  // expose, so a save preserves them instead of recreating the step.
+  steps?: SimpleSeedStep[]
+  // A simple-editor workflow's declared inputs, saved back as given.
+  inputs?: InputParam[]
+  // Its description, which the simple editor does not show: saved back as
+  // loaded rather than cleared.
+  description?: string
   // A branchy workflow opens the editor straight into its inline graph
   // editor, seeded with this spec.
   advancedSpec?: RecipeWriteSpec
@@ -60,6 +55,10 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
     autoApproveTools: s.autoApproveTools,
     inputMapping: s.inputMapping,
     outputKey: s.outputKey,
+    // What the step answers with: a schema of its own, or suggested next
+    // steps. Neither has a control in the editor, so both ride through.
+    outputSchema: s.outputSchema,
+    suggestNextSteps: s.suggestNextSteps,
     control: s.control,
     condition: s.condition,
     onError: s.onError,
@@ -138,12 +137,14 @@ export function workflowEditSeed(
   }
   const linear =
     (recipe.edges?.length ?? 0) === 0 &&
-    recipe.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+    recipe.steps.every(
+      (s) => (s.kind === "agentic" || s.kind === "script") && !s.condition
+    )
   if (!linear) return { ...base, advancedSpec: recipeToWriteSpec(recipe) }
   return {
     ...base,
     steps: recipe.steps.map((s) => ({
-      type: s.kind === "script" ? "script" : "agentic",
+      type: s.kind === "script" ? "script" : ("agentic" as const),
       goal: s.goal,
       script: s.script,
       backendId: s.id,
@@ -153,6 +154,12 @@ export function workflowEditSeed(
       model: s.model,
       outputKey: s.outputKey,
       inputMapping: s.inputMapping,
+      outputSchema: s.outputSchema,
+      suggestNextSteps: s.suggestNextSteps,
+      onError: s.onError,
+      limits: keptStepLimits(s),
     })),
+    description: recipe.description,
+    inputs: recipe.inputSchema,
   }
 }

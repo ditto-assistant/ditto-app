@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   deleteAutomation: vi.fn(),
   notifyError: vi.fn(),
   editorBroken: false,
+  user: { uid: "u1" } as { uid: string } | null,
   automations: [] as Array<{
     id: string
     enabled: boolean
@@ -52,7 +53,7 @@ vi.mock("@/api/automations", async (importOriginal) => ({
   deleteAutomation: mocks.deleteAutomation,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => mocks.user }),
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 vi.mock("./WorkflowEditDialog", () => ({
@@ -118,6 +119,7 @@ describe("WorkflowCard", () => {
     mocks.deleteAutomation.mockReset().mockResolvedValue({ ok: {} })
     mocks.notifyError.mockReset()
     mocks.editorBroken = false
+    mocks.user = { uid: "u1" }
     mocks.automations = [schedule(true)]
     mocks.recipes = [{ id: "r1" }]
   })
@@ -333,10 +335,52 @@ describe("WorkflowCard", () => {
       await screen.findByText(/The schedule was removed, but the workflow/)
       fireEvent.click(screen.getByRole("button", { name: "Keep it" }))
       expect(screen.getByText("Runs when you start it")).toBeTruthy()
-      fireEvent.click(screen.getByRole("button", { name: /Edit/ }))
+      // Once the schedule list has been re-read.
+      fireEvent.click(await screen.findByRole("button", { name: /Edit/ }))
       expect((await screen.findByRole("dialog")).textContent).toContain(
         "editing r1 no schedule"
       )
+    })
+
+    // The card's schedule id is stale and a replacement schedule exists: only
+    // the id that was found gone is hidden, so the replacement shows, opens in
+    // the editor (a save updates it rather than adding a second), and is
+    // deleted with the workflow.
+    it("keeps a replacement schedule after the card's own was found gone", async () => {
+      mocks.automations = []
+      mocks.deleteAutomation.mockImplementationOnce(async () => {
+        mocks.automations = [{ ...schedule(false), id: "a2" }]
+        return { err: new Error("not found", { cause: { status: 404 } }) }
+      })
+      mocks.deleteRecipe.mockRejectedValueOnce(new Error("nope"))
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(1))
+      expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a1")
+      expect(await screen.findByText(/Delete this workflow\?/)).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Keep it" }))
+      expect(screen.getByText(/Paused/)).toBeTruthy()
+      fireEvent.click(await screen.findByRole("button", { name: /Edit/ }))
+      expect((await screen.findByRole("dialog")).textContent).toContain(
+        "editing r1 a2"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.deleteRecipe).toHaveBeenCalledTimes(2))
+      expect(mocks.deleteAutomation).toHaveBeenLastCalledWith("u1", "a2")
+    })
+
+    // Signed out since the card was drawn: nothing is deleted, and it says so.
+    it("reports it, and deletes nothing, when there is no signed-in user", async () => {
+      mocks.user = null
+      renderCard()
+      fireEvent.click(screen.getByRole("button", { name: /Delete/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+      await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledTimes(1))
+      expect(mocks.deleteAutomation).not.toHaveBeenCalled()
+      expect(mocks.deleteRecipe).not.toHaveBeenCalled()
     })
 
     it("stays usable when the editor can't be loaded", async () => {

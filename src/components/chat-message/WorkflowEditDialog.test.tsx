@@ -23,11 +23,30 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
-vi.mock("@/api/recipes", () => ({
+vi.mock("@/api/recipes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/recipes")>()),
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
   synthesizeRecipe: vi.fn(),
+  synthesizeRecipeFromThread: vi.fn(),
 }))
+// Trying a draft once has its own tests (WorkflowEditor.rehearsal.test.tsx).
+vi.mock("@/hooks/useWorkflowRehearsal", () => ({
+  useWorkflowRehearsal: () => ({
+    phase: () => "idle",
+    result: () => undefined,
+    triedKey: () => null,
+    start: vi.fn(),
+    adopt: vi.fn(),
+    cancel: vi.fn(),
+  }),
+}))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("sonner-solid", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipe: () => ({
     get isSuccess() {
@@ -55,6 +74,11 @@ vi.mock("@/hooks/useAutomations", () => {
       mutateAsync: state.updateAutomation,
     }),
     useDeleteAutomation: mutation,
+    useAutomationTools: () => ({
+      isSuccess: false,
+      dataUpdatedAt: 0,
+      data: undefined,
+    }),
   }
 })
 vi.mock("@/components/automations/CronBuilder", () => ({
@@ -74,8 +98,17 @@ import WorkflowEditDialog from "./WorkflowEditDialog"
 const recipe = (goal: string) => ({
   id: "r1",
   name: "Morning brief",
-  description: "",
-  steps: [{ id: "s1", name: "Brief", kind: "agentic", goal, script: "" }],
+  description: "Every weekday",
+  steps: [
+    {
+      id: "s1",
+      name: "Brief",
+      kind: "agentic",
+      goal,
+      script: "",
+      timeoutSeconds: 90,
+    },
+  ],
   edges: [],
 })
 
@@ -132,6 +165,9 @@ describe("WorkflowEditDialog", () => {
     expect(state.updateRecipe).toHaveBeenCalledTimes(1)
     const saved = state.updateRecipe.mock.calls[0][0]
     expect(saved.id).toBe("r1")
+    // What the editor doesn't show is saved back as it was loaded.
+    expect(saved.spec.description).toBe("Every weekday")
+    expect(saved.spec.steps[0].timeoutSeconds).toBe(90)
     expect(saved.spec.steps).toEqual([
       expect.objectContaining({
         id: "s1",

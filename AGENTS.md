@@ -170,7 +170,28 @@ or `member` of a company the preview backend seeds (`orgSlug` names it, default 
 exercise org management with a test account — the default roster makes `hero`
 the owner and `friend` a member of that org, and the unified smoke asserts the
 consoles list it in the workspace switcher. A requested role the backend does
-not echo back fails the mint. Accounts are deleted from
+not echo back fails the mint.
+
+`features` is a list of feature flag keys (at most 20) the preview backend
+turns on for that account, so a feature behind a flag can be tested on the PR's
+preview without touching the flag's global setting:
+
+    <!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","features":["workflow_from_chat","workflow_inline_suggestions"]},{"handle":"control","planTier":"hero"}]} -->
+
+Each key becomes a per-user override on that preview's database only, and the
+granted keys appear in the comment's **Flags** column. Keys are the ones listed
+in Backroom → Feature access (`GET /api/v5/features` as a signed-in user shows
+what an account resolves to). A flag that depends on another (inline
+suggestions on `workflow_from_chat`, say) only takes effect when both are
+listed. An unknown key fails that account with `Feature flags: unknown key(s)`
+in the comment, and a backend branch that predates the field fails it with
+`backend did not grant` — rebase the backend branch onto main. `features` works
+in a PR-body block and in the checked-in roster files; the Backroom-served
+roster has no such field, so use the PR-body block. Removing a key from the
+block stops requesting it but does not turn the flag off for an account that
+already has it; the override lasts until the preview database is reset.
+
+Accounts are deleted from
 Firebase when the PR closes. The backend refuses this email domain on
 production, and the endpoint is a 404 outside preview-mode runtimes, so a
 backend branch without the endpoint still gets Firebase logins but reports

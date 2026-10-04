@@ -1,12 +1,4 @@
-import {
-  ArrowRight,
-  Loader2,
-  Pause,
-  Pencil,
-  Play,
-  Trash2,
-  Workflow,
-} from "@/components/v2/V2AppIcons"
+import { Loader2, Workflow } from "@/components/v2/V2AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,
@@ -21,8 +13,16 @@ import {
 import { z } from "zod"
 import { deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
-import { Button } from "@/components/ui/button"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import {
+  ActionRow,
+  cardBox,
+  cardTitle,
+  DeleteAction,
+  helperText,
+  PrimaryAction,
+  SecondaryAction,
+} from "@/components/workflows/WorkflowActions"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import {
   useAutomationsList,
@@ -36,8 +36,10 @@ import {
 } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
-import { humanizeInput, inputsToCollect, parseInput } from "./workflowInputs"
+import { inputLabel } from "@/components/workflows/workflowInputs"
+import { inputsToCollect, parseInput } from "./workflowInputs"
 
 // The editor is the whole Workflows editor; load it only when Edit is pressed.
 const WorkflowEditDialog = lazy(() => import("./WorkflowEditDialog"))
@@ -86,9 +88,13 @@ export const WorkflowCard: Component<{
   const [editing, setEditing] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
   const [deleting, setDeleting] = createSignal(false)
-  // The schedule went but the workflow didn't: say so, and don't delete the
-  // schedule a second time on the retry.
-  const [scheduleRemoved, setScheduleRemoved] = createSignal(false)
+  // Schedules this card deleted, or found already gone, by id. Only these are
+  // hidden while the list catches up: another schedule for the same workflow
+  // (a replacement) still shows, and is still deleted with the workflow.
+  const [removedSchedules, setRemovedSchedules] = createSignal<string[]>([])
+  // The list is being re-read after a removal. Until it lands, a replacement
+  // schedule may exist unseen, so the card can't be edited as one without.
+  const [rereadingSchedules, setRereadingSchedules] = createSignal(false)
 
   // Deleted since the card was drawn: nothing left to run, open or pause.
   const deleted = createMemo(() => {
@@ -105,24 +111,34 @@ export const WorkflowCard: Component<{
     saved() ? saved()!.description : props.card.description
   // The live schedule when the active workspace lists it; otherwise the
   // snapshot the backend drew the card with.
-  const schedule = createMemo(() =>
+  const schedule = createMemo(() => {
     // Removed from this card a moment ago: the list may not have caught up.
-    scheduleRemoved()
-      ? undefined
-      : automations.data?.automations.find(
-          (a) =>
-            a.id === props.card.automationId ||
-            (a.executionMode === "recipe" && a.recipeId === props.card.recipeId)
-        )
-  )
+    const removed = removedSchedules()
+    return automations.data?.automations.find(
+      (a) =>
+        !removed.includes(a.id) &&
+        (a.id === props.card.automationId ||
+          (a.executionMode === "recipe" && a.recipeId === props.card.recipeId))
+    )
+  })
+  // The schedule went but the workflow didn't: say so, and don't delete the
+  // schedule a second time on the retry.
+  const scheduleRemoved = () => removedSchedules().length > 0 && !schedule()
   const state = createMemo(() => {
     const live = schedule()
     if (live) return live.enabled ? "active" : "paused"
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
-  const automationId = () =>
-    schedule()?.id ?? (scheduleRemoved() ? undefined : props.card.automationId)
+  const automationId = () => {
+    const snapshot = props.card.automationId
+    return (
+      schedule()?.id ??
+      (snapshot && !removedSchedules().includes(snapshot)
+        ? snapshot
+        : undefined)
+    )
+  }
   // When it runs, from the live schedule when there is one: an edit made on
   // the workflow's page since the card was drawn must show here too.
   const when = createMemo(() => {
@@ -174,7 +190,9 @@ export const WorkflowCard: Component<{
   // a schedule this workspace doesn't list can't be edited in place: saving
   // would add a second schedule beside the one that can't be seen.
   const canEdit = () =>
-    automations.isSuccess && (!!schedule() || !automationId())
+    automations.isSuccess &&
+    !rereadingSchedules() &&
+    (!!schedule() || !automationId())
 
   const onDelete = async () => {
     setDeleting(true)
@@ -182,8 +200,17 @@ export const WorkflowCard: Component<{
       // The schedule first, so a failure never leaves a schedule pointing at
       // a deleted workflow. Quietly: the workflow toast says it all.
       const id = automationId()
-      if (id && !scheduleRemoved()) {
-        const r = await deleteAutomation(user()!.uid, id)
+      if (id) {
+        const uid = user()?.uid
+        if (!uid) {
+          // Signed out since the card was drawn: nothing was deleted, say so.
+          notifyError(new Error("workflow card: delete without a user"), t, {
+            operation: t(msg("Couldn't delete the workflow")),
+            where: "Chat › workflow card",
+          })
+          return
+        }
+        const r = await deleteAutomation(uid, id)
         // Already gone (removed elsewhere since the card was drawn) is as good
         // as removed: carry on to the workflow.
         if (r.err && !hasErrorStatus(r.err, 404)) {
@@ -193,8 +220,11 @@ export const WorkflowCard: Component<{
           })
           return
         }
-        setScheduleRemoved(true)
-        void queryClient.invalidateQueries({ queryKey: ["automations"] })
+        setRemovedSchedules((ids) => [...ids, id])
+        setRereadingSchedules(true)
+        void queryClient
+          .invalidateQueries({ queryKey: ["automations"] })
+          .finally(() => setRereadingSchedules(false))
       }
       await delRecipe.mutateAsync(props.card.recipeId)
     } catch {
@@ -211,11 +241,11 @@ export const WorkflowCard: Component<{
   }
 
   return (
-    <div class="my-2 rounded-lg border border-border bg-card p-4">
+    <div class={cn("my-2", cardBox)}>
       <div class="flex items-start gap-3">
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
-          <p class="text-xs uppercase tracking-wide text-muted-foreground">
+          <p class={helperText}>
             <Show
               when={props.applied}
               fallback={
@@ -234,7 +264,7 @@ export const WorkflowCard: Component<{
               )}
             </Show>
           </p>
-          <h3 class="font-medium">{name()}</h3>
+          <h3 class={cardTitle}>{name()}</h3>
 
           <Show
             when={!deleted()}
@@ -279,34 +309,19 @@ export const WorkflowCard: Component<{
                       </T>
                     </Show>
                   </p>
-                  <div class="mt-2 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={deleting()}
-                      onClick={onDelete}
-                    >
-                      <Show
-                        when={deleting()}
-                        fallback={
-                          <>
-                            <Trash2 size={14} /> <T>Delete workflow</T>
-                          </>
-                        }
-                      >
-                        <Loader2 size={14} class="animate-spin" />{" "}
+                  <ActionRow class="mt-2">
+                    <DeleteAction disabled={deleting()} onClick={onDelete}>
+                      <Show when={deleting()} fallback={<T>Delete workflow</T>}>
                         <T>Deleting…</T>
                       </Show>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    </DeleteAction>
+                    <SecondaryAction
                       disabled={deleting()}
                       onClick={() => setConfirmingDelete(false)}
                     >
                       <T>Keep it</T>
-                    </Button>
-                  </div>
+                    </SecondaryAction>
+                  </ActionRow>
                 </div>
               }
             >
@@ -316,7 +331,7 @@ export const WorkflowCard: Component<{
                     {(p) => (
                       <label class="flex flex-col gap-1 text-xs">
                         <span class="font-medium text-foreground">
-                          {humanizeInput(p.name)}
+                          {inputLabel(p)}
                           <span
                             class="text-destructive"
                             aria-label={t(msg("required"))}
@@ -343,11 +358,10 @@ export const WorkflowCard: Component<{
                 </div>
               </Show>
 
-              <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+              <ActionRow class="mt-3" aria-live="polite">
                 {/* The workflow exists, so opening it is the next step; running
-                  it from here stays one click away. */}
-                <Button
-                  size="sm"
+                    it from here stays one click away. */}
+                <PrimaryAction
                   onClick={() =>
                     openWorkflowTarget({
                       recipeId: props.card.recipeId,
@@ -355,63 +369,42 @@ export const WorkflowCard: Component<{
                     })
                   }
                 >
-                  <T>Open</T> <ArrowRight size={14} />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
+                  <T>Open</T>
+                </PrimaryAction>
+                <SecondaryAction
                   onClick={onRun}
                   disabled={starting() || missingInputs()}
                 >
-                  <Show
-                    when={starting()}
-                    fallback={
-                      <>
-                        <Play size={14} /> <T>Run now</T>
-                      </>
-                    }
-                  >
-                    <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
+                  <Show when={starting()} fallback={<T>Run now</T>}>
+                    <Loader2
+                      size={14}
+                      class="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />{" "}
+                    <T>Starting…</T>
                   </Show>
-                </Button>
+                </SecondaryAction>
                 <Show when={state() !== "manual" && automationId()}>
-                  <Button
-                    size="sm"
-                    variant="outline"
+                  <SecondaryAction
                     disabled={setEnabled.isPending}
                     onClick={onToggle}
                   >
-                    <Show
-                      when={state() === "paused"}
-                      fallback={
-                        <>
-                          <Pause size={14} /> <T>Pause</T>
-                        </>
-                      }
-                    >
-                      <Play size={14} /> <T>Resume</T>
+                    <Show when={state() === "paused"} fallback={<T>Pause</T>}>
+                      <T>Resume</T>
                     </Show>
-                  </Button>
+                  </SecondaryAction>
                 </Show>
                 {/* Edit and Delete happen here, over the chat: neither leaves
-                  the conversation. */}
+                    the conversation. */}
                 <Show when={canEdit()}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setEditing(true)}
-                  >
-                    <Pencil size={14} /> <T>Edit</T>
-                  </Button>
+                  <SecondaryAction onClick={() => setEditing(true)}>
+                    <T>Edit</T>
+                  </SecondaryAction>
                 </Show>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setConfirmingDelete(true)}
-                >
-                  <Trash2 size={14} /> <T>Delete</T>
-                </Button>
-              </div>
+                <DeleteAction onClick={() => setConfirmingDelete(true)}>
+                  <T>Delete</T>
+                </DeleteAction>
+              </ActionRow>
             </Show>
 
             <Show when={runId()}>
@@ -430,14 +423,12 @@ export const WorkflowCard: Component<{
                     <p class="text-sm">
                       <T>Couldn't open the editor. Try again in a moment.</T>
                     </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    <SecondaryAction
                       class="mt-2"
                       onClick={() => setEditing(false)}
                     >
                       <T>Dismiss</T>
-                    </Button>
+                    </SecondaryAction>
                   </div>
                 }
               >

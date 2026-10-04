@@ -74,6 +74,43 @@ describe("workflowEditSeed", () => {
     })
   })
 
+  // The simple editor shows none of these, so a save must be handed them back.
+  it("carries the description, inputs and step limits the editor doesn't show", () => {
+    const inputSchema = [{ name: "topic", type: "string", required: true }]
+    const seed = workflowEditSeed(
+      recipe({
+        description: "Every morning",
+        inputSchema,
+        steps: [
+          {
+            ...step("s1"),
+            timeoutSeconds: 90,
+            maxTurns: 4,
+            onError: "continue",
+            suggestNextSteps: true,
+            outputSchema: { type: "object" },
+          },
+        ],
+      })
+    )
+    expect(seed.description).toBe("Every morning")
+    expect(seed.inputs).toEqual(inputSchema)
+    expect(seed.steps?.[0]).toMatchObject({
+      onError: "continue",
+      suggestNextSteps: true,
+      outputSchema: { type: "object" },
+      limits: { timeoutSeconds: 90, maxTurns: 4 },
+    })
+  })
+
+  it("seeds the graph editor for a step that runs on a condition", () => {
+    const seed = workflowEditSeed(
+      recipe({ steps: [step("s1"), { ...step("s2"), condition: "x" }] })
+    )
+    expect(seed.steps).toBeUndefined()
+    expect(seed.advancedSpec?.steps).toHaveLength(2)
+  })
+
   it("seeds the graph editor when the flow branches", () => {
     const seed = workflowEditSeed(
       recipe({

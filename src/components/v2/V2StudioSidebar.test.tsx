@@ -98,6 +98,12 @@ import {
   temporaryChats,
 } from "@/lib/temporaryChats"
 
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
 vi.mock("@/components/appearance-provider", () => ({
   useAppearance: () => ({
     appearance: () => ({ theme: "tide-dark" }),
