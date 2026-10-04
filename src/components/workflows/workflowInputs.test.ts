@@ -388,6 +388,13 @@ describe("review fixes", () => {
       script: `return inputs["topic"] + inputs['kept'] + inputs.gone`,
     }
     expect(unknownInputRefs(step, ["kept"]).sort()).toEqual(["gone", "topic"])
+    // A name that is not an identifier can only be read with brackets.
+    expect(
+      unknownInputRefs(
+        { type: "script", goal: "", script: `return inputs["my-input"]` },
+        []
+      )
+    ).toEqual(["my-input"])
   })
 
   it("lets two loaded inputs share a label the app derived", () => {

@@ -343,7 +343,7 @@ const dotRef = (name: string) =>
 const bracketRef = (name: string) =>
   new RegExp(`(^|[^\\w$])inputs\\[(["'])${escapeRe(name)}\\2\\]`, "g")
 const anyDotRef = /(?:^|[^\w$])inputs\.([A-Za-z_$][\w$]*)/g
-const anyBracketRef = /(?:^|[^\w$])inputs\[(["'])([A-Za-z_$][\w$]*)\1\]/g
+const anyBracketRef = /(?:^|[^\w$])inputs\[(["'])([^"'\]]+)\1\]/g
 
 const stepText = (s: StepRefs) => (s.type === "agentic" ? s.goal : s.script)
 

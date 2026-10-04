@@ -9,6 +9,7 @@ import {
 import {
   isRehearsalBusy,
   isRehearsalDailyLimit,
+  isRehearsalPollRetryable,
   isRehearsalUnavailable,
   type RecipeRehearsal,
   recipeRehearsalPath,
@@ -122,13 +123,16 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
-    // A failed poll ends the try (phase is "error" or "unavailable"), so
-    // nothing keeps asking in the background.
+    // A poll that failed for good (the try is gone, trying is switched off)
+    // stops the asking. One that may pass next time (network, 5xx) is asked
+    // again, so a blip does not lose a try that is still running; the deadline
+    // below ends it if the failures go on.
     refetchInterval: (q) =>
-      q.state.status !== "error" &&
-      (!q.state.data || q.state.data.status === "running")
-        ? REHEARSAL_POLL_MS
-        : false,
+      (q.state.status === "error" &&
+        !isRehearsalPollRetryable(q.state.error)) ||
+      (q.state.data && q.state.data.status !== "running")
+        ? false
+        : REHEARSAL_POLL_MS,
   })
 
   // The latest answer for the current try. Read untracked behind
@@ -172,9 +176,12 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     setTriedKey(key)
     setStarting(true)
     deadline = setTimeout(() => {
-      if (disposed || mine !== attempt || untrack(phase) !== "trying") return
+      const at = untrack(phase)
+      if (disposed || mine !== attempt || (at !== "trying" && at !== "error"))
+        return
+      // Still trying is a timeout; still failing to hear back is an error.
       stopFollowing()
-      setStartFailed("timeout")
+      setStartFailed(at === "error" ? "error" : "timeout")
     }, REHEARSAL_TIMEOUT_MS)
     startMutation.mutate(
       { uid, req },
