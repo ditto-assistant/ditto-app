@@ -1,4 +1,23 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import {
+  type RehearsalOutcome,
+  setSimulatorRehearsalScript,
+  setSimulatorRehearsalUnavailable,
+  simulatorRehearsalRequests,
+} from "./routes/recipeRehearsals"
+import {
+  setSimulatorRecommendationsUnavailable,
+  simulatorDraftEntries,
+  simulatorSeenSuggestions,
+} from "./routes/chatToWorkflow"
+import { failNextSimulatorScheduleSaves } from "./routes/agentsAutomations"
+import {
+  failNextSimulatorRun,
+  setSimulatorFirstRunCheck,
+  type SimulatorRunFailure,
+} from "./routes/agentsRecipes"
+import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
+import { setSimulatorFlags } from "./simulatorFlags"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
@@ -34,6 +53,11 @@ import {
 } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
+import { getDittoScenarioSim } from "./scenarioSim"
+import {
+  isWorkflowFromChatScenario,
+  WORKFLOW_FROM_CHAT_SESSION_ID,
+} from "./scenarios/workflowFromChat"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -373,6 +397,56 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
+       * `routerTurn` to stream a Ditto Router turn on a code task's thread.
+       */
+      runScenarioAction: (
+        name: string,
+        args?: Record<string, unknown>
+      ) => Promise<unknown>
+      /**
+       * How the next tries of a workflow go, cycling: "repair" (falls short,
+       * a fix comes back on offer), "passed", "failed", "nofix" (falls short,
+       * no fix), "stuck" (never settles: Cancel, the timeout), "limit" (429
+       * workflow_rehearsal_daily_limit), "busy" (429 workflow_rehearsal_busy);
+       * and whether trying is switched off (the backend's 404
+       * workflow_rehearsal_unavailable).
+       */
+      setRehearsalScript: (outcomes: RehearsalOutcome[]) => void
+      setRehearsalUnavailable: (off: boolean) => void
+      /** Suggested workflows switched off (404 workflow_recommendations_unavailable). */
+      setRecommendationsUnavailable: (off: boolean) => void
+      /**
+       * Turn feature flags off or back on for this tab (GET /api/v5/features),
+       * e.g. `{ workflow_from_chat: false }`: no "Save as workflow", and
+       * trying answers 404. Resolves once the app has re-read its flags. The
+       * choice survives a reload (sessionStorage), for cold-start checks.
+       */
+      setFlags: (flags: Record<string, boolean>) => Promise<void>
+      /** Play these apps ("slack", "github") as not connected. */
+      setDisconnectedApps: (apps: string[]) => Promise<void>
+      /** Make the next `count` schedule saves fail (the workflow is created). */
+      failNextScheduleSave: (count?: number) => void
+      /** The first-run check a chat workflow's first run gets (null: none). */
+      setFirstRunCheck: (
+        check: {
+          verdict: "passed" | "partial" | "failed"
+          summary: string
+        } | null
+      ) => void
+      /**
+       * Make the next workflow run started fail at its first AI step:
+       * "output_format" with the backend's code and plain reason, "error"
+       * with a technical error alone. null clears it.
+       */
+      failNextRun: (kind?: SimulatorRunFailure | null) => void
+      /** What the app sent, for assertions: tries, draft entries, seen chips. */
+      workflowRequestLog: () => {
+        tries: readonly Record<string, unknown>[]
+        draftEntries: readonly string[]
+        seenSuggestions: readonly string[]
+      }
     }
   }
 }
@@ -1429,6 +1503,42 @@ export function installSimulatorControls(
       ])
     },
     emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
+    runScenarioAction: async (name, args) => {
+      const installed = getDittoScenarioSim()
+      if (!installed) throw new Error("the scenario engine is not installed")
+      const run =
+        installed.sim.getRun(installed.runId) ??
+        installed.sim.createRun(installed.runId, installed.sim.defaultScenario)
+      await run.ready
+      return run.action(name, args)
+    },
+    setRehearsalScript: (outcomes) => setSimulatorRehearsalScript(outcomes),
+    setRehearsalUnavailable: (off) => setSimulatorRehearsalUnavailable(off),
+    setRecommendationsUnavailable: (off) => {
+      setSimulatorRecommendationsUnavailable(off)
+      void queryClient.resetQueries({ queryKey: ["workflow-recommendations"] })
+    },
+    setFlags: async (flags) => {
+      setSimulatorFlags(flags)
+      // A refetch, not a reset: the app's flags change as a rollout would
+      // change them, with nothing torn down.
+      await queryClient.refetchQueries({ queryKey: ["features"] })
+      await queryClient.invalidateQueries({
+        queryKey: ["workflow-recommendations"],
+      })
+    },
+    setDisconnectedApps: async (apps) => {
+      setSimulatorDisconnectedApps(apps)
+      await queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
+    },
+    failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
+    setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
+    failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
+    workflowRequestLog: () => ({
+      tries: simulatorRehearsalRequests(),
+      draftEntries: simulatorDraftEntries(),
+      seenSuggestions: simulatorSeenSuggestions(),
+    }),
     queryStates: () =>
       queryClient
         .getQueryCache()
@@ -1441,5 +1551,23 @@ export function installSimulatorControls(
           observerCount: query.getObserversCount(),
           dataUpdatedAt: query.state.dataUpdatedAt,
         })),
+  }
+
+  // ?scenario=workflow-from-chat lands on its seeded thread. Boot resets the
+  // active thread once the active graph resolves, so re-open it until it has
+  // stayed open for a second (never over a thread the tester picked).
+  if (isWorkflowFromChatScenario()) {
+    let tries = 0
+    let held = 0
+    const open = () => {
+      if (threads.activeThreadId() === null) {
+        held = 0
+        clearPendingAgentThread()
+        requestMainAgent()
+        threads.setActiveThreadId(WORKFLOW_FROM_CHAT_SESSION_ID)
+      } else held += 1
+      if (held < 4 && ++tries < 40) window.setTimeout(open, 250)
+    }
+    open()
   }
 }

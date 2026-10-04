@@ -105,7 +105,7 @@ describe("V2 rich composer mentions", () => {
     expect(styles).toMatch(
       /\.composer-mention-overlay \{\s*padding: 11px 2px;[\s\S]*?font-size: 16px;[\s\S]*?line-height: 22px;/
     )
-    expect(styles).toContain("padding: 12px 15px 10px;")
-    expect(styles).toContain("padding: 12px 4px 10px;")
+    expect(styles).toContain("padding: 13px 15px;")
+    expect(styles).toContain("padding: 13px 4px;")
   })
 })

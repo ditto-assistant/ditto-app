@@ -450,3 +450,64 @@
     min-height: 44px;
   }
 }
+
+/* The strip above a code task's conversation (chat surface). */
+.v2-code-task-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 760px);
+  min-height: 44px;
+  margin: 8px auto 0;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+.v2-code-task-bar-status {
+  flex: none;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-code-task-bar-where {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  overflow: hidden;
+}
+.v2-code-task-bar-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font-size: 12px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-code-task-bar-stop {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .v2-code-task-bar-stop {
+    min-height: 44px;
+  }
+}

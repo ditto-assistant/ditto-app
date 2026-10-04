@@ -42,6 +42,26 @@ export const SessionMetadataSchema = z
     // the marker in backend-owned session metadata lets the Cards surface
     // rehydrate without inventing a second message or persistence API.
     searchCard: SearchCardMetadataSchema.optional(),
+    // A chat that a conversation was moved out into records the chat it came
+    // from, which is what lets the move be undone ("Move back"). An unusable
+    // record reads as absent: the chat is then an ordinary one.
+    movedFrom: z
+      .object({ threadID: z.string().min(1), at: z.string().optional() })
+      .optional()
+      .catch(undefined),
+    // A Ditto Code task's thread: the task it records, and where it works.
+    codeTask: z
+      .object({
+        jobId: z.string().optional(),
+        sessionId: z.string().optional(),
+        endpointId: z.string().optional(),
+        repoUrls: z.array(z.string()).optional(),
+        projectId: z.string().optional(),
+        harness: z.string().optional(),
+        parentJobId: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
     // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
     // their endpoint identity here. This — not the "inference:<slug>" default
     // title — is what identifies the thread, so renames never break it.
@@ -61,6 +81,9 @@ export const SessionMetadataSchema = z
         parentThreadId: z.string().optional(),
         // The inference_sessions row backing this thread (traces live there).
         sessionId: z.string().optional(),
+        // "ditto-code" on the space's Ditto Code endpoint and its task
+        // threads, which open in Code rather than the Chats rail.
+        systemKind: z.string().optional(),
         // Set by the gateway on teleported sessions: the capsule the thread's
         // working state lives in. Remote Control uses it to continue a session
         // in the cloud when its device goes offline.

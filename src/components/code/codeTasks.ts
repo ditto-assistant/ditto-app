@@ -140,6 +140,30 @@ function noRepoRef(): CodeRepoRef {
   return { key: NO_REPO_KEY, fullName: "", name: "", owner: "", url: "" }
 }
 
+/**
+ * One row per task. A Router code task is a thread, and every follow-up adds a
+ * run (a job) to it; the task list shows the thread once, as its newest run.
+ * Jobs without a thread are tasks of their own.
+ */
+export function latestRunPerTask(jobs: readonly AgentJob[]): AgentJob[] {
+  const latest = new Map<string, AgentJob>()
+  const out: AgentJob[] = []
+  for (const job of jobs) {
+    if (!job.threadId) {
+      out.push(job)
+      continue
+    }
+    const current = latest.get(job.threadId)
+    if (
+      !current ||
+      (Date.parse(job.createdAt) || 0) > (Date.parse(current.createdAt) || 0)
+    ) {
+      latest.set(job.threadId, job)
+    }
+  }
+  return [...out, ...latest.values()]
+}
+
 /** A task's activity time: last update, falling back to creation. */
 function codeTaskActivityAt(job: AgentJob): number {
   return (

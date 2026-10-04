@@ -1,3 +1,4 @@
+import { activeCodeThreadId } from "@/lib/codeThreads"
 import { type Accessor, batch, createSignal } from "solid-js"
 import {
   showV2Chat,
@@ -88,6 +89,14 @@ export interface SurfaceCoordinator {
    * so its first send writes Main itself rather than a child thread.
    */
   mainDraftWritesMain: () => boolean
+  /**
+   * The Main thread a Main draft sends into when chat placement finds no
+   * existing chat for the message. `null` is personal Main's alias (the feed
+   * with no session id). Undefined when the pending draft is not a Main draft,
+   * or Main does not exist yet and its first send creates it (see
+   * `mainDraftWritesMain`).
+   */
+  mainDraftMainThread: () => string | null | undefined
   openChatDirectory: () => void
   openMainAgent: () => void
   openThread: (threadId: string) => void
@@ -162,6 +171,14 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       pending.agentId === main.agentId &&
       (main.virtual || (activeKgID() === "" && personalMainIsEmpty()))
     )
+  }
+
+  const mainDraftMainThread = (): string | null | undefined => {
+    const pending = pendingAgentThread()
+    if (!pending?.main) return undefined
+    const main = mainIdentity()
+    if (pending.agentId !== main.agentId || main.virtual) return undefined
+    return main.mainThreadId === "main" ? null : main.mainThreadId
   }
 
   const openChatDirectory = (): void => {
@@ -282,8 +299,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (destination !== "temporary") leaveCardSurface()
     switch (destination) {
       case "chats":
-        if (activeThreadId()) requestMainAgent()
-        else openChatDirectory()
+        // A Ditto Code task's thread belongs to Code: leaving it for Chats
+        // goes to the chat directory rather than staying on the task.
+        if (activeThreadId() && activeThreadId() !== activeCodeThreadId()) {
+          requestMainAgent()
+        } else openChatDirectory()
         break
       case "code":
         openCode()
@@ -384,6 +404,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openPrimary: guarded(openPrimary),
     openNewChat: guarded(openNewChat),
     mainDraftWritesMain,
+    mainDraftMainThread,
     openChatDirectory: guarded(openChatDirectory),
     openMainAgent: guarded(openMainAgent),
     openThread: guarded(openThread),

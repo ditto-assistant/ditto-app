@@ -249,6 +249,28 @@ describe("ChatMessage", () => {
     expect(container.querySelector(".connector-transcript")).toBeNull()
   })
 
+  it("renders the workflow suggestion under the reply, inside the reply's row", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Done." }]}
+        timestamp={new Date("2026-09-30T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "pair-1" }}
+        afterReply={<div data-testid="after-reply" />}
+      />
+    ))
+    const row = container.querySelector(".chat-message-row.is-assistant")!
+    const after = screen.getByTestId("after-reply")
+    expect(row).toContainElement(after)
+    // Last in the row: below the bubble and its utility rail.
+    expect(row.lastElementChild).toBe(after)
+    expect(
+      row
+        .querySelector(".chat-message-bubble")!
+        .compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it("reports copyable rendered Markdown to the message actions", async () => {
     render(() => (
       <ChatMessage

@@ -338,7 +338,8 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
     .chat-message-row.is-assistant:not(.is-agent-memory)
     :is(
       .v2-response-actions > [aria-haspopup],
-      .chat-response-utility-row > [data-slot="collapsible-trigger"]
+      .chat-response-utility-row > [data-slot="collapsible-trigger"],
+      .chat-response-utility-row > [data-save-as-workflow-slot]
     ) {
     opacity: 0;
     transition: opacity 120ms ease-out;
@@ -353,8 +354,18 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
     )
     :is(
       .v2-response-actions > [aria-haspopup],
-      .chat-response-utility-row > [data-slot="collapsible-trigger"]
+      .chat-response-utility-row > [data-slot="collapsible-trigger"],
+      .chat-response-utility-row > [data-save-as-workflow-slot]
     ) {
+    opacity: 1;
+  }
+  /* Drafting a workflow is in progress: keep its working state in view. */
+  html
+    .v2-product-shell.v2-studio-shell
+    .message-pair:not([data-streaming="true"])
+    .chat-message-row.is-assistant:not(.is-agent-memory)
+    .chat-response-utility-row
+    > [data-save-as-workflow-slot][aria-busy="true"] {
     opacity: 1;
   }
 }
@@ -400,6 +411,29 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
   background: var(--v2-raised);
   color: var(--v2-ink);
 }
+/* The suggested-workflow starter: its prompt and a small × that closes it,
+   drawn as one chip. */
+.v2-chat-starters .v2-chat-starter-dismissible {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+}
+.v2-chat-starters .v2-chat-starter-dismissible button {
+  border: 0;
+}
+.v2-chat-starters .v2-chat-starter-dismissible button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: 8px 0 0 8px;
+}
+.v2-chat-starters .v2-chat-starter-dismissible .v2-chat-starter-dismiss {
+  flex: 0 0 auto;
+  justify-content: center;
+  min-width: 40px;
+  padding: 0;
+  border-radius: 0 8px 8px 0;
+}
 @media (max-width: 767px) {
   .v2-chat-starters {
     display: grid;
@@ -414,10 +448,17 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
     text-align: left;
     line-height: 1.3;
   }
+  .v2-chat-starters .v2-chat-starter-dismissible .v2-chat-starter-dismiss {
+    width: auto;
+    justify-content: center;
+  }
 }
 @media (max-width: 1279px) {
   .v2-chat-starters button {
     min-height: 44px;
+  }
+  .v2-chat-starters .v2-chat-starter-dismissible .v2-chat-starter-dismiss {
+    min-width: 44px;
   }
 }
 

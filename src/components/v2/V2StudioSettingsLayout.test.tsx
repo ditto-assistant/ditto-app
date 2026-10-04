@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
 import V2StudioSettingsLayout from "./V2StudioSettingsLayout"
 
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
 const mediaState = vi.hoisted(() => ({ desktop: true }))
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mediaState.desktop,

@@ -145,12 +145,19 @@ const workflowProposal = {
       {
         name: "Build news search plan",
         kind: "script",
-        script: "return { query: 'morning headlines' }",
+        script:
+          "const pages = await tools.read_links({ urls: ['https://news.example.com'] })\nreturn { query: 'morning headlines', pages }",
+        allowedTools: ["read_links"],
+        autoApproveTools: ["read_links"],
       },
       {
+        // As the backend sends a card's step: the goal as written, and the
+        // flag that it finishes with suggested next steps (no output schema,
+        // no instruction on the end of the goal).
         name: "Draft morning digest",
         kind: "agentic",
         goal: "Write a concise morning news digest with direct links.",
+        suggestNextSteps: true,
       },
     ],
     edges: [],
@@ -166,15 +173,20 @@ const workflowProposal = {
     "1. Build news search plan (script)",
     "2. Draft morning digest (agentic)",
   ],
-  implications: [],
+  // The current contract: each auto-run tool once, in plain words, and no
+  // `implications` (that warning block is for automation cards).
+  autoApprove: [
+    { tool: "read_links", label: "reads web pages", effect: "read" },
+  ],
 }
 
-const workflowProposalParts: ContentV2[] = [
+/** The workflow proposal card's tool call and result, under a call id. */
+export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
   {
     type: "tool_call",
     content: "",
     toolCall: {
-      id: "sim-workflow-proposal-call",
+      id: callId,
       name: "create_workflow",
       args: "{}",
     },
@@ -183,7 +195,7 @@ const workflowProposalParts: ContentV2[] = [
     type: "tool_result",
     content: "",
     toolCallResponse: {
-      id: "sim-workflow-proposal-call",
+      id: callId,
       // MCP-compatible tool results wrap JSON output in typed content blocks.
       // The approval card must survive that transport shape after rehydration.
       output: JSON.stringify({
@@ -192,6 +204,10 @@ const workflowProposalParts: ContentV2[] = [
     },
   },
 ]
+
+const workflowProposalParts = workflowProposalPartsFor(
+  "sim-workflow-proposal-call"
+)
 
 // Every tool call status the unified row can show: MCP success (wrapped
 // {result} envelope), MCP boolean-error envelope ({error:true,message} — the
@@ -1503,11 +1519,34 @@ export const deleteSimulatorConversation = (pairID: string) => {
   return false
 }
 
+let simulatorPairCounter = 0
+const simulatorPairID = () =>
+  `sim-pair-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++simulatorPairCounter}`}`
+
+/** Record a pair with structured parts (tool calls, results) on a thread. */
+export const addSimulatorPartsConversation = (
+  sessionId: string,
+  input: ContentV2[],
+  output: ContentV2[],
+  pairId = simulatorPairID()
+) => {
+  const memory = makeSimulatorPartsMemory(
+    pairId,
+    input,
+    output,
+    new Date().toISOString()
+  )
+  const list = simulatorConversationsBySession.get(sessionId) ?? []
+  simulatorConversationsBySession.set(sessionId, [memory, ...list])
+  updateSimulatorSession(sessionId, {})
+  return memory
+}
+
 export const addSimulatorConversation = (
   sessionId: string | null | undefined,
   input: PromptV2Content[],
   response: string,
-  pairId = `sim-pair-${Date.now()}`
+  pairId = simulatorPairID()
 ) => {
   const targetSessionId = sessionId || "main"
   const memory = makeSimulatorMemory(

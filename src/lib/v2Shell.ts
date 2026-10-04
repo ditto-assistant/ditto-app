@@ -1,3 +1,4 @@
+import { activeCodeThreadId } from "@/lib/codeThreads"
 import { agentTasksView, type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
@@ -92,8 +93,11 @@ export function v2DestinationForSurface(
   surface: MainSurface
 ): V2PrimaryDestination | null {
   switch (surface) {
-    case "new-chat":
     case "chat":
+      // A Ditto Code task is a chat thread; while one is open the rail is on
+      // Code, with the task list beside it.
+      return activeCodeThreadId() ? "code" : "chats"
+    case "new-chat":
     case "archived":
       return "chats"
     case "friends":

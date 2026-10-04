@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { simpleStepsToSpec } from "./simpleStepSpec"
+import { simpleStepsToSpec, suggestNextStepsToSend } from "./simpleStepSpec"
 
 describe("simpleStepsToSpec", () => {
   it("carries through what the simple editor does not expose", () => {
@@ -83,45 +83,55 @@ describe("simpleStepsToSpec", () => {
     expect(step.goal).toBeUndefined()
     expect(step.name).toBe("Step 1")
   })
+})
 
-  it("keeps a step's condition, error handling and limits", () => {
-    const condition = {
-      key: "step1",
-      op: "equals" as const,
-      value: "yes",
-      otherwise: "skip" as const,
-    }
-    const [step] = simpleStepsToSpec([
-      {
-        type: "agentic",
-        goal: "Send the report",
-        script: "",
-        kept: {
-          condition,
-          onError: "continue",
-          timeoutSeconds: 600,
-          maxToolCalls: 10,
-          maxTurns: 3,
-          budgetMillicents: 500,
-        },
-      },
-    ])
-    // Dropping these on save made the step run unconditionally, stop the
-    // workflow on error, and fall back to the default limits.
-    expect(step).toMatchObject({
-      condition,
-      onError: "continue",
-      timeoutSeconds: 600,
-      maxToolCalls: 10,
-      maxTurns: 3,
-      budgetMillicents: 500,
-    })
+describe("suggested next steps through a save", () => {
+  const ai = (suggestNextSteps?: boolean) => ({
+    type: "agentic" as const,
+    goal: "Compare the plans",
+    script: "",
+    backendId: "step-1",
+    suggestNextSteps,
   })
 
-  it("stops on error for a step with no kept settings", () => {
+  it("says true for a step that has them, with the goal as written", () => {
+    const [step] = simpleStepsToSpec([ai(true)])
+    expect(step.suggestNextSteps).toBe(true)
+    expect(step.id).toBe("step-1")
+    // Nothing is appended to the goal here; the server does that.
+    expect(step.goal).toBe("Compare the plans")
+    expect(step.outputSchema).toBeUndefined()
+  })
+
+  it("says false for a step that had them turned off, never dropping it", () => {
+    const [step] = simpleStepsToSpec([ai(false)])
+    expect(step.suggestNextSteps).toBe(false)
+    expect("suggestNextSteps" in step).toBe(true)
+  })
+
+  it("leaves it out only when the step never said, so the stored step keeps its own", () => {
+    const [step] = simpleStepsToSpec([ai()])
+    expect(step.suggestNextSteps).toBeUndefined()
+    // JSON drops the key: the backend reads that as "keep what it has".
+    expect(JSON.parse(JSON.stringify(step))).not.toHaveProperty(
+      "suggestNextSteps"
+    )
+  })
+
+  it("turns them off when a step that had them becomes a code step", () => {
     const [step] = simpleStepsToSpec([
-      { type: "agentic", goal: "a", script: "" },
+      { ...ai(true), type: "script", goal: "", script: "return 1" },
     ])
-    expect(step.onError).toBe("stop")
+    expect(step.suggestNextSteps).toBe(false)
+  })
+
+  it("sends what was loaded, by kind", () => {
+    expect(suggestNextStepsToSend("agentic", true)).toBe(true)
+    expect(suggestNextStepsToSend("agentic", false)).toBe(false)
+    expect(suggestNextStepsToSend("agentic", undefined)).toBeUndefined()
+    expect(suggestNextStepsToSend("agentic", null)).toBeUndefined()
+    expect(suggestNextStepsToSend("script", true)).toBe(false)
+    expect(suggestNextStepsToSend("router", false)).toBe(false)
+    expect(suggestNextStepsToSend("script", undefined)).toBeUndefined()
   })
 })

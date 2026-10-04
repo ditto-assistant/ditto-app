@@ -68,6 +68,13 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import type { LLMModel } from "@/api/services"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import {
+  autoLevelOf,
+  autoModelId,
+  autoModelLabel,
+  isAutoModel,
+} from "@/lib/autoModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
@@ -76,6 +83,7 @@ import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import { suggestNextStepsToSend } from "@/components/workflows/simpleStepSpec"
 import { RECIPE_TIPS } from "./recipeTemplates"
 import {
   type WorkflowTemplate,
@@ -116,6 +124,8 @@ function stepCostLabel(
   defaultModelId: string
 ): string {
   if (step.kind === "script") return "No model cost"
+  // Auto picks the model when the step runs, so there is no price to project.
+  if (isAutoModel(step.model)) return "Cost depends on the model Auto picks"
   const m = stepModel(step, models, defaultModelId)
   if (!m) return "Cost set by model"
   const cost = estimateCostPerPrompt(
@@ -193,6 +203,9 @@ interface StepForm {
   // The fields an AI step promises in its answer (a JSON Schema the backend
   // enforces), preserved verbatim: authored in chat or by synthesis, not here.
   outputSchema: unknown
+  // Whether an AI step finishes with suggested next steps, as loaded: true,
+  // false, or not said. No control here either; it rides through a save.
+  suggestNextSteps?: boolean
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -211,6 +224,9 @@ interface EdgeForm {
 // value, coerced to the declared type on save.
 interface InputParamForm {
   name: string
+  // The label people see. This editor edits the machine name; it carries the
+  // label through untouched so a save here never drops it.
+  label: string
   type: InputType
   required: boolean
   defaultText: string
@@ -272,6 +288,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -313,6 +330,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -364,6 +382,7 @@ function recipeToForm(r: Recipe): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -378,6 +397,7 @@ function recipeToForm(r: Recipe): FormState {
     })),
     inputSchema: r.inputSchema.map((p) => ({
       name: p.name,
+      label: p.label ?? "",
       type: p.type,
       required: p.required,
       defaultText:
@@ -406,6 +426,7 @@ function edgeSpecToForm(e: RecipeEdgeSpec): EdgeForm {
 function inputParamToForm(p: InputParam): InputParamForm {
   return {
     name: p.name,
+    label: p.label ?? "",
     type: p.type,
     required: p.required,
     // A string default shows raw (no JSON quotes) so it round-trips through
@@ -453,6 +474,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     outputKey: s.outputKey.trim(),
     outputSchema:
       s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
+    suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
@@ -494,6 +516,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
     .filter((p) => p.name.trim())
     .map((p) => ({
       name: p.name.trim(),
+      ...(p.label.trim() ? { label: p.label.trim() } : {}),
       type: p.type,
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
@@ -2137,6 +2160,7 @@ export const RecipeForm: Component<{
               ...arr,
               {
                 name: "",
+                label: "",
                 type: "string" as InputType,
                 required: false,
                 defaultText: "",
@@ -2849,6 +2873,9 @@ const StepModelField: Component<{
 }> = (props) => {
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
+  // A step can be left on Auto instead of a model: its goal is judged when it
+  // runs and it gets the fastest model that can handle it.
+  const autoLevel = createMemo(() => autoLevelOf(props.value))
   const effective = createMemo(() =>
     props.models.find((m) => m.name === (props.value || props.defaultModelId))
   )
@@ -2857,26 +2884,40 @@ const StepModelField: Component<{
       ? `Default — ${props.defaultModelId}`
       : "Default (fast model)"
   return (
-    <Field label="Model" hint="Leave as default to use the model shown.">
+    <Field
+      label="Model"
+      hint="Leave as default to use the model shown, or turn on Auto to let Ditto pick one each run."
+    >
       <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {props.value || defaultLabel()}
+              {autoModelLabel(props.value) || props.value || defaultLabel()}
             </div>
             <Show
-              when={effective()}
+              when={!autoLevel()}
               fallback={
-                <Show when={!props.value && props.defaultModelId}>
-                  <div class="text-xs text-muted-foreground">default model</div>
-                </Show>
+                <div class="text-xs text-muted-foreground">
+                  Ditto picks the model when this step runs
+                </div>
               }
             >
-              {(m) => (
-                <div class="text-xs text-muted-foreground">
-                  {priceLabel(m())}
-                </div>
-              )}
+              <Show
+                when={effective()}
+                fallback={
+                  <Show when={!props.value && props.defaultModelId}>
+                    <div class="text-xs text-muted-foreground">
+                      default model
+                    </div>
+                  </Show>
+                }
+              >
+                {(m) => (
+                  <div class="text-xs text-muted-foreground">
+                    {priceLabel(m())}
+                  </div>
+                )}
+              </Show>
             </Show>
           </div>
           <Button
@@ -2889,15 +2930,24 @@ const StepModelField: Component<{
           </Button>
         </div>
         <Show when={show()}>
+          <AutoModelControl
+            level={autoLevel()}
+            onChange={(level) =>
+              props.onSelect(level ? autoModelId(level) : "")
+            }
+            description="Ditto picks the model each time this step runs"
+          />
           <ModelPicker
-            value={props.value}
+            value={autoLevel() ? "" : props.value}
             onSelect={(m) => {
               props.onSelect(m)
               setShow(false)
             }}
             toolsOnly
             hideSelectedSummary
-            defaultLabel={defaultLabel()}
+            defaultLabel={
+              autoLevel() ? "Auto — Ditto picks the model" : defaultLabel()
+            }
           />
         </Show>
       </div>

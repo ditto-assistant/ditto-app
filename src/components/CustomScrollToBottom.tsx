@@ -76,6 +76,20 @@ interface CustomScrollToBottomProps {
    * (see chat-scroll.ts); this component only executes it.
    */
   resumeReadingPosition?: () => ChatScrollSnapshot | null
+  /**
+   * Chrome that floats over the feed without scrolling with it. It is handed
+   * the scroller and the two ways to move it that the guards here know about,
+   * so a deliberate jump is never mistaken for a reset and reverted.
+   */
+  overlay?: (controls: ScrollOverlayControls) => JSX.Element
+}
+
+export interface ScrollOverlayControls {
+  container: () => HTMLElement | undefined
+  /** Bring this scroll offset to the top of the feed, as the reader's choice. */
+  scrollToOffset: (top: number) => void
+  /** The same action as the "Jump to latest" control. */
+  scrollToLatest: () => void
 }
 
 export interface ScrollToBottomControl {
@@ -378,10 +392,18 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const checkOverflow = () => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
-    const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+    // The gesture buffer (and what is retained of it under a short exchange)
+    // is empty space below the last message. With the last message in view
+    // there is nothing later to jump to, however much of it is left below.
+    // Read from the inline custom property: no style recalc on scroll.
+    const list = scrollContainerRef.firstElementChild as HTMLElement | null
+    const bufferPx =
+      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "") || 0
+    const distanceFromBottom =
+      scrollHeight - scrollTop - clientHeight - Math.max(0, bufferPx)
     const isAtBottom =
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-    const hasOverflow = scrollHeight > clientHeight
+    const hasOverflow = scrollHeight - Math.max(0, bufferPx) > clientHeight
     setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
     setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
@@ -407,8 +429,32 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         checkOverflow()
       })
     })
+    // The streaming gesture buffer is the list's padding-bottom. A content-box
+    // observer never sees it change, and collapsing it leaves scrollTop where
+    // it was, so no scroll event fires either: the reader ends up at the
+    // bottom with "Jump to latest" still showing. Watch the list's border box
+    // for that, and only re-measure (the iOS resize preserver above stays on
+    // content-box changes, as before).
+    const bufferObserver = new ResizeObserver(() => {
+      if (resizeFrame !== undefined) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined
+        checkOverflow()
+      })
+    })
     let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null
+    // The list can be swapped under the scroller (a skeleton, then the
+    // thread), so follow whichever element is its first child now.
+    let bufferTarget: Element | null = null
+    const followList = () => {
+      const list = el.firstElementChild
+      if (list === bufferTarget) return
+      if (bufferTarget) bufferObserver.unobserve(bufferTarget)
+      bufferTarget = list
+      if (list) bufferObserver.observe(list, { box: "border-box" })
+    }
     const mutationObserver = new MutationObserver(() => {
+      followList()
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       mutationDebounceTimer = setTimeout(() => {
         mutationDebounceTimer = null
@@ -419,6 +465,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (el.firstElementChild) {
       observer.observe(el.firstElementChild)
     }
+    followList()
     mutationObserver.observe(el, {
       childList: true,
       characterData: true,
@@ -428,6 +475,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
+      bufferObserver.disconnect()
       nativeResize?.dispose()
       mutationObserver.disconnect()
     })
@@ -451,6 +499,32 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     // exact moment it's needed. The listener lives in ChatFeed's MessagesList.
     clearChatStreamReaderSnapshot()
     document.dispatchEvent(new CustomEvent("ditto:resume-follow"))
+  }
+
+  // Beyond this many viewports a smooth scroll is a long blurred flight that
+  // lands wherever late-sizing rows leave it; jump there instead.
+  const SMOOTH_JUMP_MAX_VIEWPORTS = 3
+
+  const scrollToOffset = (top: number) => {
+    if (!scrollContainerRef) return
+    cancelReadyScroll()
+    const maxScroll = Math.max(
+      0,
+      scrollContainerRef.scrollHeight - scrollContainerRef.clientHeight
+    )
+    const target = Math.min(Math.max(0, top), maxScroll)
+    const distance = Math.abs(target - scrollContainerRef.scrollTop)
+    // An arrival at the very top is what the reset guard exists to revert, and
+    // its grace for intended ones is shorter than a smooth scroll can take.
+    const instant =
+      prefersReducedMotion() ||
+      target <= 2 ||
+      distance > scrollContainerRef.clientHeight * SMOOTH_JUMP_MAX_VIEWPORTS
+    scrollResetGuard?.reset(target)
+    scrollContainerRef.scrollTo({
+      top: target,
+      behavior: instant ? "auto" : "smooth",
+    })
   }
 
   const activateScrollToBottom = () => {
@@ -595,6 +669,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       >
         {props.children}
       </div>
+
+      {props.overlay?.({
+        container: () => scrollContainerRef,
+        scrollToOffset,
+        scrollToLatest: activateScrollToBottom,
+      })}
 
       <Show when={showScrollToBottom() && !props.externalScrollControl}>
         <button

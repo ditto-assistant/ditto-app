@@ -1,3 +1,4 @@
+import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 /**
@@ -84,6 +85,8 @@ import {
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
+import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
+import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -674,6 +677,10 @@ const simulatorFeatureFlagSeedKeys = [
   "company_creation_whitelist",
   // Settings → Referrals, rendered from src/simulator/mockReferrals.ts.
   "referrals",
+  // Conversation → workflow: "Save as workflow" and trying a workflow, the
+  // end-of-turn chip, and suggested workflows. Turn one off for a tab with
+  // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
+  ...WORKFLOW_FLAGS,
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -761,8 +768,11 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
   },
 ]
 
-const resolvedSimulatorFeatures = () =>
-  Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
+const resolvedSimulatorFeatures = () => ({
+  ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  ...simulatorCodeRouterFeatures(),
+  ...simulatorFlagOverrides(),
+})
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -2657,7 +2667,28 @@ const handleSimulatorRequest = (
   // Order matters: list/events patterns are checked before the bare-id detail
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
   if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
-    return { handled: true, status: 200, body: simulatorAgentJobList() }
+    const list = simulatorAgentJobList()
+    const params = new URL(path, "https://simulator.invalid").searchParams
+    const requestedLimit = Number(params.get("limit"))
+    const limit =
+      Number.isInteger(requestedLimit) &&
+      requestedLimit > 0 &&
+      requestedLimit <= 50
+        ? requestedLimit
+        : list.jobs.length
+    const requestedOffset = Number(params.get("offset"))
+    const offset =
+      Number.isInteger(requestedOffset) && requestedOffset >= 0
+        ? requestedOffset
+        : 0
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        jobs: list.jobs.slice(offset, offset + limit),
+        total: list.total,
+      },
+    }
   }
   // Starting a task (POST …/agent/jobs) is routes/agentsJobs.ts: it runs the
   // job on a schedule so the list and detail tick over.
@@ -3314,24 +3345,30 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        tools: Array.from({ length: 80 }, (_, index) => ({
-          name: `simulator_tool_${String(index + 1).padStart(2, "0")}`,
-          label: `Simulator tool ${index + 1}`,
-          group: index < 40 ? "built-in" : "settings",
-          description: `Deterministic simulator tool ${index + 1} for Code Mode reference stability.`,
-          parameters: {
-            type: "object",
-            properties: {
-              query: {
-                type: "string",
-                description: "The input to process.",
+        tools: [
+          ...Array.from({ length: 80 }, (_, index) => ({
+            name: `simulator_tool_${String(index + 1).padStart(2, "0")}`,
+            label: `Simulator tool ${index + 1}`,
+            group: index < 40 ? "built-in" : "settings",
+            description: `Deterministic simulator tool ${index + 1} for Code Mode reference stability.`,
+            parameters: {
+              type: "object",
+              properties: {
+                query: {
+                  type: "string",
+                  description: "The input to process.",
+                },
               },
+              required: ["query"],
             },
-            required: ["query"],
-          },
-          returns: "A deterministic simulator result.",
-          requiresApproval: false,
-        })),
+            returns: "A deterministic simulator result.",
+            requiresApproval: false,
+          })),
+          // The connected apps a drafted workflow uses. An app taken out with
+          // `__dittoSimulator.setDisconnectedApps` has no tools here, which
+          // is how the editor knows to say "Connect Slack to use this".
+          ...simulatorConnectedAppTools(),
+        ],
         defaultModel: "",
         limits: {
           minCronIntervalSeconds: 600,

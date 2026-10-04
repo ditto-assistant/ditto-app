@@ -649,6 +649,40 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("delivers a workflow suggestion that arrives after the turn's stream ended", async () => {
+    const { client, sockets } = makeClient()
+    const events: ChatSocketEvent[] = []
+    client.onEvent((event) => events.push(event))
+    client.connect()
+    await flush()
+    sockets[0].open()
+    const turn = { streamID: "stream-9", graphID: "", threadID: "t1" }
+    sockets[0].serverEvent({ type: "stream.start", ...turn, seq: 1 })
+    sockets[0].serverEvent({ type: "stream.done", ...turn, seq: 2 })
+    // Seconds later, from the judge job: no streamID, no seq.
+    sockets[0].serverEvent({
+      type: "workflow.suggestion",
+      topic: "userstream:u1",
+      eventID: "77",
+      id: "pair-9",
+      threadID: "t1",
+      graphID: "",
+      authorUID: "u1",
+      data: { pairId: "pair-9", suggestion: { status: "open" } },
+    })
+    expect(events.map((event) => event.type)).toEqual([
+      "stream.start",
+      "stream.done",
+      "workflow.suggestion",
+    ])
+    expect(events.at(-1)?.data).toEqual({
+      pairId: "pair-9",
+      suggestion: { status: "open" },
+    })
+    expect(client.lastEventID("userstream:u1")).toBe("77")
+    client.close()
+  })
+
   it("resumes active stream sequences after reconnect", async () => {
     const { client, sockets } = makeClient()
     client.connect()

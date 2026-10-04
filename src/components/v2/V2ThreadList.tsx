@@ -16,6 +16,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
+import { isDittoCodeSession, withoutDittoCode } from "./dittoCodeFilter"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
@@ -98,12 +99,18 @@ export default function V2ThreadList(props: {
   const directorySessions = createMemo(() =>
     sessions().filter((session) => !isSearchCardSession(session))
   )
+  // Retain the raw registry for authoritative Code-agent classification while
+  // keeping every rendered Chats lane free of task-owned threads.
+  const chatDirectorySessions = createMemo(
+    () =>
+      withoutDittoCode(directorySessions(), [], directorySessions()).sessions
+  )
   const mainSession = createMemo(() =>
-    directorySessions().find((session) => session.id === "main")
+    chatDirectorySessions().find((session) => session.id === "main")
   )
   const visibleSessions = createMemo(() =>
     sortSessionsForDirectory(
-      directorySessions().filter(
+      chatDirectorySessions().filter(
         (session) => session.id !== "main" && session.type !== "external"
       ),
       isThreadUnread
@@ -111,7 +118,7 @@ export default function V2ThreadList(props: {
   )
   const externalSessions = createMemo(() =>
     sortSessionsForDirectory(
-      directorySessions().filter(
+      chatDirectorySessions().filter(
         (session) => session.id !== "main" && session.type === "external"
       ),
       isThreadUnread
@@ -142,23 +149,27 @@ export default function V2ThreadList(props: {
   )
   const unreadSessions = createMemo(() =>
     sortSessionsByRecency(
-      sidebarUnreadSessions().filter((session) => !isSearchCardSession(session))
+      withoutDittoCode(
+        sidebarUnreadSessions(),
+        [],
+        directorySessions()
+      ).sessions.filter((session) => !isSearchCardSession(session))
     )
   )
   const searchResults = createMemo(() => {
     const query = normalizedSearchQuery()
     if (!query) return []
-    const source = [
-      ...serverThreadSearch.sessions(),
-      ...standaloneAgentSessions(
-        serverThreadSearch.sessions(),
-        serverThreadSearch.agents()
-      ),
-    ]
+    const { sessions, agents } = withoutDittoCode(
+      serverThreadSearch.sessions(),
+      serverThreadSearch.agents(),
+      directorySessions()
+    )
+    const source = [...sessions, ...standaloneAgentSessions(sessions, agents)]
     return sortSessionsForDirectory(
       dedupeSessions(source).filter(
         (session) =>
           !isSearchCardSession(session) &&
+          !isDittoCodeSession(session) &&
           (filter() === "all" || isThreadUnread(session))
       ),
       isThreadUnread
@@ -832,6 +843,7 @@ export default function V2ThreadList(props: {
               <V2ThreadRowMenu
                 session={session}
                 onArchived={props.onNavigate}
+                onNavigate={props.onNavigate}
               />
             </div>
           )}
