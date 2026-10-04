@@ -49,6 +49,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 import {
   RecipeForm,
+  type RecipeFormHandle,
   restitchEdgesAfterRemoval,
   validateRecipeGraph,
 } from "./RecipeForm"
@@ -283,5 +284,82 @@ describe("RecipeForm fanout defaults (finding #6)", () => {
     const saved = mocks.createRecipe.mock.calls.at(-1)![1] as RecipeWriteSpec
     expect(saved.steps[0].control?.maxItems).toBe(20)
     expect(saved.steps[0].control?.concurrency).toBe(4)
+  })
+})
+
+describe("RecipeForm keeps suggested next steps through the graph editor", () => {
+  // The graph editor has no control for it: what was loaded is what is sent,
+  // said out loud, so a save never drops it or turns it on by accident.
+  const mount = (spec: RecipeWriteSpec) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={spec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+  const spec: RecipeWriteSpec = {
+    name: "Pricing comparison",
+    steps: [
+      {
+        id: "s1",
+        key: "s1",
+        name: "Research and compare pricing",
+        kind: "agentic",
+        goal: "Compare what each service charges.",
+        suggestNextSteps: true,
+      },
+      {
+        id: "s2",
+        key: "s2",
+        name: "Recommend one",
+        kind: "agentic",
+        goal: "Say which fits.",
+        suggestNextSteps: false,
+      },
+      { id: "s3", key: "s3", name: "Plain", kind: "agentic", goal: "Tidy up." },
+    ],
+  }
+
+  it("sends true when on, false when off, and nothing when never said", () => {
+    const steps = mount(spec).spec().steps
+    expect(steps.map((s) => s.suggestNextSteps)).toEqual([
+      true,
+      false,
+      undefined,
+    ])
+    // The goal goes back as written: the answer format is the server's.
+    expect(steps[0].goal).toBe("Compare what each service charges.")
+    expect(steps[0].outputSchema).toBeUndefined()
+  })
+
+  it("keeps it when a repaired spec is loaded in place", () => {
+    const handle = mount({
+      name: "Pricing comparison",
+      steps: [{ name: "Old", kind: "agentic", goal: "Old goal" }],
+    })
+    handle.load(spec)
+    expect(handle.spec().steps.map((s) => s.suggestNextSteps)).toEqual([
+      true,
+      false,
+      undefined,
+    ])
+  })
+
+  it("turns it off when the step stops being an AI step", () => {
+    const handle = mount({ ...spec, steps: [spec.steps[0]] })
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "script" },
+    })
+    expect(handle.spec().steps[0]).toMatchObject({
+      kind: "script",
+      suggestNextSteps: false,
+    })
   })
 })

@@ -6,6 +6,7 @@ import {
   navigationSpaceTitle,
 } from "@/lib/navigationSpaces"
 import { focusSettingsNavigationItem } from "@/components/modals/Settings/MobileSettingsSections"
+import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
@@ -90,6 +91,9 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
           {item()?.icon}
         </span>
         <span>{t(item()?.label ?? "")}</span>
+        <Show when={!props.collapsed}>
+          <SettingsNavCount tab={linkProps.id} />
+        </Show>
       </button>
     )
   }

@@ -36,6 +36,10 @@ const RecipeStepSpecSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().optional(),
   outputSchema: z.unknown().optional(),
+  // A card's step is as its author wrote it: a step that finishes with
+  // suggested next steps says so here and carries no outputSchema. Zod strips
+  // unknown keys, so without this Apply would create it without them.
+  suggestNextSteps: z.boolean().optional().catch(undefined),
   // control is kind-specific config for control nodes (fanout/subrecipe).
   control: NodeControlSchema.nullish().transform((v) => v ?? null),
   condition: StepConditionSchema.nullish().transform((v) => v ?? null),

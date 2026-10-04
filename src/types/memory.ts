@@ -4,6 +4,7 @@
  */
 
 import type { TokenUsage } from "@/api/LLM"
+import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
 
 // ============================================================================
@@ -86,10 +87,6 @@ export interface Memory {
   source?: string
   // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)
   sourceContext?: string
-  // Caller-owned structured data saved with the pair. Chat turns use it for
-  // `conversationStart` (see @/lib/conversationStart); agent saves may carry
-  // anything, so read it through a helper that checks the shape.
-  metadata?: Record<string, unknown>
   // Backend-computed provenance: true when this pair was written by an
   // agent/import save path (MCP save_memory, automation, passport import)
   // rather than typed chat. Always present on new backends (false is
@@ -140,6 +137,12 @@ export interface Memory {
   // SSE event) — populated by the conversations endpoint for pairs saved after
   // usage persistence shipped; older pairs omit it.
   tokenUsage?: TokenUsage
+  // Caller-owned structured data saved with the pair (v2 conversations
+  // history). Chat turns use it for `conversationStart` (see
+  // @/lib/conversationStart) and it carries the end-of-turn "save this as a
+  // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
+  // so read other keys through a helper that checks the shape.
+  metadata?: PairMetadata
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string

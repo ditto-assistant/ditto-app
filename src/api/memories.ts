@@ -4,6 +4,7 @@ import { formatTimestamp } from "@/lib/time"
 // Import shared types
 import type { ContentV2, Memory } from "@/types/memory"
 import type { StoredContentType } from "@/types/content"
+import { PairMetadataSchema } from "@/api/workflowSuggestions"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
@@ -84,9 +85,6 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   authorUID: z.string().optional(),
   source: z.string().optional(),
   sourceContext: z.string().optional(),
-  // Caller-owned and therefore arbitrary JSON on agent-saved pairs. `catch`
-  // keeps a non-object value from failing the whole feed's validation.
-  metadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
@@ -232,6 +230,11 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         .optional(),
     })
     .optional(),
+  // Pair metadata: caller-owned data such as `conversationStart`
+  // (@/lib/conversationStart) and the end-of-turn `workflowSuggestion`. Other
+  // keys pass through. Absent or null on older pairs; a malformed value is
+  // dropped rather than failing the whole page.
+  metadata: PairMetadataSchema.optional().catch(undefined),
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),

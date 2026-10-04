@@ -32,6 +32,10 @@ import {
   threadTopic,
   userTopic,
 } from "@/api/chatSocket"
+import {
+  parseWorkflowSuggestionEvent,
+  type WorkflowSuggestionEvent,
+} from "@/api/workflowSuggestions"
 
 /** Session id used for the default ("main") thread, matching useThreads. */
 export const MAIN_SESSION_ID = "main"
@@ -934,6 +938,23 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     return "**Ditto couldn’t get a reply because this account is out of usage.** Your message was sent and is still in this chat. Open Settings → Usage to review your options."
   }
   return "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage."
+}
+
+/**
+ * A `workflow.suggestion` frame: the end-of-turn "save this as a workflow?"
+ * offer for one saved pair. It is keyed by pair id rather than by stream, so it
+ * is applied the same way whether this device or another one sent the turn
+ * (and is never suppressed as a local echo). Frames reach every viewer of a
+ * shared thread; one naming a different author is dropped here, and the chip
+ * itself only renders on turns the viewer wrote.
+ */
+export function workflowSuggestionFromChatEvent(
+  event: ChatSocketEvent,
+  selfUid: string
+): WorkflowSuggestionEvent | null {
+  if (event.type !== "workflow.suggestion") return null
+  if (event.authorUID && event.authorUID !== selfUid) return null
+  return parseWorkflowSuggestionEvent(event.data)
 }
 
 export function planStreamEvent(
