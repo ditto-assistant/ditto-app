@@ -523,10 +523,15 @@ export const RecipeApprovalCard: Component<{
       ),
     ]
   })
+  // Anything the backend describes as more than a read or a save reaches out,
+  // and so does a proposed tool it did not describe at all: one described read
+  // must not take the warning off an undescribed send.
   const autoApproveReachesOut = createMemo(() => {
-    const listed = props.proposal.autoApprove
-    if (!listed?.length) return true
-    return listed.some((a) => !["read", "save"].includes(a.effect))
+    const listed = props.proposal.autoApprove ?? []
+    const safe = (effect: string) => ["read", "save"].includes(effect)
+    if (listed.some((a) => !safe(a.effect))) return true
+    const described = new Set(listed.map((a) => a.tool))
+    return proposedAutoApprove().some((n) => !described.has(n))
   })
   // Declining is a real choice for an agentic step, which pauses and waits. A
   // SCRIPT step cannot pause mid-execution, so a gated tool it calls without the

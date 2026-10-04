@@ -254,7 +254,9 @@ export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
   return inputs.map((i) => {
     const o = i.original
     const parsed = parseDefault(i.type, i.defaultText)
-    const edited = !o || i.defaultEdited
+    // A changed type re-reads the usual value as that type: the loaded one
+    // (a list, say) would not match a schema that now says text.
+    const edited = !o || i.defaultEdited || o.type !== i.type
     const def = edited ? (parsed.ok ? parsed.value : undefined) : o.default
     if (
       o &&

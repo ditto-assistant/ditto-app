@@ -465,6 +465,9 @@ export const RunInputsForm: Component<{
       case "boolean":
         return raw === "true"
       case "array":
+        // Left blank: nothing given, so a required list still counts as
+        // missing and an optional one leaves the backend's default alone.
+        if (raw.trim() === "") return undefined
         // A list of plain words reads as "a, b, c"; JSON still works.
         if (!raw.trim().startsWith("["))
           return raw

@@ -39,7 +39,13 @@ export function rehearsalKey(spec: RecipeWriteSpec): string {
       budgetMillicents: s.budgetMillicents ?? null,
     })),
     edges: spec.edges ?? [],
-    inputs: (spec.inputSchema ?? []).map((p) => [p.name, p.type, p.default]),
+    // `required` decides which usual values a try is started with.
+    inputs: (spec.inputSchema ?? []).map((p) => [
+      p.name,
+      p.type,
+      p.default,
+      p.required,
+    ]),
   })
 }
 
