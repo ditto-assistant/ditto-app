@@ -69,7 +69,7 @@ import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
 } from "./workflowNavigation"
-import type { SimpleSeedStep } from "./simpleStepSpec"
+import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 import { SuggestedWorkflows } from "./SuggestedWorkflows"
 import {
@@ -411,6 +411,9 @@ const WorkflowsSurface: Component = () => {
     steps?: SimpleSeedStep[]
     // A simple-editor workflow's declared inputs, saved back as given.
     inputs?: InputParam[]
+    // Its description, which the simple editor does not show: saved back as
+    // loaded (or as drafted) rather than cleared.
+    description?: string
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
@@ -576,7 +579,9 @@ const WorkflowsSurface: Component = () => {
         outputSchema: s.outputSchema,
         suggestNextSteps: s.suggestNextSteps,
         onError: s.onError,
+        limits: keptStepLimits(s),
       })),
+      description: r.description,
       inputs: r.inputSchema,
       schedule: el.schedule,
       revisePrompt: el.revisePrompt,
@@ -709,7 +714,11 @@ const WorkflowsSurface: Component = () => {
       name: draft.name,
       ...(draft.needsGraph
         ? { advancedSpec: draft.spec }
-        : { steps: draft.steps, inputs: draft.spec.inputSchema }),
+        : {
+            steps: draft.steps,
+            inputs: draft.spec.inputSchema,
+            description: draft.spec.description,
+          }),
       source: pending.source,
       toolsNotInTrace: pending.toolsNotInTrace,
       // The chat said how often: "When it runs" starts there. With no
@@ -1299,6 +1308,7 @@ const WorkflowsSurface: Component = () => {
                     seedName={editorSeed()?.name}
                     seedSteps={editorSeed()?.steps}
                     seedInputs={editorSeed()?.inputs}
+                    seedDescription={editorSeed()?.description}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}

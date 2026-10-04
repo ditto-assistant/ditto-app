@@ -31,6 +31,35 @@ describe("simpleStepsToSpec", () => {
     })
   })
 
+  it("keeps a loaded step's limits, and gives a new step none", () => {
+    const [loaded, added] = simpleStepsToSpec([
+      {
+        type: "agentic",
+        goal: "g",
+        script: "",
+        backendId: "step-1",
+        limits: {
+          timeoutSeconds: 600,
+          maxToolCalls: 12,
+          maxTurns: 9,
+          budgetMillicents: 5000,
+        },
+      },
+      { type: "agentic", goal: "new", script: "" },
+    ])
+    // Dropping these reset the step to the default limits on every save.
+    expect(loaded).toMatchObject({
+      id: "step-1",
+      timeoutSeconds: 600,
+      maxToolCalls: 12,
+      maxTurns: 9,
+      budgetMillicents: 5000,
+    })
+    // A new step leaves them out, so the backend applies its defaults.
+    expect(added.timeoutSeconds).toBeUndefined()
+    expect(added.budgetMillicents).toBeUndefined()
+  })
+
   it("keeps each step's own outputKey through a reorder", () => {
     const spec = simpleStepsToSpec([
       {

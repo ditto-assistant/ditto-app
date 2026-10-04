@@ -436,6 +436,45 @@ describe("things that change each time", () => {
     expect(savedSpec().inputSchema).toEqual(inputs)
   })
 
+  it("saves a workflow's description and step limits back as loaded", async () => {
+    // The simple editor shows neither. An update writes the description it is
+    // given and replaces the steps, so leaving either out cleared the
+    // description and reset the limits to the defaults.
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r-1" }}
+        seedName="Research"
+        seedDescription="Finds what changed and writes it up."
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Original goal",
+            backendId: "step-1",
+            limits: {
+              timeoutSeconds: 600,
+              maxToolCalls: 12,
+              maxTurns: 9,
+              budgetMillicents: 5000,
+            },
+          },
+        ]}
+        onDone={closed}
+      />
+    ))
+    editGoal("An edit elsewhere")
+    submit("Save workflow")
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().description).toBe("Finds what changed and writes it up.")
+    expect(savedSpec().steps[0]).toMatchObject({
+      id: "step-1",
+      timeoutSeconds: 600,
+      maxToolCalls: 12,
+      maxTurns: 9,
+      budgetMillicents: 5000,
+    })
+  })
+
   it("adds an input with a name, a kind and a usual value", async () => {
     const closed = renderInputs()
     expect(

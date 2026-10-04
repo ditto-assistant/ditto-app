@@ -234,6 +234,9 @@ export const WorkflowEditor: Component<{
   // The workflow's declared inputs, for the simple editor. Saved back exactly
   // as given unless the person edits them.
   seedInputs?: InputParam[]
+  // The workflow's description. The simple editor has no field for it, so it
+  // is carried through a save: as loaded, or as the latest draft wrote it.
+  seedDescription?: string
   seedSchedule?: WorkflowEditorSchedule
   // Open straight into the graph editor, seeded with this spec (a graph template,
   // a branchy synthesis, or an existing multi-step workflow being edited).
@@ -288,6 +291,11 @@ export const WorkflowEditor: Component<{
   // each and its steps closed to a plain summary (see WFStep.open). Read
   // once, as the seed is.
   const reviewing = !!props.fromChat && !props.existing
+  // The workflow's description, which this editor never shows. A draft that
+  // wrote one replaces it; a draft that wrote none leaves it as it was.
+  const [description, setDescription] = createSignal(props.seedDescription)
+  const draftDescription = (drafted: string | undefined) =>
+    drafted?.trim() ? drafted : description()
   const [f, set] = createStore<WFState>({
     name: props.seedName ?? "",
     inputs: toEditorInputs(props.seedInputs),
@@ -541,6 +549,7 @@ export const WorkflowEditor: Component<{
       // change each time) right here.
       set("inputs", toEditorInputs(d.spec.inputSchema))
       set("steps", toWFSteps(d.steps))
+      setDescription(draftDescription(d.spec.description))
     } catch {
       if (!attempt.stopped)
         setGenError(t(msg("Couldn't draft a workflow — try again.")))
@@ -781,6 +790,9 @@ export const WorkflowEditor: Component<{
   // later steps read earlier results; the runner threads them automatically.
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
+    // Not shown here, so sent back as it stands: an update writes whatever
+    // description it is given, and leaving it out cleared the workflow's.
+    description: description(),
     status: "active",
     // Identity and the settings this editor does not expose are carried
     // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
@@ -929,6 +941,7 @@ export const WorkflowEditor: Component<{
       steps: WFStep[]
       advanced: boolean
       advSpec: RecipeWriteSpec | null
+      description: string | undefined
     }
   }
   const [usedFix, setUsedFix] = createSignal<UsedFix | null>(null)
@@ -1027,6 +1040,7 @@ export const WorkflowEditor: Component<{
       steps: copySteps(f.steps),
       advanced: graph,
       advSpec: graph ? (advHandle()?.spec() ?? null) : null,
+      description: untrack(description),
     }
     if (fix.draft.needsGraph || graph) {
       const h = advHandle()
@@ -1035,6 +1049,7 @@ export const WorkflowEditor: Component<{
     } else {
       set("inputs", toEditorInputs(fix.draft.spec.inputSchema))
       set("steps", toWFSteps(fix.draft.steps))
+      setDescription(draftDescription(fix.draft.spec.description))
     }
     setUsedFix({ note: fix.note, changed: fix.changed, originalKey, before })
     trackWorkflow({ action: "repair_used" })
@@ -1047,6 +1062,7 @@ export const WorkflowEditor: Component<{
     const { before } = used
     set("inputs", before.inputs)
     set("steps", before.steps)
+    setDescription(before.description)
     if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
     else {
       setAdvanced(false)
