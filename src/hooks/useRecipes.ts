@@ -157,12 +157,21 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
   // A run watched to its end changes what the workflows list says about its
   // last run (Running → Completed, or "found nothing"): refresh the list
   // then, rather than leaving the row on "Running" until it goes stale.
+  // Kept per run: switching to another run that has already ended is not
+  // this run ending.
+  let watchedRunId: string | undefined
   let wasRunning = false
   createEffect(() => {
+    const current = runId()
     if (!query.isSuccess) return
     void query.dataUpdatedAt
     const status = untrack(() => query.data)?.status
     const running = !!status && RUNNING_RUN_STATUSES.has(status)
+    if (watchedRunId !== current) {
+      watchedRunId = current
+      wasRunning = running
+      return
+    }
     if (wasRunning && !running)
       void queryClient.invalidateQueries({ queryKey: ["recipes"] })
     wasRunning = running

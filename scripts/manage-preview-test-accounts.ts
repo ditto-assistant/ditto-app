@@ -981,13 +981,16 @@ async function seed() {
         if (missing.length) throw new Error(featuresNotGrantedMessage(missing))
         outcome.features = account.features
       }
-      if (requiredFeatures.length) {
+      // The account's own flags are checked too, as on the restored path: a
+      // flag echoed back by provisioning may still not take effect.
+      const checked = [...requiredFeatures, ...(account.features ?? [])]
+      if (checked.length) {
         activeSteps.set(account.handle, "V2 access check")
         await assertAppPreviewAccess(
           apiURL,
           session.idToken,
           account,
-          requiredFeatures,
+          checked,
           signal
         )
       }

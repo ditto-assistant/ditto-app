@@ -278,6 +278,7 @@ vi.mock("./WorkflowEditor", () => ({
     seedName?: string
     seedSteps?: unknown[]
     seedInputs?: unknown[]
+    seedDescription?: string
     seedAdvancedSpec?: unknown
     source?: unknown
     toolsNotInTrace?: string[]
@@ -315,6 +316,21 @@ vi.mock("./WorkflowEditor", () => ({
               : {}
           })(),
           inputs: props.seedInputs,
+          // What a simple edit must hand back untouched; absent when the
+          // workflow has neither.
+          ...(props.seedDescription
+            ? { description: props.seedDescription }
+            : {}),
+          ...(() => {
+            const limits = (
+              (props.seedSteps ?? []) as { limits?: Record<string, unknown> }[]
+            ).map((step) => step.limits ?? null)
+            return limits.some(
+              (l) => l && Object.values(l).some((v) => v !== undefined)
+            )
+              ? { limits }
+              : {}
+          })(),
           graph: !!props.seedAdvancedSpec,
           source: props.source,
           toolsNotInTrace: props.toolsNotInTrace,
@@ -439,6 +455,7 @@ describe("workflow edit loading", () => {
     ]
     state.recipeDetail.mockResolvedValue({
       ...recipe,
+      description: "Researches a topic and writes it up.",
       inputSchema,
       steps: [
         {
@@ -448,6 +465,10 @@ describe("workflow edit loading", () => {
           name: "Research",
           kind: "agentic",
           goal: "Research inputs.topic",
+          timeoutSeconds: 600,
+          maxToolCalls: 12,
+          maxTurns: 9,
+          budgetMillicents: 5000,
           createdAt: "2026-09-19",
           updatedAt: "2026-09-19",
         },
@@ -456,9 +477,24 @@ describe("workflow edit loading", () => {
     renderSurface(client())
     fireEvent.click(await configure(/Research workflow/))
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+    // The description and each step's limits go to the editor too: it shows
+    // neither, and a save that left them out cleared or reset them.
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
-    ).toMatchObject({ steps: 1, inputs: inputSchema, graph: false })
+    ).toMatchObject({
+      steps: 1,
+      inputs: inputSchema,
+      description: "Researches a topic and writes it up.",
+      limits: [
+        {
+          timeoutSeconds: 600,
+          maxToolCalls: 12,
+          maxTurns: 9,
+          budgetMillicents: 5000,
+        },
+      ],
+      graph: false,
+    })
   })
 
   it("hands either editor a step's suggested next steps as the workflow has them", async () => {
@@ -837,7 +873,7 @@ describe("suggested workflows", () => {
   const client = () =>
     new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-  it("Create opens the review editor on the draft; the suggestion is accepted only when the workflow is created", async () => {
+  it("Review opens the review editor on the draft; the suggestion is accepted only when the workflow is created", async () => {
     state.recommendations = [digest]
     state.draftRecommendation.mockImplementation(async () => {
       state.events.push("draft")
@@ -886,7 +922,7 @@ describe("suggested workflows", () => {
       )
     ).toEqual(["rec-digest"])
 
-    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review" }))
     expect(
       await screen.findByText("Editor: Weekly backend PR digest")
     ).toBeVisible()
@@ -912,7 +948,7 @@ describe("suggested workflows", () => {
     expect(state.answerRecommendation).not.toHaveBeenCalled()
 
     // Created: now it is accepted, and gone from the list.
-    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review" }))
     await screen.findByText("Editor: Weekly backend PR digest")
     fireEvent.click(screen.getByRole("button", { name: "Editor creates it" }))
     expect(state.events).toEqual(["draft", "draft", "status:accepted"])

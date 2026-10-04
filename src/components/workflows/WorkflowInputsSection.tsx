@@ -1,4 +1,11 @@
-import { Component, createSignal, createUniqueId, For, Show } from "solid-js"
+import {
+  Component,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   type EditorInput,
   humanizeInputName,
@@ -173,22 +180,35 @@ export const WorkflowInputsSection: Component<{
                         </label>
                         <Input
                           id={nameId}
-                          ref={(el) => nameFields.set(input.id, el)}
+                          ref={(el) => {
+                            nameFields.set(input.id, el)
+                            // A row removed by the parent (a reset, a loaded
+                            // draft) leaves no element behind.
+                            onCleanup(() => {
+                              if (nameFields.get(input.id) === el)
+                                nameFields.delete(input.id)
+                            })
+                          }}
                           value={input.label}
                           placeholder={t(msg("e.g. Topic"))}
                           class="min-h-11 md:min-h-9"
                           aria-invalid={!!(duplicate() || unnamed())}
                           aria-describedby={
-                            duplicate() ? nameErrorId : undefined
+                            duplicate() || unnamed() ? nameErrorId : undefined
                           }
                           onInput={(e) =>
                             props.onLabel(input.id, e.currentTarget.value)
                           }
                           onBlur={() => props.onLabelDone(input.id)}
                         />
-                        <Show when={duplicate()}>
+                        <Show when={duplicate() || unnamed()}>
                           <p id={nameErrorId} class="text-xs text-destructive">
-                            <T>Another input already has this name.</T>
+                            <Show
+                              when={duplicate()}
+                              fallback={<T>Give this input a name.</T>}
+                            >
+                              <T>Another input already has this name.</T>
+                            </Show>
                           </p>
                         </Show>
                       </div>

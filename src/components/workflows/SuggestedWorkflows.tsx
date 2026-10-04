@@ -70,7 +70,7 @@ export interface SuggestedWorkflowsProps {
  * nothing to suggest (or while loading), and answering one never moves the
  * page.
  *
- * Create drafts the workflow from the suggestion and opens the same review
+ * Review drafts the workflow from the suggestion and opens the same review
  * editor as "Save as workflow". Opening the draft doesn't use the suggestion
  * up: it is marked accepted only when the workflow is created (the Workflows
  * page does that), so cancelling the review leaves it here. Drafting can be
@@ -206,6 +206,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const timers = new Map(hidden())
     timers.delete(id)
     setHidden(timers)
+    hiddenBy.delete(id)
     // "Not interested" promises it won't come back: muted, which the backend
     // never reopens (dismissed would let it return).
     answer(uid, id, "muted")
@@ -226,6 +227,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const timers = new Map(hidden())
     timers.delete(id)
     setHidden(timers)
+    hiddenBy.delete(id)
   }
 
   // Leaving the page ends the Undo window: send what was decided.
@@ -418,7 +420,7 @@ const Suggestion: Component<{
           aria-busy={props.drafting}
           onClick={() => props.onCreate()}
         >
-          <Show when={props.drafting} fallback={<T>Create</T>}>
+          <Show when={props.drafting} fallback={<T>Review</T>}>
             <Loader2
               size={14}
               class="animate-spin motion-reduce:animate-none"

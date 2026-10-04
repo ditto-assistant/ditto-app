@@ -64,6 +64,8 @@ return tools.github.list_pull_requests({})`
       "gmail__send_email",
       "notion__delete_page",
       "send_email",
+      "discord__create_message",
+      "github__add_comment",
     ])
       expect(toolActsOutward(name)).toBe(true)
     for (const name of [

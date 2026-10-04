@@ -9,6 +9,7 @@ import {
 import {
   isRehearsalBusy,
   isRehearsalDailyLimit,
+  isRehearsalPollRetryable,
   isRehearsalUnavailable,
   type RecipeRehearsal,
   recipeRehearsalPath,
@@ -122,13 +123,16 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
-    // A failed poll ends the try (phase is "error" or "unavailable"), so
-    // nothing keeps asking in the background.
+    // A poll that failed for good (the try is gone, trying is switched off)
+    // stops the asking. One that may pass next time (network, 5xx) is asked
+    // again, so a blip does not lose a try that is still running; the deadline
+    // below ends it if the failures go on.
     refetchInterval: (q) =>
-      q.state.status !== "error" &&
-      (!q.state.data || q.state.data.status === "running")
-        ? REHEARSAL_POLL_MS
-        : false,
+      (q.state.status === "error" &&
+        !isRehearsalPollRetryable(q.state.error)) ||
+      (q.state.data && q.state.data.status !== "running")
+        ? false
+        : REHEARSAL_POLL_MS,
   })
 
   // The latest answer for the current try. Read untracked behind
@@ -146,7 +150,9 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     const failed = startFailed()
     if (failed) return failed
     if (!rehearsalId()) return starting() ? "trying" : "idle"
-    if (poll.isError)
+    // A poll that failed but is being asked again is still a try in
+    // progress; only a final failure is shown as one.
+    if (poll.isError && !isRehearsalPollRetryable(poll.error))
       return isRehearsalUnavailable(poll.error) ? "unavailable" : "error"
     const r = latest()
     return r && r.status !== "running" ? "done" : "trying"
@@ -180,8 +186,11 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
       { uid, req },
       {
         onSuccess: (ok) => {
-          if (disposed || mine !== attempt || user()?.uid !== uid) return
+          if (disposed || mine !== attempt) return
+          // The start has answered whoever is signed in now, so nothing is
+          // left "starting" for the account that asked to come back to.
           setStarting(false)
+          if (user()?.uid !== uid) return
           setRehearsalId(ok.rehearsalId)
         },
         onError: (err) => {

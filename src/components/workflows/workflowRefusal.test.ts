@@ -35,6 +35,15 @@ describe("readWorkflowRefusal", () => {
     ).toEqual({ kind: "needsApproval", step: 1, tools: ["read_links"] })
   })
 
+  it("drops a step name that holds parentheses and a colon", () => {
+    expect(
+      readWorkflowRefusal(
+        "step 1 (Merge (stale): recheck): the name is too long",
+        steps
+      )
+    ).toEqual({ kind: "other", text: "Step 1: the name is too long" })
+  })
+
   it("does not point at a step the editor doesn't have", () => {
     expect(
       readWorkflowRefusal(

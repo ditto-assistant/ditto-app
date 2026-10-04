@@ -76,6 +76,20 @@ interface CustomScrollToBottomProps {
    * (see chat-scroll.ts); this component only executes it.
    */
   resumeReadingPosition?: () => ChatScrollSnapshot | null
+  /**
+   * Chrome that floats over the feed without scrolling with it. It is handed
+   * the scroller and the two ways to move it that the guards here know about,
+   * so a deliberate jump is never mistaken for a reset and reverted.
+   */
+  overlay?: (controls: ScrollOverlayControls) => JSX.Element
+}
+
+export interface ScrollOverlayControls {
+  container: () => HTMLElement | undefined
+  /** Bring this scroll offset to the top of the feed, as the reader's choice. */
+  scrollToOffset: (top: number) => void
+  /** The same action as the "Jump to latest" control. */
+  scrollToLatest: () => void
 }
 
 export interface ScrollToBottomControl {
@@ -487,6 +501,32 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     document.dispatchEvent(new CustomEvent("ditto:resume-follow"))
   }
 
+  // Beyond this many viewports a smooth scroll is a long blurred flight that
+  // lands wherever late-sizing rows leave it; jump there instead.
+  const SMOOTH_JUMP_MAX_VIEWPORTS = 3
+
+  const scrollToOffset = (top: number) => {
+    if (!scrollContainerRef) return
+    cancelReadyScroll()
+    const maxScroll = Math.max(
+      0,
+      scrollContainerRef.scrollHeight - scrollContainerRef.clientHeight
+    )
+    const target = Math.min(Math.max(0, top), maxScroll)
+    const distance = Math.abs(target - scrollContainerRef.scrollTop)
+    // An arrival at the very top is what the reset guard exists to revert, and
+    // its grace for intended ones is shorter than a smooth scroll can take.
+    const instant =
+      prefersReducedMotion() ||
+      target <= 2 ||
+      distance > scrollContainerRef.clientHeight * SMOOTH_JUMP_MAX_VIEWPORTS
+    scrollResetGuard?.reset(target)
+    scrollContainerRef.scrollTo({
+      top: target,
+      behavior: instant ? "auto" : "smooth",
+    })
+  }
+
   const activateScrollToBottom = () => {
     triggerHaptic(HapticPattern.Light)
     scrollToBottom()
@@ -629,6 +669,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       >
         {props.children}
       </div>
+
+      {props.overlay?.({
+        container: () => scrollContainerRef,
+        scrollToOffset,
+        scrollToLatest: activateScrollToBottom,
+      })}
 
       <Show when={showScrollToBottom() && !props.externalScrollControl}>
         <button

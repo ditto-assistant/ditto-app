@@ -157,6 +157,19 @@ afterEach(() => {
 })
 
 describe("agent task routes", () => {
+  it("pages the actual job list API to an exhausted offset while preserving total", async () => {
+    const all = await listAgentJobs(uid)
+    expect(all.jobs.length).toBeGreaterThan(2)
+    const first = await listAgentJobs(uid, { limit: 2 })
+    const next = await listAgentJobs(uid, { limit: 2, offset: 2 })
+    const exhausted = await listAgentJobs(uid, { limit: 2, offset: all.total })
+    expect(first.jobs).toEqual(all.jobs.slice(0, 2))
+    expect(next.jobs).toEqual(all.jobs.slice(2, 4))
+    expect(exhausted.jobs).toEqual([])
+    expect(first.total).toBe(all.total)
+    expect(next.total).toBe(all.total)
+    expect(exhausted.total).toBe(all.total)
+  })
   it("starts a task, steers it, then settles it as completed", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date("2026-09-26T10:00:00.000Z"))

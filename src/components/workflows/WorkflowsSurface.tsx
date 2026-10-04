@@ -69,7 +69,7 @@ import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
 } from "./workflowNavigation"
-import type { SimpleSeedStep } from "./simpleStepSpec"
+import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 import { SuggestedWorkflows } from "./SuggestedWorkflows"
 import {
@@ -411,6 +411,9 @@ const WorkflowsSurface: Component = () => {
     steps?: SimpleSeedStep[]
     // A simple-editor workflow's declared inputs, saved back as given.
     inputs?: InputParam[]
+    // Its description, which the simple editor does not show: saved back as
+    // loaded (or as drafted) rather than cleared.
+    description?: string
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
@@ -576,7 +579,9 @@ const WorkflowsSurface: Component = () => {
         outputSchema: s.outputSchema,
         suggestNextSteps: s.suggestNextSteps,
         onError: s.onError,
+        limits: keptStepLimits(s),
       })),
+      description: r.description,
       inputs: r.inputSchema,
       schedule: el.schedule,
       revisePrompt: el.revisePrompt,
@@ -631,6 +636,7 @@ const WorkflowsSurface: Component = () => {
               script: a.script,
             },
           ],
+          description: a.description,
           schedule: automationSchedule(a),
           existing: { automationId: a.id, keepAutomation: automationToSpec(a) },
           n: ++seedNonce,
@@ -661,7 +667,15 @@ const WorkflowsSurface: Component = () => {
     setPendingFix({ recipeId, ask })
   createEffect(() => {
     const fix = pendingFix()
-    if (!fix || listPending()) return
+    if (!fix) return
+    // The list failed to load: it stays "pending" with no data, so say so
+    // here rather than hold the tap until someone retries the list.
+    if (listError()) {
+      setPendingFix(null)
+      toast.error(t(msg("Couldn't load your workflows. Try again.")))
+      return
+    }
+    if (listPending()) return
     const { recipeId, ask } = fix
     setPendingFix(null)
     const row = rows().find((r) =>
@@ -701,7 +715,11 @@ const WorkflowsSurface: Component = () => {
       name: draft.name,
       ...(draft.needsGraph
         ? { advancedSpec: draft.spec }
-        : { steps: draft.steps, inputs: draft.spec.inputSchema }),
+        : {
+            steps: draft.steps,
+            inputs: draft.spec.inputSchema,
+            description: draft.spec.description,
+          }),
       source: pending.source,
       toolsNotInTrace: pending.toolsNotInTrace,
       // The chat said how often: "When it runs" starts there. With no
@@ -1291,6 +1309,7 @@ const WorkflowsSurface: Component = () => {
                     seedName={editorSeed()?.name}
                     seedSteps={editorSeed()?.steps}
                     seedInputs={editorSeed()?.inputs}
+                    seedDescription={editorSeed()?.description}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}

@@ -86,6 +86,7 @@ import {
   createQueryInvalidationQueue,
   finalizedEventScope,
   isPairFinalizedEvent,
+  isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -99,6 +100,8 @@ import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconc
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
+import { announceStrongestModel } from "@/lib/strongestModelNotice"
+import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -594,6 +597,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         applyQueuePatches(messagePatches)
       }
 
+      // A Code continuation starts with this exact durable queue row before
+      // its first Router request. Preserve that identity for stream adoption;
+      // a waiting bubble alone does not establish which turn is starting.
+      if (event.type === "message" && event.status === "running") {
+        const sessionID = event.agentID || event.threadID
+        const turnID = event.turnID || event.messageID || event.id
+        if (
+          sessionID &&
+          turnID &&
+          (activeCodeThreadId() === sessionID || !!codeThreadJobId(sessionID))
+        ) {
+          conversation.markCommandMessageRunning(
+            sessionID,
+            event.graphID,
+            turnID
+          )
+        }
+      }
+
       // Queue completion is the durable fallback for a lost stream.done frame.
       // The worker only marks a row completed after PromptV2 persisted the
       // conversation pair, so a matching live slot can safely hydrate from the
@@ -603,8 +625,29 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (sessionID) {
           conversation.confirmRemoteStreamCompletion(sessionID, event.graphID, {
             streamID: event.streamID || undefined,
-            turnID: event.turnID || event.messageID || undefined,
+            turnID: event.turnID || event.messageID || event.id || undefined,
           })
+        }
+      } else if (isTerminalQueueMessage(event)) {
+        // Canceled or failed before its turn streamed: no stream terminal
+        // will come for the placeholder its send opened.
+        const sessionID = event.agentID || event.threadID
+        if (sessionID) {
+          conversation.settleUnstartedRemoteStream(
+            sessionID,
+            event.graphID,
+            event.turnID || event.messageID || event.id || undefined,
+            // Only a Ditto Code thread: there a stopped follow-up leaves no
+            // trace in the thread, while a chat thread's Stop keeps its
+            // "Stopped" reply.
+            {
+              canceledQueueRow: event.status === "canceled",
+              canceled:
+                event.status === "canceled" &&
+                (activeCodeThreadId() === sessionID ||
+                  !!codeThreadJobId(sessionID)),
+            }
+          )
         }
       }
 
@@ -660,6 +703,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.graphId,
             streamPlan.identity
           )
+        } else if (streamPlan.phase === "model-routing") {
+          // A turn this device did not send (another tab, a queued or
+          // connector turn) is going to the strongest model. The sender's own
+          // tab hears it on its send stream. A frame from a socket whose
+          // account is no longer signed in is not this user's to hear.
+          if (auth.user()?.uid === uid) {
+            announceStrongestModel(streamPlan.data, t)
+          }
         } else if (streamPlan.phase === "tool-call-progress") {
           conversation.addRemoteToolCallProgress(
             streamPlan.sessionId,

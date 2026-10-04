@@ -168,6 +168,18 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       execution: z
         .object({
           requestID: z.string().optional(),
+          // Display-only. A record with an odd routing block drops just that
+          // block: one unparseable pair would fail the whole conversations page.
+          routing: z
+            .object({
+              mode: z.string().default(""),
+              level: z.string().default(""),
+              tier: z.string().default(""),
+              reason: z.string().default(""),
+              decisionMs: z.number().optional().default(0),
+            })
+            .optional()
+            .catch(undefined),
           requestedModel: z.string(),
           finalModel: z.string().optional(),
           finalProvider: z.string().optional(),
@@ -218,8 +230,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         .optional(),
     })
     .optional(),
-  // Pair metadata (workflowSuggestion, …). Absent or null on older pairs; a
-  // malformed value is dropped rather than failing the whole page.
+  // Pair metadata: caller-owned data such as `conversationStart`
+  // (@/lib/conversationStart) and the end-of-turn `workflowSuggestion`. Other
+  // keys pass through. Absent or null on older pairs; a malformed value is
+  // dropped rather than failing the whole page.
   metadata: PairMetadataSchema.optional().catch(undefined),
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),

@@ -53,6 +53,7 @@ import {
 } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
+import { getDittoScenarioSim } from "./scenarioSim"
 import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
@@ -396,6 +397,14 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
+       * `routerTurn` to stream a Ditto Router turn on a code task's thread.
+       */
+      runScenarioAction: (
+        name: string,
+        args?: Record<string, unknown>
+      ) => Promise<unknown>
       /**
        * How the next tries of a workflow go, cycling: "repair" (falls short,
        * a fix comes back on offer), "passed", "failed", "nofix" (falls short,
@@ -1494,6 +1503,15 @@ export function installSimulatorControls(
       ])
     },
     emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
+    runScenarioAction: async (name, args) => {
+      const installed = getDittoScenarioSim()
+      if (!installed) throw new Error("the scenario engine is not installed")
+      const run =
+        installed.sim.getRun(installed.runId) ??
+        installed.sim.createRun(installed.runId, installed.sim.defaultScenario)
+      await run.ready
+      return run.action(name, args)
+    },
     setRehearsalScript: (outcomes) => setSimulatorRehearsalScript(outcomes),
     setRehearsalUnavailable: (off) => setSimulatorRehearsalUnavailable(off),
     setRecommendationsUnavailable: (off) => {

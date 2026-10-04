@@ -25,6 +25,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+import { isDittoCodeSession } from "./dittoCodeFilter"
 import V2AgentRowMenu from "./V2AgentRowMenu"
 import V2DittoGroupMenu from "./V2DittoGroupMenu"
 import { buildV2ChatContacts } from "./v2ChatContacts"
@@ -813,7 +814,8 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session)
+          !isMCPSession(session) &&
+          !isDittoCodeSession(session)
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
@@ -1323,6 +1325,7 @@ function V2StudioRecentChats(props: {
           session.status !== "archived" &&
           session.status !== "deleted" &&
           !isMCPSession(session) &&
+          !isDittoCodeSession(session) &&
           !(
             contact.kind === "ditto" &&
             mainThreadId === null &&
@@ -1545,7 +1548,10 @@ function V2StudioRecentChats(props: {
     const visibleRows = createMemo(() => {
       if (!group.scoped) return group.rows
       const rows = dedupeSessions([...group.rows, ...lane.sessions()]).filter(
-        (session) => !session.pinned && !inCustomSection(session)
+        (session) =>
+          !session.pinned &&
+          !inCustomSection(session) &&
+          !isDittoCodeSession(session)
       )
       if (!group.provider) return rows
       // Connector thread shells can refresh independently of messages. Keep

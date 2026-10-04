@@ -37,6 +37,9 @@ import {
   SecondaryAction,
 } from "@/components/workflows/WorkflowActions"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
+import { inputToText, parseInput } from "./workflowInputs"
+
+export { parseInput }
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Input } from "@/components/ui/input"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
@@ -520,10 +523,15 @@ export const RecipeApprovalCard: Component<{
       ),
     ]
   })
+  // Anything the backend describes as more than a read or a save reaches out,
+  // and so does a proposed tool it did not describe at all: one described read
+  // must not take the warning off an undescribed send.
   const autoApproveReachesOut = createMemo(() => {
-    const listed = props.proposal.autoApprove
-    if (!listed?.length) return true
-    return listed.some((a) => !["read", "save"].includes(a.effect))
+    const listed = props.proposal.autoApprove ?? []
+    const safe = (effect: string) => ["read", "save"].includes(effect)
+    if (listed.some((a) => !safe(a.effect))) return true
+    const described = new Set(listed.map((a) => a.tool))
+    return proposedAutoApprove().some((n) => !described.has(n))
   })
   // Declining is a real choice for an agentic step, which pauses and waits. A
   // SCRIPT step cannot pause mid-execution, so a gated tool it calls without the
@@ -1180,45 +1188,4 @@ export const RecipeApprovalCard: Component<{
       </Show>
     </div>
   )
-}
-
-function inputToText(v: unknown): string {
-  if (v === undefined || v === null) return ""
-  if (Array.isArray(v)) return v.map(String).join(", ")
-  if (typeof v === "object") return JSON.stringify(v)
-  return String(v)
-}
-
-/** A field's text as the input's type; undefined when empty or unreadable. */
-export function parseInput(p: InputParam, text: string): unknown {
-  const s = text.trim()
-  if (!s) return undefined
-  switch (p.type) {
-    case "number": {
-      const n = Number(s)
-      return Number.isFinite(n) ? n : undefined
-    }
-    case "boolean":
-      return /^(true|yes|1|on)$/i.test(s)
-    case "array":
-      if (s.startsWith("["))
-        try {
-          const v: unknown = JSON.parse(s)
-          return Array.isArray(v) ? v : undefined
-        } catch {
-          return undefined
-        }
-      return s
-        .split(",")
-        .map((x) => x.trim().replace(/^#/, ""))
-        .filter(Boolean)
-    case "object":
-      try {
-        return JSON.parse(s) as unknown
-      } catch {
-        return undefined
-      }
-    default:
-      return s
-  }
 }

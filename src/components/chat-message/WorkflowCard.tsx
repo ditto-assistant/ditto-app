@@ -1,5 +1,5 @@
 import { Loader2, Workflow } from "@/components/v2/V2AppIcons"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { formatCron } from "@/components/automations/cronFormat"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
@@ -17,8 +17,10 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { useRecipesList, useRunRecipeNow } from "@/hooks/useRecipes"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { inputLabel } from "@/components/workflows/workflowInputs"
+import { inputsToCollect, parseInput } from "./workflowInputs"
 
 /**
  * WorkflowCardSchema mirrors the backend workflowCard
@@ -50,6 +52,7 @@ export const WorkflowCard: Component<{
   // The input values the proposal card collected, sent with Run now.
   runInputs?: Record<string, unknown>
 }> = (props) => {
+  const t = useT()
   const recipes = useRecipesList()
   const automations = useAutomationsList()
   const setEnabled = useSetAutomationEnabled()
@@ -98,15 +101,32 @@ export const WorkflowCard: Component<{
     return formatCron(live.cronExpr, live.timezone)
   })
 
+  // Inputs the workflow requires that nothing has a value for yet: asked for
+  // here, because a run started without them is refused.
+  const toCollect = createMemo(() =>
+    inputsToCollect(saved()?.inputSchema ?? [], props.runInputs)
+  )
+  const [inputText, setInputText] = createSignal<Record<string, string>>({})
+  const runInputs = createMemo(() => {
+    const out: Record<string, unknown> = { ...props.runInputs }
+    for (const p of toCollect()) {
+      const v = parseInput(p, inputText()[p.name] ?? "")
+      if (v !== undefined) out[p.name] = v
+    }
+    return out
+  })
+  const missingInputs = () =>
+    toCollect().some((p) => runInputs()[p.name] === undefined)
+
   const onRun = async () => {
+    if (missingInputs()) return
     setStarting(true)
     try {
+      const inputs = runInputs()
       const run = await runNow.mutateAsync({
         id: props.card.recipeId,
         kgId: props.card.kgId,
-        ...(props.runInputs && Object.keys(props.runInputs).length > 0
-          ? { inputs: props.runInputs }
-          : {}),
+        ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
       })
       setRunId(run.id)
     } catch {
@@ -171,6 +191,39 @@ export const WorkflowCard: Component<{
               <p class="mt-1 text-sm text-muted-foreground">{description()}</p>
             </Show>
 
+            <Show when={toCollect().length > 0}>
+              <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                <For each={toCollect()}>
+                  {(p) => (
+                    <label class="flex flex-col gap-1 text-xs">
+                      <span class="font-medium text-foreground">
+                        {inputLabel(p)}
+                        <span
+                          class="text-destructive"
+                          aria-label={t(msg("required"))}
+                        >
+                          {" "}
+                          *
+                        </span>
+                      </span>
+                      <input
+                        class="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                        value={inputText()[p.name] ?? ""}
+                        placeholder={p.description || undefined}
+                        disabled={starting()}
+                        onInput={(e) =>
+                          setInputText((prev) => ({
+                            ...prev,
+                            [p.name]: e.currentTarget.value,
+                          }))
+                        }
+                      />
+                    </label>
+                  )}
+                </For>
+              </div>
+            </Show>
+
             <ActionRow class="mt-3" aria-live="polite">
               {/* The workflow exists, so opening it is the next step; running
                   it from here stays one click away. */}
@@ -184,7 +237,10 @@ export const WorkflowCard: Component<{
               >
                 <T>Open</T>
               </PrimaryAction>
-              <SecondaryAction onClick={onRun} disabled={starting()}>
+              <SecondaryAction
+                onClick={onRun}
+                disabled={starting() || missingInputs()}
+              >
                 <Show when={starting()} fallback={<T>Run now</T>}>
                   <Loader2
                     size={14}

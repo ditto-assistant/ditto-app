@@ -38,6 +38,183 @@ const failed = (
   error: "saved for retry",
 })
 
+const homeStart = (id: string, timestamp: string): Memory => ({
+  ...memory(id, timestamp),
+  metadata: { conversationStart: "home" },
+})
+
+describe("buildChatTimeline conversation starts", () => {
+  it("draws a divider directly above a pair that began a new conversation", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-old", "2026-09-01T10:00:00Z"),
+        homeStart("pair-home", "2026-09-03T15:14:00Z"),
+        memory("pair-reply", "2026-09-03T15:20:00Z"),
+      ],
+      []
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "memory:pair-old",
+      "conversation-start:pair-home",
+      "memory:pair-home",
+      "memory:pair-reply",
+    ])
+    const divider = timeline[1]
+    expect(divider.kind).toBe("conversation-start")
+    if (divider.kind !== "conversation-start") return
+    expect(divider.start).toBe("home")
+    expect(divider.pairId).toBe("pair-home")
+    expect(divider.at.toISOString()).toBe("2026-09-03T15:14:00.000Z")
+  })
+
+  it("leaves a conversation that opens the thread undivided", () => {
+    const timeline = buildChatTimeline(
+      [homeStart("pair-first", "2026-09-03T15:14:00Z")],
+      []
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual(["memory:pair-first"])
+  })
+
+  it("divides the top of the loaded window when older messages exist", () => {
+    const timeline = buildChatTimeline(
+      [homeStart("pair-first-loaded", "2026-09-03T15:14:00Z")],
+      [],
+      [],
+      { hasEarlierMessages: true }
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "conversation-start:pair-first-loaded",
+      "memory:pair-first-loaded",
+    ])
+  })
+
+  it("ignores metadata that is not a known start", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-old", "2026-09-01T10:00:00Z"),
+        {
+          ...memory("pair-agent", "2026-09-02T10:00:00Z"),
+          metadata: { conversationStart: "elsewhere", run: 7 },
+        },
+      ],
+      []
+    )
+
+    expect(timeline.map((entry) => entry.kind)).toEqual(["memory", "memory"])
+  })
+
+  it("follows an optimistic row through its id swap", () => {
+    const before = buildChatTimeline(
+      [
+        memory("pair-old", "2026-09-01T10:00:00Z"),
+        homeStart("pending-1", "2026-09-03T15:14:00Z"),
+      ],
+      []
+    )
+    const after = buildChatTimeline(
+      [
+        memory("pair-old", "2026-09-01T10:00:00Z"),
+        homeStart("pair-durable", "2026-09-03T15:14:00Z"),
+      ],
+      []
+    )
+
+    expect(before[1].key).toBe("conversation-start:pending-1")
+    expect(after[1].key).toBe("conversation-start:pair-durable")
+  })
+
+  it("gives the divider a real date for a feed restored from the saved cache", () => {
+    // The persisted cache is JSON: a restored pair's timestamp is the string
+    // it was saved as. The divider formats its date, so a string there took
+    // the whole feed down.
+    const restored = {
+      ...homeStart("pair-home", "2026-09-03T15:14:00Z"),
+      timestamp: "2026-09-03T15:14:00.000Z",
+    } as unknown as Memory
+
+    const timeline = buildChatTimeline(
+      [memory("pair-old", "2026-09-01T10:00:00Z"), restored],
+      []
+    )
+
+    const divider = timeline[1]
+    if (divider.kind !== "conversation-start") throw new Error("no divider")
+    expect(divider.at).toBeInstanceOf(Date)
+    expect(divider.at.toISOString()).toBe("2026-09-03T15:14:00.000Z")
+  })
+})
+
+describe("buildChatTimeline day dividers", () => {
+  // Local-time constructors keep these independent of the runner's timezone.
+  const local = (day: number, hour: number) =>
+    new Date(2026, 8, day, hour).toISOString()
+  const keys = (messages: Memory[], hasEarlierMessages = false) =>
+    buildChatTimeline(messages, [], [], {
+      dayDividers: true,
+      hasEarlierMessages,
+    }).map((entry) => entry.key)
+
+  it("leaves a chat held within one day undivided", () => {
+    expect(
+      keys([memory("a", local(29, 9)), memory("b", local(29, 17))])
+    ).toEqual(["memory:a", "memory:b"])
+  })
+
+  it("marks the first row of every day once the chat spans several", () => {
+    expect(
+      keys([
+        memory("a", local(28, 22)),
+        memory("b", local(29, 9)),
+        memory("c", local(29, 17)),
+        memory("d", local(30, 8)),
+      ])
+    ).toEqual([
+      "day:2026-09-28",
+      "memory:a",
+      "day:2026-09-29",
+      "memory:b",
+      "memory:c",
+      "day:2026-09-30",
+      "memory:d",
+    ])
+  })
+
+  it("lets a new-conversation marker stand in for the day it opens", () => {
+    expect(
+      keys([memory("a", local(28, 22)), homeStart("b", local(29, 9))])
+    ).toEqual([
+      "day:2026-09-28",
+      "memory:a",
+      "conversation-start:b",
+      "memory:b",
+    ])
+  })
+
+  it("keeps a day's key when older rows of that day load above it", () => {
+    const loaded = keys([memory("b", local(29, 17)), memory("c", local(30, 8))])
+    const older = keys([
+      memory("a", local(29, 9)),
+      memory("b", local(29, 17)),
+      memory("c", local(30, 8)),
+    ])
+    expect(loaded[0]).toBe("day:2026-09-29")
+    expect(older.slice(0, 2)).toEqual(["day:2026-09-29", "memory:a"])
+  })
+
+  it("is off unless asked for", () => {
+    expect(
+      buildChatTimeline(
+        [memory("a", local(28, 22)), memory("b", local(29, 9))],
+        [],
+        []
+      ).map((entry) => entry.key)
+    ).toEqual(["memory:a", "memory:b"])
+  })
+})
+
 describe("buildChatTimeline", () => {
   it("shows a failed turn once, as its Retry card, not also as the live error row (#2845)", () => {
     const timeline = buildChatTimeline(

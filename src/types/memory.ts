@@ -137,8 +137,11 @@ export interface Memory {
   // SSE event) — populated by the conversations endpoint for pairs saved after
   // usage persistence shipped; older pairs omit it.
   tokenUsage?: TokenUsage
-  // The pair's server-side metadata (v2 conversations history). Carries the
-  // end-of-turn "save this as a workflow?" offer as `workflowSuggestion`.
+  // Caller-owned structured data saved with the pair (v2 conversations
+  // history). Chat turns use it for `conversationStart` (see
+  // @/lib/conversationStart) and it carries the end-of-turn "save this as a
+  // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
+  // so read other keys through a helper that checks the shape.
   metadata?: PairMetadata
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"

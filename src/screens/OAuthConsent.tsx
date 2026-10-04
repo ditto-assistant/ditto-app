@@ -868,6 +868,20 @@ export default function OAuthConsent() {
                                     )
                                   : t(consentScopeLabel(s))}
                               </p>
+                              <Show
+                                when={
+                                  s === "org" &&
+                                  consentContext()?.visibility === "internal"
+                                }
+                              >
+                                <p class="text-xs text-muted-foreground">
+                                  {t(
+                                    msg(
+                                      "See the member attributes maintained by this organization for access to its internal apps"
+                                    )
+                                  )}
+                                </p>
+                              </Show>
                               <Show when={profile()?.rationale?.[s]}>
                                 <p class="text-xs text-muted-foreground">
                                   <T>

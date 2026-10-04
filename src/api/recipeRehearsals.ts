@@ -164,6 +164,16 @@ export const isRehearsalDailyLimit = (error: unknown): boolean =>
 export const isRehearsalBusy = (error: unknown): boolean =>
   getErrorCode(error) === REHEARSAL_BUSY_CODE
 
+/**
+ * A failed poll worth asking again after: the network dropped, the backend
+ * hiccupped (5xx) or asked the app to slow down (429). The try may well still
+ * be running. Any other failure (gone, forbidden, switched off) is final.
+ */
+export function isRehearsalPollRetryable(error: unknown): boolean {
+  const status = getErrorStatus(error)
+  return status === undefined || status === 429 || status >= 500
+}
+
 /** Trying is switched off for this person (or the backend predates it). */
 export function isRehearsalUnavailable(error: unknown): boolean {
   if (getErrorCode(error) === REHEARSAL_UNAVAILABLE_CODE) return true

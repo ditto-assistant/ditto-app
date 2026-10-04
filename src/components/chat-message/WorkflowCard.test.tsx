@@ -16,7 +16,18 @@ const mocks = vi.hoisted(() => ({
     timezone?: string
   }>,
   recipes: [] as
-    | Array<{ id: string; name?: string; description?: string }>
+    | Array<{
+        id: string
+        name?: string
+        description?: string
+        inputSchema?: Array<{
+          name: string
+          type: string
+          required: boolean
+          default?: unknown
+          description: string
+        }>
+      }>
     | undefined,
 }))
 
@@ -111,6 +122,45 @@ describe("WorkflowCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
     expect(await screen.findByText("run status")).toBeTruthy()
     expect(mocks.runNow).toHaveBeenCalledWith({ id: "r1", kgId: "kg1" })
+  })
+
+  // A saved workflow can require an input nothing has a value for; a run
+  // started without it is refused, so the card asks for it first.
+  it("asks for a required input before it runs", async () => {
+    mocks.recipes = [
+      {
+        id: "r1",
+        inputSchema: [
+          { name: "email", type: "string", required: true, description: "" },
+          {
+            name: "city",
+            type: "string",
+            required: true,
+            default: "Denver",
+            description: "",
+          },
+          { name: "note", type: "string", required: false, description: "" },
+        ],
+      },
+    ]
+    renderCard()
+    const run = screen.getByRole("button", { name: /Run now/ })
+    expect((run as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(run)
+    expect(mocks.runNow).not.toHaveBeenCalled()
+    // Only the input with no value anywhere is asked for.
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+    fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "sam@example.com" },
+    })
+    expect((run as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(run)
+    expect(await screen.findByText("run status")).toBeTruthy()
+    expect(mocks.runNow).toHaveBeenCalledWith({
+      id: "r1",
+      kgId: "",
+      inputs: { email: "sam@example.com" },
+    })
   })
 
   it("says so when the workflow was deleted after the card was drawn", () => {

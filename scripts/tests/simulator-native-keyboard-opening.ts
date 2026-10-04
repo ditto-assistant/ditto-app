@@ -90,7 +90,30 @@ for (const platform of ["android", "ios"] as const) {
           (mode === "reader" ? 0.45 : 1)
         feed.dispatchEvent(new Event("scroll"))
       }, mode)
-      await page.waitForTimeout(100)
+      // Scrolling a reader away from the latest message reveals "Jump to
+      // latest", which grows the composer shelf over about 200ms. Let it
+      // settle: a baseline height taken mid-growth reads as the top edge
+      // drifting from the keyboard for the whole first opening.
+      await page.evaluate(async () => {
+        const footer = document.querySelector<HTMLElement>(
+          ".v2-mobile-command-region"
+        )!
+        const settleMs = 150
+        const deadline = performance.now() + 2000
+        let height = footer.getBoundingClientRect().height
+        let stableSince = performance.now()
+        while (
+          performance.now() - stableSince < settleMs &&
+          performance.now() < deadline
+        ) {
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          const next = footer.getBoundingClientRect().height
+          if (next !== height) {
+            height = next
+            stableSince = performance.now()
+          }
+        }
+      })
       const initial = await page.evaluate(() => {
         const feed = document.querySelector<HTMLElement>(
           ".messages-scroll-view"

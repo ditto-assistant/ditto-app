@@ -355,6 +355,11 @@ const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "canceled",
 ])
 
+/** A queue row's lifecycle frame saying its turn is over, however it ended. */
+export function isTerminalQueueMessage(event: ChatSocketEvent): boolean {
+  return event.type === "message" && TERMINAL_MESSAGE_STATUSES.has(event.status)
+}
+
 /**
  * Extract isStreaming from a prompt.status event. The flag rides in the
  * event's data payload (metadata checked as a fallback); null = not present.
@@ -635,6 +640,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "model.routing",
   "pair.created",
   "stream.done",
   "stream.error",
@@ -704,6 +710,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "model-routing"
         | "compaction"
       data: unknown
     } & StreamIdentityPlan)
@@ -1024,7 +1031,9 @@ export function planStreamEvent(
                     ? "artifact-present"
                     : event.type === "prompt.moderation"
                       ? "prompt-moderation"
-                      : null
+                      : event.type === "model.routing"
+                        ? "model-routing"
+                        : null
   if (dataPhase) {
     return {
       kind: "stream",

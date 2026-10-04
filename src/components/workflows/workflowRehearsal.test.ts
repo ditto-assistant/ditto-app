@@ -31,6 +31,15 @@ const spec = (over: Partial<RecipeWriteSpec> = {}): RecipeWriteSpec => ({
 })
 
 describe("rehearsalKey", () => {
+  it("changes when an input becomes required", () => {
+    const input = { name: "topic", type: "string" as const, description: "" }
+    expect(
+      rehearsalKey(spec({ inputSchema: [{ ...input, required: false }] }))
+    ).not.toBe(
+      rehearsalKey(spec({ inputSchema: [{ ...input, required: true }] }))
+    )
+  })
+
   it("ignores the name, and changes with what runs", () => {
     expect(rehearsalKey(spec())).toBe(rehearsalKey(spec({ name: "Renamed" })))
     expect(rehearsalKey(spec())).not.toBe(

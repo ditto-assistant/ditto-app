@@ -1,4 +1,23 @@
-import type { RecipeWriteSpec } from "@/api/recipes"
+import type { RecipeStep, RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
+
+/**
+ * A step's limits, which the simple editor neither shows nor edits: kept as
+ * loaded so a save writes them back unchanged. Without them a save reset a
+ * step's time, tool-call, turn and spending limits to the defaults.
+ */
+export type KeptStepLimits = Pick<
+  RecipeStepSpec,
+  "timeoutSeconds" | "maxToolCalls" | "maxTurns" | "budgetMillicents"
+>
+
+export const keptStepLimits = (
+  s: Pick<RecipeStep, keyof KeptStepLimits>
+): KeptStepLimits => ({
+  timeoutSeconds: s.timeoutSeconds,
+  maxToolCalls: s.maxToolCalls,
+  maxTurns: s.maxTurns,
+  budgetMillicents: s.budgetMillicents,
+})
 
 /**
  * A step as the simple workflow editor holds it: the two things it lets the
@@ -23,6 +42,9 @@ export interface SimpleStep {
   outputSchema?: unknown
   suggestNextSteps?: boolean
   onError?: "stop" | "continue"
+  // The loaded step's limits (see KeptStepLimits). A new step has none and
+  // gets the backend's defaults.
+  limits?: KeptStepLimits
 }
 
 /**
@@ -48,7 +70,8 @@ export type SimpleSeedStep = Omit<SimpleStep, "goal" | "script"> & {
  * `undefined` or, after a reorder, another step's output; without
  * `inputMapping` a step lost the names it reads earlier results by; without
  * `outputSchema`/`suggestNextSteps` an AI step stopped answering in the shape
- * later steps read, or stopped suggesting what to do next.
+ * later steps read, or stopped suggesting what to do next; without `limits`
+ * its time, tool-call, turn and spending limits went back to the defaults.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
@@ -64,6 +87,7 @@ export function simpleStepsToSpec(
     return `step${n}`
   }
   return steps.map((s, i) => ({
+    ...s.limits,
     id: s.backendId,
     name: s.name ?? `Step ${i + 1}`,
     kind: s.type,

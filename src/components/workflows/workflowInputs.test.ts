@@ -388,6 +388,25 @@ describe("review fixes", () => {
       script: `return inputs["topic"] + inputs['kept'] + inputs.gone`,
     }
     expect(unknownInputRefs(step, ["kept"]).sort()).toEqual(["gone", "topic"])
+    // A name that is not an identifier can only be read with brackets.
+    expect(
+      unknownInputRefs(
+        { type: "script", goal: "", script: `return inputs["my-input"]` },
+        []
+      )
+    ).toEqual(["my-input"])
+  })
+
+  it("re-reads the usual value when an input's type changes", () => {
+    const loaded = toEditorInput(
+      param({ name: "tags", type: "array", default: ["a", "b"] }),
+      1
+    )
+    const [saved] = editorInputsToSchema([{ ...loaded, type: "string" }])
+    expect(saved.type).toBe("string")
+    expect(saved.default).toBe("a, b")
+    // Untouched, it is saved exactly as loaded.
+    expect(editorInputsToSchema([loaded])[0].default).toEqual(["a", "b"])
   })
 
   it("lets two loaded inputs share a label the app derived", () => {

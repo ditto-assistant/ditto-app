@@ -1489,6 +1489,7 @@ describe("planStreamEvent", () => {
       ["image.completed", "image-completed"],
       ["artifact.present", "artifact-present"],
       ["prompt.moderation", "prompt-moderation"],
+      ["model.routing", "model-routing"],
     ] as const
     for (const [type, phase] of cases) {
       const data = { id: "tool-1" }
