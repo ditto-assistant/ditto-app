@@ -636,6 +636,7 @@ const WorkflowsSurface: Component = () => {
               script: a.script,
             },
           ],
+          description: a.description,
           schedule: automationSchedule(a),
           existing: { automationId: a.id, keepAutomation: automationToSpec(a) },
           n: ++seedNonce,

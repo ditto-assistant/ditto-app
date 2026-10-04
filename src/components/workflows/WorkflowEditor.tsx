@@ -296,6 +296,14 @@ export const WorkflowEditor: Component<{
   const [description, setDescription] = createSignal(props.seedDescription)
   const draftDescription = (drafted: string | undefined) =>
     drafted?.trim() ? drafted : description()
+  // A draft on its way into the graph editor, with the same rule: the graph
+  // saves the spec it is given, so a draft with no description would clear
+  // the workflow's.
+  const withDescription = (spec: RecipeWriteSpec): RecipeWriteSpec => {
+    const kept = draftDescription(spec.description)
+    setDescription(kept)
+    return { ...spec, description: kept }
+  }
   const [f, set] = createStore<WFState>({
     name: props.seedName ?? "",
     inputs: toEditorInputs(props.seedInputs),
@@ -537,12 +545,13 @@ export const WorkflowEditor: Component<{
       // Route into whichever surface is active.
       if (advanced()) {
         const h = advHandle()
-        if (h) h.load(d.spec)
-        else goAdvanced(d.spec)
+        const spec = withDescription(d.spec)
+        if (h) h.load(spec)
+        else goAdvanced(spec)
         return
       }
       if (d.needsGraph) {
-        goAdvanced(d.spec)
+        goAdvanced(withDescription(d.spec))
         return
       }
       // Linear draft in simple mode → fill the step list (and the things that
@@ -1044,8 +1053,9 @@ export const WorkflowEditor: Component<{
     }
     if (fix.draft.needsGraph || graph) {
       const h = advHandle()
-      if (h && graph) h.load(fix.draft.spec)
-      else goAdvanced(fix.draft.spec)
+      const spec = withDescription(fix.draft.spec)
+      if (h && graph) h.load(spec)
+      else goAdvanced(spec)
     } else {
       set("inputs", toEditorInputs(fix.draft.spec.inputSchema))
       set("steps", toWFSteps(fix.draft.steps))
