@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { describe, expect, it, vi } from "vitest"
 
@@ -98,6 +98,39 @@ describe("RecipeForm step model", () => {
     renderStep("ditto/auto-balanced")
 
     expect(screen.getByText("Auto · Balanced")).toBeTruthy()
+    expect(screen.getAllByText(AUTO_COST).length).toBeGreaterThan(0)
+  })
+
+  it("has no switch that turns Auto off into Auto again", () => {
+    renderStep()
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+
+    // No model chosen is Auto, so there is nothing for "off" to mean here.
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByText("Auto (default)")).toBeTruthy()
+
+    // The level is still the step's to choose.
+    fireEvent.click(screen.getByRole("radio", { name: "Balanced" }))
+    expect(screen.getByText("Auto · Balanced")).toBeTruthy()
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+  })
+
+  it("lets a step with a picked model go back to Auto", () => {
+    const { container } = renderStep("openai/gpt-6-luna")
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(toggle).not.toHaveAttribute("aria-disabled")
+    fireEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(container.textContent).not.toContain("openai/gpt-6-luna")
     expect(screen.getAllByText(AUTO_COST).length).toBeGreaterThan(0)
   })
 

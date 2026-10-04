@@ -1186,9 +1186,12 @@ export const AutomationForm: Component<{
               <Show when={showModelPicker()}>
                 <AutoModelControl
                   level={autoLevel()}
-                  onChange={(level) =>
-                    set("model", level ? autoModelId(level) : "")
-                  }
+                  // No model chosen is Auto too, so the switch has no "off"
+                  // to write: a run leaves Auto when a model is picked below.
+                  offByPickingModel
+                  onChange={(level) => {
+                    if (level) set("model", autoModelId(level))
+                  }}
                   description={t(
                     msg("Ditto picks the model each time this runs")
                   )}
