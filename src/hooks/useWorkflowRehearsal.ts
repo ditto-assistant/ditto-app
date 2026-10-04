@@ -150,7 +150,9 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     const failed = startFailed()
     if (failed) return failed
     if (!rehearsalId()) return starting() ? "trying" : "idle"
-    if (poll.isError)
+    // A poll that failed but is being asked again is still a try in
+    // progress; only a final failure is shown as one.
+    if (poll.isError && !isRehearsalPollRetryable(poll.error))
       return isRehearsalUnavailable(poll.error) ? "unavailable" : "error"
     const r = latest()
     return r && r.status !== "running" ? "done" : "trying"
@@ -176,12 +178,9 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     setTriedKey(key)
     setStarting(true)
     deadline = setTimeout(() => {
-      const at = untrack(phase)
-      if (disposed || mine !== attempt || (at !== "trying" && at !== "error"))
-        return
-      // Still trying is a timeout; still failing to hear back is an error.
+      if (disposed || mine !== attempt || untrack(phase) !== "trying") return
       stopFollowing()
-      setStartFailed(at === "error" ? "error" : "timeout")
+      setStartFailed("timeout")
     }, REHEARSAL_TIMEOUT_MS)
     startMutation.mutate(
       { uid, req },

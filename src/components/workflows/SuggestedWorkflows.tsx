@@ -206,6 +206,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const timers = new Map(hidden())
     timers.delete(id)
     setHidden(timers)
+    hiddenBy.delete(id)
     // "Not interested" promises it won't come back: muted, which the backend
     // never reopens (dismissed would let it return).
     answer(uid, id, "muted")
@@ -226,6 +227,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const timers = new Map(hidden())
     timers.delete(id)
     setHidden(timers)
+    hiddenBy.delete(id)
   }
 
   // Leaving the page ends the Undo window: send what was decided.

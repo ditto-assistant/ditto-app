@@ -1049,11 +1049,14 @@ export const WorkflowEditor: Component<{
     set("steps", before.steps)
     if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
     else {
-      // Back in the simple editor, and the graph forgets the fix: opening it
-      // later seeds it from the restored steps, not from what was undone.
       setAdvanced(false)
-      setAdvSpec(null)
-      setAdvEntered(false)
+      // The draft was in the simple editor: the graph forgets the fix, so
+      // opening it later seeds it from the restored steps, not from what was
+      // undone. A draft that was in the graph keeps its graph.
+      if (!before.advanced) {
+        setAdvSpec(null)
+        setAdvEntered(false)
+      }
     }
     setUsedFix(null)
     trackWorkflow({ action: "repair_undone" })
