@@ -37,6 +37,7 @@ import {
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
   withStoppedNotice,
+  workflowSuggestionFromChatEvent,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -916,6 +917,86 @@ describe("promptStatusThreadWaiting", () => {
   })
 })
 
+describe("workflowSuggestionFromChatEvent", () => {
+  const suggestion = {
+    version: 1,
+    status: "open",
+    stepCount: 14,
+    toolCount: 6,
+    integrations: ["github"],
+    title: "Weekly PR digest",
+    signature: "github__list_pull_requests",
+  }
+  const frame = (extra: Record<string, unknown> = {}) =>
+    event({
+      type: "workflow.suggestion",
+      topic: mainThreadTopic,
+      data: { pairId: "pair-1", suggestion },
+      ...extra,
+    })
+
+  it("reads the pair id and suggestion from the frame's data", () => {
+    expect(workflowSuggestionFromChatEvent(frame(), SELF)).toEqual({
+      pairId: "pair-1",
+      suggestion,
+    })
+  })
+
+  it("keeps a frame that names this viewer as the author", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ authorUID: SELF }), SELF)
+    ).not.toBeNull()
+  })
+
+  it("drops a frame for another member's turn on a shared thread", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ authorUID: OWNER }), SELF)
+    ).toBeNull()
+  })
+
+  it("drops other frame types and malformed payloads", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ type: "chat.usage" }), SELF)
+    ).toBeNull()
+    expect(
+      workflowSuggestionFromChatEvent(
+        frame({ data: { pairId: "pair-1", suggestion: { status: "open" } } }),
+        SELF
+      )
+    ).toBeNull()
+  })
+
+  // The judge decides after the turn: the frame comes on the author's user
+  // stream with no streamID or seq, keyed by the pair, maybe for a thread the
+  // viewer isn't looking at, and seconds after the turn's stream.done.
+  it("reads the after-turn frame from the author's user stream", () => {
+    const late = event({
+      type: "workflow.suggestion",
+      topic: `userstream:${SELF}`,
+      id: "pair-1",
+      threadID: "some-other-thread",
+      graphID: "",
+      authorUID: SELF,
+      data: { pairId: "pair-1", suggestion },
+    })
+    expect(late.streamID).toBe("")
+    expect(late.seq).toBe(0)
+    expect(workflowSuggestionFromChatEvent(late, SELF)).toEqual({
+      pairId: "pair-1",
+      suggestion,
+    })
+  })
+
+  it("is not a stream frame, so it is never suppressed as a local echo", () => {
+    expect(
+      planStreamEvent(frame(), {
+        isLocalEcho: () => true,
+        activeSessionId: MAIN_SESSION_ID,
+      })
+    ).toEqual({ kind: "none" })
+  })
+})
+
 describe("planStreamEvent", () => {
   // `idle`: no local pair, and the user is viewing a DIFFERENT (inactive)
   // thread than the frame's `main` session. Background frames still update
@@ -1408,6 +1489,7 @@ describe("planStreamEvent", () => {
       ["image.completed", "image-completed"],
       ["artifact.present", "artifact-present"],
       ["prompt.moderation", "prompt-moderation"],
+      ["model.routing", "model-routing"],
     ] as const
     for (const [type, phase] of cases) {
       const data = { id: "tool-1" }

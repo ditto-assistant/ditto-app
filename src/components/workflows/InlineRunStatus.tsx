@@ -3,24 +3,29 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
   ACTIVE_RUN_STATUSES,
+  emptyRunTone,
   findNextSteps,
   findSavedFiles,
+  isFirstCompletedRun,
   outputToMarkdown,
+  runFailure,
   type SavedFile,
   selectResultStep,
+  stoppedAtLine,
 } from "@/components/recipes/runPresentation"
-import { Button } from "@/components/ui/button"
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   FileText,
   Loader2,
 } from "@/components/v2/V2AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { useRecipeRunDetail } from "@/hooks/useRecipes"
+import { foundNothing } from "@/api/recipes"
+import { useRecipeRunDetail, useRecipeRuns } from "@/hooks/useRecipes"
+import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
-import { T } from "@/i18n"
+import { T, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
 
 // Long enough to read the gist in chat; the run page has the rest.
 const PREVIEW_CHARS = 900
@@ -34,6 +39,7 @@ export const InlineRunStatus: Component<{
   recipeId: string
   runId: string
 }> = (props) => {
+  const t = useT()
   const run = useRecipeRunDetail(() => props.runId)
   const data = () => (run.isSuccess ? run.data : undefined)
   const status = () => data()?.status
@@ -58,14 +64,44 @@ export const InlineRunStatus: Component<{
   })
   const open = () =>
     openWorkflowTarget({ recipeId: props.recipeId, runId: props.runId })
+  // Completed, but with nothing to show: said so, never "Done".
+  const empty = () => {
+    const r = data()
+    return !!r && foundNothing(r)
+  }
+  // Only an empty run asks whether it was the first: a first run with
+  // nothing to show reads as a fault ("Fix it"), a later one as a quiet week.
+  const history = useRecipeRuns(() => (empty() ? props.recipeId : undefined))
+  const quietEmpty = () => {
+    const r = data()
+    if (!r || !empty()) return false
+    const first = isFirstCompletedRun(
+      r,
+      history.isSuccess ? history.data?.runs : undefined
+    )
+    return emptyRunTone(r, first) === "quiet"
+  }
+  const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
+  // A run that didn't finish says why in the backend's plain sentence, else
+  // where it stopped. The raw error is on the run page, under its details.
+  const failureLine = () => {
+    const r = data()
+    if (!r || active() || status() === "completed") return ""
+    const failure = runFailure(r, steps())
+    return failure.reason || stoppedAtLine(failure, t)
+  }
 
   return (
-    <div
-      class="mt-3 rounded-md border border-border bg-muted/30 p-2.5"
-      aria-live="polite"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <span class="flex min-w-0 items-center gap-1.5 text-sm">
+    <div class={cn("mt-3", insetBox)} aria-live="polite">
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span
+          class="flex min-w-0 gap-1.5 text-sm"
+          classList={{
+            "items-center": !failureLine(),
+            // A failure's sentence wraps; its icon stays on the first line.
+            "items-start": !!failureLine(),
+          }}
+        >
           <Show
             when={active()}
             fallback={
@@ -76,15 +112,46 @@ export const InlineRunStatus: Component<{
                     <AlertTriangle
                       size={14}
                       class="shrink-0 text-destructive"
+                      classList={{ "mt-[3px]": !!failureLine() }}
                     />
-                    <span class="truncate">
-                      {data()?.errorMessage || <T>The run didn't finish</T>}
+                    <span class="min-w-0 break-words" data-run-outcome="failed">
+                      {failureLine() || <T>The run didn't finish</T>}
                     </span>
                   </>
                 }
               >
-                <Check size={14} class="shrink-0 text-primary" />
-                <T>Done</T>
+                <Show
+                  when={empty()}
+                  fallback={
+                    <>
+                      <Check size={14} class="shrink-0 text-primary" />
+                      <T>Done</T>
+                    </>
+                  }
+                >
+                  <Show
+                    when={!quietEmpty()}
+                    fallback={
+                      <>
+                        <Check
+                          size={14}
+                          class="shrink-0 text-muted-foreground"
+                        />
+                        <span class="truncate" data-run-outcome="empty">
+                          <T>Finished. Nothing new this time.</T>
+                        </span>
+                      </>
+                    }
+                  >
+                    <AlertTriangle
+                      size={14}
+                      class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
+                    />
+                    <span class="truncate" data-run-outcome="empty">
+                      <T>Finished, but found nothing</T>
+                    </span>
+                  </Show>
+                </Show>
               </Show>
             }
           >
@@ -103,17 +170,25 @@ export const InlineRunStatus: Component<{
             </Show>
           </Show>
         </span>
-        <Button size="sm" variant="ghost" class="h-7 shrink-0" onClick={open}>
-          <Show
-            when={status() === "awaiting_approval"}
-            fallback={<T>Open run</T>}
-          >
-            <T>Review</T>
-          </Show>{" "}
-          <ArrowRight size={14} />
-        </Button>
+        <span class="flex shrink-0 items-center gap-2">
+          <Show when={empty() && !quietEmpty()}>
+            <SecondaryAction onClick={fix}>
+              <T>Fix it</T>
+            </SecondaryAction>
+          </Show>
+          <SecondaryAction onClick={open}>
+            <Show
+              when={status() === "awaiting_approval"}
+              fallback={<T>Open run</T>}
+            >
+              <T>Review</T>
+            </Show>
+          </SecondaryAction>
+        </span>
       </div>
-      <Show when={!active() && result()}>
+      {/* Only a run that finished has a result: an earlier step's output
+          under a failure would read as what the run produced. */}
+      <Show when={status() === "completed" && !empty() && result()}>
         <div class="mt-2 max-h-72 overflow-y-auto text-sm">
           <MarkdownRenderer>{result()}</MarkdownRenderer>
         </div>
@@ -135,12 +210,12 @@ const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
       {(f) => (
         <button
           type="button"
-          class="mt-2 flex w-full items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted/50"
+          class="mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-left text-sm! hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
           onClick={() => viewArtifact(f.id)}
         >
           <FileText size={14} class="shrink-0 text-muted-foreground" />
           <span class="min-w-0 flex-1 truncate">{f.path.split("/").pop()}</span>
-          <span class="shrink-0 text-xs text-muted-foreground">
+          <span class={cn(textActionLook, "shrink-0")}>
             <T>Open</T>
           </span>
         </button>

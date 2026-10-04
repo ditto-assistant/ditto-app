@@ -33,6 +33,26 @@ const SCROLL_KEYS = new Set([
   "PageUp",
 ])
 
+// The guard installed on each element, so a page inside a guarded scroller
+// can say "this is a new page, start at the top" (scrollPageToTop).
+const guardsByElement = new WeakMap<HTMLElement, ScrollResetGuard>()
+
+/**
+ * Start the page `from` sits in at the top: every scrolled ancestor (and
+ * `from` itself) goes to 0, and each one's reset guard is told this is
+ * intended, so it does not "restore" the old position once taller content
+ * mounts. For page changes inside a surface (a list → an item → back); plain
+ * `scrollTo({ top: 0 })` on an inner element misses the real scroller, and a
+ * guard would undo it on the outer one.
+ */
+export function scrollPageToTop(from: Element | null | undefined): void {
+  for (let el = from; el; el = el.parentElement) {
+    if (!(el instanceof HTMLElement)) continue
+    guardsByElement.get(el)?.reset(0)
+    if (el.scrollTop > 0) el.scrollTop = 0
+  }
+}
+
 const now = () =>
   typeof performance !== "undefined" ? performance.now() : Date.now()
 
@@ -332,8 +352,9 @@ export const installScrollResetGuard = (
       : null
   resizeObserver?.observe(element)
 
-  return {
+  const guard: ScrollResetGuard = {
     dispose: () => {
+      guardsByElement.delete(element)
       disposed = true
       keyboardFocusRunId += 1
       keyboardFocusPending = false
@@ -359,4 +380,6 @@ export const installScrollResetGuard = (
       lastTopScrollIntentAt = now()
     },
   }
+  guardsByElement.set(element, guard)
+  return guard
 }

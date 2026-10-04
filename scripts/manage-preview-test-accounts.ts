@@ -7,8 +7,9 @@
  * `seed` creates or refreshes one Firebase Auth user per roster entry (verified
  * email, per-PR password), signs in as each user through the Identity Toolkit
  * REST API, and asks the preview backend to provision that user's plan tier,
- * balance, seeded memories and organization membership (`orgRole`, default org
- * `<scope>-org`) via POST /api/v2/users/{uid}/preview-test-account.
+ * balance, seeded memories, organization membership (`orgRole`, default org
+ * `<scope>-org`) and feature flags (`features`) via
+ * POST /api/v2/users/{uid}/preview-test-account.
  * It then upserts a sticky PR comment with the credentials.
  *
  * Environment: PR_NUMBER, PR_BODY, API_URL (or API_BASE_URL), PREVIEW_URL,
@@ -72,9 +73,11 @@ import {
   defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
+  featuresNotGrantedMessage,
   isBackendPreviewScope,
   isBackroomPreviewScope,
   loadRoster,
+  missingGrantedFeatures,
   missingRequiredFeatures,
   type ProvisionOutcome,
   prScope,
@@ -84,6 +87,8 @@ import {
   reusablePreviewOutcomes,
   rosterCleanupUIDs,
   type RosterLookup,
+  unknownFeaturesFromRejection,
+  unknownFeaturesMessage,
 } from "./preview-test-accounts"
 import {
   provisionConcurrently,
@@ -551,6 +556,7 @@ interface ProvisionResponse {
   backroomRole?: string
   orgRole?: string
   orgSlug?: string
+  features?: string[]
 }
 
 async function provision(
@@ -580,6 +586,7 @@ async function provision(
     // requires orgSlug to start with it, so previews cannot share an org.
     body.scope = scope
   }
+  if (account.features?.length) body.features = account.features
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +
@@ -600,6 +607,12 @@ async function provision(
   )
   const text = await response.text()
   if (response.status === 404) return "unsupported"
+  const unknownFeatures = unknownFeaturesFromRejection(
+    response.status,
+    text,
+    account.features
+  )
+  if (unknownFeatures) throw new Error(unknownFeaturesMessage(unknownFeatures))
   if (!response.ok)
     throw new Error("provision failed: " + response.status + " " + text)
   // A backend without this route does not reliably 404: an older build answers
@@ -871,11 +884,13 @@ async function seed() {
           signal
         )
         if (session.uid !== account.uid) throw new Error("Firebase UID changed")
+        // The account's own flags are checked too: a lane restored from a
+        // fresh database loses the overrides, and re-provisioning restores them.
         await assertAppPreviewAccess(
           apiURL,
           session.idToken,
           account,
-          requiredFeatures,
+          [...requiredFeatures, ...(account.features ?? [])],
           signal
         )
       }
@@ -956,13 +971,26 @@ async function seed() {
         outcome.orgRole = result.orgRole
         outcome.orgSlug = result.orgSlug
       }
-      if (requiredFeatures.length) {
+      if (account.features?.length) {
+        // The flag is the thing under test: a backend that ignored `features`
+        // would mint an account that silently cannot see the feature.
+        const missing = missingGrantedFeatures(
+          account.features,
+          result.features
+        )
+        if (missing.length) throw new Error(featuresNotGrantedMessage(missing))
+        outcome.features = account.features
+      }
+      // The account's own flags are checked too, as on the restored path: a
+      // flag echoed back by provisioning may still not take effect.
+      const checked = [...requiredFeatures, ...(account.features ?? [])]
+      if (checked.length) {
         activeSteps.set(account.handle, "V2 access check")
         await assertAppPreviewAccess(
           apiURL,
           session.idToken,
           account,
-          requiredFeatures,
+          checked,
           signal
         )
       }

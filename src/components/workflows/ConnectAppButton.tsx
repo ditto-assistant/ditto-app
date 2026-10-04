@@ -14,6 +14,7 @@ import { useSlackOAuth } from "@/hooks/useSlack"
 import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { msg, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
+import { TextAction } from "./WorkflowActions"
 
 // How long to keep re-checking readiness after the person finishes an OAuth
 // popup: long enough for the provider's redirect and our token exchange.
@@ -37,6 +38,9 @@ const GOOGLE_SERVICE_FLAG: Record<string, keyof GoogleSettingsUpdate> = {
 export const ConnectAppButton: Component<{
   requirement: TemplateRequirement
   size?: "sm" | "xs"
+  // "text": the workflow surfaces' inline text action, for a line inside a
+  // sentence ("Connect Slack to use this."). Default: the gallery's button.
+  look?: "button" | "text"
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
@@ -187,6 +191,30 @@ export const ConnectAppButton: Component<{
   const turnOn = () =>
     props.requirement.connect?.kind === "google" && googleConnected()
 
+  const label = () =>
+    turnOn()
+      ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
+      : t(msg("Connect {{app}}"), { app: props.requirement.app })
+
+  if (props.look === "text")
+    return (
+      <TextAction
+        data-connect-app-action
+        aria-busy={working()}
+        disabled={!props.requirement.connect || working()}
+        onClick={() => void onClick()}
+      >
+        {working() && (
+          <Loader2
+            size={14}
+            class="mr-1 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        )}
+        {label()}
+      </TextAction>
+    )
+
   return (
     <Button
       size="sm"
@@ -209,9 +237,7 @@ export const ConnectAppButton: Component<{
       ) : (
         <Plug size={12} />
       )}
-      {turnOn()
-        ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
-        : t(msg("Connect {{app}}"), { app: props.requirement.app })}
+      {label()}
     </Button>
   )
 }

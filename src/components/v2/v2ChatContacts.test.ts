@@ -55,7 +55,10 @@ describe("buildV2ChatContacts", () => {
       "ditto:main",
       "app:telegram",
     ])
-    expect(contacts[0]).toMatchObject({ name: "Main Ditto", subtitle: "Ditto" })
+    expect(contacts[0]).toMatchObject({
+      name: "Main Ditto",
+      subtitle: "Ditto",
+    })
     expect(contacts[0].conversations.map((chat) => chat.title)).toEqual([
       "Main chat",
       "Roadmap",
@@ -280,6 +283,60 @@ describe("buildV2ChatContacts", () => {
     expect(
       contacts[2].conversations.map((chat) => [chat.title, chat.detail])
     ).toEqual([["lab", "Endpoint"]])
+  })
+
+  it("keeps Ditto Code threads out of Chats — they live in Code", () => {
+    const inference = (
+      slug: string,
+      extra: Record<string, unknown> = {},
+      session_ = ""
+    ) => ({
+      kind: "inference_endpoint",
+      source: `inference:${slug}`,
+      inference: {
+        endpointId: `ep-${slug}`,
+        slug,
+        session: session_,
+        ...extra,
+      },
+    })
+    const contacts = buildV2ChatContacts([
+      session("external:inference-work", {
+        type: "external",
+        title: "inference:work",
+        metadata: inference("work"),
+      }),
+      // The space's Ditto Code endpoint and a task thread, marked by the
+      // backend (systemKind / codeTask) ...
+      session("external:inference-code", {
+        type: "external",
+        title: "inference:ditto-code",
+        metadata: inference("ditto-code", { systemKind: "ditto-code" }),
+      }),
+      session("external:inference-code-s1", {
+        type: "external",
+        title: "Add a smoke test",
+        metadata: {
+          ...inference("ditto-code-1a2b3c4d", {}, "code-1"),
+          codeTask: { jobId: "job-1" },
+        },
+      }),
+      // ... and a legacy child of that exact positively identified endpoint.
+      session("external:inference-code-s2", {
+        type: "external",
+        title: "Rotate the certs",
+        metadata: inference("ditto-code", {}, "code-2"),
+      }),
+    ])
+    const titles = contacts.flatMap((contact) => [
+      contact.name,
+      ...contact.conversations.map((chat) => chat.title),
+    ])
+    expect(titles).not.toContain("Add a smoke test")
+    expect(titles).not.toContain("Rotate the certs")
+    expect(titles).not.toContain("ditto-code")
+    // The user's own Routers are untouched.
+    expect(contacts.map((contact) => contact.id)).toContain("router:ep-work")
   })
 
   it("scopes a lone endpoint's resources to its main thread", () => {

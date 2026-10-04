@@ -46,6 +46,8 @@ import {
   ModelPicker,
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { autoLevelOf, autoModelId, autoModelLabel } from "@/lib/autoModel"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import {
   isSimpleTemplate,
@@ -1154,8 +1156,13 @@ export const AutomationForm: Component<{
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
                 <div class="min-w-0">
                   <div class="truncate font-mono text-sm text-foreground">
-                    {f.model || defaultLabel()}
+                    {autoModelLabel(f.model, t) || f.model || defaultLabel()}
                   </div>
+                  <Show when={autoLevelOf(f.model)}>
+                    <div class="text-xs text-muted-foreground">
+                      <T>Ditto picks the model each time this runs</T>
+                    </div>
+                  </Show>
                   <Show
                     when={effectiveModel()}
                     fallback={
@@ -1187,15 +1194,28 @@ export const AutomationForm: Component<{
                 </Button>
               </div>
               <Show when={showModelPicker()}>
+                <AutoModelControl
+                  level={autoLevelOf(f.model)}
+                  onChange={(level) =>
+                    set("model", level ? autoModelId(level) : "")
+                  }
+                  description={t(
+                    msg("Ditto picks the model each time this runs")
+                  )}
+                />
                 <ModelPicker
-                  value={f.model}
+                  value={autoLevelOf(f.model) ? "" : f.model}
                   onSelect={(m) => {
                     set("model", m)
                     setShowModelPicker(false)
                   }}
                   toolsOnly
                   hideSelectedSummary
-                  defaultLabel={defaultLabel()}
+                  defaultLabel={
+                    autoLevelOf(f.model)
+                      ? t(msg("Auto — Ditto picks the model"))
+                      : defaultLabel()
+                  }
                 />
               </Show>
             </div>

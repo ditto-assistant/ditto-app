@@ -63,6 +63,9 @@ const identity: TranslateFn = (key, params) =>
       )
     : key
 
+// A workflow the backend won't save as written (see workflowInvalidReason).
+const WORKFLOW_INVALID_CODE = "workflow_invalid"
+
 const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "retry",
   "wait",
@@ -323,6 +326,80 @@ function classify(
       reportable: true,
     }
   }
+  // Moving a conversation to a new chat. Each refusal says why and, where
+  // there is one, what makes it possible.
+  if (code === "move_busy") {
+    return {
+      title: t(msg("Ditto is still replying")),
+      message: t(msg("Move the conversation once the reply has finished.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "move_summarized") {
+    return {
+      title: t(msg("This conversation can't be moved anymore")),
+      message: t(msg("Ditto has already summarized this part of the chat.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_nothing_before") {
+    return {
+      title: t(msg("This is already the start of the chat")),
+      message: t(msg("There's nothing earlier here to separate it from.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_not_found") {
+    return {
+      title: t(msg("That message isn't in this chat anymore")),
+      message: t(msg("It may have been moved or deleted.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_forbidden") {
+    return {
+      title: t(msg("You can't move these messages")),
+      message: t(
+        msg("Only the people who wrote them, or a workspace admin, can.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_no_origin") {
+    return {
+      title: t(msg("This chat wasn't moved from anywhere")),
+      message: t(msg("There's no earlier chat to put it back in.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_origin_gone") {
+    return {
+      title: t(msg("The chat this came from is gone")),
+      message: t(
+        msg("It was archived or deleted, so this conversation stays here.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A workflow the backend won't save as written. The surface that saved it
+  // shows the backend's reason inline (workflowInvalidReason); this is the
+  // fallback everywhere else.
+  if (code === WORKFLOW_INVALID_CODE) {
+    return {
+      title: t(msg("This workflow needs a change")),
+      message: t(msg("Check its steps, then try again.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "workspace_access_revoked" || status === 403) {
     return {
       title: t(msg("You don't have access to this")),
@@ -448,6 +525,24 @@ function classify(
     retryable: true,
     reportable: true,
   }
+}
+
+/**
+ * The backend's reason a workflow can't be saved, for the editor to show next
+ * to its save button. This is the one backend message rendered as-is: for
+ * `workflow_invalid` the backend writes `message` for the person ("Step 2 reads
+ * web pages without asking; allow it or remove the call"). Any other error, or
+ * one without a usable message, returns undefined and goes through
+ * toUserFacingError / notifyError as usual.
+ */
+export function workflowInvalidReason(error: unknown): string | undefined {
+  if (getErrorCode(error) !== WORKFLOW_INVALID_CODE) return undefined
+  const message = payloadOf(error)?.message
+  if (typeof message !== "string") return undefined
+  const reason = message.trim()
+  // A person-readable sentence, not a dump: one line, a sane length.
+  if (!reason || reason.length > 400 || /[\r\n]/.test(reason)) return undefined
+  return reason
 }
 
 /**

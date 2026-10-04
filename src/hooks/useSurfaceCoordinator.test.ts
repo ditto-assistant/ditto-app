@@ -286,6 +286,45 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("names the Main thread a Main draft falls back to", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      // No draft: nothing to place.
+      expect(surfaces.mainDraftMainThread()).toBeUndefined()
+      // Personal Main is the feed with no session id.
+      surfaces.openNewChat()
+      expect(surfaces.mainDraftMainThread()).toBeNull()
+      // An explicit New Thread is not a Main draft.
+      surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      expect(surfaces.mainDraftMainThread()).toBeUndefined()
+      dispose()
+    })
+  })
+
+  it("names a persisted Space Main by its id and leaves a virtual one to its first send", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = kgID
+    mocks.agents = [
+      ChatAgentSchema.parse({
+        id,
+        mainThreadId: id,
+        kgId: kgID,
+        name: "Design assistant",
+      }),
+    ]
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openNewChat()
+      expect(surfaces.mainDraftMainThread()).toBe(id)
+      // An unknown Space Main has no row yet: its first send creates it.
+      mocks.agents = []
+      surfaces.openNewChat()
+      expect(surfaces.mainDraftMainThread()).toBeUndefined()
+      dispose()
+    })
+  })
+
   it("opens a thread through one ordered command", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
