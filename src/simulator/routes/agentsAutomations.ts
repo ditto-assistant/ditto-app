@@ -412,6 +412,14 @@ function cronFor(description: string) {
   return "0 9 * * *"
 }
 
+// `__dittoSimulator.failNextScheduleSave(n)`: the next n schedule creates
+// fail, to see "The workflow was created, but its schedule wasn't saved."
+let scheduleSaveFailures = 0
+export function failNextSimulatorScheduleSaves(count: number) {
+  scheduleSaveFailures = Math.max(0, count)
+}
+const scheduleKeys = new Map<string, string>()
+
 export const agentAutomationRoutes: SimulatorRoute[] = [
   route("POST", `${USER}/automations/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
@@ -441,7 +449,19 @@ export const agentAutomationRoutes: SimulatorRoute[] = [
     const spec = body as Partial<AutomationWriteSpec>
     if (!text(spec.name).trim())
       return failure(400, "Give the workflow a name.")
+    // A scripted outage: the workflow was created, its schedule was not.
+    if (scheduleSaveFailures > 0) {
+      scheduleSaveFailures -= 1
+      return failure(503, "The schedule could not be saved right now.")
+    }
+    // The same schedule asked for twice is one schedule.
+    const key = text(spec.idempotencyKey)
+    const made = key
+      ? automations.find((row) => row.id === scheduleKeys.get(key))
+      : undefined
+    if (made) return { ...made }
     automationCounter += 1
+    if (key) scheduleKeys.set(key, `sim-automation-${automationCounter}`)
     const at = nowISO()
     const automation: Automation = {
       ...automationDefaults,

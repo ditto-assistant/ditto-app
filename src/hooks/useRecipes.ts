@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, untrack } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
@@ -26,7 +26,7 @@ import {
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import { track } from "@/lib/analytics"
-import { notifyError } from "@/lib/errors"
+import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -142,7 +142,8 @@ export function usePendingRecipeActions() {
 
 /** A single run with its step runs and parked actions. */
 export function useRecipeRunDetail(runId: () => string | undefined) {
-  return useDittoQuery({
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: () => ["recipe-run", runId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/recipe-runs/${runId()}`,
     schema: RecipeRunSchema,
@@ -153,6 +154,20 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
       return status === "awaiting_approval" ? 15_000 : 4_000
     },
   })
+  // A run watched to its end changes what the workflows list says about its
+  // last run (Running → Completed, or "found nothing"): refresh the list
+  // then, rather than leaving the row on "Running" until it goes stale.
+  let wasRunning = false
+  createEffect(() => {
+    if (!query.isSuccess) return
+    void query.dataUpdatedAt
+    const status = untrack(() => query.data)?.status
+    const running = !!status && RUNNING_RUN_STATUSES.has(status)
+    if (wasRunning && !running)
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    wasRunning = running
+  })
+  return query
 }
 
 /**
@@ -197,7 +212,19 @@ export function useRecordChatCardDecision() {
   }
 }
 
-export function useCreateRecipe() {
+/**
+ * For a caller that shows the outcome itself (the workflow editor):
+ * `invalidInline` shows a `workflow_invalid` rejection next to its save
+ * button, so it is not also raised as a toast; `quietSuccess` skips the
+ * success toast, e.g. because a new workflow's page opens (a toast there would
+ * sit over its title).
+ */
+export interface RecipeSaveOptions {
+  invalidInline?: boolean
+  quietSuccess?: boolean
+}
+
+export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -218,17 +245,19 @@ export function useCreateRecipe() {
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create", context: r.id })
-      toast.success(t(msg("Workflow created")))
+      if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
-    onError: (e) =>
+    onError: (e) => {
+      if (opts.invalidInline && workflowInvalidReason(e)) return
       notifyError(e, t, {
         operation: t(msg("Couldn't create the workflow")),
         where: "Workflows › create",
-      }),
+      })
+    },
   }))
 }
 
-export function useUpdateRecipe() {
+export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -242,13 +271,15 @@ export function useUpdateRecipe() {
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
         track("recipes", { action: "update", context: vars.id })
-        toast.success(t(msg("Workflow updated")))
+        if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
-      onError: (e) =>
+      onError: (e) => {
+        if (opts.invalidInline && workflowInvalidReason(e)) return
         notifyError(e, t, {
           operation: t(msg("Couldn't update the workflow")),
           where: "Workflows › update",
-        }),
+        })
+      },
     })
   )
 }
