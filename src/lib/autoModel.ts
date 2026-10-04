@@ -42,6 +42,18 @@ export const isAutoModel = (model: string | undefined): boolean =>
   autoLevelOf(model) !== undefined
 
 /**
+ * The Auto level a workflow or automation step runs at, or undefined when a
+ * model is picked for it. A step with no model chosen runs on Auto at the
+ * default level (the backend's `automationexec.Execute`), so it reads as Auto
+ * here too.
+ */
+export function stepAutoLevelOf(
+  model: string | undefined
+): AutoLevel | undefined {
+  return model?.trim() ? autoLevelOf(model) : DEFAULT_AUTO_LEVEL
+}
+
+/**
  * The model Auto starts every message on. Attachment support and the like are
  * read from it, since a message only moves to models that can do at least as
  * much. It is the app's default model, the backend ladder's first rung.

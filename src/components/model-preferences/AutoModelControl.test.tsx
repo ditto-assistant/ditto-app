@@ -113,6 +113,51 @@ describe("AutoModelControl", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined)
   })
 
+  it("offers no off action where no model chosen is Auto too", () => {
+    const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
+    const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
+    render(() => (
+      <AutoModelControl level={level()} onChange={onChange} offByPickingModel />
+    ))
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+
+    // On, and said to be unavailable rather than removed: it keeps focus.
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(toggle).not.toBeDisabled()
+    expect(toggle).toHaveAccessibleDescription(
+      /To use one model every time, pick it from the list\./
+    )
+
+    fireEvent.click(toggle)
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+
+    // The level can still be changed.
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("thorough")
+  })
+
+  it("still turns Auto back on there once a model has been picked", () => {
+    const onChange = vi.fn()
+    render(() => (
+      <AutoModelControl
+        level={undefined}
+        onChange={onChange}
+        offByPickingModel
+      />
+    ))
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(toggle).not.toHaveAttribute("aria-disabled")
+
+    fireEvent.click(toggle)
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+  })
+
   it("describes what it picks a model for when that is not a chat message", () => {
     render(() => (
       <AutoModelControl
