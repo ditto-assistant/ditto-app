@@ -37,7 +37,22 @@ export function specHasContent(spec: RecipeWriteSpec | null): boolean {
   )
 }
 
-const keyOf = (s: SpecStep, i: number) => s.key || s.outputKey || `step${i + 1}`
+// A step's own key, or a positional one ("step2") for a step that has none. A
+// positional key never repeats one another step already has, or two steps
+// would share an identity and the wrong one could get it back.
+function stepKeys(steps: SpecStep[]): string[] {
+  const taken = new Set(
+    steps.map((s) => s.key || s.outputKey || "").filter((k) => k !== "")
+  )
+  return steps.map((s, i) => {
+    const own = s.key || s.outputKey
+    if (own) return own
+    let key = `step${i + 1}`
+    while (taken.has(key)) key = `${key}_`
+    taken.add(key)
+    return key
+  })
+}
 
 /**
  * The workflow in the editor as the `current` a described change applies to,
@@ -48,8 +63,9 @@ export function currentForChange(spec: RecipeWriteSpec): {
   identity: Map<string, StepIdentity>
 } {
   const identity = new Map<string, StepIdentity>()
+  const keys = stepKeys(spec.steps)
   const steps = spec.steps.map((s, i) => {
-    const key = keyOf(s, i)
+    const key = keys[i]
     identity.set(key, {
       id: s.id,
       model: s.model,

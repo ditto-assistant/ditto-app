@@ -540,6 +540,8 @@ export const WorkflowEditor: Component<{
     setGenError("")
     setDeclined(false)
     setUnfinished(false)
+    // What the last request could not do says nothing about this one.
+    setUnmet([])
     setPlan(null)
     setFixedNotes([])
     // A new request is built in passes (plan, write, check). A change to the

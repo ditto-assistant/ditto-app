@@ -763,7 +763,9 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
           "What should I keep track of for you: tasks, emails, or something else?",
       }
     }
-    // Needs an app the simulated account has not connected.
+    // Needs an app the simulated account has not connected. Checked before a
+    // described change on purpose: a change that needs the app is declined
+    // too, and the workflow in the editor is left as it is.
     if (/\b(e-?mail|inbox)\b/i.test(description)) {
       return {
         ...blank,
@@ -779,13 +781,23 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     }
     // A described change comes back as the same workflow plus what was asked.
     const current = body.current as
-      | { name?: string; steps?: Record<string, unknown>[] }
+      | {
+          name?: string
+          steps?: Record<string, unknown>[]
+          edges?: unknown[]
+          inputSchema?: unknown[]
+        }
       | undefined
     if (current && Array.isArray(current.steps) && current.steps.length > 0) {
       return {
         ...blank,
         name: text(current.name) || blank.name,
         ok: true,
+        // The whole workflow comes back, not only its steps.
+        edges: Array.isArray(current.edges) ? current.edges : [],
+        inputSchema: Array.isArray(current.inputSchema)
+          ? current.inputSchema
+          : [],
         steps: [
           ...current.steps.map((s) => ({
             script: "",

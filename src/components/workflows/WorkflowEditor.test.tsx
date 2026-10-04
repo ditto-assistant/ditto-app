@@ -397,6 +397,39 @@ describe("describing a workflow", () => {
     expect(await screen.findByTestId("workflow-unfinished")).toBeVisible()
   })
 
+  it("drops what the last request was missing when the next one fails", async () => {
+    state.synthesize
+      .mockResolvedValueOnce(
+        draftReply({
+          unmet: [
+            {
+              need: "read your email",
+              kind: "connect_app",
+              app: "Gmail",
+              instead: "",
+            },
+          ],
+        })
+      )
+      .mockResolvedValueOnce({ err: new Error("boom") })
+    renderBlankEditor()
+    describeIt(
+      "Describe it, and Ditto drafts the steps",
+      "Generate",
+      "Check my email each morning"
+    )
+    expect(await screen.findByTestId("workflow-unmet")).toBeVisible()
+    describeIt(
+      "Describe it, and Ditto drafts the steps",
+      "Generate",
+      "Recap my notes each morning"
+    )
+    expect(
+      await screen.findByText("Couldn't draft a workflow — try rephrasing.")
+    ).toBeVisible()
+    expect(screen.queryByTestId("workflow-unmet")).toBeNull()
+  })
+
   it("sends the workflow in the editor when a change is described", async () => {
     state.synthesize.mockResolvedValueOnce(
       draftReply({
