@@ -992,6 +992,11 @@ export function synthesizeRecipe(
   opts: {
     model?: string
     current?: unknown
+    // plan: the plan `current` was assembled from. The change is then made to
+    // the plan and the steps assembled again, so the workflow keeps its plan.
+    // about: the sentence of the outline the change was made on.
+    plan?: WorkflowPlan
+    about?: string
     clarifications?: SynthesisClarification[]
     skipCheck?: boolean
     signal?: AbortSignal
@@ -1003,11 +1008,37 @@ export function synthesizeRecipe(
       description,
       model: opts.model || undefined,
       current: opts.current,
+      plan: opts.current ? opts.plan : undefined,
+      about: opts.about || undefined,
       skipCheck: opts.skipCheck || undefined,
       clarifications: opts.clarifications?.length
         ? opts.clarifications
         : undefined,
     },
+    signal: opts.signal,
+  })
+}
+
+/**
+ * Words to put into a workflow's plan as they are: what Ditto works out
+ * (`reason`), or when a watch tells the person (`alertWhen`).
+ */
+export type PlanWords = { reason?: string; alertWhen?: string }
+
+/**
+ * Put typed words into a workflow's plan and get back the workflow assembled
+ * from it. No model is involved, so it says exactly what was typed. Fails when
+ * the plan no longer fits (the caller then asks for the change in words).
+ */
+export function replanRecipe(
+  userId: string,
+  plan: WorkflowPlan,
+  words: PlanWords,
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/replan`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: { plan, ...words },
     signal: opts.signal,
   })
 }

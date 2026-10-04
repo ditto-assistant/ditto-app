@@ -747,7 +747,78 @@ const plannedOutline: SimBlock[] = [
   },
 ]
 
+// A workflow assembled from a plan, as the backend returns it: the steps, the
+// plan they came from, and the plan's outline.
+function assembledFrom(
+  plan: Record<string, unknown>,
+  outline: SimBlock[],
+  model: string
+) {
+  const reason =
+    text(plan.reason) ||
+    outline.find((b) => b.step === "reason")?.detail ||
+    "Summarize the updates."
+  return {
+    name: text(plan.name),
+    description: text(plan.task),
+    edges: [],
+    inputSchema: [],
+    issues: [],
+    model,
+    attempts: 0,
+    ok: true,
+    unmet: [],
+    question: "",
+    assembled: true,
+    outline,
+    brief: { ...plan, reason, outline },
+    steps: [
+      {
+        name: "Gather updates",
+        key: "gather",
+        kind: "agentic",
+        goal: `Collect the notes, messages and files relevant to: ${text(plan.task)}`,
+        script: "",
+        outputKey: "updates",
+        control: null,
+        allowedTools: ["search_memories"],
+        autoApproveTools: [],
+        onError: "stop",
+        inputMapping: null,
+        condition: null,
+      },
+      {
+        name: "Write the summary",
+        key: "reason",
+        kind: "agentic",
+        goal: reason,
+        script: "",
+        outputKey: "result",
+        control: null,
+        allowedTools: ["none"],
+        autoApproveTools: [],
+        onError: "stop",
+        inputMapping: null,
+        condition: null,
+      },
+    ],
+  }
+}
+
+const planOutline = (plan: Record<string, unknown>): SimBlock[] =>
+  Array.isArray(plan.outline) ? (plan.outline as SimBlock[]) : plannedOutline
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
+  // Words typed into a plan: used as typed, no model.
+  route("POST", `${USER}/recipes/replan`, ({ body }) => {
+    const plan = (body.plan ?? null) as Record<string, unknown> | null
+    const reason = text(body.reason).trim()
+    if (!plan || !reason) return failure(400, "Nothing to change.")
+    const outline = planOutline(plan).map((b) =>
+      b.step === "reason" ? { ...b, detail: reason } : b
+    )
+    return assembledFrom({ ...plan, reason }, outline, "")
+  }),
   // The plan for a described workflow, before its steps are written.
   route("POST", `${USER}/recipes/brief`, ({ body }) => {
     const description = text(body.description).trim()
@@ -874,6 +945,19 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
           },
         ],
       }
+    }
+    // A change to a workflow that has a plan is made to the plan: the chip it
+    // was made on now says what was asked for, and the plan is kept.
+    const plan = (body.plan ?? null) as Record<string, unknown> | null
+    if (plan && body.current) {
+      const chip = /\(the part "(.+)"\)$/.exec(text(body.about))?.[1]
+      const outline = planOutline(plan).map((b) => ({
+        ...b,
+        parts: b.parts.map((p) =>
+          chip && p.slot && p.text === chip ? { ...p, text: description } : p
+        ),
+      }))
+      return assembledFrom(plan, outline, text(body.model))
     }
     // A described change comes back as the same workflow plus what was asked.
     const current = body.current as

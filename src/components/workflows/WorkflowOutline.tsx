@@ -9,10 +9,21 @@ import {
 } from "lucide-solid"
 import { type Component, createSignal, For, type JSX, Show } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import type { OutlineBlock, OutlineKind } from "@/api/recipes"
-import { T } from "@/i18n"
+import type {
+  OutlineBlock,
+  OutlineKind,
+  OutlinePart,
+  PlanWords,
+} from "@/api/recipes"
+import { Textarea } from "@/components/ui/textarea"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { TextAction } from "./WorkflowActions"
+import {
+  ActionRow,
+  PrimaryAction,
+  SecondaryAction,
+  TextAction,
+} from "./WorkflowActions"
 
 /**
  * A workflow as an outline: one sentence per thing it does, in order. A repeat
@@ -21,8 +32,39 @@ import { TextAction } from "./WorkflowActions"
  *
  * The parts of a sentence the person chose (where it reads from, the time
  * span, how many, where the result goes) are set apart as chips. The outline
- * comes from the server and is only shown here; it is never edited in place.
+ * comes from the server and is only shown here.
+ *
+ * With `onEdit`, a chip can be tapped to change that choice. Two kinds:
+ * - a part that is plain words (what Ditto works out, when a watch tells you)
+ *   opens on those words, and what is typed is used as typed;
+ * - any other choice (a source, a time span, where the result goes) asks what
+ *   it should be instead, in the person's own words, and Ditto makes that one
+ *   change.
+ * Either way the edit goes to the caller; nothing changes here until the
+ * server sends back a new outline.
  */
+
+/** A change made on the outline. */
+export type OutlineEdit =
+  | { words: PlanWords }
+  | { change: string; about: string }
+
+/**
+ * The plain words a chip stands for, when it stands for words: the full
+ * instruction behind a reasoning step, or a watch's condition. Undefined for a
+ * choice that has to be described instead.
+ */
+function wordsOf(
+  block: OutlineBlock,
+  part: OutlinePart
+): { field: keyof PlanWords; text: string } | undefined {
+  if (block.step !== "reason") return undefined
+  if (part.slot === "instruction" && block.detail.trim())
+    return { field: "reason", text: block.detail.trim() }
+  if (part.slot === "condition")
+    return { field: "alertWhen", text: part.text.trim() }
+  return undefined
+}
 
 const ICON: Record<
   OutlineKind,
@@ -41,8 +83,37 @@ const ICON: Record<
 export const blockSentence = (block: OutlineBlock): string =>
   block.parts.map((p) => p.text).join("")
 
-const Block: Component<{ block: OutlineBlock }> = (props) => {
+type EditProps = {
+  onEdit?: (edit: OutlineEdit) => void
+  busy?: boolean
+}
+
+const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
+  const t = useT()
   const [open, setOpen] = createSignal(false)
+  // The chip being changed, and what has been typed for it.
+  const [editing, setEditing] = createSignal<OutlinePart | null>(null)
+  const [draft, setDraft] = createSignal("")
+  const editId = `wf-outline-edit-${props.block.id}`
+  const begin = (part: OutlinePart) => {
+    setDraft(wordsOf(props.block, part)?.text ?? "")
+    setEditing(part)
+  }
+  const submit = () => {
+    const part = editing()
+    const typed = draft().trim()
+    if (!part || !typed || props.busy) return
+    const words = wordsOf(props.block, part)
+    props.onEdit?.(
+      words
+        ? { words: { [words.field]: typed } }
+        : {
+            change: typed,
+            about: `${blockSentence(props.block)} (the part "${part.text}")`,
+          }
+    )
+    setEditing(null)
+  }
   // An instruction the sentence already says in full adds nothing.
   const detail = () => {
     const d = props.block.detail.trim()
@@ -62,17 +133,82 @@ const Block: Component<{ block: OutlineBlock }> = (props) => {
             <For each={props.block.parts}>
               {(part) => (
                 <Show when={part.slot} fallback={part.text}>
-                  <span
-                    class="rounded-md bg-primary/10 box-decoration-clone px-1.5 py-0.5 font-medium text-foreground"
-                    data-slot={part.slot}
+                  <Show
+                    when={props.onEdit}
+                    fallback={
+                      <span class={CHIP} data-slot={part.slot}>
+                        {part.text}
+                      </span>
+                    }
                   >
-                    {part.text}
-                  </span>
+                    <button
+                      type="button"
+                      class={cn(
+                        CHIP,
+                        "cursor-pointer text-sm! transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:bg-primary/10"
+                      )}
+                      data-slot={part.slot}
+                      disabled={props.busy}
+                      aria-expanded={editing() === part}
+                      aria-controls={editId}
+                      aria-label={t(msg("Change {{what}}"), {
+                        what: part.text,
+                      })}
+                      onClick={() =>
+                        editing() === part ? setEditing(null) : begin(part)
+                      }
+                    >
+                      {part.text}
+                    </button>
+                  </Show>
                 </Show>
               )}
             </For>
           </p>
-          <Show when={detail()}>
+          <Show when={editing()}>
+            {(part) => (
+              <form
+                id={editId}
+                class="mt-2 flex flex-col gap-2"
+                data-testid="workflow-outline-edit"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  submit()
+                }}
+              >
+                <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+                  <Show
+                    when={wordsOf(props.block, part())}
+                    fallback={
+                      <T>
+                        What should "<Var>{part().text}</Var>" be instead?
+                      </T>
+                    }
+                  >
+                    <T>Ditto does exactly what this says</T>
+                  </Show>
+                  <Textarea
+                    rows={wordsOf(props.block, part()) ? 4 : 2}
+                    value={draft()}
+                    onInput={(e) => setDraft(e.currentTarget.value)}
+                    ref={(el) => queueMicrotask(() => el.focus())}
+                  />
+                </label>
+                <ActionRow>
+                  <PrimaryAction
+                    type="submit"
+                    disabled={!draft().trim() || props.busy}
+                  >
+                    <T>Change it</T>
+                  </PrimaryAction>
+                  <SecondaryAction onClick={() => setEditing(null)}>
+                    <T>Cancel</T>
+                  </SecondaryAction>
+                </ActionRow>
+              </form>
+            )}
+          </Show>
+          <Show when={detail() && !editing()}>
             <TextAction
               disclosure
               open={open()}
@@ -94,31 +230,38 @@ const Block: Component<{ block: OutlineBlock }> = (props) => {
         <Blocks
           blocks={props.block.children}
           class="mt-2 ml-4 border-l border-border pl-3"
+          onEdit={props.onEdit}
+          busy={props.busy}
         />
       </Show>
     </li>
   )
 }
 
-const Blocks: Component<{ blocks: OutlineBlock[]; class?: string }> = (
-  props
-) => (
+const CHIP =
+  "rounded-md bg-primary/10 box-decoration-clone px-1.5 py-0.5 font-medium text-foreground"
+
+const Blocks: Component<
+  { blocks: OutlineBlock[]; class?: string } & EditProps
+> = (props) => (
   <ol class={cn("flex list-none flex-col gap-2", props.class)}>
-    <For each={props.blocks}>{(block) => <Block block={block} />}</For>
+    <For each={props.blocks}>
+      {(block) => (
+        <Block block={block} onEdit={props.onEdit} busy={props.busy} />
+      )}
+    </For>
   </ol>
 )
 
 export const WorkflowOutline: Component<
-  { blocks: OutlineBlock[] } & Pick<
-    JSX.HTMLAttributes<HTMLDivElement>,
-    "class" | "aria-labelledby"
-  >
+  { blocks: OutlineBlock[] } & EditProps &
+    Pick<JSX.HTMLAttributes<HTMLDivElement>, "class" | "aria-labelledby">
 > = (props) => (
   <div
     class={props.class}
     aria-labelledby={props["aria-labelledby"]}
     data-testid="workflow-outline"
   >
-    <Blocks blocks={props.blocks} />
+    <Blocks blocks={props.blocks} onEdit={props.onEdit} busy={props.busy} />
   </div>
 )

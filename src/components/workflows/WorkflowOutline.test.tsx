@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { OutlineBlock } from "@/api/recipes"
 import { blockSentence, WorkflowOutline } from "./WorkflowOutline"
 
@@ -48,6 +48,77 @@ const outline: OutlineBlock[] = [
     ],
   }),
 ]
+
+describe("changing a workflow on its outline", () => {
+  const planned: OutlineBlock[] = [
+    outline[0],
+    block({
+      id: "reason",
+      kind: "think",
+      step: "reason",
+      parts: [{ text: "Write the agenda", slot: "instruction" }],
+      detail: "List today's events in order.",
+    }),
+  ]
+
+  it("shows chips as plain text when nothing can be changed", () => {
+    render(() => <WorkflowOutline blocks={planned} />)
+    expect(screen.queryByRole("button", { name: /^Change / })).toBeNull()
+  })
+
+  it("asks what a choice should be instead and sends it with the sentence it is in", async () => {
+    const onEdit = vi.fn()
+    render(() => <WorkflowOutline blocks={planned} onEdit={onEdit} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Change Google Calendar" })
+    )
+    const box = screen.getByRole("textbox")
+    expect(box).toHaveValue("")
+    await fireEvent.input(box, { target: { value: "my work calendar only" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+    expect(onEdit).toHaveBeenCalledWith({
+      change: "my work calendar only",
+      about: 'Get events from Google Calendar (the part "Google Calendar")',
+    })
+    expect(screen.queryByTestId("workflow-outline-edit")).toBeNull()
+  })
+
+  it("opens what Ditto is told on the words themselves and sends them as typed", async () => {
+    const onEdit = vi.fn()
+    render(() => <WorkflowOutline blocks={planned} onEdit={onEdit} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Change Write the agenda" })
+    )
+    const box = screen.getByRole("textbox")
+    expect(box).toHaveValue("List today's events in order.")
+    await fireEvent.input(box, {
+      target: { value: "List only meetings with other people." },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+    expect(onEdit).toHaveBeenCalledWith({
+      words: { reason: "List only meetings with other people." },
+    })
+  })
+
+  it("sends nothing for an empty change, and nothing while Ditto is busy", async () => {
+    const onEdit = vi.fn()
+    const { unmount } = render(() => (
+      <WorkflowOutline blocks={planned} onEdit={onEdit} />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Change Google Calendar" })
+    )
+    expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled()
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByTestId("workflow-outline-edit")).toBeNull()
+    unmount()
+    render(() => <WorkflowOutline blocks={planned} onEdit={onEdit} busy />)
+    expect(
+      screen.getByRole("button", { name: "Change Google Calendar" })
+    ).toBeDisabled()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+})
 
 describe("WorkflowOutline", () => {
   it("reads each block as one sentence, in order", () => {

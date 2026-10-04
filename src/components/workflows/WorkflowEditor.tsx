@@ -95,7 +95,7 @@ import {
 import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
-import { WorkflowOutline } from "./WorkflowOutline"
+import { type OutlineEdit, WorkflowOutline } from "./WorkflowOutline"
 import { useWorkflowOutline } from "./useWorkflowOutline"
 import {
   DRAFT_TIMEOUT_MS,
@@ -117,6 +117,7 @@ import {
   type RecipeSource,
   type RecipeSynthesis,
   type RecipeWriteSpec,
+  replanRecipe,
   type SuggestedSchedule,
   synthesizeRecipe,
   synthesizeRecipeFromThread,
@@ -512,13 +513,20 @@ export const WorkflowEditor: Component<{
     genAttempt.abort.abort()
   }
   onCleanup(cancelGenerate)
-  const generate = async () => {
-    const typed = prompt().trim()
+  const generate = () => runGenerate()
+  // `edit` is a change made on the outline instead of typed in the box: a
+  // described change to one part, or words typed straight into one.
+  const runGenerate = async (edit?: OutlineEdit) => {
+    const typed = edit
+      ? "change" in edit
+        ? edit.change.trim()
+        : (edit.words.reason ?? edit.words.alertWhen ?? "").trim()
+      : prompt().trim()
     const uid = user()?.uid
     if (!typed || !uid || generating()) return
     // An answer goes back with the request it answers; anything else is the
-    // request itself.
-    const asked = pendingQuestion()
+    // request itself. A change made on the outline is never an answer.
+    const asked = edit ? null : pendingQuestion()
     const desc = asked ? asked.request : typed
     const clarifications = asked
       ? [...asked.answered, { question: asked.question, answer: typed }]
@@ -655,14 +663,19 @@ export const WorkflowEditor: Component<{
               },
               signal
             )
-          : synthesizeRecipe(uid, desc, {
-              current: change?.current,
-              clarifications,
-              // A new workflow is checked as its own pass, so the person sees
-              // it happen. A change is a single pass.
-              skipCheck: multipass,
-              signal,
-            })
+          : edit && "words" in edit && keptPlan()
+            ? replanRecipe(uid, keptPlan()!, edit.words, { signal })
+            : synthesizeRecipe(uid, desc, {
+                current: change?.current,
+                // A workflow with a plan is changed through its plan.
+                plan: keptPlan() ?? undefined,
+                about: edit && "change" in edit ? edit.about : undefined,
+                clarifications,
+                // A new workflow is checked as its own pass, so the person sees
+                // it happen. A change is a single pass.
+                skipCheck: multipass,
+                signal,
+              })
       )
       if (stale() || wasStopped(res)) return
       if (res.err || !res.ok) {
@@ -703,7 +716,7 @@ export const WorkflowEditor: Component<{
         case "declined":
           // Leave the request in the box so it can be reworded.
           setPendingQuestion(null)
-          if (asked) setPrompt(desc)
+          if (asked || edit) setPrompt(desc)
           setDeclined(true)
           return
         case "empty":
@@ -715,7 +728,8 @@ export const WorkflowEditor: Component<{
       built = true
       setKeptPlan(reply.assembled ? (reply.brief ?? null) : null)
       setPendingQuestion(null)
-      setPrompt("")
+      // What is in the box was not what was just asked for.
+      if (!edit) setPrompt("")
       setUnfinished(!reply.ok)
       const drafted = synthesisToWorkflowDraft(
         reply,
@@ -2793,9 +2807,17 @@ export const WorkflowEditor: Component<{
             <h4 id="wf-outline-heading" class={sectionHeading}>
               <T>What it does</T>
             </h4>
+            {/* Only a workflow with a plan can be changed here: the change is
+                made to the plan, and the steps are assembled again from it. */}
             <WorkflowOutline
               blocks={outline.blocks()}
               aria-labelledby="wf-outline-heading"
+              onEdit={
+                keptPlan() && !fromChat()
+                  ? (edit) => void runGenerate(edit)
+                  : undefined
+              }
+              busy={generating()}
             />
           </section>
         </Show>

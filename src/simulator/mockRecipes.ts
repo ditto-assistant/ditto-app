@@ -313,6 +313,7 @@ export function handleMockRecipes(
     !match ||
     match[2] === "synthesize" ||
     match[2] === "outline" ||
+    match[2] === "replan" ||
     match[2] === "brief" ||
     match[2] === "check" ||
     match[2] === "synthesize-from-thread" ||

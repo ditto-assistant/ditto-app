@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   synthesize: vi.fn(),
   brief: vi.fn(),
   check: vi.fn(),
+  replan: vi.fn(),
   // The schedule (automation) writes, and the hook options they were made with.
   createSchedule: vi.fn(),
   scheduleHookOptions: [] as unknown[],
@@ -46,6 +47,7 @@ vi.mock("@/api/recipes", () => ({
   synthesizeRecipe: (...args: unknown[]) => state.synthesize(...args),
   briefRecipe: (...args: unknown[]) => state.brief(...args),
   checkRecipe: (...args: unknown[]) => state.check(...args),
+  replanRecipe: (...args: unknown[]) => state.replan(...args),
   synthesizeRecipeFromThread: (...args: unknown[]) =>
     state.synthesizeFromThread(...args),
 }))
@@ -652,6 +654,84 @@ describe("the plan comes first", () => {
     expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
     await waitFor(() => expect(state.create).toHaveBeenCalled())
     expect(state.create.mock.calls.at(-1)?.[1].plan).toBeUndefined()
+  })
+
+  it("changes a planned workflow from its outline, through its plan", async () => {
+    const plan = {
+      outcome: "build",
+      reason: "Recap the day.",
+      outline: [
+        {
+          id: "get1",
+          kind: "get" as const,
+          parts: [
+            { text: "Get ", slot: "" },
+            { text: "events", slot: "what" },
+          ],
+          detail: "",
+          step: "gather",
+          children: [],
+        },
+        {
+          id: "reason",
+          kind: "think" as const,
+          parts: [{ text: "Write the recap", slot: "instruction" }],
+          detail: "Recap the day.",
+          step: "reason",
+          children: [],
+        },
+      ],
+    }
+    const rebuilt = (goal: string) =>
+      draftReply({
+        ok: true,
+        assembled: true,
+        brief: { ...plan, reason: goal },
+        outline: plan.outline,
+        steps: [{ key: "reason", kind: "agentic", goal }],
+      })
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r1" }}
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        seedPlan={plan}
+        onDone={() => {}}
+      />
+    ))
+    // Words: sent as typed to the model-free endpoint, with the plan.
+    state.replan.mockResolvedValueOnce(rebuilt("Recap only meetings."))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Change Write the recap" })
+    )
+    fireEvent.input(
+      within(screen.getByTestId("workflow-outline-edit")).getByRole("textbox"),
+      { target: { value: "Recap only meetings." } }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+    await waitFor(() => expect(state.replan).toHaveBeenCalledTimes(1))
+    expect(state.replan.mock.calls[0][1]).toEqual(plan)
+    expect(state.replan.mock.calls[0][2]).toEqual({
+      reason: "Recap only meetings.",
+    })
+    expect(
+      await screen.findByDisplayValue("Recap only meetings.")
+    ).toBeInTheDocument()
+
+    // A choice: described, and sent with the plan and the sentence it was on.
+    state.synthesize.mockResolvedValueOnce(rebuilt("Recap only meetings."))
+    fireEvent.click(screen.getByRole("button", { name: "Change events" }))
+    fireEvent.input(
+      within(screen.getByTestId("workflow-outline-edit")).getByRole("textbox"),
+      { target: { value: "tomorrow's events too" } }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+    await waitFor(() => expect(state.synthesize).toHaveBeenCalledTimes(1))
+    const [, change, opts] = state.synthesize.mock.calls[0]
+    expect(change).toBe("tomorrow's events too")
+    expect(opts.about).toBe('Get events (the part "events")')
+    expect(opts.plan).toMatchObject({ reason: "Recap only meetings." })
+    expect(opts.current).toBeTruthy()
   })
 
   it("opens a saved workflow on the outline of its plan", () => {
