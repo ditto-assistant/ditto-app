@@ -604,9 +604,13 @@ const WorkflowsSurface: Component = () => {
       setHandedDraft(null)
       if (typeof params.draft === "string")
         setParams({ draft: undefined }, { replace: true })
-      // Created since, or deleted: its page (or the list) says so better
-      // than an editor on something that is no longer a draft.
-      if (!row || row.kind !== "recipe") return
+      // Deleted since: say so, as a pending fix does for a workflow that
+      // is gone, instead of landing on the list with no explanation.
+      if (!row || row.kind !== "recipe") {
+        toast.error(t(msg("That workflow isn't in your list anymore.")))
+        return
+      }
+      // Created since: its page is where it lives now.
       if (row.recipe.status === "draft") editWorkflow(row)
       else openRecipe(id)
     })

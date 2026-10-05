@@ -83,7 +83,8 @@ export function searchTemplates(
  * one that runs when the person starts it.
  */
 export function templateWhen(t: WorkflowTemplate): string | undefined {
-  const cron = t.schedule?.cronExpr
+  // Blank is no schedule, here and in the editor seed below.
+  const cron = t.schedule?.cronExpr.trim()
   return cron ? formatCron(cron) : undefined
 }
 

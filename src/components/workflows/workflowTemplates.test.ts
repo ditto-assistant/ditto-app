@@ -118,10 +118,12 @@ describe("templateEditorSeed", () => {
 
   it("does not schedule a template whose schedule names no time", () => {
     const t = byId("weekly-meal-plan")
-    for (const cronExpr of ["", "   "])
-      expect(
-        templateEditorSeed({ ...t, schedule: { cronExpr } }).schedule
-      ).toBeUndefined()
+    for (const cronExpr of ["", "   "]) {
+      const blank = { ...t, schedule: { cronExpr } }
+      expect(templateEditorSeed(blank).schedule).toBeUndefined()
+      // The card agrees with the editor.
+      expect(templateWhen(blank)).toBeUndefined()
+    }
     expect(
       templateEditorSeed({ ...t, schedule: undefined }).schedule
     ).toBeUndefined()

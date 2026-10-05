@@ -12,6 +12,7 @@ import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
+import { toast } from "sonner-solid"
 import { openWorkflowTarget } from "./workflowNavigation"
 
 type Deferred<T> = {
@@ -581,7 +582,8 @@ describe("workflow edit loading", () => {
     )
   })
 
-  it("gives up on a draft link quietly when a fresh list lacks it too", async () => {
+  it("says so when a draft link points at a workflow a fresh list lacks too", async () => {
+    const said = vi.spyOn(toast, "error").mockImplementation(() => "")
     params.reset({ draft: "gone" })
     renderSurface(client())
     await vi.waitFor(() =>
@@ -591,6 +593,10 @@ describe("workflow edit loading", () => {
       )
     )
     expect(screen.queryByText(/^Editor:/)).toBeNull()
+    expect(said).toHaveBeenCalledWith(
+      "That workflow isn't in your list anymore."
+    )
+    said.mockRestore()
   })
 
   it.each(["New", "Daily project brief"])(
