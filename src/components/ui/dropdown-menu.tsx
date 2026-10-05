@@ -46,9 +46,10 @@ function DropdownMenuContent(
     // actions collapse into this menu (the inline buttons are desktop-only).
     <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
       <DropdownMenuPrimitive.Content
+        data-slot="dropdown-menu-content"
         gapSize={local.gapSize ?? 4}
         class={cn(
-          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
           local.class
         )}
         {...rest}
@@ -82,7 +83,7 @@ function DropdownMenuItem(
       data-inset={local.inset}
       data-variant={local.variant ?? "default"}
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 transition-colors",
+        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg px-2.5 py-2 text-sm font-medium [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 transition-colors",
         local.class
       )}
       {...rest}
@@ -99,7 +100,7 @@ function DropdownMenuCheckboxItem(
   return (
     <DropdownMenuPrimitive.CheckboxItem
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg py-2 pr-3 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         local.class
       )}
       checked={local.checked}
@@ -128,7 +129,7 @@ function DropdownMenuRadioItem(
   return (
     <DropdownMenuPrimitive.RadioItem
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg py-2 pr-3 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         local.class
       )}
       {...rest}
@@ -206,7 +207,7 @@ function DropdownMenuSubTrigger(
     <DropdownMenuPrimitive.SubTrigger
       data-inset={local.inset}
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[expanded]:bg-accent data-[expanded]:text-accent-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8",
+        "focus:bg-accent focus:text-accent-foreground data-[expanded]:bg-accent data-[expanded]:text-accent-foreground flex cursor-default items-center gap-2 min-h-9 rounded-lg px-2.5 py-2 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[inset]:pl-8",
         local.class
       )}
       {...rest}
@@ -228,8 +229,9 @@ function DropdownMenuSubContent(
     // the viewport. Left unportalled it lands off-screen next to a sidebar.
     <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
       <DropdownMenuPrimitive.SubContent
+        data-slot="dropdown-menu-sub-content"
         class={cn(
-          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-hidden rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
           local.class
         )}
         {...rest}
