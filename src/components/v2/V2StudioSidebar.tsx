@@ -1055,7 +1055,7 @@ function V2StudioRecentChats(props: {
                     onClick={() => toggleSection(section.id)}
                   >
                     <span>{section.label}</span>
-                    <V2Icon name="down" size={12} />
+                    <V2Icon name="down" size={12} aria-hidden="true" />
                   </button>
                 }
               >
@@ -1081,10 +1081,11 @@ function V2StudioRecentChats(props: {
             >
               {section.icon}
               <span class="v2-studio-group-title">{section.label}</span>
-              <V2Icon name="down" size={14} />
+              <V2Icon name="down" size={14} aria-hidden="true" />
             </button>
           </div>
         </Show>
+
         <div id={bodyId} class="v2-studio-section-body" hidden={collapsed()}>
           {section.children}
         </div>
@@ -1586,6 +1587,9 @@ function V2StudioRecentChats(props: {
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
       <>
+        <Show when={group.collapsible}>
+          <V2Icon name="down" size={14} aria-hidden="true" />
+        </Show>
         <Show
           when={group.provider}
           fallback={
@@ -1597,9 +1601,6 @@ function V2StudioRecentChats(props: {
           {(provider) => <ConnectorLogo provider={provider()} size={18} />}
         </Show>
         <span class="v2-studio-group-title">{group.label}</span>
-        <Show when={group.collapsible}>
-          <V2Icon name="down" size={14} />
-        </Show>
       </>
     )
     return (

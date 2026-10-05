@@ -267,9 +267,8 @@
 .v2-studio-chat-group {
   margin-bottom: 21px;
 }
-/* Codex-style sections: a quiet label that folds its body. The chevron and
-   the actions appear on hover but always keep their space, so revealing them
-   never moves the label or the rows. */
+/* Disclosure lives at the leading edge; actions share the trailing column.
+   Revealing an action never moves a label or the rows beneath it. */
 .v2-studio-section {
   margin-bottom: 14px;
 }
@@ -283,7 +282,7 @@
 .v2-studio-section-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   min-height: 28px;
   margin: 0;
@@ -303,12 +302,16 @@
 }
 .v2-studio-section-toggle > .v2-icon {
   flex: none;
-  opacity: 0;
+  opacity: 1;
   transition:
     opacity 120ms ease,
     transform 140ms ease;
 }
-.v2-studio-section-toggle[aria-expanded="false"] > .v2-icon {
+.v2-studio-section-toggle > .v2-icon[data-v2-icon="down"] {
+  order: -1;
+}
+.v2-studio-section-toggle[aria-expanded="false"]
+  > .v2-icon[data-v2-icon="down"] {
   opacity: 1;
   transform: rotate(-90deg);
 }
@@ -409,9 +412,11 @@
    navigation above them, so the rail reads as one column of controls. */
 .v2-studio-app-group-toggle {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  grid-template-columns: 14px 16px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
+  flex: 1;
+  min-width: 0;
   width: 100%;
   min-height: 34px;
   margin: 0;
@@ -495,7 +500,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--v2-ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   text-align: left;
 }
@@ -518,9 +523,10 @@
 .v2-agent-row-menu {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  margin-inline-end: 3px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -600,6 +606,14 @@
   .v2-studio-agent-head:is(:hover, :focus-within) .v2-agent-row-menu,
   .v2-agent-row-menu[data-expanded] {
     opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .v2-agent-row-menu {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+
   }
 }
 .v2-studio-agent-threads {
@@ -818,7 +832,7 @@
 }
 .v2-studio-account-copy small {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--v2-muted);
 }
 .v2-studio-account > .v2-icon {
@@ -940,13 +954,10 @@
   gap: 10px;
   min-width: 0;
   color: var(--v2-ink);
-  font-size: 12px;
+  font-size: var(--v2-font-control);
   font-weight: 600;
   margin: 0;
   line-height: 1.5;
-}
-.v2-studio-breadcrumbs > h1:has(.v2-studio-chat-logo) {
-  font-size: 14px;
 }
 .v2-studio-chat-logo {
   display: inline-flex;
@@ -994,7 +1005,7 @@
   font: inherit;
   cursor: pointer;
 }
-/* The shell's button reset sets 400; the section is the page title (600). */
+/* The active section owns the page title in both sidebar states. */
 html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
   font-weight: 600;
 }
@@ -1602,12 +1613,21 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     ) {
     min-height: 44px;
   }
-  .v2-studio-sidebar.is-mobile .v2-studio-recent {
-    min-height: 40px;
+  .v2-studio-sidebar.is-mobile
+    :is(.v2-studio-recent, .v2-studio-agent-toggle, .v2-studio-section-toggle) {
+    min-height: 44px;
   }
-  .v2-studio-sidebar.is-mobile .v2-thread-row-menu {
-    min-height: 40px;
-    width: 36px;
+  .v2-studio-sidebar.is-mobile
+    :is(
+      .v2-thread-row-menu,
+      .v2-agent-row-menu,
+      .v2-studio-section-action,
+      .v2-studio-group-actions .v2-studio-icon-button
+    ) {
+    min-height: 44px;
+    height: 44px;
+    width: 44px;
+    flex-basis: 44px;
     opacity: 1;
   }
   .v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {

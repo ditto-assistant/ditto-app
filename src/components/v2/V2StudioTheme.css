@@ -15,7 +15,10 @@ html:has(.v2-studio-shell) :is(.v2-studio-shell, .v2-portal-scope) {
   --v2-font-control: 0.875rem;
   --v2-font-body: 1rem;
   --v2-font-section: 1.25rem;
-  --v2-font-title: 1.875rem;
+  --v2-font-title: 1.5rem;
+  --v2-weight-body: 400;
+  --v2-weight-control: 600;
+  --v2-weight-heading: 600;
   --v2-radius-control: 8px;
   --v2-radius-panel: 12px;
   --v2-panel-radius: 12px;
@@ -37,13 +40,13 @@ html
   :is(h1, h2, h3, h4, h5, h6, .v2-header-title):not(
     :where(.chat-text-user *, .chat-text-agent *)
   ) {
-  font-weight: 600;
+  font-weight: var(--v2-weight-heading);
   letter-spacing: -0.025em;
 }
 html
   .v2-product-shell.v2-studio-shell
   :is(button, label, summary, [role="tab"]) {
-  font-weight: 400;
+  font-weight: var(--v2-weight-control);
 }
 html
   .v2-product-shell.v2-studio-shell
@@ -73,7 +76,7 @@ html
   margin-left: auto;
   color: var(--v2-muted);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 12px;
   opacity: 0.8;
   white-space: nowrap;
 }

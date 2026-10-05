@@ -20846,6 +20846,10 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .v2-file-preview.is-document .v2-preview-actions {
   gap: 4px;
 }
+.v2-file-preview.is-document .v2-preview-status.is-edit-status {
+  max-width: clamp(56px, 16cqi, 160px);
+  margin-inline-end: 4px;
+}
 .v2-file-preview.is-document .v2-preview-edit-mode {
   min-height: 36px;
   border-color: transparent;
@@ -20885,6 +20889,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .v2-document-workspace.is-outline-collapsed {
   grid-template-columns: minmax(0, 1fr);
 }
+.v2-document-workspace.is-outline-open:not(.is-outline-narrow) {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
 .v2-document-workspace.is-outline-collapsed .v2-document-outline {
   position: absolute;
   top: 4px;
@@ -20895,9 +20902,6 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .v2-document-workspace.is-outline-collapsed .v2-document-outline-heading {
   min-height: 36px;
   padding: 0;
-}
-.v2-document-workspace.is-outline-collapsed .v2-document-toolbar {
-  padding-left: 44px;
 }
 .v2-document-workspace.is-outline-collapsed:not(
     :has(.v2-document-toolbar, .v2-doc-toolbar)
@@ -20914,7 +20918,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   display: flex;
   min-height: 0;
   flex-direction: column;
-  border-right: 1px solid var(--v2-line);
+  border-left: 1px solid var(--v2-line);
   background: var(--v2-surface);
   color: var(--v2-muted);
 }
@@ -21298,8 +21302,16 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   .v2-document-outline {
     display: none;
   }
-  .v2-document-workspace.is-outline-collapsed .v2-document-toolbar {
-    padding-left: 8px;
+  .v2-document-workspace.is-outline-open .v2-document-outline {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    display: flex;
+    width: min(320px, calc(100% - 16px));
+    height: 100%;
+    border-left: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
   }
 }
 @container v2-document-pane (max-width: 600px) {
