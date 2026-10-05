@@ -1,13 +1,7 @@
 /* Document chrome is separate from document typography. Stored inline styles
    remain authoritative inside the page, regardless of the selected app theme. */
 /* Portals live outside the V2 shell, so use the active global theme tokens. */
-html
-  :is(
-    .v2-doc-menu,
-    .v2-doc-format-panel,
-    .v2-doc-link-popover,
-    .v2-document-outline-popover
-  ) {
+html :is(.v2-doc-menu, .v2-doc-link-popover, .v2-document-outline-popover) {
   --v2-surface: var(--background);
   --v2-ink: var(--foreground);
   --v2-muted: var(--muted-foreground);
@@ -75,22 +69,19 @@ html .v2-preview-mobile-document-action {
   display: contents;
 }
 .v2-document-workspace:has(.v2-doc-canvas) .v2-document-outline {
-  grid-column: 1;
-  grid-row: 2;
+  grid-column: 2;
+  grid-row: 1 / -1;
   border-right: 0;
+  border-left: 1px solid var(--v2-line);
   background: transparent;
 }
-.v2-document-workspace.is-outline-collapsed:has(.v2-doc-canvas)
-  .v2-document-outline {
-  top: 3px;
-  left: 16px;
-  grid-column: 1;
-  grid-row: 1;
-  z-index: 6;
-  background: var(--v2-raised);
+.v2-document-workspace.is-outline-open:not(.is-outline-narrow):has(
+    .v2-doc-canvas
+  ) {
+  grid-template-columns: minmax(0, 1fr) 260px;
 }
 .v2-document-workspace.is-outline-collapsed .v2-doc-toolbar {
-  padding-left: 44px;
+  padding-left: 10px;
 }
 .v2-doc-toolbar {
   z-index: 5;
@@ -236,6 +227,8 @@ html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
   position: relative;
   width: min(816px, 100%);
   max-width: 816px;
+  /* A short desktop document starts at portrait proportions and grows with text. */
+  aspect-ratio: 17 / 22;
   min-height: 100%;
   margin: 0 auto;
   border: 1px solid var(--doc-rule);
@@ -484,11 +477,6 @@ html .v2-file-preview .v2-doc-page th {
   background: var(--v2-ink);
   color: var(--v2-surface);
 }
-@container v2-document-pane (max-width: 1000px) {
-  .v2-doc-secondary {
-    display: none;
-  }
-}
 .v2-doc-menu[data-compact="true"] .v2-doc-overflow-item {
   display: flex;
 }
@@ -537,6 +525,7 @@ html .v2-file-preview .v2-doc-page th {
   }
   html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
     width: 100%;
+    aspect-ratio: auto;
     min-height: 100%;
     border: 0;
     padding: 24px 20px 48px;
@@ -550,9 +539,10 @@ html .v2-file-preview .v2-doc-page th {
   }
 }
 
-/* Pageless: the writing surface reflows; its boundary is not a fake sheet. */
+/* Wide text stays fluid instead of using the portrait starting proportions. */
 html .v2-file-preview .v2-doc-wide .artifact-markdown-preview.v2-doc-page {
   max-width: 1100px;
+  aspect-ratio: auto;
 }
 .v2-document-workspace .v2-doc-toolbar {
   padding-left: 48px;

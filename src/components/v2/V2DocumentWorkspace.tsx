@@ -7,15 +7,9 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { PanelLeftClose, PanelLeftOpen } from "lucide-solid"
+import { Portal } from "solid-js/web"
+import { PanelRightClose, PanelRightOpen } from "lucide-solid"
 import { msg, useT } from "@/i18n"
-import {
-  Popover,
-  PopoverContent,
-  PopoverPortal,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import "./V2DocumentWorkspace.css"
 
 interface DocumentHeading {
@@ -26,13 +20,15 @@ interface DocumentHeading {
 
 /** The outline reads the rendered Markdown, so duplicate titles, inline
  * formatting, setext headings and fenced code follow the editor exactly. */
-export default function V2DocumentWorkspace(props: { children: JSX.Element }) {
+export default function V2DocumentWorkspace(props: {
+  children: JSX.Element
+  controlsHost?: HTMLElement
+}) {
   const t = useT()
   const outlineId = createUniqueId()
   const [expanded, setExpanded] = createSignal(false)
   const [narrow, setNarrow] = createSignal(false)
   const [mobileOpen, setMobileOpen] = createSignal(false)
-  let pendingHeading: HTMLElement | undefined
   const [headings, setHeadings] = createSignal<DocumentHeading[]>([])
   const [current, setCurrent] = createSignal<HTMLElement>()
   let contentRef: HTMLDivElement | undefined
@@ -188,76 +184,50 @@ export default function V2DocumentWorkspace(props: { children: JSX.Element }) {
     <div
       class="v2-document-workspace"
       classList={{
-        "is-outline-collapsed": narrow() || !expanded(),
+        "is-outline-collapsed": !expanded() && !mobileOpen(),
+        "is-outline-open": expanded() || mobileOpen(),
         "is-outline-narrow": narrow(),
       }}
       ref={(element) => {
         workspaceRef = element
       }}
     >
-      <Show
-        when={!narrow()}
-        fallback={
-          <Popover
-            open={mobileOpen()}
-            onOpenChange={setMobileOpen}
-            placement="bottom-start"
-          >
-            <PopoverTrigger
-              class="v2-document-outline-toggle v2-document-outline-entry"
-              aria-label={t(msg("Show document outline"))}
-            >
-              <PanelLeftOpen size={20} aria-hidden="true" />
-            </PopoverTrigger>
-            <PopoverPortal mount={getInteractiveOverlayRoot()}>
-              <PopoverContent
-                class="v2-document-outline-popover"
-                aria-label={t(msg("Document outline"))}
-                onCloseAutoFocus={(event) => {
-                  if (pendingHeading) {
-                    event.preventDefault()
-                    navigate(pendingHeading)
-                    pendingHeading = undefined
-                  }
-                }}
-              >
-                <strong>{t(msg("Outline"))}</strong>
-                <HeadingList
-                  onNavigate={(heading) => {
-                    pendingHeading = heading
-                    setMobileOpen(false)
-                  }}
-                />
-              </PopoverContent>
-            </PopoverPortal>
-          </Popover>
-        }
-      >
+      <Portal mount={props.controlsHost}>
         <button
           type="button"
           class="v2-document-outline-toggle v2-document-outline-entry"
           aria-label={
-            expanded()
+            (narrow() ? mobileOpen() : expanded())
               ? t(msg("Hide document outline"))
               : t(msg("Show document outline"))
           }
-          aria-expanded={expanded()}
+          aria-expanded={narrow() ? mobileOpen() : expanded()}
           aria-controls={outlineId}
           onClick={() => {
             outlineChosen = true
-            setExpanded(!expanded())
+            if (narrow()) setMobileOpen(!mobileOpen())
+            else setExpanded(!expanded())
           }}
         >
           <Show
-            when={expanded()}
-            fallback={<PanelLeftOpen size={20} aria-hidden="true" />}
+            when={narrow() ? mobileOpen() : expanded()}
+            fallback={<PanelRightOpen size={20} aria-hidden="true" />}
           >
-            <PanelLeftClose size={20} aria-hidden="true" />
+            <PanelRightClose size={20} aria-hidden="true" />
           </Show>
         </button>
-        <aside class="v2-document-outline" hidden={!expanded()}>
-          <div class="v2-document-outline-heading">{t(msg("Outline"))}</div>
-          <HeadingList onNavigate={navigate} />
+      </Portal>
+      <Show when={narrow() ? mobileOpen() : expanded()}>
+        <aside class="v2-document-outline" aria-label={t(msg("Outline"))}>
+          <div class="v2-document-outline-heading">
+            <strong>{t(msg("Outline"))}</strong>
+          </div>
+          <HeadingList
+            onNavigate={(heading) => {
+              navigate(heading)
+              if (narrow()) setMobileOpen(false)
+            }}
+          />
         </aside>
       </Show>
       <div

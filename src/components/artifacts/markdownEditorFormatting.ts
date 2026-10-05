@@ -5,10 +5,24 @@ export const editorFontFamilies = [
   "Arial",
   "Georgia",
   "Courier New",
+  "Inter",
+  "Open Sans",
+  "Nunito",
+  "Lora",
+  "Playfair Display",
+  "Source Serif 4",
+  "JetBrains Mono",
+  "Ditto Brand Local",
   "system-ui",
   "serif",
   "monospace",
 ] as const
+// Numeric words (for example Source Serif 4) require a quoted CSS family.
+export const editorFontFamilyCSS = (family: string) => {
+  const unquoted = family.trim().replace(/^(["'])(.*)\1$/, "$2")
+  return /\d/.test(unquoted) ? JSON.stringify(unquoted) : family
+}
+
 export const escapeEditorHTML = (value: string) =>
   value.replace(
     /[&<>"']/g,
@@ -24,7 +38,7 @@ export function normalizeNativeFontElements(root: HTMLElement) {
     const span = document.createElement("span")
     const family = font.getAttribute("face")
     const size = Number(font.getAttribute("size"))
-    if (family) span.style.fontFamily = family
+    if (family) span.style.fontFamily = editorFontFamilyCSS(family)
     if (size >= 1 && size <= editorFontSizes.length)
       span.style.fontSize = `${editorFontSizes[size - 1]}px`
     span.append(...Array.from(font.childNodes))

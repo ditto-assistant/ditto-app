@@ -25,6 +25,10 @@ import {
   hydrateDocumentEditorImages,
   replaceDocumentEditorContent,
 } from "./documentEditorEngine"
+import {
+  createDocumentAssistantEditorBridge,
+  type DocumentAssistantEditorBridge,
+} from "./documentAssistantEditor"
 import "./DocumentEditor.css"
 
 /** The editor owns selection and undo. The preview continues to own drafts,
@@ -39,6 +43,9 @@ export default function DocumentEditor(props: {
   showToolbar: boolean
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
+  onAssistantBridge?: (
+    bridge: DocumentAssistantEditorBridge | undefined
+  ) => void
 }) {
   const t = useT()
   const { viewArtifact } = useArtifactViewer()
@@ -83,6 +90,7 @@ export default function DocumentEditor(props: {
   let disposed = false
   const initialize = () => {
     if (!canvas || disposed) return
+    props.onAssistantBridge?.(undefined)
     editor()?.destroy()
     setEditor(undefined)
     try {
@@ -102,6 +110,7 @@ export default function DocumentEditor(props: {
         onSave: () => (props.canEdit ? props.onSave() : undefined),
       })
       setEditor(instance)
+      props.onAssistantBridge?.(createDocumentAssistantEditorBridge(instance))
       countWords(instance)
       lastContent = props.content
       appliedRestoreToken = props.restoreToken
@@ -129,6 +138,7 @@ export default function DocumentEditor(props: {
   })
   onCleanup(() => {
     disposed = true
+    props.onAssistantBridge?.(undefined)
     editor()?.destroy()
   })
   createEffect(
@@ -151,6 +161,7 @@ export default function DocumentEditor(props: {
           countWords(instance)
           setRevision((value) => value + 1)
         } catch {
+          props.onAssistantBridge?.(undefined)
           instance.destroy()
           setEditor(undefined)
           setIncompatible(true)

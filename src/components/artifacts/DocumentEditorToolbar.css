@@ -1,81 +1,6 @@
 /* Toolbar-only overrides: the workspace owns the page and scroll container. */
-.v2-doc-format-trigger {
-  display: inline-flex;
-  min-height: 44px;
-  min-width: 72px;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  border: 0;
-  border-radius: 6px;
-  padding: 0 8px;
-  background: transparent;
-  color: var(--v2-ink);
-  font-size: 13px;
-}
-.v2-doc-view-slot {
-  display: flex;
-  flex: none;
-  align-items: center;
-}
-/* Phones: one row that scrolls sideways, with Format pinned outside it so the
-   drawer toggle never scrolls away. The View label collapses to its icon. */
-.v2-doc-phone-row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-}
-.v2-doc-phone-scroll {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: center;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  /* Fade the trailing edge so clipped tools read as "more this way". */
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
-.v2-doc-phone-scroll::-webkit-scrollbar {
-  display: none;
-}
-.v2-doc-phone-scroll .v2-doc-view-slot .v2-doc-menu-trigger > span {
-  display: none;
-}
-/* The drawer sits below the outline toggle, so it reclaims the left gutter. */
-.v2-doc-format-row {
-  display: grid;
-  width: calc(100% + 48px);
-  min-width: 0;
-  margin-inline-start: -48px;
-  margin-top: 4px;
-  border-top: 1px solid var(--v2-line);
-  padding-top: 4px;
-  color: var(--v2-ink);
-}
-.v2-doc-drawer-flow {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 16px;
-}
-.v2-doc-drawer-cluster {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-.v2-doc-format-row .v2-doc-action-tool {
-  width: auto;
-  gap: 6px;
-  padding-inline: 8px;
-  white-space: nowrap;
-}
 .v2-doc-tool:focus-visible,
-.v2-doc-menu-trigger:focus-visible,
-.v2-doc-format-trigger:focus-visible {
+.v2-doc-menu-trigger:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
 }
@@ -83,29 +8,123 @@
   background: color-mix(in srgb, var(--v2-ink) 6%, transparent);
   box-shadow: inset 0 -2px var(--v2-muted);
 }
+.v2-doc-toolbar-shell {
+  z-index: 5;
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex: none;
+  flex-direction: column;
+  margin: 0 12px 8px;
+}
+.v2-doc-toolbar-shell > .v2-doc-toolbar {
+  margin: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.v2-doc-toolbar-shell > .v2-doc-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="false"] {
+  justify-content: space-between;
+  touch-action: auto;
+}
+/* Separate from the tool row so macOS overlay-scrollbar settings cannot hide it. */
+.v2-doc-toolbar-scrollbar {
+  position: relative;
+  height: 16px;
+  flex: none;
+  margin: 0 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.v2-doc-toolbar-scrollbar::before {
+  position: absolute;
+  inset: 5px 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
+  content: "";
+}
+.v2-doc-toolbar-scrollbar-thumb {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--v2-muted);
+  cursor: grab;
+}
+.v2-doc-toolbar-scrollbar:hover .v2-doc-toolbar-scrollbar-thumb,
+.v2-doc-toolbar-scrollbar:focus-visible .v2-doc-toolbar-scrollbar-thumb,
+.v2-doc-toolbar-scrollbar.is-dragging .v2-doc-toolbar-scrollbar-thumb {
+  background: var(--v2-ink);
+}
+.v2-doc-toolbar-scrollbar.is-dragging,
+.v2-doc-toolbar-scrollbar.is-dragging .v2-doc-toolbar-scrollbar-thumb {
+  cursor: grabbing;
+}
+.v2-doc-toolbar-scrollbar:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 1px;
+}
+.v2-document-workspace:has(
+    .v2-doc-toolbar-shell[data-narrow="false"] .v2-doc-toolbar-scrollbar
+  )
+  .v2-doc-search-panel {
+  top: 74px;
+}
+.v2-document-workspace.is-outline-open:not(.is-outline-narrow):has(
+    .v2-doc-toolbar-shell
+  )
+  .v2-doc-canvas {
+  grid-column: 1;
+}
+@container v2-document-pane (min-width: 760px) {
+  .v2-document-workspace:has(.v2-doc-toolbar-shell):has(.v2-doc-canvas)
+    .v2-document-outline {
+    grid-row: 2 / -1;
+  }
+}
+@media (max-width: 767px) {
+  .v2-doc-toolbar-shell {
+    margin: 0 4px 4px;
+  }
+}
 .v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"] {
-  display: block;
-  overflow: visible;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
   min-height: 52px;
-  padding-left: 56px;
+  padding-inline: 8px;
   gap: 0;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+.v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"]::-webkit-scrollbar {
+  display: none;
 }
 .v2-document-workspace.is-outline-collapsed
   .v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"] {
-  padding-left: 56px;
+  padding-inline: 8px;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-group {
+.v2-doc-toolbar[data-narrow="true"] > .v2-doc-group {
   padding-inline: 0;
-  gap: 0;
+  gap: 2px;
   border: 0;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-format-trigger {
-  flex: none;
-  margin-inline-end: 8px;
-  white-space: nowrap;
+.v2-doc-toolbar[data-narrow="true"] .v2-doc-secondary {
+  display: flex;
 }
 .v2-doc-toolbar[data-narrow="true"] .v2-doc-tool,
-.v2-doc-format-row :is(.v2-doc-tool, .v2-doc-menu-trigger, input),
 .v2-doc-menu[data-narrow="true"] [role^="menuitem"] {
   min-height: 44px;
   min-width: 44px;
@@ -113,10 +132,20 @@
 .v2-doc-toolbar[data-narrow="true"] .v2-doc-tool {
   width: 44px;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-format-row .v2-doc-action-tool {
-  width: auto;
-  flex: 0 1 auto;
-  padding-inline: 8px;
+.v2-doc-toolbar[data-narrow="true"] .v2-doc-find {
+  flex: none;
+  gap: 0;
+}
+.v2-doc-toolbar[data-narrow="true"]
+  .v2-doc-view-slot
+  > .v2-doc-menu-trigger
+  > span {
+  display: none;
+}
+.v2-doc-toolbar[data-narrow="true"] .v2-doc-view-slot > .v2-doc-menu-trigger {
+  flex: none;
+  width: 44px;
+  padding-inline: 0;
 }
 @media (pointer: coarse) {
   .v2-doc-menu [role^="menuitem"],

@@ -698,7 +698,16 @@ export function hydrateDocumentEditorImages(
   resolver?: ArtifactImageURLResolver,
   loader?: ArtifactImageURLLoader
 ): void {
-  for (const image of editor.view.dom.querySelectorAll<HTMLImageElement>(
+  hydrateDocumentEditorPreviewImages(editor.view.dom, resolver, loader)
+}
+
+/** Read-only assistant previews hydrate images without changing canonical sources. */
+export function hydrateDocumentEditorPreviewImages(
+  root: HTMLElement,
+  resolver?: ArtifactImageURLResolver,
+  loader?: ArtifactImageURLLoader
+): void {
+  for (const image of root.querySelectorAll<HTMLImageElement>(
     "img[data-markdown-src]"
   ))
     hydrateImage(image, resolver, loader)
@@ -906,7 +915,17 @@ function serializeBlock(element: Element): string {
 export function documentEditorMarkdown(editor: Editor): string {
   const original = originalDocuments.get(editor)
   if (original && editor.state.doc.eq(original.doc)) return original.markdown
-  const root = container(editor.getHTML())
+  return serializeDocumentEditorNode(editor.state.doc)
+}
+
+/** Serialize an immutable candidate with the exact same rules as live editing. */
+export function serializeDocumentEditorNode(doc: ProseMirrorNode): string {
+  const root = container("")
+  root.append(
+    DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
+  )
   for (const link of root.querySelectorAll<HTMLElement>(
     "[data-document-ditto]"
   )) {
@@ -1070,6 +1089,22 @@ export function replaceDocumentEditorContent(
   editor: Editor,
   markdown: string
 ): void {
+  const doc = parseDocumentEditorContent(editor, markdown)
+  editor.view.updateState(
+    EditorState.create({
+      schema: editor.schema,
+      doc,
+      plugins: editor.state.plugins,
+    })
+  )
+  originalDocuments.set(editor, { doc, markdown })
+}
+
+/** AI candidates use the same sanitization and compatibility gate as the editor. */
+export function parseDocumentEditorContent(
+  editor: Editor,
+  markdown: string
+): ProseMirrorNode {
   const html = documentEditorHTML(markdown)
   const doc = ProseMirrorDOMParser.fromSchema(editor.schema).parse(
     container(html)
@@ -1080,12 +1115,23 @@ export function replaceDocumentEditorContent(
   )
   if (contentSignature(html) !== contentSignature(output.innerHTML))
     throw new DocumentEditorCompatibilityError()
-  editor.view.updateState(
-    EditorState.create({
-      schema: editor.schema,
-      doc,
-      plugins: editor.state.plugins,
-    })
-  )
-  originalDocuments.set(editor, { doc, markdown })
+  doc.check()
+  doc.descendants((node) => {
+    if (
+      ["paragraph", "heading"].includes(node.type.name) &&
+      node.attrs.lineHeight !== null &&
+      !supportedLineHeight.test(String(node.attrs.lineHeight))
+    )
+      throw new DocumentEditorCompatibilityError(
+        "This line spacing is not supported by the document editor."
+      )
+    if (
+      ["tableCell", "tableHeader"].includes(node.type.name) &&
+      (node.attrs.colspan !== 1 || node.attrs.rowspan !== 1)
+    )
+      throw new DocumentEditorCompatibilityError(
+        "Merged table cells require the source editor."
+      )
+  })
+  return doc
 }
