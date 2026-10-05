@@ -19,6 +19,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
   useRunRecipeNow: () => ({
     isPending: false,
     mutate: mocks.runNow,
