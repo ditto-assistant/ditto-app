@@ -38,10 +38,15 @@ export function stepKindLabel(kind: string): string {
 // (agentic)", "Route (router): if … → …". Swap the tag for the reader's name.
 const SUMMARY_KIND = / \((agentic|script|router|fanout|subrecipe)\)(?=:|$)/
 
-/** "1. Draft (agentic)" → "1. Draft · AI step". */
-export function humanizeStepSummary(line: string, t: TranslateFn): string {
-  return line.replace(
-    SUMMARY_KIND,
-    (_, kind: string) => ` · ${t(stepKindLabel(kind))}`
+/** "1. Draft (agentic)" → "1. Draft · AI step", or "1. Draft" without the kind. */
+export function humanizeStepSummary(
+  line: string,
+  t: TranslateFn,
+  // Whether to name the kind at all: it is a technical detail (see
+  // technicalDetails.ts), and without it the line is just what the step does.
+  showKind = true
+): string {
+  return line.replace(SUMMARY_KIND, (_, kind: string) =>
+    showKind ? ` · ${t(stepKindLabel(kind))}` : ""
   )
 }

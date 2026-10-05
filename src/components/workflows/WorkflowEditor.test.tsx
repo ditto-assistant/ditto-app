@@ -9,6 +9,7 @@ import {
 import { createSignal, type JSX, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
+import { setShowTechnicalDetails } from "./technicalDetails"
 import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
@@ -143,7 +144,11 @@ beforeEach(() => {
   state.track.mockReset()
   setTestFlags(WORKFLOW_FLAGS_ON)
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // The plain view is what a person starts with.
+  setShowTechnicalDetails(false)
+})
 
 function renderEditor(existing?: { recipeId: string }) {
   const closed = vi.fn()
@@ -2004,11 +2009,18 @@ describe("the editor opened on a draft from a chat", () => {
     expect(screen.getByRole("heading", { name: "Monday digest" })).toBeVisible()
   })
 
-  it("sums a code step up by what it calls, with the code a click away", () => {
+  it("sums a code step up by what it calls, with the code behind the technical details", () => {
     renderFromChat()
     const step = screen.getByRole("region", { name: "Step 1" })
     expect(within(step).getByText("Reads web pages")).toBeVisible()
     expect(within(step).queryByLabelText("Code for step 1")).toBeNull()
+    // Nothing about code until it is asked for.
+    expect(
+      within(step).queryByRole("button", { name: "Show the code for step 1" })
+    ).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show technical details" })
+    )
     fireEvent.click(
       within(step).getByRole("button", { name: "Show the code for step 1" })
     )
@@ -2017,6 +2029,55 @@ describe("the editor opened on a draft from a chat", () => {
     )
     fireEvent.click(within(step).getByRole("button", { name: "Hide code" }))
     expect(within(step).queryByLabelText("Code for step 1")).toBeNull()
+  })
+
+  it("shows what each step does and nothing about how it is built, until asked", () => {
+    const seed = () => (
+      <WorkflowEditor
+        seedName="Weekly meal plan"
+        seedSteps={[
+          {
+            type: "script",
+            name: "Recall what you like to eat",
+            script: 'return tools.search_memories({ queries: ["food"] })',
+          },
+          {
+            type: "agentic",
+            name: "Plan dinners",
+            goal: "Plan seven dinners.",
+          },
+        ]}
+        onDone={vi.fn()}
+      />
+    )
+    render(seed)
+    const first = screen.getByRole("region", {
+      name: "Recall what you like to eat",
+    })
+    // A step done in code is a sentence; a step told in words stays editable.
+    expect(within(first).getByText("Searches your memories")).toBeVisible()
+    expect(within(first).queryByLabelText("Code for step 1")).toBeNull()
+    expect(screen.getByLabelText("Goal for step 2")).toHaveValue(
+      "Plan seven dinners."
+    )
+    expect(screen.queryByRole("group", { name: "How step 1 runs" })).toBeNull()
+    expect(screen.queryByText(/graph editor/)).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show technical details" })
+    )
+    expect(within(first).getByLabelText("Code for step 1")).toBeVisible()
+    expect(screen.getByRole("group", { name: "How step 1 runs" })).toBeVisible()
+    expect(screen.getByText(/Open the graph editor/)).toBeVisible()
+
+    // Asked for once, it stays for the next workflow on this device.
+    cleanup()
+    render(seed)
+    expect(screen.getByLabelText("Code for step 1")).toBeVisible()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide technical details" })
+    )
+    expect(screen.queryByLabelText("Code for step 1")).toBeNull()
   })
 
   it("prefills When it runs from the chat and says so", () => {

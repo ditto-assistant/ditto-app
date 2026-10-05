@@ -13,6 +13,7 @@ import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -115,7 +116,7 @@ export const RecipeRunProposalCard: Component<{
               <For each={summary()}>
                 {(line) => (
                   <li class="text-sm text-muted-foreground">
-                    {humanizeStepSummary(line, t)}
+                    {humanizeStepSummary(line, t, showTechnicalDetails())}
                   </li>
                 )}
               </For>

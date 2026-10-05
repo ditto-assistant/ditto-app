@@ -48,6 +48,7 @@ import {
   toolAction,
 } from "@/components/recipes/stepDescription"
 import { stepKindLabel } from "@/components/recipes/recipeLabels"
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
@@ -941,9 +942,11 @@ export const RecipeApprovalCard: Component<{
                       </span>
                       <div class="min-w-0">
                         <span class="font-medium">{s.name}</span>{" "}
-                        <span class="text-xs text-primary">
-                          {t(stepKindLabel(s.kind))}
-                        </span>
+                        <Show when={showTechnicalDetails()}>
+                          <span class="text-xs text-primary">
+                            {t(stepKindLabel(s.kind))}
+                          </span>
+                        </Show>
                         {/* An AI step's goal is written for the model; its
                             name says what it does, and Edit shows the rest. */}
                         <Show when={s.kind !== "agentic"}>
