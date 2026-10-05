@@ -646,7 +646,107 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   route("POST", `${USER}/recipes/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
     if (!description) return failure(400, "Describe the workflow first.")
+    const blank = {
+      name: titleFrom(description),
+      description,
+      steps: [],
+      edges: [],
+      inputSchema: [],
+      issues: [],
+      model: text(body.model) || "gpt-5.4-mini",
+      attempts: 1,
+      ok: false,
+      unmet: [],
+      question: "",
+    }
+    const answered = Array.isArray(body.clarifications)
+      ? body.clarifications.length
+      : 0
+    // Too open to plan: ask once, then build from the answer.
+    if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
+      return {
+        ...blank,
+        question:
+          "What should I keep track of for you: tasks, emails, or something else?",
+      }
+    }
+    // Needs an app the simulated account has not connected. Checked before a
+    // described change on purpose: a change that needs the app is declined
+    // too, and the workflow in the editor is left as it is.
+    if (/\b(e-?mail|inbox)\b/i.test(description)) {
+      return {
+        ...blank,
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            instead: "",
+          },
+        ],
+      }
+    }
+    // A described change comes back as the same workflow plus what was asked.
+    const current = body.current as
+      | {
+          name?: string
+          steps?: Record<string, unknown>[]
+          edges?: unknown[]
+          inputSchema?: unknown[]
+        }
+      | undefined
+    if (current && Array.isArray(current.steps) && current.steps.length > 0) {
+      return {
+        ...blank,
+        name: text(current.name) || blank.name,
+        ok: true,
+        // The whole workflow comes back, not only its steps.
+        edges: Array.isArray(current.edges) ? current.edges : [],
+        inputSchema: Array.isArray(current.inputSchema)
+          ? current.inputSchema
+          : [],
+        steps: [
+          ...current.steps.map((s) => ({
+            script: "",
+            goal: "",
+            control: null,
+            condition: null,
+            inputMapping: null,
+            allowedTools: [],
+            autoApproveTools: [],
+            onError: "stop",
+            ...s,
+          })),
+          {
+            name: "Apply the change",
+            key: `change${current.steps.length + 1}`,
+            kind: "agentic",
+            goal: description,
+            script: "",
+            outputKey: `change${current.steps.length + 1}`,
+            control: null,
+            allowedTools: ["search_memories"],
+            autoApproveTools: [],
+            onError: "stop",
+            inputMapping: null,
+            condition: null,
+          },
+        ],
+      }
+    }
+    const textMe = /\btext me\b/i.test(description)
     return {
+      unmet: textMe
+        ? [
+            {
+              need: "send a text message",
+              kind: "not_possible",
+              app: "",
+              instead: "sends you an in-app alert",
+            },
+          ]
+        : [],
+      question: "",
       name: titleFrom(description),
       description,
       steps: [

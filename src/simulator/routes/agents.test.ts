@@ -489,6 +489,31 @@ describe("recipe routes", () => {
   })
 })
 
+describe("describing a change to a workflow", () => {
+  const current = {
+    name: "Weekly recap",
+    steps: [{ name: "Gather", key: "notes", kind: "agentic", goal: "Gather" }],
+    edges: [],
+    inputSchema: [{ name: "topic", type: "string", required: true }],
+  }
+  it("returns the whole workflow with the change applied", async () => {
+    const draft = (
+      await synthesizeRecipe(uid, "Make the recap shorter", { current })
+    ).ok!
+    expect(draft.steps.map((s) => s.key)).toEqual(["notes", "change2"])
+    expect(draft.inputSchema.map((p) => p.name)).toEqual(["topic"])
+  })
+  it("declines a change that needs an app that is not connected", async () => {
+    const draft = (
+      await synthesizeRecipe(uid, "Also check my email for anything urgent", {
+        current,
+      })
+    ).ok!
+    expect(draft.steps).toEqual([])
+    expect(draft.unmet.map((u) => u.app)).toEqual(["Gmail"])
+  })
+})
+
 describe("chat agent routes", () => {
   const agents = async (kg = "") =>
     (

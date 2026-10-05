@@ -741,6 +741,16 @@ export const RecipeStepDraftSchema = z.object({
 })
 export type RecipeStepDraft = z.infer<typeof RecipeStepDraftSchema>
 
+// connect_app: connecting an app would make it possible (`app` names it in
+// plain words). not_possible: no workflow can do it.
+export const UnmetNeedSchema = z.object({
+  need: z.string(),
+  kind: z.enum(["connect_app", "not_possible"]).catch("not_possible"),
+  app: z.string().default(""),
+  instead: z.string().default(""),
+})
+export type UnmetNeed = z.infer<typeof UnmetNeedSchema>
+
 export const RecipeSynthesisSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
@@ -771,19 +781,49 @@ export const RecipeSynthesisSchema = z.object({
   model: z.string().default(""),
   attempts: z.number().default(0),
   ok: z.boolean().default(false),
+  // What the request asks for that the workflow cannot do. With no steps,
+  // nothing was drafted and the person has to act first; with steps, each
+  // entry says what the workflow does instead.
+  unmet: z
+    .array(UnmetNeedSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  // The one thing Ditto needs answered before it can draft a request too open
+  // to plan. Only set when there are no steps.
+  question: z.string().default(""),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
+
+/** A question Ditto asked instead of drafting, and the person's answer. */
+export interface SynthesisClarification {
+  question: string
+  answer: string
+}
 
 export function synthesizeRecipe(
   userId: string,
   description: string,
-  model?: string,
-  signal?: AbortSignal
+  // current: the workflow being edited; `description` is then a change to it.
+  // clarifications: earlier questions with their answers.
+  // signal: drafting takes a while; the caller may give up on it.
+  opts: {
+    model?: string
+    current?: unknown
+    clarifications?: SynthesisClarification[]
+    signal?: AbortSignal
+  } = {}
 ): Promise<Result<RecipeSynthesis>> {
   return fetchDittoAPI(`${base(userId)}/synthesize`, RecipeSynthesisSchema, {
     method: "POST",
-    body: { description, model: model || undefined },
-    signal,
+    body: {
+      description,
+      model: opts.model || undefined,
+      current: opts.current,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+    signal: opts.signal,
   })
 }
 

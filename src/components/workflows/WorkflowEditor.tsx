@@ -12,9 +12,11 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   on,
   onCleanup,
   Show,
+  Switch,
   untrack,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
@@ -23,6 +25,14 @@ import { toast } from "sonner-solid"
 import { cn } from "@/lib/utils"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
+import {
+  autoApproveFor,
+  currentForChange,
+  identityFor,
+  outcomeOf,
+  type PendingQuestion,
+  specHasContent,
+} from "./describeFollowUp"
 import {
   type SimpleSeedStep,
   type SimpleStep,
@@ -103,6 +113,7 @@ import {
   type SuggestedSchedule,
   synthesizeRecipe,
   synthesizeRecipeFromThread,
+  type UnmetNeed,
 } from "@/api/recipes"
 import {
   abilityList,
@@ -118,6 +129,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
+import { requestAI } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import {
   formatErrorDetails,
@@ -441,6 +453,25 @@ export const WorkflowEditor: Component<{
   const [prompt, setPrompt] = createSignal(props.revisePrompt ?? "")
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // Ditto asked a question instead of drafting: the next thing typed is the
+  // answer to it, sent with the request it was about.
+  const [pendingQuestion, setPendingQuestion] =
+    createSignal<PendingQuestion | null>(null)
+  // What the last request asked for that a workflow cannot do. `declined`
+  // means nothing was drafted because of it.
+  const [unmet, setUnmet] = createSignal<UnmetNeed[]>([])
+  const [declined, setDeclined] = createSignal(false)
+  // Ditto returned its best attempt but could not fix every problem in it.
+  const [unfinished, setUnfinished] = createSignal(false)
+  // Once the editor holds a workflow, what is typed is a change to it.
+  const describingChange = () =>
+    isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
+  const askSomethingElse = () => {
+    const q = pendingQuestion()
+    if (!q) return
+    setPendingQuestion(null)
+    setPrompt(q.request)
+  }
   // A draft from a chat keeps "describe it" folded into "Change something…".
   const [reviseOpen, setReviseOpen] = createSignal(!!props.revisePrompt)
   const [toolsNotInTrace, setToolsNotInTrace] = createSignal(
@@ -457,9 +488,26 @@ export const WorkflowEditor: Component<{
   }
   onCleanup(cancelGenerate)
   const generate = async () => {
-    const desc = prompt().trim()
+    const typed = prompt().trim()
     const uid = user()?.uid
-    if (!desc || !uid || generating()) return
+    if (!typed || !uid || generating()) return
+    // An answer goes back with the request it answers; anything else is the
+    // request itself.
+    const asked = pendingQuestion()
+    const desc = asked ? asked.request : typed
+    const clarifications = asked
+      ? [...asked.answered, { question: asked.question, answer: typed }]
+      : []
+    // A chat draft is revised against the chat it came from ("…and email me
+    // the result"), so the change is applied to what was done there rather
+    // than a fresh workflow drafted from the change alone.
+    const chat = fromChat() ? props.source : undefined
+    // Otherwise, with a workflow already in the editor, send it: Ditto applies
+    // the change to it instead of drafting a new workflow from the change text
+    // alone.
+    const current = chat ? null : recipeSpec()
+    const change =
+      current && specHasContent(current) ? currentForChange(current) : null
     const attempt: NonNullable<typeof genAttempt> = {
       abort: new AbortController(),
     }
@@ -475,10 +523,10 @@ export const WorkflowEditor: Component<{
     )
     setGenerating(true)
     setGenError("")
-    // A chat draft is revised against the chat it came from ("…and email me
-    // the result"), so the change is applied to what was done there rather
-    // than a fresh workflow drafted from the change alone.
-    const chat = fromChat() ? props.source : undefined
+    setDeclined(false)
+    setUnfinished(false)
+    // What the last request could not do says nothing about this one.
+    setUnmet([])
     try {
       const res:
         | Result<
@@ -494,17 +542,20 @@ export const WorkflowEditor: Component<{
               {
                 sessionId: chat.sessionId,
                 pairIds: chat.pairIds,
-                request: desc,
+                // This endpoint takes one request, so answers ride along in it.
+                request: [
+                  desc,
+                  ...clarifications.map((c) => `${c.question} ${c.answer}`),
+                ].join("\n"),
                 entry: chatEntry(),
               },
               attempt.abort.signal
             )
-          : synthesizeRecipe(
-              uid,
-              isEdit() ? withCurrentWorkflow(desc) : desc,
-              undefined,
-              attempt.abort.signal
-            ),
+          : synthesizeRecipe(uid, desc, {
+              current: change?.current,
+              clarifications,
+              signal: attempt.abort.signal,
+            }),
         stopped,
       ])
       if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
@@ -524,24 +575,66 @@ export const WorkflowEditor: Component<{
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
       }
-      if (!res.ok.steps.length) {
-        setGenError(
-          t(msg("The draft came back empty — try describing it differently."))
-        )
-        return
+      const reply = res.ok
+      setUnmet(reply.unmet ?? [])
+      switch (outcomeOf(reply)) {
+        case "question":
+          setPendingQuestion({
+            question: reply.question,
+            request: desc,
+            answered: clarifications,
+          })
+          setPrompt("")
+          return
+        case "declined":
+          // Leave the request in the box so it can be reworded.
+          setPendingQuestion(null)
+          if (asked) setPrompt(desc)
+          setDeclined(true)
+          return
+        case "empty":
+          setGenError(
+            t(msg("The draft came back empty. Try describing it differently."))
+          )
+          return
       }
-      const d = synthesisToWorkflowDraft(
-        res.ok,
+      setPendingQuestion(null)
+      setPrompt("")
+      setUnfinished(!reply.ok)
+      const drafted = synthesisToWorkflowDraft(
+        reply,
         f.name.trim() || t(msg("New workflow"))
       )
+      // A step Ditto kept is still the same step: it keeps its id, its model
+      // and its pre-authorized tools (plus any the draft says it now needs).
+      const kept = reply.steps.map((s) => identityFor(s, change?.identity))
+      const d: WorkflowDraft = {
+        ...drafted,
+        spec: {
+          ...drafted.spec,
+          steps: drafted.spec.steps.map((s, i) => ({
+            ...s,
+            id: kept[i]?.id,
+            model: kept[i]?.model,
+            autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
+          })),
+        },
+        steps: drafted.steps.map((s, i) => ({
+          ...s,
+          backendId: kept[i]?.id,
+          model: kept[i]?.model,
+          autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
+        })),
+      }
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
-      if (res.ok.name.trim() && !f.name.trim()) set("name", d.name)
+      if (reply.name.trim() && !f.name.trim()) set("name", d.name)
       if (chat) {
-        setToolsNotInTrace(res.ok.toolsNotInTrace ?? [])
-        applySuggestedSchedule(res.ok.suggestedSchedule)
-        setPrompt("")
-        setReviseOpen(false)
+        setToolsNotInTrace(reply.toolsNotInTrace ?? [])
+        applySuggestedSchedule(reply.suggestedSchedule)
+        // Fold "Change something…" away, unless it has something to say
+        // about this draft.
+        if (reply.ok && !reply.unmet?.length) setReviseOpen(false)
       }
       // Route into whichever surface is active.
       if (advanced()) {
@@ -576,19 +669,6 @@ export const WorkflowEditor: Component<{
     props.entry === "chat_menu"
       ? props.entry
       : undefined
-
-  // Redrafting a saved workflow describes the change; the drafter needs the
-  // workflow it applies to, or "make it find results" drafts something new.
-  const withCurrentWorkflow = (change: string) => {
-    const steps = f.steps
-      .map((s, i) => {
-        const body =
-          s.type === "script" ? scriptDescription(s.script, t) : s.goal
-        return `${i + 1}. ${s.name?.trim() || `Step ${i + 1}`}: ${body.trim()}`
-      })
-      .join("\n")
-    return `${change}\n\nThe workflow to change, "${f.name.trim()}":\n${steps}`
-  }
 
   const addStep = () =>
     set(
@@ -2324,14 +2404,37 @@ export const WorkflowEditor: Component<{
               class={cn("flex items-center gap-1.5", fieldLabel)}
             >
               <Sparkles size={14} class="text-primary" aria-hidden="true" />
-              {fromChat() || props.revisePrompt ? (
-                <T>What should change?</T>
-              ) : isEdit() ? (
-                <T>Describe changes, and Ditto redrafts the steps</T>
-              ) : (
-                <T>Describe it, and Ditto drafts the steps</T>
-              )}
+              <Switch>
+                <Match when={pendingQuestion()}>
+                  <T>Ditto needs one thing first</T>
+                </Match>
+                <Match when={fromChat() || props.revisePrompt}>
+                  <T>What should change?</T>
+                </Match>
+                <Match when={describingChange()}>
+                  <T>Describe a change, and Ditto updates the steps</T>
+                </Match>
+                <Match when={true}>
+                  <T>Describe it, and Ditto drafts the steps</T>
+                </Match>
+              </Switch>
             </label>
+            <Show when={pendingQuestion()}>
+              {(q) => (
+                <div class="mt-1" role="status" aria-live="polite">
+                  <p class="text-sm" data-testid="workflow-question">
+                    {q().question}
+                  </p>
+                  <button
+                    type="button"
+                    class="mt-1 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                    onClick={askSomethingElse}
+                  >
+                    <T>Change my request instead</T>
+                  </button>
+                </div>
+              )}
+            </Show>
             <div class="mt-1 flex flex-col gap-3">
               <Textarea
                 id="wf-describe"
@@ -2342,20 +2445,27 @@ export const WorkflowEditor: Component<{
                 value={prompt()}
                 onInput={(e) => setPrompt(e.currentTarget.value)}
                 rows={2}
+                // The visible label names the box, except while it holds the
+                // answer to Ditto's question.
+                aria-label={
+                  pendingQuestion() ? t(msg("Your answer")) : undefined
+                }
                 placeholder={
-                  fromChat()
-                    ? t(msg("e.g. also email me the result"))
-                    : isEdit()
-                      ? t(
-                          msg(
-                            "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                  pendingQuestion()
+                    ? t(msg("Type your answer"))
+                    : fromChat()
+                      ? t(msg("e.g. also email me the result"))
+                      : describingChange()
+                        ? t(
+                            msg(
+                              "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                            )
                           )
-                        )
-                      : t(
-                          msg(
-                            "e.g. Every Monday, gather my open PRs and email me a summary"
+                        : t(
+                            msg(
+                              "e.g. Every Monday, gather my open PRs and email me a summary"
+                            )
                           )
-                        )
                 }
               />
               <ActionRow>
@@ -2366,7 +2476,20 @@ export const WorkflowEditor: Component<{
                   <Show
                     when={generating()}
                     fallback={
-                      isEdit() || fromChat() ? <T>Redraft</T> : <T>Generate</T>
+                      <Switch>
+                        <Match when={pendingQuestion()}>
+                          <T>Answer</T>
+                        </Match>
+                        <Match when={fromChat()}>
+                          <T>Redraft</T>
+                        </Match>
+                        <Match when={describingChange()}>
+                          <T>Update</T>
+                        </Match>
+                        <Match when={true}>
+                          <T>Generate</T>
+                        </Match>
+                      </Switch>
                     }
                   >
                     <Loader2
@@ -2397,6 +2520,87 @@ export const WorkflowEditor: Component<{
             </div>
             <Show when={genError()}>
               <p class="mt-2 text-xs text-destructive">{genError()}</p>
+            </Show>
+            <Show when={unfinished()}>
+              <p
+                class="mt-2 text-xs text-destructive"
+                role="status"
+                data-testid="workflow-unfinished"
+              >
+                <T>
+                  Ditto couldn't finish this draft. Check each step before you
+                  save, or describe it differently.
+                </T>
+              </p>
+            </Show>
+            <Show when={unmet().length > 0}>
+              <div
+                class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
+                role="status"
+                aria-live="polite"
+                data-testid="workflow-unmet"
+              >
+                <p class="font-medium">
+                  {declined() ? (
+                    <T>Ditto can't build this yet</T>
+                  ) : (
+                    <T>Good to know</T>
+                  )}
+                </p>
+                <ul class="mt-1 flex list-disc flex-col gap-1 pl-5">
+                  <For each={unmet()}>
+                    {(u) => (
+                      <li>
+                        <Switch>
+                          <Match when={u.instead}>
+                            {t(msg("It can't {{need}}, so it {{instead}}."), {
+                              need: u.need,
+                              instead: u.instead,
+                            })}
+                          </Match>
+                          <Match when={u.kind === "connect_app" && u.app}>
+                            {t(msg("To {{need}}, connect {{app}} first."), {
+                              need: u.need,
+                              app: u.app,
+                            })}
+                          </Match>
+                          <Match when={u.kind === "connect_app"}>
+                            {t(
+                              msg(
+                                "To {{need}}, connect an app that can do it first."
+                              ),
+                              { need: u.need }
+                            )}
+                          </Match>
+                          <Match when={true}>
+                            {t(msg("A workflow can't {{need}}."), {
+                              need: u.need,
+                            })}
+                          </Match>
+                        </Switch>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+                <Show when={declined()}>
+                  <div class="mt-2 flex flex-wrap items-center gap-2">
+                    <Show when={unmet().some((u) => u.kind === "connect_app")}>
+                      <SecondaryAction
+                        onClick={() =>
+                          runAfterSurfaceLeave(() => requestAI("apps"))
+                        }
+                      >
+                        <T>Open Apps & services</T>
+                      </SecondaryAction>
+                    </Show>
+                    <span class="text-xs text-muted-foreground">
+                      <T>
+                        You can also change the request above and try again.
+                      </T>
+                    </span>
+                  </div>
+                </Show>
+              </div>
             </Show>
           </div>
         </Show>
