@@ -642,7 +642,100 @@ function titleFrom(description: string) {
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : "New workflow"
 }
 
+// "every morning" runs at 8:00, or at the time the request names ("every
+// weekday morning at 9:30am"); "" when the request names no schedule.
+function morningCron(description: string): string {
+  const said =
+    /\bevery (weekday )?morning(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i.exec(
+      description
+    )
+  if (!said) return ""
+  const [, weekday, hourSaid, minuteSaid, half] = said
+  let hour = hourSaid === undefined ? 8 : Number(hourSaid)
+  const minute = minuteSaid === undefined ? 0 : Number(minuteSaid)
+  if (half?.toLowerCase() === "pm" && hour < 12) hour += 12
+  if (half?.toLowerCase() === "am" && hour === 12) hour = 0
+  // A time that is not one ("at 99") is left for the person to set.
+  if (hour > 23 || minute > 59) return ""
+  return `${minute} ${hour} * * ${weekday ? "1-5" : "*"}`
+}
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
+  // The plan for a described workflow, before its steps are written.
+  route("POST", `${USER}/recipes/brief`, ({ body }) => {
+    const description = text(body.description).trim()
+    if (!description) return failure(400, "Describe the workflow first.")
+    const plan = {
+      outcome: "build",
+      name: titleFrom(description),
+      task: description,
+      gatherName: "Gather updates",
+      reasonName: "Write the summary",
+      deliverName: "",
+      delivery: "",
+      window: "",
+      cron: morningCron(description),
+      unmet: [] as Record<string, string>[],
+      question: "",
+    }
+    const answered = Array.isArray(body.clarifications)
+      ? body.clarifications.length
+      : 0
+    if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
+      return {
+        ...plan,
+        outcome: "ask",
+        question:
+          "What should I keep track of for you: tasks, emails, or something else?",
+      }
+    }
+    if (/\b(e-?mail|inbox)\b/i.test(description)) {
+      return {
+        ...plan,
+        outcome: "decline",
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            appSlug: "gmail",
+            appProvider: "composio",
+            instead: "",
+          },
+        ],
+      }
+    }
+    if (/\btext me\b/i.test(description)) {
+      plan.unmet = [
+        {
+          need: "send a text message",
+          kind: "not_possible",
+          app: "",
+          appSlug: "",
+          appProvider: "",
+          instead: "sends you an in-app alert",
+        },
+      ]
+    }
+    return plan
+  }),
+  // The check pass: the draft comes back as the workflow to show.
+  route("POST", `${USER}/recipes/check`, ({ body }) => {
+    const draft =
+      typeof body.draft === "object" &&
+      body.draft !== null &&
+      !Array.isArray(body.draft)
+        ? (body.draft as Record<string, unknown>)
+        : undefined
+    if (!draft) return failure(400, "Nothing to check.")
+    // The check does not repair anything here, so a draft that was not
+    // finished (`ok: false`) comes back unfinished.
+    return {
+      ...draft,
+      review: { limits: [], missing: [], overclaims: [] },
+      repaired: false,
+    }
+  }),
   route("POST", `${USER}/recipes/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
     if (!description) return failure(400, "Describe the workflow first.")

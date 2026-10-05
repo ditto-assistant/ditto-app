@@ -747,6 +747,10 @@ export const UnmetNeedSchema = z.object({
   need: z.string(),
   kind: z.enum(["connect_app", "not_possible"]).catch("not_possible"),
   app: z.string().default(""),
+  // How to connect the app, when it is one from Ditto's catalog. Filled in by
+  // the server; empty means there is nothing to connect with one click.
+  appSlug: z.string().default(""),
+  appProvider: z.string().default(""),
   instead: z.string().default(""),
 })
 export type UnmetNeed = z.infer<typeof UnmetNeedSchema>
@@ -791,8 +795,101 @@ export const RecipeSynthesisSchema = z.object({
   // The one thing Ditto needs answered before it can draft a request too open
   // to plan. Only set when there are no steps.
   question: z.string().default(""),
+  // True when the steps were assembled from a pattern. Sent back with the
+  // draft to the check so a repair keeps the same shape.
+  assembled: z.boolean().default(false),
+  // What the check of the finished draft found, and whether Ditto fixed it.
+  review: z
+    .object({
+      limits: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+      missing: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+      overclaims: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+    })
+    .nullish()
+    .transform((v) => v ?? null),
+  repaired: z.boolean().default(false),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
+
+// The plan for a described workflow, before its steps are written (POST
+// .../recipes/brief): build, decline (what is missing) or ask (one question).
+// It arrives in a couple of seconds; synthesize then writes the steps.
+export const WorkflowBriefSchema = z.object({
+  outcome: z.enum(["build", "decline", "ask"]),
+  name: z.string().default(""),
+  // What the workflow does, in one plain sentence.
+  task: z.string().default(""),
+  // The step names the person will read, in order; empty ones are skipped.
+  gatherName: z.string().default(""),
+  reasonName: z.string().default(""),
+  deliverName: z.string().default(""),
+  // How the result reaches the person, and the time span it covers.
+  delivery: z.string().default(""),
+  window: z.string().default(""),
+  // When it should run, as a 5-field cron, or "" when the request named none.
+  cron: z.string().default(""),
+  unmet: z
+    .array(UnmetNeedSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  question: z.string().default(""),
+})
+export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
+
+export function briefRecipe(
+  userId: string,
+  description: string,
+  opts: {
+    clarifications?: SynthesisClarification[]
+    signal?: AbortSignal
+  } = {}
+): Promise<Result<WorkflowBrief>> {
+  return fetchDittoAPI(`${base(userId)}/brief`, WorkflowBriefSchema, {
+    method: "POST",
+    body: {
+      description,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+    signal: opts.signal,
+  })
+}
+
+/**
+ * The last pass: check a draft against the request it was built from. The
+ * reply is the workflow to show, either the same draft or one Ditto repaired.
+ */
+export function checkRecipe(
+  userId: string,
+  description: string,
+  draft: RecipeSynthesis,
+  opts: {
+    clarifications?: SynthesisClarification[]
+    signal?: AbortSignal
+  } = {}
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/check`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: {
+      description,
+      draft,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+    signal: opts.signal,
+  })
+}
 
 /** A question Ditto asked instead of drafting, and the person's answer. */
 export interface SynthesisClarification {
@@ -805,11 +902,14 @@ export function synthesizeRecipe(
   description: string,
   // current: the workflow being edited; `description` is then a change to it.
   // clarifications: earlier questions with their answers.
+  // skipCheck: return the draft as built; the caller runs checkRecipe next,
+  // so each pass can be shown as it happens.
   // signal: drafting takes a while; the caller may give up on it.
   opts: {
     model?: string
     current?: unknown
     clarifications?: SynthesisClarification[]
+    skipCheck?: boolean
     signal?: AbortSignal
   } = {}
 ): Promise<Result<RecipeSynthesis>> {
@@ -819,6 +919,7 @@ export function synthesizeRecipe(
       description,
       model: opts.model || undefined,
       current: opts.current,
+      skipCheck: opts.skipCheck || undefined,
       clarifications: opts.clarifications?.length
         ? opts.clarifications
         : undefined,

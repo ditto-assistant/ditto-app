@@ -27,10 +27,12 @@ import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
   autoApproveFor,
+  briefOutcome,
   currentForChange,
   identityFor,
   outcomeOf,
   type PendingQuestion,
+  planSteps,
   specHasContent,
 } from "./describeFollowUp"
 import {
@@ -92,6 +94,7 @@ import {
 } from "./workflowRehearsal"
 import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
+import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
 import {
   DRAFT_TIMEOUT_MS,
   synthesisToWorkflowDraft,
@@ -105,6 +108,8 @@ import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
+  briefRecipe,
+  checkRecipe,
   type InputParam,
   type InputType,
   type RecipeSource,
@@ -114,6 +119,7 @@ import {
   synthesizeRecipe,
   synthesizeRecipeFromThread,
   type UnmetNeed,
+  type WorkflowBrief,
 } from "@/api/recipes"
 import {
   abilityList,
@@ -151,6 +157,7 @@ import {
 } from "@/hooks/useAutomations"
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/useRecipes"
 import { CronBuilder } from "@/components/automations/CronBuilder"
+import { cronError } from "@/components/automations/cronFormat"
 import {
   RecipeForm,
   type RecipeFormHandle,
@@ -463,6 +470,15 @@ export const WorkflowEditor: Component<{
   const [declined, setDeclined] = createSignal(false)
   // Ditto returned its best attempt but could not fix every problem in it.
   const [unfinished, setUnfinished] = createSignal(false)
+  // The plan for the request, shown as soon as it is known and while the steps
+  // are still being written.
+  const [plan, setPlan] = createSignal<WorkflowBrief | null>(null)
+  // Which pass is running while Ditto builds the workflow, and whether this
+  // run is a change to an existing one (a single pass).
+  const [stage, setStage] = createSignal<BuildStage | null>(null)
+  const [changing, setChanging] = createSignal(false)
+  // What the check fixed before the draft was shown, in Ditto's words.
+  const [fixedNotes, setFixedNotes] = createSignal<string[]>([])
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -527,15 +543,109 @@ export const WorkflowEditor: Component<{
     setUnfinished(false)
     // What the last request could not do says nothing about this one.
     setUnmet([])
+    setPlan(null)
+    setFixedNotes([])
+    // A new request is built in passes (plan, write, check). A change to the
+    // workflow in the editor, or a redraft from a chat, is a single pass.
+    const multipass = !change && !chat
+    setChanging(!multipass)
+    setStage(multipass ? "understand" : "write")
+    const stale = () =>
+      disposed || leaving() || submitting() || user()?.uid !== editorUserID
+    // Set once there is a draft to show. The plan describes that draft, so it
+    // goes away when the build ends any other way: an error, a question, a
+    // refusal, Cancel or the time limit.
+    let built = false
+    // What the plan filled in ahead of the draft, to take back with it.
+    let undoPlanFill: (() => void) | undefined
+    // Every pass can be cancelled, and together they share the time limit.
+    const signal = attempt.abort.signal
+    const pass = <T,>(request: Promise<T>): Promise<T | "stopped"> =>
+      Promise.race([request, stopped])
+    const wasStopped = (reply: unknown): reply is "stopped" => {
+      if (reply !== "stopped" && !attempt.stopped) return false
+      if (attempt.stopped === "timeout")
+        setGenError(
+          t(
+            msg(
+              "Drafting took more than a minute, so it was stopped. Nothing changed. Try again."
+            )
+          )
+        )
+      return true
+    }
     try {
-      const res:
-        | Result<
-            RecipeSynthesis & {
-              toolsNotInTrace?: string[]
-              suggestedSchedule?: SuggestedSchedule
+      // A new request gets its plan first: in a couple of seconds the person
+      // sees what Ditto will do, or its question, or what is missing, instead
+      // of a spinner until every step is written. A change to an existing
+      // workflow, or a redraft from a chat, has no plan of its own. A backend
+      // without the plan endpoint just goes on to write the steps.
+      if (multipass) {
+        const planned = await pass(
+          briefRecipe(uid, desc, { clarifications, signal })
+        )
+        if (stale() || wasStopped(planned)) return
+        const brief = planned.ok
+        if (brief) {
+          setUnmet(brief.unmet)
+          switch (briefOutcome(brief)) {
+            case "question":
+              setPendingQuestion({
+                question: brief.question,
+                request: desc,
+                answered: clarifications,
+              })
+              setPrompt("")
+              return
+            case "declined":
+              setPendingQuestion(null)
+              if (asked) setPrompt(desc)
+              setDeclined(true)
+              return
+          }
+          // Only a plan to build is shown and used. An "ask" with no question
+          // or a "decline" that names nothing gives the person nothing to act
+          // on, so writing the steps decides instead: that pass asks, declines
+          // or drafts in its own right.
+          if (brief.outcome === "build") {
+            setPlan(brief)
+            const { cronExpr, runMode, name } = f
+            // The request said when to run: fill it in, unless the person has
+            // already chosen a schedule themselves. A schedule Ditto got wrong
+            // is left out, so "When it runs" never holds one that cannot run.
+            if (
+              brief.cron &&
+              !cronError(brief.cron) &&
+              f.runMode === "manual"
+            ) {
+              set("cronExpr", brief.cron)
+              set("runMode", "cron")
             }
-          >
-        | "stopped" = await Promise.race([
+            if (brief.name && !f.name.trim()) set("name", brief.name)
+            const before = { cronExpr, runMode, name }
+            const after = {
+              cronExpr: f.cronExpr,
+              runMode: f.runMode,
+              name: f.name,
+            }
+            // Only what the person has not touched since goes back.
+            undoPlanFill = () => {
+              if (f.runMode === after.runMode && f.cronExpr === after.cronExpr)
+                set({ runMode: before.runMode, cronExpr: before.cronExpr })
+              if (f.name === after.name) set("name", before.name)
+            }
+          }
+        }
+      }
+      setStage("write")
+      const res = await pass<
+        Result<
+          RecipeSynthesis & {
+            toolsNotInTrace?: string[]
+            suggestedSchedule?: SuggestedSchedule
+          }
+        >
+      >(
         chat
           ? synthesizeRecipeFromThread(
               uid,
@@ -549,33 +659,46 @@ export const WorkflowEditor: Component<{
                 ].join("\n"),
                 entry: chatEntry(),
               },
-              attempt.abort.signal
+              signal
             )
           : synthesizeRecipe(uid, desc, {
               current: change?.current,
               clarifications,
-              signal: attempt.abort.signal,
-            }),
-        stopped,
-      ])
-      if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
-        return
-      if (res === "stopped" || attempt.stopped) {
-        if (attempt.stopped === "timeout")
-          setGenError(
-            t(
-              msg(
-                "Drafting took more than a minute, so it was stopped. Nothing changed. Try again."
-              )
-            )
-          )
-        return
-      }
+              // A new workflow is checked as its own pass, so the person sees
+              // it happen. A change is a single pass.
+              skipCheck: multipass,
+              signal,
+            })
+      )
+      if (stale() || wasStopped(res)) return
       if (res.err || !res.ok) {
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
       }
-      const reply = res.ok
+      let reply = res.ok
+      // The last pass: check the draft against the request. Ditto may hand
+      // back a repaired draft; that is the one to show. A backend without the
+      // check simply keeps the draft it built.
+      if (multipass && reply.steps.length > 0) {
+        setStage("check")
+        const checked = await pass(
+          checkRecipe(uid, desc, reply, { clarifications, signal })
+        )
+        if (stale() || wasStopped(checked)) return
+        if (checked.ok && checked.ok.steps.length > 0) {
+          reply = checked.ok
+          if (reply.repaired && reply.review) {
+            // The plan described the draft before the repair; the steps
+            // below are what was actually built.
+            setPlan(null)
+            setFixedNotes([
+              ...reply.review.limits,
+              ...reply.review.missing,
+              ...reply.review.overclaims,
+            ])
+          }
+        }
+      }
       setUnmet(reply.unmet ?? [])
       switch (outcomeOf(reply)) {
         case "question":
@@ -598,6 +721,7 @@ export const WorkflowEditor: Component<{
           )
           return
       }
+      built = true
       setPendingQuestion(null)
       setPrompt("")
       setUnfinished(!reply.ok)
@@ -659,7 +783,16 @@ export const WorkflowEditor: Component<{
     } finally {
       clearTimeout(timer)
       if (genAttempt === attempt) genAttempt = undefined
-      if (!disposed) setGenerating(false)
+      if (!disposed) {
+        setGenerating(false)
+        setStage(null)
+        // No draft: the plan goes, and so do the name and schedule it filled
+        // in, so a build that was stopped or failed changes nothing.
+        if (!built) {
+          setPlan(null)
+          undoPlanFill?.()
+        }
+      }
     }
   }
   // synthesize-from-thread only knows the chat entries.
@@ -2521,6 +2654,51 @@ export const WorkflowEditor: Component<{
             <Show when={genError()}>
               <p class="mt-2 text-xs text-destructive">{genError()}</p>
             </Show>
+            <Show when={generating() && stage()}>
+              {(at) => (
+                <WorkflowBuildProgress stage={at()} change={changing()} />
+              )}
+            </Show>
+            <Show when={plan()}>
+              {(p) => (
+                <div
+                  class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
+                  role="status"
+                  aria-live="polite"
+                  data-testid="workflow-plan"
+                >
+                  <p class="font-medium">
+                    {generating() ? (
+                      <T>The plan</T>
+                    ) : (
+                      <T>Here's what it does</T>
+                    )}
+                  </p>
+                  <Show when={p().task}>
+                    <p class="mt-1">{p().task}</p>
+                  </Show>
+                  <Show when={planSteps(p()).length > 0}>
+                    <ol class="mt-1 flex list-decimal flex-col gap-0.5 pl-5">
+                      <For each={planSteps(p())}>{(s) => <li>{s}</li>}</For>
+                    </ol>
+                  </Show>
+                </div>
+              )}
+            </Show>
+            <Show when={fixedNotes().length > 0}>
+              <div
+                class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
+                role="status"
+                data-testid="workflow-fixed"
+              >
+                <p class="font-medium">
+                  <T>Ditto checked this and fixed it before showing you</T>
+                </p>
+                <ul class="mt-1 flex list-disc flex-col gap-0.5 pl-5 text-muted-foreground">
+                  <For each={fixedNotes()}>{(n) => <li>{n}</li>}</For>
+                </ul>
+              </div>
+            </Show>
             <Show when={unfinished()}>
               <p
                 class="mt-2 text-xs text-destructive"
@@ -2559,10 +2737,30 @@ export const WorkflowEditor: Component<{
                             })}
                           </Match>
                           <Match when={u.kind === "connect_app" && u.app}>
-                            {t(msg("To {{need}}, connect {{app}} first."), {
-                              need: u.need,
-                              app: u.app,
-                            })}
+                            <span>
+                              {t(msg("To {{need}}, connect {{app}} first."), {
+                                need: u.need,
+                                app: u.app,
+                              })}
+                            </span>
+                            {/* An app from Ditto's catalog connects right here. */}
+                            <Show
+                              when={u.appSlug && u.appProvider === "composio"}
+                            >
+                              <span class="ml-2 inline-block align-middle">
+                                <ConnectAppButton
+                                  size="xs"
+                                  requirement={{
+                                    app: u.app,
+                                    tools: [],
+                                    connect: {
+                                      kind: "composio",
+                                      toolkit: u.appSlug,
+                                    },
+                                  }}
+                                />
+                              </span>
+                            </Show>
                           </Match>
                           <Match when={u.kind === "connect_app"}>
                             {t(
@@ -2594,9 +2792,19 @@ export const WorkflowEditor: Component<{
                       </SecondaryAction>
                     </Show>
                     <span class="text-xs text-muted-foreground">
-                      <T>
-                        You can also change the request above and try again.
-                      </T>
+                      <Show
+                        when={unmet().some((u) => u.kind === "connect_app")}
+                        fallback={
+                          <T>
+                            Change the request above, then press Generate again.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Once it is connected, press Generate again. You can
+                          also change the request above.
+                        </T>
+                      </Show>
                     </span>
                   </div>
                 </Show>
