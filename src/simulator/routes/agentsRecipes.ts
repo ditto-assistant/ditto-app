@@ -996,15 +996,22 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
       const match = /\(the part "([^"]+)"\)$/.exec(about)
       const chip = match?.[1]
       const sentence = match ? about.slice(0, match.index).trim() : ""
-      const outline = planOutline(plan).map((b) => ({
+      const editParts = (b: SimBlock): SimBlock => ({
         ...b,
         parts:
-          chip && b.parts.map((p) => p.text).join("") === sentence
+          chip &&
+          b.parts
+            .map((p) => p.text)
+            .join("")
+            .trim() === sentence
             ? b.parts.map((p) =>
                 p.slot && p.text === chip ? { ...p, text: description } : p
               )
             : b.parts,
-      }))
+        // A sentence inside a repeat or a condition can be changed too.
+        children: b.children?.map(editParts),
+      })
+      const outline = planOutline(plan).map(editParts)
       return assembledFrom(plan, outline, text(body.model))
     }
     // A described change comes back as the same workflow plus what was asked.

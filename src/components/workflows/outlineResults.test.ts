@@ -115,6 +115,23 @@ describe("blockResult", () => {
     }
     const second = block({ kind: "get", stepNo: 2, field: "a" })
     expect(blockResult(second, both, twice)?.text).toBe("5 found")
+    // Held and waiting come by name alone, so neither is pinned on one of
+    // two steps that share it.
+    const send = block({ kind: "do", stepNo: 2 })
+    expect(
+      blockResult(
+        send,
+        {
+          ...both,
+          held: [{ step: "Look up", tool: "send_email" }] as Tried["held"],
+        },
+        twice
+      )
+    ).toBeUndefined()
+    expect(
+      blockResult(send, { ...both, real: true, waiting: ["Look up"] }, twice)
+        ?.tone
+    ).toBe("done")
     // Only one of the two reported: no telling which, so nothing is said.
     expect(
       blockResult(second, { steps: [both.steps[0]], held: [] }, twice)

@@ -35,7 +35,10 @@ export function blockResult(
   if (!block.stepNo || block.stepNo < 1) return undefined
   const name = stepNames[block.stepNo - 1]
   if (name === undefined) return undefined
-  if (block.kind === "do" && tried.waiting?.includes(name))
+  const shared = stepNames.filter((n) => n === name).length
+  // Waiting and held are reported by step name only: with two steps of one
+  // name there is no telling which is meant, and nothing is said.
+  if (block.kind === "do" && shared === 1 && tried.waiting?.includes(name))
     return { tone: "waiting", text: "" }
   // Two steps can share a name: the block's is the one at its own place
   // among them, since steps are reported in the order they ran.
@@ -45,7 +48,6 @@ export function blockResult(
     .slice(0, block.stepNo - 1)
     .filter((n) => n === name).length
   const sameName = tried.steps.filter((s) => s.name === name)
-  const shared = stepNames.filter((n) => n === name).length
   if (shared > 1 && sameName.length !== shared) return undefined
   const step = sameName[nth]
   if (!step) return undefined
@@ -56,7 +58,7 @@ export function blockResult(
   // did.
   if (block.kind === "do") {
     if (tried.held.some((h) => h.step === name))
-      return { tone: "held", text: "" }
+      return shared === 1 ? { tone: "held", text: "" } : undefined
     return tried.real ? { tone: "done", text: "" } : undefined
   }
   const fact = step.facts.find((f) => f.key === (block.field ?? ""))
