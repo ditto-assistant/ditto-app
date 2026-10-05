@@ -161,10 +161,11 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
     if (e.key !== "Enter") return
     const long = e.target instanceof HTMLTextAreaElement
     if (long && !(e.metaKey || e.ctrlKey)) return
+    // Enter on Change it or Cancel presses that button, as anywhere.
+    if (e.target instanceof HTMLButtonElement) return
     // Never the page's own form: Enter in a field would create the workflow.
     e.preventDefault()
     e.stopPropagation()
-    if (e.target instanceof HTMLButtonElement) return
     submit()
   }
   // The full instruction can be changed where it is read: "What Ditto is
@@ -234,7 +235,6 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       data-slot={part.slot}
                       disabled={props.busy}
                       aria-expanded={editing() === part}
-                      aria-controls={editId}
                       aria-label={t(msg("Change {{what}}"), {
                         what: part.text,
                       })}
@@ -381,7 +381,6 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                   disclosure
                   open={false}
                   aria-expanded={false}
-                  aria-controls={editId}
                   class="text-xs!"
                   disabled={props.busy}
                   onClick={(e) => begin(part(), e.currentTarget)}

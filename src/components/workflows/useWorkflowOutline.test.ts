@@ -59,6 +59,20 @@ describe("useWorkflowOutline", () => {
     h.dispose()
   })
 
+  it("reads again for another person, and never shows the last person's reading", async () => {
+    outlineRecipe.mockResolvedValueOnce({ ok: [blockOf("first")] })
+    const h = mount("u1")
+    await vi.advanceTimersByTimeAsync(600)
+    expect(h.outline.blocks().map((b) => b.id)).toEqual(["first"])
+    outlineRecipe.mockResolvedValueOnce({ ok: [blockOf("second")] })
+    h.setUserId("u2")
+    expect(h.outline.blocks()).toEqual([])
+    await vi.advanceTimersByTimeAsync(600)
+    expect(outlineRecipe).toHaveBeenCalledTimes(2)
+    expect(h.outline.blocks().map((b) => b.id)).toEqual(["second"])
+    h.dispose()
+  })
+
   it("is the plan's only while the steps are the ones it was written for", async () => {
     outlineRecipe.mockResolvedValue({ ok: [blockOf("read")] })
     const h = mount("u1")

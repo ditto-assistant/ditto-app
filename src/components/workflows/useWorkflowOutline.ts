@@ -62,6 +62,17 @@ export function useWorkflowOutline(opts: {
   // The steps whose reading failed: nothing shown would be about them.
   const [unread, setUnread] = createSignal("")
 
+  // A reading belongs to the person it was made for.
+  createEffect(
+    on(
+      opts.userId,
+      () => {
+        setRead(null)
+        setUnread("")
+      },
+      { defer: true }
+    )
+  )
   createEffect(
     // The user id too: steps can be in the editor before the person is known.
     on([key, opts.userId], ([k, uid]) => {

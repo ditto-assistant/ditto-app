@@ -492,6 +492,7 @@ const WorkflowsSurface: Component = () => {
           automationId: el.automationId,
           recipeId: el.recipeId,
           keepAutomation: el.keepAutomation,
+          draft: r.status === "draft",
         },
         n: ++seedNonce,
       })

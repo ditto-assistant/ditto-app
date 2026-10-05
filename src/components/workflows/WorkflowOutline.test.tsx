@@ -131,6 +131,20 @@ describe("changing a workflow on its outline", () => {
     expect(pageKeys).not.toHaveBeenCalled()
   })
 
+  it("leaves Enter on Change it and Cancel to press the button", async () => {
+    render(() => <WorkflowOutline blocks={planned} onEdit={vi.fn()} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Change Google Calendar" })
+    )
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    })
+    screen.getByRole("button", { name: "Cancel" }).dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
   it("keeps Enter as a new line in the longer box", async () => {
     const onEdit = vi.fn()
     render(() => <WorkflowOutline blocks={planned} onEdit={onEdit} />)

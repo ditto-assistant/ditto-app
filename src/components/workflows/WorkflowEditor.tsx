@@ -1701,6 +1701,8 @@ export const WorkflowEditor: Component<{
         recipeId = (await createRecipe.mutateAsync({ ...spec, idempotencyKey }))
           .id
       }
+      // The workflow is kept, whatever becomes of its schedule below.
+      if (!disposed) setUnsaved(false)
       if (!isEdit()) {
         const first = !created
         created = { recipeId, specKey }
