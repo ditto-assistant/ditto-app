@@ -2122,7 +2122,7 @@ export const WorkflowEditor: Component<{
                   </Show>
                 </TextAction>
               </Show>
-              {/* AI goal vs code — a two-way toggle, the only choice a step
+              {/* AI step vs code step — a two-way toggle, the only choice a step
                 offers. The chosen side is marked, not filled: the filled
                 button on this page is Create. */}
               <div
@@ -2141,7 +2141,7 @@ export const WorkflowEditor: Component<{
                   aria-pressed={step.type === "agentic"}
                   onClick={() => setStep(step.id, { type: "agentic" })}
                 >
-                  <T>AI goal</T>
+                  <T>AI</T>
                 </button>
                 <button
                   type="button"

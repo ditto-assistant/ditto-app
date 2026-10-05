@@ -33,7 +33,7 @@ const WORKFLOW_STATUS_STYLES: Record<
     dot: "bg-[var(--v2-warning,var(--status-warning))] animate-pulse",
     text: "text-[var(--v2-warning,var(--status-warning))]",
     bg: "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))]",
-    label: msg("Starting workers"),
+    label: msg("Starting"),
   },
   running: {
     dot: "bg-[var(--v2-warning,var(--status-warning))] animate-pulse",
@@ -45,7 +45,7 @@ const WORKFLOW_STATUS_STYLES: Record<
     dot: "bg-foreground animate-pulse",
     text: "text-foreground",
     bg: "bg-muted",
-    label: msg("Synthesizing"),
+    label: msg("Putting it together"),
   },
   completed: {
     dot: "bg-[var(--v2-positive,var(--status-positive))]",

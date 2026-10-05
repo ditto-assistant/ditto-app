@@ -1,7 +1,7 @@
 import { msg, type TranslateFn } from "@/i18n"
 
 // Reader-facing names for workflow wire values (run triggers, step kinds), so
-// every workflow surface says "Started by you" / "AI step" rather than
+// every workflow surface says "Started by you" / "AI step" / "Code step" rather than
 // "manual" / "agentic". Return msg() keys; callers translate with t().
 
 /** Who or what started a run, in the user's words. */
@@ -22,7 +22,7 @@ export function stepKindLabel(kind: string): string {
     case "agentic":
       return msg("AI step")
     case "script":
-      return msg("Script step")
+      return msg("Code step")
     case "router":
       return msg("Decision")
     case "fanout":

@@ -348,12 +348,12 @@ vi.mock("./WorkflowEditor", () => ({
   ),
 }))
 
-// Configure (edit) is the row's explicit action; clicking the row itself opens
+// Edit is the row's explicit action; clicking the row itself opens
 // the workflow's page.
 async function configure(name: RegExp) {
   const open = await screen.findByRole("button", { name })
   const row = open.closest(".workflow-directory-row") as HTMLElement
-  return within(row).getByRole("button", { name: "Configure workflow" })
+  return within(row).getByRole("button", { name: "Edit workflow" })
 }
 
 function renderSurface(client: QueryClient) {
@@ -586,7 +586,7 @@ describe("workflow edit loading", () => {
 afterEach(() => cleanup())
 
 describe("WorkflowsSurface query resets", () => {
-  it("distinguishes configuring a workflow from running it and labels the recorded result", async () => {
+  it("distinguishes editing a workflow from running it and labels the recorded result", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -602,7 +602,7 @@ describe("WorkflowsSurface query resets", () => {
       ],
     })
     expect(await screen.findByText("Last run")).toBeVisible()
-    expect(screen.getByText("Configure")).toBeVisible()
+    expect(screen.getByText("Edit")).toBeVisible()
     expect(screen.getByRole("button", { name: "Run now" })).toHaveTextContent(
       "Run now"
     )

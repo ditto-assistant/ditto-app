@@ -1259,11 +1259,11 @@ const ConfigureButton: Component<{ onClick: () => void }> = (props) => {
   const t = useT()
   return (
     <SecondaryAction
-      title={t(msg("Configure workflow"))}
-      aria-label={t(msg("Configure workflow"))}
+      title={t(msg("Edit workflow"))}
+      aria-label={t(msg("Edit workflow"))}
       onClick={() => props.onClick()}
     >
-      <T>Configure</T>
+      <T>Edit</T>
     </SecondaryAction>
   )
 }
