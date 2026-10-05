@@ -29,6 +29,36 @@ describe("resource spending controls", () => {
     mocks.error = false
     mocks.native = false
   })
+  it("shows one flexible allowance without separate save and voice quotas", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10000000000,
+        used: 2000000000,
+        reserved: 1000000000,
+        remaining: 7000000000,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/\$2.00 used of \$10.00/)).toBeTruthy()
+    expect(
+      screen.getByRole("progressbar", { name: "Flexible usage allowance" })
+    ).toBeTruthy()
+    expect(screen.queryByText("Standard memory saves")).toBeNull()
+    expect(screen.queryByText("Voice minutes")).toBeNull()
+  })
+  it("never displays an owner's personal balance on the owner-funded org surface", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      ownerFunded: true,
+      fundingOwnerUID: "owner",
+    })
+    render(() => <ResourceUsageCard companyId="org" canManage />)
+    expect(screen.queryByText("Purchased-credit balance")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Save usage budget" })
+    ).toBeNull()
+  })
   it("keeps wallet reservation separate from available balance and usage budgets", () => {
     render(() => <ResourceUsageCard />)
     expect(screen.getByText("$25.00")).toBeTruthy()

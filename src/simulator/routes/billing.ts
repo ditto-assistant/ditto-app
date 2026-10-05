@@ -47,6 +47,25 @@ const comparisonCatalog = {
   })),
 }
 export const billingRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/companies/:companyId/billing/spend-controls", () => ({
+    ownerFunded: false,
+    ownerUID: "",
+    periodStart: "",
+    periodEnd: "",
+    orgLimitCreditUnits: 0,
+    defaultMemberLimitCreditUnits: 0,
+    usedCreditUnits: 0,
+    reservedCreditUnits: 0,
+    remainingCreditUnits: 0,
+    orgLimitAutomatic: true,
+    defaultMemberLimitAutomatic: true,
+    members: [],
+  })),
+  route(
+    "PATCH",
+    "/api/v5/companies/:companyId/billing/spend-controls",
+    unavailablePayment
+  ),
   route(
     "POST",
     "/api/v5/users/:userId/billing/subscription/spaces/preview",

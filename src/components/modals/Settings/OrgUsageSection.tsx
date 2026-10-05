@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import ErrorState from "@/components/ui/ErrorState"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
 import {
   useCompanyCredits,
   useCompanyUsage,
@@ -27,6 +28,7 @@ import { hasErrorStatus } from "@/types/errors"
 import AutoTopUpCard from "./AutoTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import ResourceUsageCard from "./ResourceUsageCard"
+import OrgSpendControlsCard from "./OrgSpendControlsCard"
 
 const fmt = (n: number) => n.toLocaleString()
 
@@ -35,7 +37,10 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const t = useT()
   const { user } = useAuth()
   const id = () => props.company.id
-  const credits = useCompanyCredits(id, () => true)
+  const resourceBilling = useResourceBilling(id)
+  const personalBilling = useResourceBilling()
+  const ownerFunded = () => resourceBilling.snapshot()?.ownerFunded === true
+  const credits = useCompanyCredits(id, () => !ownerFunded())
   const usage = useCompanyUsage(id, "leg", () => true)
   const transfer = useTransferCompanyCredits()
   const [amount, setAmount] = createSignal("")
@@ -119,7 +124,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             {props.company.role}
           </span>
         </div>
-        <Show when={retainedCredits()}>
+        <Show when={!ownerFunded() && retainedCredits()}>
           <div class="text-sm">
             <T>
               Balance: <Var>{fmt(retainedCredits()?.balanceTokens ?? 0)}</Var>{" "}
@@ -128,171 +133,196 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </div>
         </Show>
       </div>
-      <Show when={credits.isPending && !retainedCredits()}>
-        <p role="status" class="mt-2 text-sm text-muted-foreground">
-          <T>Loading balance…</T>
-        </p>
-      </Show>
-      <Show when={credits.isError}>
-        <ErrorState
-          title={t(msg("Couldn't refresh organization balance"))}
-          message={
-            retainedCredits()
-              ? t(msg("Showing the last loaded balance."))
-              : t(msg("Balance and allowance are unavailable."))
-          }
-          onRetry={() => void credits.refetch()}
-        />
-      </Show>
-      <Show when={usage.isPending && !retainedUsage()}>
-        <p role="status" class="mt-2 text-sm text-muted-foreground">
-          <T>Loading usage…</T>
-        </p>
-      </Show>
-      <Show when={usage.isError}>
-        <ErrorState
-          title={t(msg("Couldn't refresh organization usage"))}
-          message={
-            retainedUsage()
-              ? t(msg("Showing the last loaded usage."))
-              : t(msg("Usage is unavailable."))
-          }
-          onRetry={() => void usage.refetch()}
-        />
-      </Show>
-      <Show when={retainedCredits()}>
-        <p class="mt-1 text-xs text-muted-foreground">
-          <Show
-            when={myAllowance()}
-            fallback={
-              <Show
-                when={retainedCredits()?.canManage}
-                fallback={
-                  <T>You have no allowance on this organization yet.</T>
-                }
-              >
-                <T>Managers spend without an allowance.</T>
-              </Show>
-            }
-          >
-            {(a) => (
-              <Show
-                when={remaining() !== null}
-                fallback={
-                  <T>
-                    Your allowance: unlimited (<Var>{a().period}</Var>)
-                  </T>
-                }
-              >
-                <T>
-                  Your allowance: <Var>{fmt(remaining() ?? 0)}</Var> of{" "}
-                  <Var>{fmt(a().limitTokens ?? 0)}</Var> credits left this{" "}
-                  <Var>{a().period}</Var>
-                </T>
-              </Show>
-            )}
-          </Show>
-        </p>
-      </Show>
-      <Show when={retainedUsage() && rows().length > 0}>
-        <table class="v2-org-usage-table mt-3 w-full text-left text-xs">
-          <thead class="text-muted-foreground">
-            <tr>
-              <th class="py-1 font-medium">
-                <T>Billing</T>
-              </th>
-              <th class="py-1 font-medium">
-                <T>Calls</T>
-              </th>
-              <th class="py-1 font-medium">
-                <T>Ditto credits</T>
-              </th>
-              <th class="py-1 font-medium">
-                <T>List price (credits)</T>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={rows()}>
-              {(row) => (
-                <tr class="border-t">
-                  <td class="py-1">
-                    <Show
-                      when={usageLegLabel(row.bucket) === "byok"}
-                      fallback={<span>{row.bucket || t(msg("Ditto"))}</span>}
-                    >
-                      <span>
-                        <T>Your keys · not billed by Ditto</T>
-                      </span>
-                    </Show>
-                  </td>
-                  <td class="py-1" data-label={t(msg("Calls"))}>
-                    {fmt(row.calls)}
-                  </td>
-                  <td class="py-1" data-label={t(msg("Ditto credits"))}>
-                    {fmt(row.dittoTokens)}
-                  </td>
-                  <td class="py-1" data-label={t(msg("List price (credits)"))}>
-                    {fmt(row.listPriceTokens + row.byokListPriceTokens)}
-                  </td>
-                </tr>
-              )}
-            </For>
-          </tbody>
-        </table>
-      </Show>
-      <Show when={retainedUsage() && rows().length === 0}>
-        <p class="mt-2 text-xs text-muted-foreground">
-          <T>No inference usage recorded for this organization yet.</T>
-        </p>
-      </Show>
-      <Show when={isOwner()}>
-        <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
-            type="text"
-            inputmode="numeric"
-            value={amount()}
-            placeholder={t(msg("Credits to move from your balance"))}
-            aria-label={t(msg("Credits to transfer to {{name}}"), {
-              name: props.company.name,
-            })}
-            onInput={(e) => setAmount(e.currentTarget.value)}
-            class="sm:max-w-xs"
-          />
-          <Button
-            type="button"
-            size="sm"
-            disabled={transfer.isPending || amount().trim() === ""}
-            onClick={doTransfer}
-          >
-            <Show
-              when={!transfer.isPending}
-              fallback={<Loader2 class="h-4 w-4 animate-spin" />}
-            >
-              <ArrowRightLeft class="h-4 w-4" />
-            </Show>
-            <T>Transfer credits to org</T>
-          </Button>
-        </div>
-      </Show>
       <Show
-        when={props.company.role === "owner" || props.company.role === "admin"}
+        when={
+          ownerFunded() ||
+          (isOwner() &&
+            personalBilling.snapshot()?.billingModel === "flexible_credits" &&
+            ["pro", "business"].includes(
+              personalBilling.snapshot()?.planKey ?? ""
+            ))
+        }
       >
         <div class="mt-4">
-          <AutoTopUpCard companyId={props.company.id} />
+          <OrgSpendControlsCard
+            companyId={props.company.id}
+            canManage={isOwner()}
+            onFundingChanged={() => void resourceBilling.query.refetch()}
+          />
         </div>
+      </Show>
+      <Show when={!ownerFunded()}>
+        <Show when={credits.isPending && !retainedCredits()}>
+          <p role="status" class="mt-2 text-sm text-muted-foreground">
+            <T>Loading balance…</T>
+          </p>
+        </Show>
+        <Show when={credits.isError}>
+          <ErrorState
+            title={t(msg("Couldn't refresh organization balance"))}
+            message={
+              retainedCredits()
+                ? t(msg("Showing the last loaded balance."))
+                : t(msg("Balance and allowance are unavailable."))
+            }
+            onRetry={() => void credits.refetch()}
+          />
+        </Show>
+        <Show when={usage.isPending && !retainedUsage()}>
+          <p role="status" class="mt-2 text-sm text-muted-foreground">
+            <T>Loading usage…</T>
+          </p>
+        </Show>
+        <Show when={usage.isError}>
+          <ErrorState
+            title={t(msg("Couldn't refresh organization usage"))}
+            message={
+              retainedUsage()
+                ? t(msg("Showing the last loaded usage."))
+                : t(msg("Usage is unavailable."))
+            }
+            onRetry={() => void usage.refetch()}
+          />
+        </Show>
+        <Show when={retainedCredits()}>
+          <p class="mt-1 text-xs text-muted-foreground">
+            <Show
+              when={myAllowance()}
+              fallback={
+                <Show
+                  when={retainedCredits()?.canManage}
+                  fallback={
+                    <T>You have no allowance on this organization yet.</T>
+                  }
+                >
+                  <T>Managers spend without an allowance.</T>
+                </Show>
+              }
+            >
+              {(a) => (
+                <Show
+                  when={remaining() !== null}
+                  fallback={
+                    <T>
+                      Your allowance: unlimited (<Var>{a().period}</Var>)
+                    </T>
+                  }
+                >
+                  <T>
+                    Your allowance: <Var>{fmt(remaining() ?? 0)}</Var> of{" "}
+                    <Var>{fmt(a().limitTokens ?? 0)}</Var> credits left this{" "}
+                    <Var>{a().period}</Var>
+                  </T>
+                </Show>
+              )}
+            </Show>
+          </p>
+        </Show>
+        <Show when={retainedUsage() && rows().length > 0}>
+          <table class="v2-org-usage-table mt-3 w-full text-left text-xs">
+            <thead class="text-muted-foreground">
+              <tr>
+                <th class="py-1 font-medium">
+                  <T>Billing</T>
+                </th>
+                <th class="py-1 font-medium">
+                  <T>Calls</T>
+                </th>
+                <th class="py-1 font-medium">
+                  <T>Ditto credits</T>
+                </th>
+                <th class="py-1 font-medium">
+                  <T>List price (credits)</T>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={rows()}>
+                {(row) => (
+                  <tr class="border-t">
+                    <td class="py-1">
+                      <Show
+                        when={usageLegLabel(row.bucket) === "byok"}
+                        fallback={<span>{row.bucket || t(msg("Ditto"))}</span>}
+                      >
+                        <span>
+                          <T>Your keys · not billed by Ditto</T>
+                        </span>
+                      </Show>
+                    </td>
+                    <td class="py-1" data-label={t(msg("Calls"))}>
+                      {fmt(row.calls)}
+                    </td>
+                    <td class="py-1" data-label={t(msg("Ditto credits"))}>
+                      {fmt(row.dittoTokens)}
+                    </td>
+                    <td
+                      class="py-1"
+                      data-label={t(msg("List price (credits)"))}
+                    >
+                      {fmt(row.listPriceTokens + row.byokListPriceTokens)}
+                    </td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </Show>
+        <Show when={retainedUsage() && rows().length === 0}>
+          <p class="mt-2 text-xs text-muted-foreground">
+            <T>No inference usage recorded for this organization yet.</T>
+          </p>
+        </Show>
+        <Show when={isOwner()}>
+          <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Input
+              type="text"
+              inputmode="numeric"
+              value={amount()}
+              placeholder={t(msg("Credits to move from your balance"))}
+              aria-label={t(msg("Credits to transfer to {{name}}"), {
+                name: props.company.name,
+              })}
+              onInput={(e) => setAmount(e.currentTarget.value)}
+              class="sm:max-w-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={transfer.isPending || amount().trim() === ""}
+              onClick={doTransfer}
+            >
+              <Show
+                when={!transfer.isPending}
+                fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+              >
+                <ArrowRightLeft class="h-4 w-4" />
+              </Show>
+              <T>Transfer credits to org</T>
+            </Button>
+          </div>
+        </Show>
+        <Show
+          when={
+            props.company.role === "owner" || props.company.role === "admin"
+          }
+        >
+          <div class="mt-4">
+            <AutoTopUpCard companyId={props.company.id} />
+          </div>
+        </Show>
       </Show>
       <div class="mt-4 space-y-4">
         <ResourceUsageCard
           companyId={props.company.id}
           canManage={
-            props.company.role === "owner" || props.company.role === "admin"
+            isOwner() || (!ownerFunded() && props.company.role === "admin")
           }
         />
         <ResourcePlanCard
           companyId={props.company.id}
           canManage={
-            props.company.role === "owner" || props.company.role === "admin"
+            isOwner() || (!ownerFunded() && props.company.role === "admin")
           }
         />
       </div>
@@ -351,9 +381,9 @@ const OrgUsageSection: Component = () => {
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <T>
-              Organization endpoints spend the organization's balance through
-              member allowances. Ditto lists usage on shared keys for accounting
-              but does not bill it.
+              Orgs on the flexible plan spend the owner's credits within org and
+              member limits. Earlier org contracts keep their balances and
+              financial history. Shared-key usage is tracked for accounting.
             </T>
           </p>
           <div class="mt-3 space-y-3">

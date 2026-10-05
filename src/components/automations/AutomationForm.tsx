@@ -29,6 +29,10 @@ import {
   synthesizeCodeModeScript,
   updateAutomation,
 } from "@/api/automations"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { isAutoModel } from "@/lib/autoModel"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
@@ -359,6 +363,36 @@ export const AutomationForm: Component<{
   // creating (or autosaving the draft row) while a non-main alias is still
   // loading would silently bind to the MAIN workspace. (See the tri-state note
   // in useActiveGraph.ts; mirrors the SendMessage send gate.)
+  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const [savedCompanyScope, setSavedCompanyScope] = createSignal<{
+    kgId: string
+    companyID?: string
+  }>()
+  createEffect(() => {
+    if (accessibleGraphs.isPending || accessibleGraphs.isError) return
+    const kgId = boundKgId()
+    const found = accessibleGraphs.data?.knowledgeGraphs.find(
+      (g) => g.kgID === kgId
+    )
+    if (found) setSavedCompanyScope({ kgId, companyID: found.companyID })
+  })
+  const modelCompanyID = () =>
+    graph().ready && graph().kgID === boundKgId()
+      ? graph().companyID
+      : savedCompanyScope()?.kgId === boundKgId()
+        ? savedCompanyScope()?.companyID
+        : undefined
+  const modelScopeReady = () =>
+    boundKgId() === "" ||
+    (graph().ready && graph().kgID === boundKgId()) ||
+    savedCompanyScope()?.kgId === boundKgId()
+  const modelBilling = useResourceBilling(modelCompanyID)
+  const autoOnly = () =>
+    modelScopeReady() &&
+    flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  const selectedModelName = () =>
+    autoOnly() && f.model && !isAutoModel(f.model) ? "" : f.model
+  const currentSpec = () => ({ ...toSpec(f), model: selectedModelName() })
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
   const recipeUnavailable = () =>
@@ -395,7 +429,7 @@ export const AutomationForm: Component<{
   if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
-        () => [toSpec(f), bindingReady()] as const,
+        () => [currentSpec(), bindingReady()] as const,
         ([spec, ready]) => {
           if (!ready) return
           if (spec.executionMode === "recipe" && boundKgId() !== "") return
@@ -510,7 +544,11 @@ export const AutomationForm: Component<{
     if (!uid || !desc) return
     setSynthesizing(true)
     setSynthNote(null)
-    const res = await synthesizeCodeModeScript(uid, desc, f.model || undefined)
+    const res = await synthesizeCodeModeScript(
+      uid,
+      desc,
+      selectedModelName() || undefined
+    )
     setSynthesizing(false)
     const data = res.ok
     if (res.err || !data) {
@@ -567,10 +605,12 @@ export const AutomationForm: Component<{
   const models = useModelsSync()
   // A run is on Auto unless a model is picked: with no model chosen, Ditto
   // picks one each run at the default Auto level.
-  const autoLevel = createMemo(() => stepAutoLevelOf(f.model))
+  const autoLevel = createMemo(() => stepAutoLevelOf(selectedModelName()))
   // The picked model, for its price. Auto has no single model to price.
   const effectiveModel = createMemo(() =>
-    autoLevel() ? undefined : models.allModels().find((m) => m.name === f.model)
+    autoLevel()
+      ? undefined
+      : models.allModels().find((m) => m.name === selectedModelName())
   )
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
@@ -647,7 +687,10 @@ export const AutomationForm: Component<{
     try {
       if (editingActive()) {
         // PATCH: no kgId — the binding is immutable after create.
-        await update.mutateAsync({ id: props.automation!.id, spec: toSpec(f) })
+        await update.mutateAsync({
+          id: props.automation!.id,
+          spec: currentSpec(),
+        })
       } else {
         let created: Automation
         // New or resuming a draft: freeze autosave and get the draft row's id,
@@ -658,11 +701,11 @@ export const AutomationForm: Component<{
           // Promotion PATCH: the row keeps the kgId it was created with.
           created = await update.mutateAsync({
             id,
-            spec: { ...toSpec(f), status: "active" },
+            spec: { ...currentSpec(), status: "active" },
           })
         } else {
           created = await create.mutateAsync({
-            ...toSpec(f),
+            ...currentSpec(),
             status: "active",
             kgId: boundKgId(),
             idempotencyKey: props.idempotencyKey,
@@ -1153,8 +1196,8 @@ export const AutomationForm: Component<{
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
                 <div class="min-w-0">
                   <div class="truncate font-mono text-sm text-foreground">
-                    {autoModelLabel(f.model, t) ||
-                      f.model ||
+                    {autoModelLabel(selectedModelName(), t) ||
+                      selectedModelName() ||
                       t(msg("Auto (default)"))}
                   </div>
                   <Show when={autoLevel()}>
@@ -1196,16 +1239,25 @@ export const AutomationForm: Component<{
                     msg("Ditto picks the model each time this runs")
                   )}
                 />
-                <ModelPicker
-                  value={autoLevel() ? "" : f.model}
-                  onSelect={(m) => {
-                    set("model", m)
-                    setShowModelPicker(false)
-                  }}
-                  toolsOnly
-                  hideSelectedSummary
-                  defaultLabel={t(msg("Auto: Ditto picks the model"))}
-                />
+                <Show
+                  when={!autoOnly()}
+                  fallback={
+                    <p class="text-xs text-muted-foreground">
+                      <T>Manual model selection requires Pro or Business.</T>
+                    </p>
+                  }
+                >
+                  <ModelPicker
+                    value={autoLevel() ? "" : selectedModelName()}
+                    onSelect={(m) => {
+                      set("model", m)
+                      setShowModelPicker(false)
+                    }}
+                    toolsOnly
+                    hideSelectedSummary
+                    defaultLabel={t(msg("Auto: Ditto picks the model"))}
+                  />
+                </Show>
               </Show>
             </div>
           </Field>

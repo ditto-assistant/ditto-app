@@ -111,11 +111,11 @@ describe("useModelPreferences", () => {
     queryClient.clear()
   })
 
-  function renderPreferences() {
+  function renderPreferences(autoOnly?: () => boolean) {
     let preferences!: ReturnType<typeof useModelPreferences>
 
     const Harness = () => {
-      preferences = useModelPreferences()
+      preferences = useModelPreferences(undefined, autoOnly)
       return null
     }
 
@@ -161,5 +161,25 @@ describe("useModelPreferences", () => {
     )
     expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(false)
+  })
+  it("projects stored manual preferences to Auto only for the scoped flexible license", () => {
+    mocks.userQueryState.data = makeUser("openrouter/deepseek/deepseek-v3.2")
+    mocks.userQueryState.isLoading = false
+    mocks.userQueryState.isPending = false
+    const preferences = renderPreferences(() => true)
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    expect(preferences().preferences.reasoningEffort).toBe("")
+    expect(
+      mocks.userQueryState.data.preferences.preferredModels.mainModel
+    ).toBe("openrouter/deepseek/deepseek-v3.2")
+    expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
+  })
+  it("retains an explicit Auto level under an Auto-only license", () => {
+    mocks.userQueryState.data = makeUser("ditto/auto-thorough")
+    mocks.userQueryState.isLoading = false
+    mocks.userQueryState.isPending = false
+    expect(renderPreferences(() => true)().preferences.mainModel).toBe(
+      "ditto/auto-thorough"
+    )
   })
 })

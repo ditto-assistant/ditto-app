@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { normalizeUserHandle, type User } from "@/api/getUser"
 import {
   updateUserPreferences,
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
+import { isAutoModel } from "@/lib/autoModel"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "@/hooks/useAuth"
@@ -40,7 +41,10 @@ export function mergeUserProfileUpdate(
  * eliminating the query waterfall that existed when using a separate query
  * with `enabled: !!user() && !userQuery.isLoading && !userQuery.isPending`.
  */
-export function useModelPreferences() {
+export function useModelPreferences(
+  kgId?: Accessor<string | undefined>,
+  autoOnly?: Accessor<boolean>
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -78,12 +82,19 @@ export function useModelPreferences() {
       }
     }
 
+    if (autoOnly?.() && !isAutoModel(modelPreferences.mainModel)) {
+      modelPreferences.mainModel =
+        "ditto/auto-balanced" as ModelPreferences["mainModel"]
+      modelPreferences.reasoningEffort = ""
+    }
     return modelPreferences
   })
 
   // Update preferences mutation with optimistic updates on user cache
   const mutation = useMutation(() => ({
-    mutationFn: async (newPreferences: Partial<ModelPreferences>) => {
+    mutationFn: async (
+      newPreferences: Partial<ModelPreferences> & { billingKGID?: string }
+    ) => {
       if (!user()?.uid) throw new Error("No user")
       const userPreferencesUpdate: UserPreferencesUpdate = {}
       if (newPreferences.mainModel) {
@@ -96,7 +107,12 @@ export function useModelPreferences() {
       }
       // Update backend if there's anything to update
       if (Object.keys(userPreferencesUpdate).length > 0) {
-        return await updateUserPreferences(userPreferencesUpdate)
+        return newPreferences.billingKGID
+          ? await updateUserPreferences(
+              userPreferencesUpdate,
+              newPreferences.billingKGID
+            )
+          : await updateUserPreferences(userPreferencesUpdate)
       }
       return null
     },
@@ -163,7 +179,13 @@ export function useModelPreferences() {
     get preferences() {
       return preferences() // Call the memo accessor
     },
-    updatePreferences: mutation.mutate,
+    updatePreferences: (newPreferences: Partial<ModelPreferences>) => {
+      const billingKGID = kgId?.()
+      mutation.mutate({
+        ...newPreferences,
+        ...(billingKGID ? { billingKGID } : {}),
+      })
+    },
     get isLoading() {
       return userQuery.isPending
     },

@@ -180,6 +180,8 @@ import {
   resolveThreadTitlePending,
 } from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -1095,8 +1097,18 @@ export default function SendMessage(props: SendMessageProps) {
   const currentComposerMessage = () =>
     textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
-  const preferences = useModelPreferences()
-  const fusion = useFusionModels()
+  const modelBilling = useResourceBilling(() => activeGraph().companyID)
+  const preferences = useModelPreferences(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  )
+  const storedFusion = useFusionModels()
+  const fusion = {
+    ...storedFusion,
+    enabled: () =>
+      !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels") &&
+      storedFusion.enabled(),
+  }
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {

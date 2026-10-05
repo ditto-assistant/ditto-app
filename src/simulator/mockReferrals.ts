@@ -2,11 +2,35 @@
 // link, the reward table and one referral in every status, and the claim and
 // public code lookup answer instead of falling through to the network.
 
-const B = 1_000_000_000 // tokens per dollar
+const B = 1_000_000_000 // internal credit units per dollar
 
 const SIMULATOR_REFERRAL_CODE = "mayr-2x7k"
 
 const rewards = [
+  {
+    planTier: 101,
+    planName: "Solo",
+    monthlyPriceCents: 1900,
+    dollars: 19,
+    planVersion: "2026_10_flexible_credits_v4",
+    planKey: "solo",
+  },
+  {
+    planTier: 102,
+    planName: "Pro",
+    monthlyPriceCents: 9700,
+    dollars: 97,
+    planVersion: "2026_10_flexible_credits_v4",
+    planKey: "pro",
+  },
+  {
+    planTier: 103,
+    planName: "Business",
+    monthlyPriceCents: 2500,
+    dollars: 25,
+    planVersion: "2026_10_flexible_credits_v4",
+    planKey: "business",
+  },
   { planTier: 1, planName: "Spark", monthlyPriceCents: 500, dollars: 5 },
   { planTier: 2, planName: "Strong", monthlyPriceCents: 1000, dollars: 10 },
   { planTier: 3, planName: "Hero", monthlyPriceCents: 2000, dollars: 20 },

@@ -10,8 +10,11 @@ import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { LLMModel } from "@/api/services"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  billing: undefined as BillingResources | undefined,
   promptModels: [] as LLMModel[],
   updatePreferences: vi.fn(),
   hasNextPromptModels: false,
@@ -30,6 +33,12 @@ const mocks = vi.hoisted(() => ({
     mainModel: "openrouter/current-model",
     reasoningEffort: "",
   },
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({ snapshot: () => mocks.billing }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ companyID: undefined }),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -265,6 +274,7 @@ function highlightedRow(container: HTMLElement) {
 describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.billing = undefined
     mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
@@ -289,6 +299,28 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   describe("Auto", () => {
     const open = () =>
       render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    it("keeps flexible Solo on Auto and offers an upgrade instead of manual models", () => {
+      mocks.billing = resourcesFixture({
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      open()
+      expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+      expect(screen.queryByPlaceholderText("Search models")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
+      })
+    })
 
     it("is offered to everyone, and is off until chosen", () => {
       open()

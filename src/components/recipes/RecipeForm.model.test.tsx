@@ -1,8 +1,23 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
+const billing = vi.hoisted(() => ({ restricted: false }))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      billing.restricted
+        ? {
+            billingModel: "flexible_credits",
+            features: { manualModels: false },
+          }
+        : undefined,
+  }),
+}))
+beforeEach(() => {
+  billing.restricted = false
+})
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
@@ -78,6 +93,16 @@ function renderStep(model?: string) {
 const AUTO_COST = "Cost depends on the model Auto picks"
 
 describe("RecipeForm step model", () => {
+  it("shows Auto and hides manual providers for an Auto-only personal contract", () => {
+    billing.restricted = true
+    renderStep("openai/gpt-6-luna")
+    expect(screen.getByText("Auto (default)")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    expect(
+      screen.getByText("Manual model selection requires Pro or Business.")
+    ).toBeTruthy()
+    expect(screen.queryByText("picked model price")).toBeNull()
+  })
   it("says a step with no model chosen runs on Auto, and prices no model", () => {
     const { container } = renderStep()
 

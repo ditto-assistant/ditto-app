@@ -3,12 +3,22 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { ErrorBoundary, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  billing: undefined as BillingResources | undefined,
   connectProvider: vi.fn(),
   invalidateQueries: vi.fn(),
   listConnectors: vi.fn(),
   listConnections: vi.fn(),
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({ snapshot: () => mocks.billing }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
 }))
 
 vi.mock("@/api/connectors", () => ({
@@ -63,9 +73,31 @@ vi.mock("@/lib/connectorOAuth", () => ({
 describe("useChatApps error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.billing = undefined
     const err = { err: new Error("list failed") }
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
+  })
+  it("does not start connection setup for the flexible Free plan", async () => {
+    mocks.billing = resourcesFixture({
+      billingModel: "flexible_credits",
+      planKey: "free",
+      features: {
+        review: false,
+        customDomains: false,
+        remoteControl: false,
+        paidChatConnections: false,
+      },
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    }
+    render(() => <Probe />)
+    await chatApps!.handleConnect("telegram", {})
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    expect(chatApps!.requiresPaidPlan()).toBe(true)
   })
 
   it("reports failed list loads as a retryable error without throwing", async () => {

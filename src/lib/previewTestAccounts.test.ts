@@ -150,6 +150,37 @@ describe("derived credentials", () => {
 })
 
 describe("sticky comment", () => {
+  it("reports unavailable memory QA without making a ready billing persona fail", () => {
+    const body = renderComment({
+      pr: 7,
+      scope: "pr7",
+      backendBranch: "codex/flexible-credits",
+      apiURL: "https://pr-7-api.heyditto.ai",
+      previewURL: "https://pr-7-app.heyditto.ai",
+      password: "Pv-secret",
+      outcomes: [
+        {
+          handle: "hero",
+          email: "hero@example.test",
+          uid: "hero",
+          planTier: "hero",
+          status: "ready",
+          memoriesInserted: 0,
+          memoriesSkipped: 0,
+          memoriesUnavailable: true,
+          memoriesUnavailableReason: "reviewed cost profile unavailable",
+        },
+      ],
+    })
+    expect(body).toContain(
+      "unavailable: reviewed memory cost profile unavailable"
+    )
+    expect(body).toContain("ready")
+    expect(decodeCommentState(body)?.outcomes?.[0]).toMatchObject({
+      status: "ready",
+      memoriesUnavailable: true,
+    })
+  })
   it("round-trips the minted uid state and lists credentials", () => {
     const body = renderComment({
       pr: 7,

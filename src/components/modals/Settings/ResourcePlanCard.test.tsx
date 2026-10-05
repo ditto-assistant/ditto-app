@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import ResourcePlanCard from "./ResourcePlanCard"
 import {
+  flexiblePlansFixture,
   plansFixture,
   resourcesFixture,
   subscriptionFixture,
@@ -105,6 +106,29 @@ describe("resource plans and voluntary migrations", () => {
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     })
     mocks.spaceConfirm.mockReset().mockResolvedValue({})
+  })
+  it("quotes Pro with four total seats and one shared allowance, without selling annual billing", async () => {
+    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    renderCard()
+    const selector = await screen.findByLabelText("New plan")
+    fireEvent.change(selector, { target: { value: "pro" } })
+    const seatCount = await screen.findByLabelText("Total licensed seats")
+    expect((seatCount as HTMLInputElement).value).toBe("4")
+    expect(screen.getByText("Flexible usage allowance")).toBeTruthy()
+    expect(screen.queryByText("Standard memory saves")).toBeNull()
+    expect(screen.queryByLabelText("Billing interval")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        {
+          planKey: "pro",
+          paidSeats: 4,
+          interval: "month",
+          effective: "renewal",
+        },
+        undefined
+      )
+    )
   })
   it("requires a payer-bound preview and separate consent before buying extra spaces", async () => {
     mocks.subscription.mockResolvedValue(

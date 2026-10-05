@@ -115,6 +115,16 @@ describe("updateUserPreferences", () => {
     const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(options.method).toBe("PATCH")
   })
+  it("attaches the actual workspace only as an encoded admission scope", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const preferences = { preferredModels: { mainModel: "manual-model" } }
+    await updateUserPreferences(preferences, "app_space/user?private")
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url("member")).toBe(
+      "/api/v2/users/member?kgId=app_space%2Fuser%3Fprivate"
+    )
+    expect(options.body).toEqual(preferences)
+  })
 
   it("sends theme preference in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())

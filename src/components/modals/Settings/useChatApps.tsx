@@ -16,6 +16,9 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
@@ -40,6 +43,9 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
 export function useChatApps() {
   const t = useT()
   const queryClient = useQueryClient()
+  const resourceBilling = useResourceBilling()
+  const requiresPaidPlan = () =>
+    flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
@@ -220,6 +226,12 @@ export function useChatApps() {
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ): Promise<ConnectStep> => {
+    if (requiresPaidPlan()) {
+      toast.error(t(msg("Chat connections require a paid plan")))
+      requestSettings()
+      setSettingsSurfaceTab("usage")
+      return { kind: "error" }
+    }
     track("connectors", { action: "connect_started", provider })
     const result = await connectProvider(provider, creds, signal)
     // A device-pairing poll may be cancelled when the user closes the form.
@@ -311,5 +323,6 @@ export function useChatApps() {
     refreshConnections,
     handleConnect,
     handleDisconnect,
+    requiresPaidPlan,
   }
 }

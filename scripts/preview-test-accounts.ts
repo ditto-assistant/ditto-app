@@ -672,6 +672,8 @@ export interface ProvisionOutcome {
   balance?: number
   memoriesInserted?: number
   memoriesSkipped?: number
+  memoriesUnavailable?: boolean
+  memoriesUnavailableReason?: string
   /** Backroom role the preview backend confirmed for this account, if any. */
   backroomRole?: string
   /** Organization role and handle the preview backend confirmed, if any. */
@@ -733,6 +735,10 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
       nonnegativeInteger(outcome.memoriesInserted)) &&
     (outcome.memoriesSkipped === undefined ||
       nonnegativeInteger(outcome.memoriesSkipped)) &&
+    (outcome.memoriesUnavailable === undefined ||
+      typeof outcome.memoriesUnavailable === "boolean") &&
+    (outcome.memoriesUnavailableReason === undefined ||
+      typeof outcome.memoriesUnavailableReason === "string") &&
     (outcome.backroomRole === undefined ||
       typeof outcome.backroomRole === "string") &&
     (outcome.orgRole === undefined || typeof outcome.orgRole === "string") &&
@@ -984,8 +990,9 @@ export function renderComment(input: CommentInput): string {
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
-    const memories =
-      o.memoriesInserted === undefined && o.memoriesSkipped === undefined
+    const memories = o.memoriesUnavailable
+      ? "unavailable: reviewed memory cost profile unavailable"
+      : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
         ? "none"
         : (o.memoriesInserted ?? 0) +
           " new / " +

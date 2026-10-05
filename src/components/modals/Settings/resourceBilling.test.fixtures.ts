@@ -80,6 +80,47 @@ export const plansFixture = (): BillingPlans => ({
     billingPlan("business"),
   ],
 })
+export function flexiblePlansFixture(): BillingPlans {
+  return {
+    ...plansFixture(),
+    billingModel: "flexible_credits",
+    planVersion: "2026_10_flexible_credits_v4",
+    plans: plansFixture().plans.map((plan) => ({
+      ...plan,
+      billingModel: "flexible_credits",
+      planVersion: "2026_10_flexible_credits_v4",
+      payerScope: "personal",
+      monthlyAmountCents:
+        plan.planKey === "solo"
+          ? 1900
+          : plan.planKey === "pro"
+            ? 9700
+            : plan.monthlyAmountCents,
+      includedSeats: plan.planKey === "pro" ? 4 : 1,
+      minimumSeats: plan.planKey === "pro" ? 4 : 1,
+      additionalSeatAmountCents:
+        plan.planKey === "pro" || plan.planKey === "business" ? 2500 : 0,
+      additionalSeatCreditUnits:
+        plan.planKey === "pro" || plan.planKey === "business" ? 10000000000 : 0,
+      resources: plan.resources.map((resource) => ({
+        ...resource,
+        included:
+          resource.resource === "inference"
+            ? plan.planKey === "pro"
+              ? 60000000000
+              : plan.planKey === "free"
+                ? 100000000
+                : 10000000000
+            : 0,
+      })),
+      features: {
+        ...plan.features,
+        manualModels: plan.planKey === "pro" || plan.planKey === "business",
+        paidChatConnections: plan.planKey !== "free",
+      },
+    })),
+  }
+}
 export function resourcesFixture(
   overrides: Partial<BillingResources> = {}
 ): BillingResources {

@@ -14,7 +14,7 @@ import {
 } from "@/components/v2/V2SettingsPrimitives"
 import { useFeature } from "@/hooks/useFeatures"
 import { useReferrals } from "@/hooks/useReferrals"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { planTierDisplayName } from "@/lib/planTierNames"
@@ -181,6 +181,12 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
       >
         <Show when={props.me.rewards.length > 0}>
           <RewardTable rewards={props.me.rewards} />
+          <p class="px-4 pb-3 text-xs text-muted-foreground">
+            <T>
+              Rewards are usage credits based on one subscriber's monthly plan
+              price. Extra seats do not create extra rewards.
+            </T>
+          </p>
         </Show>
         <ol class="m-0 list-decimal space-y-2 border-t py-3 pr-4 pl-9 text-sm text-muted-foreground">
           <li>
@@ -277,6 +283,11 @@ const RewardTable: Component<{ rewards: ReferralReward[] }> = (props) => {
               <tr class="border-t" data-plan-tier={reward.planTier}>
                 <th scope="row" class="py-1.5 pr-3 font-medium">
                   {planTierDisplayName(reward.planTier, reward.planName)}
+                  <Show when={!reward.planVersion}>
+                    <span class="block text-xs font-normal text-muted-foreground">
+                      <T>Legacy or native plan</T>
+                    </span>
+                  </Show>
                   <Show
                     when={formatMonthlyPriceCents(reward.monthlyPriceCents)}
                   >
@@ -311,7 +322,7 @@ const ReferralRow: Component<{ referral: Referral }> = (props) => {
   const milestone = () => nextReferralMilestone(props.referral)
   const plan = () =>
     props.referral.planTier > 0
-      ? planTierDisplayName(props.referral.planTier)
+      ? planTierDisplayName(props.referral.planTier, props.referral.planName)
       : ""
 
   return (

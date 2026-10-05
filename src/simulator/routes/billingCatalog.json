@@ -1,10 +1,12 @@
 {
   "enabled": false,
   "creditUnitsPerUSD": 1000000000,
+  "billingModel": "flexible_credits",
+  "planVersion": "2026_10_flexible_credits_v4",
   "plans": [
     {
       "planKey": "free",
-      "planVersion": "2026_10_resource_buckets_v3",
+      "planVersion": "2026_10_flexible_credits_v4",
       "name": "Ditto Free",
       "monthlyAmountCents": 0,
       "payerScope": "personal",
@@ -21,35 +23,35 @@
         {
           "resource": "voice",
           "quantityUnit": "active_second",
-          "included": 120,
+          "included": 0,
           "creditUnitsPerQuantity": 100000000,
           "rateQuantity": 60
         },
         {
           "resource": "memory_save",
           "quantityUnit": "standard_unit",
-          "included": 100,
+          "included": 0,
           "creditUnitsPerQuantity": 5000000,
           "rateQuantity": 1
         },
         {
           "resource": "memory_read",
           "quantityUnit": "query_unit",
-          "included": 1000,
+          "included": 0,
           "creditUnitsPerQuantity": 100000,
           "rateQuantity": 1
         },
         {
           "resource": "tool_action",
           "quantityUnit": "eligible_execution",
-          "included": 1000,
+          "included": 0,
           "creditUnitsPerQuantity": 500000,
           "rateQuantity": 1
         },
         {
           "resource": "object_storage",
           "quantityUnit": "decimal_gb_month",
-          "included": 1,
+          "included": 0,
           "creditUnitsPerQuantity": 20000000,
           "rateQuantity": 1
         }
@@ -94,20 +96,36 @@
           "resource": "teleport_capsule",
           "limit": 0,
           "perSeat": false
+        },
+        {
+          "resource": "company",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "active_workflow",
+          "limit": 1,
+          "perSeat": false
         }
       ],
       "features": {
         "review": false,
         "customDomains": false,
-        "remoteControl": false
+        "remoteControl": false,
+        "manualModels": false,
+        "paidChatConnections": false
       },
-      "traceRetentionDays": 7
+      "traceRetentionDays": 7,
+      "billingModel": "flexible_credits",
+      "includedSeats": 1,
+      "additionalSeatAmountCents": 0,
+      "additionalSeatCreditUnits": 0
     },
     {
       "planKey": "solo",
-      "planVersion": "2026_10_resource_buckets_v3",
+      "planVersion": "2026_10_flexible_credits_v4",
       "name": "Ditto Solo",
-      "monthlyAmountCents": 2000,
+      "monthlyAmountCents": 1900,
       "payerScope": "personal",
       "perSeat": false,
       "minimumSeats": 1,
@@ -115,42 +133,42 @@
         {
           "resource": "inference",
           "quantityUnit": "credit_unit",
-          "included": 5000000000,
+          "included": 10000000000,
           "creditUnitsPerQuantity": 1,
           "rateQuantity": 1
         },
         {
           "resource": "voice",
           "quantityUnit": "active_second",
-          "included": 1800,
+          "included": 0,
           "creditUnitsPerQuantity": 100000000,
           "rateQuantity": 60
         },
         {
           "resource": "memory_save",
           "quantityUnit": "standard_unit",
-          "included": 2000,
+          "included": 0,
           "creditUnitsPerQuantity": 5000000,
           "rateQuantity": 1
         },
         {
           "resource": "memory_read",
           "quantityUnit": "query_unit",
-          "included": 30000,
+          "included": 0,
           "creditUnitsPerQuantity": 100000,
           "rateQuantity": 1
         },
         {
           "resource": "tool_action",
           "quantityUnit": "eligible_execution",
-          "included": 6000,
+          "included": 0,
           "creditUnitsPerQuantity": 500000,
           "rateQuantity": 1
         },
         {
           "resource": "object_storage",
           "quantityUnit": "decimal_gb_month",
-          "included": 50,
+          "included": 0,
           "creditUnitsPerQuantity": 20000000,
           "rateQuantity": 1
         }
@@ -195,63 +213,79 @@
           "resource": "teleport_capsule",
           "limit": 5,
           "perSeat": false
+        },
+        {
+          "resource": "company",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "active_workflow",
+          "limit": 3,
+          "perSeat": false
         }
       ],
       "features": {
-        "review": false,
+        "review": true,
         "customDomains": false,
-        "remoteControl": true
+        "remoteControl": true,
+        "manualModels": false,
+        "paidChatConnections": true
       },
-      "traceRetentionDays": 30
+      "traceRetentionDays": 30,
+      "billingModel": "flexible_credits",
+      "includedSeats": 1,
+      "additionalSeatAmountCents": 0,
+      "additionalSeatCreditUnits": 0
     },
     {
       "planKey": "pro",
-      "planVersion": "2026_10_resource_buckets_v3",
+      "planVersion": "2026_10_flexible_credits_v4",
       "name": "Ditto Pro",
-      "monthlyAmountCents": 10000,
+      "monthlyAmountCents": 9700,
       "payerScope": "personal",
       "perSeat": false,
-      "minimumSeats": 1,
+      "minimumSeats": 4,
       "resources": [
         {
           "resource": "inference",
           "quantityUnit": "credit_unit",
-          "included": 20000000000,
+          "included": 60000000000,
           "creditUnitsPerQuantity": 1,
           "rateQuantity": 1
         },
         {
           "resource": "voice",
           "quantityUnit": "active_second",
-          "included": 9000,
+          "included": 0,
           "creditUnitsPerQuantity": 100000000,
           "rateQuantity": 60
         },
         {
           "resource": "memory_save",
           "quantityUnit": "standard_unit",
-          "included": 20000,
+          "included": 0,
           "creditUnitsPerQuantity": 5000000,
           "rateQuantity": 1
         },
         {
           "resource": "memory_read",
           "quantityUnit": "query_unit",
-          "included": 150000,
+          "included": 0,
           "creditUnitsPerQuantity": 100000,
           "rateQuantity": 1
         },
         {
           "resource": "tool_action",
           "quantityUnit": "eligible_execution",
-          "included": 30000,
+          "included": 0,
           "creditUnitsPerQuantity": 500000,
           "rateQuantity": 1
         },
         {
           "resource": "object_storage",
           "quantityUnit": "decimal_gb_month",
-          "included": 250,
+          "included": 0,
           "creditUnitsPerQuantity": 20000000,
           "rateQuantity": 1
         }
@@ -296,63 +330,79 @@
           "resource": "teleport_capsule",
           "limit": 25,
           "perSeat": false
+        },
+        {
+          "resource": "company",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "active_workflow",
+          "limit": 25,
+          "perSeat": false
         }
       ],
       "features": {
         "review": true,
         "customDomains": true,
-        "remoteControl": true
+        "remoteControl": true,
+        "manualModels": true,
+        "paidChatConnections": true
       },
-      "traceRetentionDays": 90
+      "traceRetentionDays": 90,
+      "billingModel": "flexible_credits",
+      "includedSeats": 4,
+      "additionalSeatAmountCents": 2500,
+      "additionalSeatCreditUnits": 10000000000
     },
     {
       "planKey": "business",
-      "planVersion": "2026_10_resource_buckets_v3",
+      "planVersion": "2026_10_flexible_credits_v4",
       "name": "Ditto Business",
       "monthlyAmountCents": 2500,
-      "payerScope": "company",
+      "payerScope": "personal",
       "perSeat": true,
       "minimumSeats": 1,
       "resources": [
         {
           "resource": "inference",
           "quantityUnit": "credit_unit",
-          "included": 5000000000,
+          "included": 10000000000,
           "creditUnitsPerQuantity": 1,
           "rateQuantity": 1
         },
         {
           "resource": "voice",
           "quantityUnit": "active_second",
-          "included": 1800,
+          "included": 0,
           "creditUnitsPerQuantity": 100000000,
           "rateQuantity": 60
         },
         {
           "resource": "memory_save",
           "quantityUnit": "standard_unit",
-          "included": 2000,
+          "included": 0,
           "creditUnitsPerQuantity": 5000000,
           "rateQuantity": 1
         },
         {
           "resource": "memory_read",
           "quantityUnit": "query_unit",
-          "included": 30000,
+          "included": 0,
           "creditUnitsPerQuantity": 100000,
           "rateQuantity": 1
         },
         {
           "resource": "tool_action",
           "quantityUnit": "eligible_execution",
-          "included": 6000,
+          "included": 0,
           "creditUnitsPerQuantity": 500000,
           "rateQuantity": 1
         },
         {
           "resource": "object_storage",
           "quantityUnit": "decimal_gb_month",
-          "included": 50,
+          "included": 0,
           "creditUnitsPerQuantity": 20000000,
           "rateQuantity": 1
         }
@@ -397,14 +447,30 @@
           "resource": "teleport_capsule",
           "limit": 100,
           "perSeat": false
+        },
+        {
+          "resource": "company",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "active_workflow",
+          "limit": 25,
+          "perSeat": false
         }
       ],
       "features": {
         "review": true,
         "customDomains": true,
-        "remoteControl": true
+        "remoteControl": true,
+        "manualModels": true,
+        "paidChatConnections": true
       },
-      "traceRetentionDays": 90
+      "traceRetentionDays": 90,
+      "billingModel": "flexible_credits",
+      "includedSeats": 1,
+      "additionalSeatAmountCents": 0,
+      "additionalSeatCreditUnits": 0
     }
   ]
 }

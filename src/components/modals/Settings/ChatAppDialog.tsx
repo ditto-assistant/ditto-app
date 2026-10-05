@@ -131,6 +131,7 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  paidPlanRequired?: boolean
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -172,6 +173,14 @@ export const ChatAppDialog: Component<{
           description={app().description}
           status={chatAppStatus(app())}
         >
+          <Show when={props.paidPlanRequired}>
+            <p role="status" class="p-3 text-sm">
+              <T>
+                Chat connections require a paid plan. Compare plans in Settings
+                › Usage to connect this app.
+              </T>
+            </p>
+          </Show>
           <SettingsAppSection
             title={<T>Chat history</T>}
             description={
@@ -181,12 +190,14 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <ConnectPanel
-              app={app()}
-              onCancel={() => props.onOpenChange(false)}
-              onConnect={props.onConnect}
-              onDisconnect={props.onDisconnect}
-            />
+            <Show when={!props.paidPlanRequired || app().connection}>
+              <ConnectPanel
+                app={app()}
+                onCancel={() => props.onOpenChange(false)}
+                onConnect={props.onConnect}
+                onDisconnect={props.onDisconnect}
+              />
+            </Show>
           </SettingsAppSection>
 
           <SettingsAppSection
@@ -198,27 +209,29 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <Switch
-              fallback={
-                <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  <MessageSquareDashed
-                    class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <T>
-                    Ditto doesn't have a bot for this app yet. History sync
-                    above still works.
-                  </T>
-                </p>
-              }
-            >
-              <Match when={app().bot === "slack"}>
-                <SlackBotPanel />
-              </Match>
-              <Match when={app().bot === "discord"}>
-                <DiscordBotPanel />
-              </Match>
-            </Switch>
+            <Show when={!props.paidPlanRequired || app().botInstalls > 0}>
+              <Switch
+                fallback={
+                  <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                    <MessageSquareDashed
+                      class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <T>
+                      Ditto doesn't have a bot for this app yet. History sync
+                      above still works.
+                    </T>
+                  </p>
+                }
+              >
+                <Match when={app().bot === "slack"}>
+                  <SlackBotPanel />
+                </Match>
+                <Match when={app().bot === "discord"}>
+                  <DiscordBotPanel />
+                </Match>
+              </Switch>
+            </Show>
           </SettingsAppSection>
         </SettingsAppDialog>
       )}

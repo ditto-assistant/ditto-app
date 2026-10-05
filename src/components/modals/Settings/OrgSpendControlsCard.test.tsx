@@ -1,0 +1,164 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { OrgSpendControls } from "@/api/orgSpendControls"
+import OrgSpendControlsCard from "./OrgSpendControlsCard"
+
+const mocks = vi.hoisted(() => ({
+  snapshot: undefined as OrgSpendControls | undefined,
+  save: vi.fn(),
+  refetch: vi.fn(),
+  error: false,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "owner" }) }),
+}))
+vi.mock("@/hooks/useCompanies", () => ({
+  useCompanyMembers: () => ({
+    isSuccess: true,
+    isError: false,
+    data: { members: [{ userUid: "member", name: "Alex" }] },
+  }),
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isSuccess: !mocks.error,
+    isError: mocks.error,
+    data: mocks.snapshot,
+    refetch: mocks.refetch,
+  }),
+}))
+vi.mock("@/api/orgSpendControls", async (original) => ({
+  ...(await original<typeof import("@/api/orgSpendControls")>()),
+  updateOrgSpendControls: mocks.save,
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+
+function card(canManage = true) {
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <OrgSpendControlsCard companyId="org" canManage={canManage} />
+    </QueryClientProvider>
+  ))
+}
+describe("owner-funded org spend controls", () => {
+  beforeEach(() => {
+    mocks.error = false
+    mocks.save.mockReset().mockResolvedValue({})
+    mocks.refetch.mockReset()
+    mocks.snapshot = {
+      ownerFunded: true,
+      ownerUID: "owner",
+      periodStart: "2026-10-01T00:00:00Z",
+      periodEnd: "2026-11-01T00:00:00Z",
+      orgLimitCreditUnits: 60000000000,
+      orgLimitAutomatic: true,
+      defaultMemberLimitCreditUnits: 15000000000,
+      defaultMemberLimitAutomatic: true,
+      usedCreditUnits: 4000000000,
+      reservedCreditUnits: 2000000000,
+      remainingCreditUnits: 54000000000,
+      members: [
+        {
+          userUID: "member",
+          limitCreditUnits: 15000000000,
+          usedCreditUnits: 3000000000,
+          reservedCreditUnits: 1000000000,
+          remainingCreditUnits: 11000000000,
+          override: true,
+        },
+      ],
+    }
+  })
+  it("updates only the changed org cap without converting member defaults into overrides", async () => {
+    card()
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "75" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 75000000000,
+        memberLimits: [],
+      })
+    )
+    expect(screen.getByText(/Org usage: \$4.00. Reserved: \$2.00/)).toBeTruthy()
+  })
+  it("returns a member override to the shared default without changing either org cap", async () => {
+    card()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use default member limit" })
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        memberLimits: [{ userUID: "member", limitCreditUnits: null }],
+      })
+    )
+  })
+  it("keeps non-owner controls read-only", () => {
+    card(false)
+    expect(
+      (
+        screen.getByLabelText(
+          "Monthly org spending limit (USD)"
+        ) as HTMLInputElement
+      ).disabled
+    ).toBe(true)
+    expect(
+      screen.queryByRole("button", { name: "Save org spending limits" })
+    ).toBeNull()
+    expect(screen.getByLabelText("Monthly limit for Alex (USD)")).toBeTruthy()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+  it("blocks exponent and partial amounts before sending a spending authorization", () => {
+    card()
+    const amount = screen.getByLabelText("Monthly org spending limit (USD)")
+    fireEvent.input(amount, { target: { value: "1e3" } })
+    expect(
+      screen
+        .getByRole("button", { name: "Save org spending limits" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    fireEvent.input(amount, { target: { value: "25.001" } })
+    expect(
+      screen
+        .getByRole("button", { name: "Save org spending limits" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+  it("requires separate consent before binding an existing org to the owner's wallet", async () => {
+    mocks.snapshot = { ...mocks.snapshot!, ownerFunded: false, members: [] }
+    card()
+    const fund = screen.getByRole("button", {
+      name: "Fund org from my shared credits",
+    })
+    expect(fund.hasAttribute("disabled")).toBe(true)
+    fireEvent.click(screen.getByLabelText(/I authorize this org/))
+    fireEvent.click(fund)
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitAutomatic: true,
+        defaultMemberLimitAutomatic: true,
+        memberLimits: [],
+      })
+    )
+  })
+  it("fails closed when spending controls cannot be verified", () => {
+    mocks.error = true
+    card()
+    expect(screen.getByRole("alert")).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "Save org spending limits" })
+    ).toBeNull()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+})

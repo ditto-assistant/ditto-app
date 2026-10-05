@@ -5,6 +5,8 @@ export const BillingFeaturesSchema = z.object({
   review: z.boolean(),
   customDomains: z.boolean(),
   remoteControl: z.boolean(),
+  manualModels: z.boolean().optional(),
+  paidChatConnections: z.boolean().optional(),
 })
 export const ResourceAllowanceSchema = z.object({
   resource: z.string(),
@@ -16,6 +18,10 @@ export const ResourceAllowanceSchema = z.object({
 export const BillingPlanSchema = z.object({
   planKey: z.string(),
   planVersion: z.string(),
+  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
+  includedSeats: z.number().int().positive().optional(),
+  additionalSeatAmountCents: z.number().int().nonnegative().optional(),
+  additionalSeatCreditUnits: z.number().nonnegative().optional(),
   name: z.string(),
   monthlyAmountCents: z.number().int().nonnegative(),
   payerScope: z.enum(["personal", "company"]),
@@ -34,6 +40,8 @@ export const BillingPlanSchema = z.object({
 })
 export const BillingPlansSchema = z.object({
   enabled: z.boolean(),
+  planVersion: z.string().optional(),
+  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
   creditUnitsPerUSD: z.number().positive(),
   plans: z.array(BillingPlanSchema),
 })
@@ -50,6 +58,18 @@ export const BillingResourcesSchema = z.object({
   payerScope: z.enum(["personal", "company"]),
   payerId: z.string(),
   planVersion: z.string(),
+  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
+  fundingOwnerUID: z.string().optional(),
+  ownerFunded: z.boolean().optional(),
+  actorLicensed: z.boolean().optional(),
+  flexibleAllowance: z
+    .object({
+      granted: z.number().nonnegative(),
+      used: z.number().nonnegative(),
+      reserved: z.number().nonnegative(),
+      remaining: z.number().nonnegative(),
+    })
+    .optional(),
   planKey: z.string(),
   planName: z.string(),
   paidSeats: z.number().int().nonnegative(),
@@ -137,7 +157,17 @@ export function hasBillingFeature(
   return (
     !!snapshot &&
     ["active", "legacy"].includes(snapshot.status) &&
-    snapshot.features[feature]
+    snapshot.features[feature] === true
+  )
+}
+/** New restrictions apply only to the versioned flexible contract. */
+export function flexiblePlanRestricts(
+  snapshot: BillingResources | undefined,
+  feature: "manualModels" | "paidChatConnections"
+): boolean {
+  return (
+    snapshot?.billingModel === "flexible_credits" &&
+    !hasBillingFeature(snapshot, feature)
   )
 }
 export function allowanceQuantity(

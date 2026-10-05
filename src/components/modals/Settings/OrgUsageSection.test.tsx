@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import OrgUsageSection from "./OrgUsageSection"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "./resourceBilling.test.fixtures"
 
 vi.mock("./AutoTopUpCard", () => ({
   default: (props: { companyId?: string }) => (
@@ -16,8 +18,18 @@ vi.mock("./ResourceUsageCard", () => ({
 vi.mock("./ResourcePlanCard", () => ({
   default: () => <div>Resource plans</div>,
 }))
+vi.mock("./OrgSpendControlsCard", () => ({
+  default: () => <div>Org spending limits</div>,
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billing,
+    query: { refetch: vi.fn() },
+  }),
+}))
 
 const mocks = vi.hoisted(() => ({
+  billing: undefined as BillingResources | undefined,
   transfer: vi.fn(),
   companies: [] as unknown[],
   credits: {
@@ -125,10 +137,29 @@ const acme = {
 
 describe("OrgUsageSection", () => {
   beforeEach(() => {
+    mocks.billing = undefined
     vi.clearAllMocks()
     mocks.companies = []
     authUserAccessor = () => ({ uid: "me" })
     companiesAccessor = () => mocks.companies
+  })
+  it("replaces the independent org balance and top-up controls with owner spend caps", () => {
+    mocks.billing = resourcesFixture({
+      billingModel: "flexible_credits",
+      ownerFunded: true,
+      fundingOwnerUID: "me",
+      planKey: "pro",
+    })
+    mocks.companies = [
+      { id: "org-1", name: "Team", role: "owner", kind: "company" },
+    ]
+    renderSection()
+    expect(screen.getByText("Org spending limits")).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "Transfer credits to org" })
+    ).toBeNull()
+    expect(screen.queryByTestId("org-auto-top-up")).toBeNull()
+    expect(screen.queryByText(/Balance:.*credits/)).toBeNull()
   })
 
   it("renders nothing for users without organizations", () => {

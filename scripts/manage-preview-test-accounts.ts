@@ -558,6 +558,8 @@ interface ProvisionResponse {
   balance: number
   memoriesInserted: number
   memoriesSkipped: number
+  memoriesUnavailable?: boolean
+  memoriesUnavailableReason?: string
   backroomRole?: string
   orgRole?: string
   orgSlug?: string
@@ -989,6 +991,16 @@ async function seed() {
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
+        if (result.memoriesUnavailable) {
+          outcome.memoriesUnavailable = true
+          outcome.memoriesUnavailableReason = result.memoriesUnavailableReason
+          log(
+            account.handle +
+              ": memory QA unavailable: " +
+              (result.memoriesUnavailableReason ??
+                "reviewed cost profile unavailable")
+          )
+        }
       }
       if (account.backroomRole) {
         // A staff account that cannot open Backroom is the one thing a Backroom

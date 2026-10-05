@@ -136,7 +136,7 @@ const WebResourcePlanCard: Component<{
         setInterval(current.price.interval)
         if (["solo", "pro", "business"].includes(current.planKey))
           setPlanKey(current.planKey)
-        if (props.companyId) setSeats(String(Math.max(1, current.paidSeats)))
+        if (current.paidSeats > 0) setSeats(String(current.paidSeats))
         setSpaceQuantity(String(current.extraSpaceSlots ?? 0))
       }
     }
@@ -155,10 +155,20 @@ const WebResourcePlanCard: Component<{
   const target = createMemo(() =>
     catalog()?.plans.find((plan) => plan.planKey === planKey())
   )
+  const flexible = () => catalog()?.billingModel === "flexible_credits"
+  const seatPlan = () =>
+    !!target()?.perSeat || (target()?.includedSeats ?? 1) > 1
+  createEffect(() => {
+    const minimum = target()?.minimumSeats ?? 1
+    const count = billedSeatQuantity(seats())
+    if (count !== null && count < minimum) setSeats(String(minimum))
+    if (flexible() && interval() !== "month") setInterval("month")
+  })
   const manager = () => props.canManage ?? !props.companyId
   const ready = () =>
     !!catalog()?.enabled &&
     !!subscription()?.available &&
+    !(props.companyId && flexible() && !resources.snapshot()?.ownerFunded) &&
     manager() &&
     !busy() &&
     !plansQuery.isError &&
@@ -174,8 +184,8 @@ const WebResourcePlanCard: Component<{
     )
   const change = (): SubscriptionChange | undefined => {
     const next = target()
-    const count = next?.perSeat ? billedSeatQuantity(seats()) : 1
-    return next && count
+    const count = seatPlan() ? billedSeatQuantity(seats()) : 1
+    return next && count && count >= next.minimumSeats
       ? {
           planKey: next.planKey,
           paidSeats: count,
@@ -379,7 +389,11 @@ const WebResourcePlanCard: Component<{
       new Set(
         catalog()?.plans.flatMap((plan) =>
           plan.resources
-            .filter((resource) => resource.resource !== "object_storage")
+            .filter(
+              (resource) =>
+                resource.resource !== "object_storage" &&
+                (!flexible() || resource.resource === "inference")
+            )
             .map((resource) => resource.resource)
         ) ?? []
       )
@@ -414,10 +428,21 @@ const WebResourcePlanCard: Component<{
     <V2SettingsGroup
       title={<T>Plans and licenses</T>}
       description={
-        <T>
-          Compare included resources, concurrent capacities and funded feature
-          access. Business resources pool across purchased seats.
-        </T>
+        <Show
+          when={flexible()}
+          fallback={
+            <T>
+              Compare included resources, concurrent capacities and funded
+              feature access. Business resources pool across purchased seats.
+            </T>
+          }
+        >
+          <T>
+            One flexible credit allowance covers inference, memory, voice and
+            tools. Pro includes an org and four total seats sharing the same
+            allowance.
+          </T>
+        </Show>
       }
     >
       <div class="space-y-4 p-4">
@@ -464,11 +489,16 @@ const WebResourcePlanCard: Component<{
                 {current().price.interval === "year"
                   ? t(msg("year"))
                   : t(msg("month"))}
-                <Show when={current().planKey === "business"}>
+                <Show
+                  when={
+                    current().planKey === "business" ||
+                    (current().includedSeats ?? 1) > 1
+                  }
+                >
                   {" "}
                   ·{" "}
                   <T>
-                    <Var>{current().paidSeats}</Var> purchased seats
+                    <Var>{current().paidSeats}</Var> total licensed seats
                   </T>
                 </Show>
               </p>
@@ -535,11 +565,25 @@ const WebResourcePlanCard: Component<{
                     </tr>
                   </thead>
                   <tbody>
+                    <Show when={flexible()}>
+                      <tr class="border-t">
+                        <th scope="row" class="p-2 font-normal">
+                          <T>Included seats</T>
+                        </th>
+                        <For each={plans().plans}>
+                          {(plan) => (
+                            <td class="p-2">{plan.includedSeats ?? 1}</td>
+                          )}
+                        </For>
+                      </tr>
+                    </Show>
                     <For each={rowKeys()}>
                       {(key) => (
                         <tr class="border-t">
                           <th scope="row" class="p-2 font-normal">
-                            {resourceBillingLabel(key, t)}
+                            {flexible() && key === "inference"
+                              ? t(msg("Flexible usage allowance"))
+                              : resourceBillingLabel(key, t)}
                           </th>
                           <For each={plans().plans}>
                             {(plan) => {
@@ -612,7 +656,25 @@ const WebResourcePlanCard: Component<{
                     </For>
                     <For
                       each={
-                        ["review", "customDomains", "remoteControl"] as const
+                        (flexible()
+                          ? [
+                              "review",
+                              "customDomains",
+                              "remoteControl",
+                              "manualModels",
+                              "paidChatConnections",
+                            ]
+                          : [
+                              "review",
+                              "customDomains",
+                              "remoteControl",
+                            ]) as Array<
+                          | "review"
+                          | "customDomains"
+                          | "remoteControl"
+                          | "manualModels"
+                          | "paidChatConnections"
+                        >
                       }
                     >
                       {(feature) => (
@@ -626,7 +688,11 @@ const WebResourcePlanCard: Component<{
                                 )
                               : feature === "customDomains"
                                 ? t(msg("Custom domains within resource slots"))
-                                : t(msg("Remote control"))}
+                                : feature === "remoteControl"
+                                  ? t(msg("Remote control"))
+                                  : feature === "manualModels"
+                                    ? t(msg("Manual model selection"))
+                                    : t(msg("Chat connections"))}
                           </th>
                           <For each={plans().plans}>
                             {(plan) => (
@@ -644,34 +710,63 @@ const WebResourcePlanCard: Component<{
                 </table>
               </div>
               <p class="text-xs text-muted-foreground">
-                <T>
-                  Review consumes funded inference and bounded execution.
-                  Repository connections do not include unlimited runtime.
-                  Standard saves have bounded input and processing; large
-                  memories may consume multiple quoted units. Storage overage is
-                  $0.02 per decimal GB-month.
-                </T>
+                <Show
+                  when={flexible()}
+                  fallback={
+                    <T>
+                      Review consumes funded inference and bounded execution.
+                      Repository connections do not include unlimited runtime.
+                      Standard saves have bounded input and processing; large
+                      memories may consume multiple quoted units. Storage
+                      overage is $0.02 per decimal GB-month.
+                    </T>
+                  }
+                >
+                  <T>
+                    Chat, Review, workflow executions and memory operations use
+                    the shared credit allowance. Underlying embeddings are
+                    included in their parent operation, with one charge. Storage
+                    and indexed-memory capacity remain separate limits.
+                  </T>
+                </Show>
               </p>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Additional space slots are $5 each month and do not add
-                  indexed-memory capacity. Additional published-site slots are
-                  planned at $5 each month, subject to hosting availability.
-                  Site slots do not include unlimited hosting, compute or
-                  bandwidth.
-                </T>
-              </p>
+              <Show when={!flexible()}>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Additional space slots are $5 each month and do not add
+                    indexed-memory capacity. Additional published-site slots are
+                    planned at $5 each month, subject to hosting availability.
+                    Site slots do not include unlimited hosting, compute or
+                    bandwidth.
+                  </T>
+                </p>
+              </Show>
               <Show when={!props.companyId}>
                 <p class="text-xs text-muted-foreground">
                   <T>
-                    Business subscriptions belong to an organization. Create or
-                    select an organization to manage its plan in Organization
-                    usage. Personal credits and resources stay personal until
-                    explicitly transferred through supported ownership controls.
+                    Org work draws from the owner's shared allowance and
+                    credits, subject to org and member spending limits. Paying
+                    for org usage never shares personal Main memories with the
+                    org.
                   </T>
                 </p>
               </Show>
               <Show when={manager()}>
+                <Show
+                  when={
+                    props.companyId &&
+                    flexible() &&
+                    !resources.snapshot()?.ownerFunded
+                  }
+                >
+                  <p role="status" class="text-sm">
+                    <T>
+                      Start Pro or Business from your personal billing, then
+                      authorize this org to use your shared credits. An unbound
+                      org cannot purchase a separate wallet subscription.
+                    </T>
+                  </p>
+                </Show>
                 <Show
                   when={
                     resources.snapshot()?.wallet.paymentHold ||
@@ -691,7 +786,8 @@ const WebResourcePlanCard: Component<{
                 <Show
                   when={
                     resources.snapshot()?.status === "active" &&
-                    !subscription()?.legacy
+                    !subscription()?.legacy &&
+                    !flexible()
                   }
                 >
                   <form
@@ -801,7 +897,11 @@ const WebResourcePlanCard: Component<{
                       class="mt-1 w-full rounded-md border bg-background p-2"
                       value={planKey()}
                       onChange={(e) => {
+                        const selected = plans().plans.find(
+                          (plan) => plan.planKey === e.currentTarget.value
+                        )
                         setPlanKey(e.currentTarget.value)
+                        setSeats(String(selected?.minimumSeats ?? 1))
                         resetQuote()
                       }}
                     >
@@ -809,8 +909,11 @@ const WebResourcePlanCard: Component<{
                         each={plans().plans.filter(
                           (plan) =>
                             plan.monthlyAmountCents > 0 &&
-                            plan.payerScope ===
-                              (props.companyId ? "company" : "personal")
+                            (flexible()
+                              ? !props.companyId ||
+                                ["pro", "business"].includes(plan.planKey)
+                              : plan.payerScope ===
+                                (props.companyId ? "company" : "personal"))
                         )}
                       >
                         {(plan) => (
@@ -819,32 +922,45 @@ const WebResourcePlanCard: Component<{
                       </For>
                     </select>
                   </label>
-                  <label class="block text-sm">
-                    <T>Billing interval</T>
-                    <select
-                      class="mt-1 w-full rounded-md border bg-background p-2"
-                      value={interval()}
-                      onChange={(e) => {
-                        setInterval(e.currentTarget.value as "month" | "year")
-                        setEffective("renewal")
-                        resetQuote()
-                      }}
-                    >
-                      <option value="month">{t(msg("Monthly"))}</option>
-                      <option value="year">{t(msg("Annually"))}</option>
-                    </select>
-                  </label>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Annual billing charges twelve monthly prices for the year.
-                      Resource allowances still reset monthly; capacities remain
-                      concurrent.
-                    </T>
-                  </p>
-                  <Show when={target()?.perSeat}>
+                  <Show
+                    when={
+                      !flexible() || subscription()?.price.interval === "year"
+                    }
+                  >
                     <label class="block text-sm">
-                      <T>Purchased Business seats</T>
+                      <T>Billing interval</T>
+                      <select
+                        class="mt-1 w-full rounded-md border bg-background p-2"
+                        value={interval()}
+                        onChange={(e) => {
+                          setInterval(e.currentTarget.value as "month" | "year")
+                          setEffective("renewal")
+                          resetQuote()
+                        }}
+                      >
+                        <option value="month">{t(msg("Monthly"))}</option>
+                        <Show when={!flexible()}>
+                          <option value="year">{t(msg("Annually"))}</option>
+                        </Show>
+                      </select>
+                    </label>
+                  </Show>
+                  <Show when={!flexible()}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Annual billing charges twelve monthly prices for the
+                        year. Resource allowances still reset monthly;
+                        capacities remain concurrent.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={seatPlan()}>
+                    <label class="block text-sm">
+                      <T>Total licensed seats</T>
                       <Input
+                        type="number"
+                        min={target()?.minimumSeats ?? 1}
+                        step="1"
                         inputmode="numeric"
                         value={seats()}
                         onInput={(e) => {
@@ -854,13 +970,36 @@ const WebResourcePlanCard: Component<{
                       />
                     </label>
                     <p class="text-xs text-muted-foreground">
-                      <T>
-                        Monthly usage, object storage and retained-memory
-                        capacity multiply by paid seats. Spaces, sites,
-                        endpoints and app slots stay fixed for the organization.
-                        Replacing a member does not replenish consumed
-                        resources.
-                      </T>
+                      <Show
+                        when={flexible()}
+                        fallback={
+                          <T>
+                            Monthly usage, object storage and retained-memory
+                            capacity multiply by paid seats. Spaces, sites,
+                            endpoints and app slots stay fixed for the
+                            organization. Replacing a member does not replenish
+                            consumed resources.
+                          </T>
+                        }
+                      >
+                        <T>
+                          <Var>{target()?.includedSeats ?? 1}</Var> seats are
+                          included. Each additional seat costs{" "}
+                          <Var>
+                            {money(target()?.additionalSeatAmountCents ?? 0)}
+                          </Var>{" "}
+                          per month and adds{" "}
+                          <Var>
+                            {money(
+                              ((target()?.additionalSeatCreditUnits ?? 0) /
+                                (catalog()?.creditUnitsPerUSD ?? 1)) *
+                                100
+                            )}
+                          </Var>{" "}
+                          of shared usage. Replacing a member does not replenish
+                          credits.
+                        </T>
+                      </Show>
                     </p>
                   </Show>
                   <Show when={paid()}>
@@ -926,8 +1065,9 @@ const WebResourcePlanCard: Component<{
                         <T>
                           I have reviewed the price, resource limits and timing,
                           and authorize this voluntary subscription change.
-                          Existing purchased credits remain with their payer;
-                          restricted resource grants cannot move into inference.
+                          Existing purchased credits and financial history
+                          remain with their payer. Retired plans remain
+                          unchanged until you choose to switch.
                         </T>
                       </span>
                     </label>
@@ -952,18 +1092,23 @@ const WebResourcePlanCard: Component<{
             </>
           )}
         </Show>
-        <Show when={props.companyId && subscription()?.planKey === "business"}>
+        <Show
+          when={
+            props.companyId &&
+            ["business", "pro"].includes(subscription()?.planKey ?? "")
+          }
+        >
           <div class="space-y-3 border-t pt-3">
             <h4 class="text-sm font-medium">
-              <T>Business member licenses</T>
+              <T>Org member licenses</T>
             </h4>
             <p class="text-sm">
               <T>
                 <Var>{subscription()?.assignedSeats ?? 0}</Var> full member
                 licenses assigned out of{" "}
-                <Var>{subscription()?.paidSeats ?? 0}</Var> purchased seats.
-                Invitations and members without a full license do not consume a
-                seat.
+                <Var>{subscription()?.paidSeats ?? 0}</Var> total licensed
+                seats. Invitations and members without a full license do not
+                consume a seat.
               </T>
             </p>
             <Show when={membersQuery.isError}>

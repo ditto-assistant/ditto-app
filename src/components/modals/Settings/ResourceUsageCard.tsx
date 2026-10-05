@@ -20,6 +20,10 @@ export function resourceBillingLabel(
   switch (key) {
     case "inference":
       return t(msg("Inference credits"))
+    case "active_workflow":
+      return t(msg("Active workflows"))
+    case "company":
+      return t(msg("Orgs"))
     case "voice":
       return t(msg("Voice minutes"))
     case "memory_save":
@@ -143,12 +147,29 @@ const ResourceUsageCard: Component<{
   return (
     <Show when={ready() || billing.query.isError}>
       <V2SettingsGroup
-        title={<T>Resource allowances and overage</T>}
+        title={
+          billing.snapshot()?.billingModel === "flexible_credits" ? (
+            <T>Flexible usage and spending</T>
+          ) : (
+            <T>Resource allowances and overage</T>
+          )
+        }
         description={
-          <T>
-            Included resource buckets stay separate. Purchased credits fund
-            authorized overage across resources.
-          </T>
+          <Show
+            when={billing.snapshot()?.billingModel === "flexible_credits"}
+            fallback={
+              <T>
+                Included resource buckets stay separate. Purchased credits fund
+                authorized overage across resources.
+              </T>
+            }
+          >
+            <T>
+              One shared credit allowance funds usage across resources. Storage,
+              retained memories and active workflows have separate capacity
+              limits.
+            </T>
+          </Show>
         }
       >
         <div class="space-y-4 p-4">
@@ -197,8 +218,8 @@ const ResourceUsageCard: Component<{
                   <p class="text-sm">
                     <T>
                       Your legacy flexible credits and existing contract
-                      continue. The new restricted buckets apply only after a
-                      voluntary plan change.
+                      continue. New pricing applies only after a voluntary plan
+                      change.
                     </T>
                   </p>
                 </Show>
@@ -222,9 +243,46 @@ const ResourceUsageCard: Component<{
                     </T>
                   </p>
                 </Show>
+                <Show when={current().flexibleAllowance}>
+                  {(allowance) => (
+                    <div class="space-y-2 text-sm">
+                      <h4 class="font-medium">
+                        <T>Flexible usage allowance</T>
+                      </h4>
+                      <p>
+                        <T>
+                          <Var>{money(current(), allowance().used)}</Var> used
+                          of <Var>{money(current(), allowance().granted)}</Var>.
+                          Reserved:{" "}
+                          <Var>{money(current(), allowance().reserved)}</Var>.
+                          Remaining:{" "}
+                          <Var>{money(current(), allowance().remaining)}</Var>.
+                        </T>
+                      </p>
+                      <progress
+                        class="h-2 w-full"
+                        aria-label={t(msg("Flexible usage allowance"))}
+                        max={allowance().granted || 1}
+                        value={Math.min(
+                          allowance().granted || 1,
+                          allowance().used + allowance().reserved
+                        )}
+                      />
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          Included credits are shared across inference, memory,
+                          voice, tools and workflow execution. Memory embeddings
+                          are part of the parent operation's charge.
+                        </T>
+                      </p>
+                    </div>
+                  )}
+                </Show>
                 <For
                   each={current().resources.filter(
-                    (resource) => resource.resource !== "object_storage"
+                    (resource) =>
+                      resource.resource !== "object_storage" &&
+                      current().billingModel !== "flexible_credits"
                   )}
                 >
                   {(resource) => (
@@ -424,31 +482,34 @@ const ResourceUsageCard: Component<{
                     </div>
                   )}
                 </For>
-                <dl class="grid grid-cols-2 gap-2 text-sm">
-                  <dt>
-                    <T>Purchased-credit balance</T>
-                  </dt>
-                  <dd>{money(current(), current().wallet.balance)}</dd>
-                  <dt>
-                    <T>Reserved for running work</T>
-                  </dt>
-                  <dd>{money(current(), current().wallet.reserved)}</dd>
-                  <dt>
-                    <T>Available for new work</T>
-                  </dt>
-                  <dd>{money(current(), current().wallet.available)}</dd>
-                  <Show when={current().wallet.debt > 0}>
+                <Show when={!props.companyId || !current().ownerFunded}>
+                  <dl class="grid grid-cols-2 gap-2 text-sm">
                     <dt>
-                      <T>Outstanding usage debt</T>
+                      <T>Purchased-credit balance</T>
                     </dt>
-                    <dd>{money(current(), current().wallet.debt)}</dd>
-                  </Show>
-                </dl>
+                    <dd>{money(current(), current().wallet.balance)}</dd>
+                    <dt>
+                      <T>Reserved for running work</T>
+                    </dt>
+                    <dd>{money(current(), current().wallet.reserved)}</dd>
+                    <dt>
+                      <T>Available for new work</T>
+                    </dt>
+                    <dd>{money(current(), current().wallet.available)}</dd>
+                    <Show when={current().wallet.debt > 0}>
+                      <dt>
+                        <T>Outstanding usage debt</T>
+                      </dt>
+                      <dd>{money(current(), current().wallet.debt)}</dd>
+                    </Show>
+                  </dl>
+                </Show>
                 <Show
                   when={
                     (props.canManage ?? !props.companyId) &&
                     !isNativePlatform() &&
-                    current().enabled
+                    current().enabled &&
+                    !(props.companyId && current().ownerFunded)
                   }
                 >
                   <form
@@ -468,10 +529,20 @@ const ResourceUsageCard: Component<{
                         }}
                       />
                       <span>
-                        <T>
-                          Allow paid overage after an included resource bucket
-                          is exhausted
-                        </T>
+                        <Show
+                          when={current().billingModel === "flexible_credits"}
+                          fallback={
+                            <T>
+                              Allow paid overage after an included resource
+                              bucket is exhausted
+                            </T>
+                          }
+                        >
+                          <T>
+                            Allow purchased credits to fund usage after the
+                            included allowance is exhausted
+                          </T>
+                        </Show>
                       </span>
                     </label>
                     <Show
