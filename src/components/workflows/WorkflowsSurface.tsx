@@ -571,7 +571,22 @@ const WorkflowsSurface: Component = () => {
   const [freshFor, setFreshFor] = createSignal<string | null>(null)
   createEffect(() => {
     const id = wantedDraft()
-    if (!id || !recipesData()) return
+    if (!id) return
+    // The list failed to load: say so and let the link go, as a pending fix
+    // does, rather than hold it with nothing on the page to explain why. The
+    // notification is still there to follow again.
+    if (listError()) {
+      untrack(() => {
+        refetchedFor = null
+        setFreshFor(null)
+        setHandedDraft(null)
+        if (typeof params.draft === "string")
+          setParams({ draft: undefined }, { replace: true })
+      })
+      toast.error(t(msg("Couldn't load your workflows. Try again.")))
+      return
+    }
+    if (!recipesData()) return
     const row = rows().find(
       (candidate) => candidate.kind === "recipe" && candidate.recipe.id === id
     )
