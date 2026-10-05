@@ -1086,6 +1086,12 @@ export const WorkflowEditor: Component<{
   // not finish, or a tool the chat it came from never used.
   // A saved workflow opens on the outline of its plan.
   if (props.seedPlan) outline.adopt(props.seedPlan.outline)
+  // What the workflow does in one sentence: the plan's, which a change made
+  // through the plan rewrites and a saved workflow brings back with it.
+  const taskSentence = () => {
+    const task = keptPlan()?.task
+    return typeof task === "string" && task.trim() ? task : (plan()?.task ?? "")
+  }
   const [stepsOpen, setStepsOpen] = createSignal(false)
   // A blank new workflow leads with "describe it": building the steps by hand
   // is there, one tap away, for the people who want it.
@@ -2916,9 +2922,9 @@ export const WorkflowEditor: Component<{
             <h4 id="wf-outline-heading" class={sectionHeading}>
               <T>What it does</T>
             </h4>
-            <Show when={!generating() && plan()?.task}>
+            <Show when={!generating() && taskSentence()}>
               <p class="text-sm text-pretty" data-testid="workflow-task">
-                {plan()?.task}
+                {taskSentence()}
               </p>
             </Show>
             {/* Only a workflow with a plan can be changed here: the change is
