@@ -35,10 +35,25 @@ const ACTION_SIZE = "min-h-11 min-w-11 text-sm! md:min-h-8 md:min-w-8"
 
 type ButtonProps = ComponentProps<"button"> & { class?: string }
 
-/** The one filled action of a card or view: what moves the person forward. */
-export const PrimaryAction: Component<ButtonProps> = (props) => {
-  const [local, rest] = splitProps(props, ["class"])
-  return <Button size="sm" {...rest} class={cn(ACTION_SIZE, local.class)} />
+/**
+ * The one filled action of a card or view: what moves the person forward.
+ *
+ * `quiet` renders it as a secondary action without replacing the button. It is
+ * for an action that gives up the lead for a while (Create, while Try comes
+ * first): the same element stays, so focus and anything pointing at it do too.
+ */
+export const PrimaryAction: Component<ButtonProps & { quiet?: boolean }> = (
+  props
+) => {
+  const [local, rest] = splitProps(props, ["class", "quiet"])
+  return (
+    <Button
+      size="sm"
+      variant={local.quiet ? "ghost" : "default"}
+      {...rest}
+      class={cn(ACTION_SIZE, local.class)}
+    />
+  )
 }
 
 /** Every other button in an action row: quiet, same height and type. */
