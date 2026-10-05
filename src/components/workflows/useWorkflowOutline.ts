@@ -62,13 +62,14 @@ export function useWorkflowOutline(opts: {
   // The steps whose reading failed: nothing shown would be about them.
   const [unread, setUnread] = createSignal("")
 
-  // A reading belongs to the person it was made for.
+  // An outline belongs to the person it was read or drafted for.
   createEffect(
     on(
       opts.userId,
       () => {
         setRead(null)
         setUnread("")
+        setAdopted(null)
       },
       { defer: true }
     )

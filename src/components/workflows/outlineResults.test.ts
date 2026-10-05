@@ -104,6 +104,23 @@ describe("blockResult", () => {
     )
   })
 
+  it("gives two steps with one name each their own result", () => {
+    const twice = ["Look up", "Look up"]
+    const both: Tried = {
+      steps: [
+        step("Look up", { facts: [{ key: "a", text: "1 found" }] }),
+        step("Look up", { facts: [{ key: "a", text: "5 found" }] }),
+      ],
+      held: [],
+    }
+    const second = block({ kind: "get", stepNo: 2, field: "a" })
+    expect(blockResult(second, both, twice)?.text).toBe("5 found")
+    // Only one of the two reported: no telling which, so nothing is said.
+    expect(
+      blockResult(second, { steps: [both.steps[0]], held: [] }, twice)
+    ).toBeUndefined()
+  })
+
   it("says nothing when the try has nothing certain for the block", () => {
     // Not a step of its own (an "only if").
     expect(blockResult(block({ kind: "when" }), tried, names)).toBeUndefined()

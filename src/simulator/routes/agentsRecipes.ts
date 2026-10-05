@@ -830,8 +830,13 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     const alertWhen = text(body.alertWhen).trim()
     if (!plan || (!reason && !alertWhen))
       return failure(400, "Nothing to change.")
-    const outline = planOutline(plan).map((b) =>
-      b.step === "reason"
+    // The reasoning block: the plan's own, or a custom outline's think block.
+    const blocks = planOutline(plan)
+    const target =
+      blocks.find((b) => b.step === "reason") ??
+      blocks.find((b) => b.kind === "think")
+    const outline = blocks.map((b) =>
+      b === target
         ? {
             ...b,
             detail: reason || b.detail,
@@ -985,12 +990,20 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     // was made on now says what was asked for, and the plan is kept.
     const plan = (body.plan ?? null) as Record<string, unknown> | null
     if (plan && body.current) {
-      const chip = /\(the part "([^"]+)"\)$/.exec(text(body.about))?.[1]
+      // Only in the sentence the change was made on: two blocks can have a
+      // chip that says the same.
+      const about = text(body.about)
+      const match = /\(the part "([^"]+)"\)$/.exec(about)
+      const chip = match?.[1]
+      const sentence = match ? about.slice(0, match.index).trim() : ""
       const outline = planOutline(plan).map((b) => ({
         ...b,
-        parts: b.parts.map((p) =>
-          chip && p.slot && p.text === chip ? { ...p, text: description } : p
-        ),
+        parts:
+          chip && b.parts.map((p) => p.text).join("") === sentence
+            ? b.parts.map((p) =>
+                p.slot && p.text === chip ? { ...p, text: description } : p
+              )
+            : b.parts,
       }))
       return assembledFrom(plan, outline, text(body.model))
     }

@@ -37,7 +37,17 @@ export function blockResult(
   if (name === undefined) return undefined
   if (block.kind === "do" && tried.waiting?.includes(name))
     return { tone: "waiting", text: "" }
-  const step = tried.steps.find((s) => s.name === name)
+  // Two steps can share a name: the block's is the one at its own place
+  // among them, since steps are reported in the order they ran.
+  // When not all of them are reported there is no telling which is which,
+  // and nothing is said.
+  const nth = stepNames
+    .slice(0, block.stepNo - 1)
+    .filter((n) => n === name).length
+  const sameName = tried.steps.filter((s) => s.name === name)
+  const shared = stepNames.filter((n) => n === name).length
+  if (shared > 1 && sameName.length !== shared) return undefined
+  const step = sameName[nth]
   if (!step) return undefined
   if (step.status === "failed")
     return { tone: "failed", text: step.failureReason }

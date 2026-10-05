@@ -734,6 +734,8 @@ export const WorkflowEditor: Component<{
         if (checked.ok && checked.ok.steps.length > 0) {
           reply = checked.ok
           if (reply.repaired && reply.review) {
+            // The plan shown was for the draft before the repair.
+            setPlan(null)
             setFixedNotes([
               ...reply.review.limits,
               ...reply.review.missing,

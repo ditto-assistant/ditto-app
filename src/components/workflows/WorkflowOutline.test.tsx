@@ -129,6 +129,10 @@ describe("changing a workflow on its outline", () => {
     await fireEvent.keyDown(box, { key: "Enter" })
     expect(onEdit).toHaveBeenCalledTimes(1)
     expect(pageKeys).not.toHaveBeenCalled()
+    // Focus goes back to the chip the change was opened from.
+    expect(
+      screen.getByRole("button", { name: "Change Google Calendar" })
+    ).toHaveFocus()
   })
 
   it("leaves Enter on Change it and Cancel to press the button", async () => {
@@ -211,9 +215,12 @@ describe("changing a workflow on its outline", () => {
     expect(screen.queryByTestId("workflow-outline-edit")).toBeNull()
     unmount()
     render(() => <WorkflowOutline blocks={planned} onEdit={onEdit} busy />)
-    expect(
-      screen.getByRole("button", { name: "Change Google Calendar" })
-    ).toBeDisabled()
+    const busyChip = screen.getByRole("button", {
+      name: "Change Google Calendar",
+    })
+    expect(busyChip).toHaveAttribute("aria-disabled", "true")
+    await fireEvent.click(busyChip)
+    expect(screen.queryByTestId("workflow-outline-edit")).toBeNull()
     expect(onEdit).not.toHaveBeenCalled()
   })
 })

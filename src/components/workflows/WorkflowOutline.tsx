@@ -129,8 +129,11 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
     setEditing(null)
     opener?.focus()
   }
-  const toggle = (part: OutlinePart, from: HTMLElement) =>
-    editing() === part ? cancel() : begin(part, from)
+  const toggle = (part: OutlinePart, from: HTMLElement) => {
+    if (props.busy) return
+    if (editing() === part) cancel()
+    else begin(part, from)
+  }
   const submit = () => {
     const part = editing()
     const typed = draft().trim()
@@ -146,6 +149,9 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
           }
     )
     setEditing(null)
+    // The box goes, and focus with it: back to where the change was opened.
+    // (A chip stays focusable while Ditto works; see aria-disabled below.)
+    opener?.focus()
   }
   // Escape puts the change away and nothing else: left to travel, it would
   // close the page this is on. Enter sends a one-line answer; in the longer
@@ -230,10 +236,12 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                         CHIP,
                         // The chip stays the size of its words; the hit area is
                         // an overlay tall enough for a thumb.
-                        "relative min-h-0! min-w-0! cursor-pointer text-sm! underline decoration-dotted decoration-foreground/40 underline-offset-4 transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[''] hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:bg-primary/10"
+                        "relative min-h-0! min-w-0! cursor-pointer text-sm! underline decoration-dotted decoration-foreground/40 underline-offset-4 transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[''] hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-default aria-disabled:hover:bg-primary/10"
                       )}
                       data-slot={part.slot}
-                      disabled={props.busy}
+                      // Not `disabled`: focus comes back here after a change
+                      // is sent, and a disabled button cannot hold it.
+                      aria-disabled={props.busy ? true : undefined}
                       aria-expanded={editing() === part}
                       aria-label={t(msg("Change {{what}}"), {
                         what: part.text,

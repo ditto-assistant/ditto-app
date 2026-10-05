@@ -358,7 +358,15 @@ export const RecipeStepRunSchema = z.object({
   // or no, the first words of an answer). `key` is the field of the output a
   // fact is about, "" for the output as a whole.
   facts: z
-    .array(z.object({ key: z.string().default(""), text: z.string() }))
+    .array(
+      z.object({
+        key: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? ""),
+        text: z.string(),
+      })
+    )
     .optional(),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
