@@ -16,10 +16,18 @@ vi.mock("./ResourceUsageCard", () => ({
   default: () => <div>Resource usage</div>,
 }))
 vi.mock("./ResourcePlanCard", () => ({
-  default: () => <div>Resource plans</div>,
+  default: (props: { canManage?: boolean }) => (
+    <div data-testid="org-plan-manager" data-manage={String(props.canManage)}>
+      Resource plans
+    </div>
+  ),
 }))
 vi.mock("./OrgSpendControlsCard", () => ({
-  default: () => <div>Org spending limits</div>,
+  default: (props: { canManage: boolean }) => (
+    <div data-testid="org-spend-manager" data-manage={String(props.canManage)}>
+      Org spending limits
+    </div>
+  ),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -136,6 +144,31 @@ const acme = {
 }
 
 describe("OrgUsageSection", () => {
+  it.each([
+    { bound: true, funder: "me", canManage: true },
+    { bound: true, funder: "another-owner", canManage: false },
+    { bound: false, funder: undefined, canManage: true },
+  ])(
+    "uses enrolled funding ownership while preserving unbound org enrollment: $bound/$funder",
+    ({ bound, funder, canManage }) => {
+      mocks.companies = [acme]
+      mocks.billing = resourcesFixture({
+        billingModel: "flexible_credits",
+        planKey: "pro",
+        ownerFunded: bound,
+        fundingOwnerUID: funder,
+      })
+      renderSection()
+      expect(screen.getByTestId("org-spend-manager")).toHaveAttribute(
+        "data-manage",
+        String(canManage)
+      )
+      expect(screen.getByTestId("org-plan-manager")).toHaveAttribute(
+        "data-manage",
+        String(canManage)
+      )
+    }
+  )
   beforeEach(() => {
     mocks.billing = undefined
     vi.clearAllMocks()

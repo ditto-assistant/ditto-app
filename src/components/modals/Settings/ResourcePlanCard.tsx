@@ -164,7 +164,11 @@ const WebResourcePlanCard: Component<{
     if (count !== null && count < minimum) setSeats(String(minimum))
     if (flexible() && interval() !== "month") setInterval("month")
   })
-  const manager = () => props.canManage ?? !props.companyId
+  const manager = () =>
+    (props.canManage ?? !props.companyId) &&
+    (!props.companyId ||
+      !resources.snapshot()?.ownerFunded ||
+      resources.snapshot()?.fundingOwnerUID === user()?.uid)
   const ready = () =>
     !!catalog()?.enabled &&
     !!subscription()?.available &&
@@ -982,23 +986,48 @@ const WebResourcePlanCard: Component<{
                           </T>
                         }
                       >
-                        <T>
-                          <Var>{target()?.includedSeats ?? 1}</Var> seats are
-                          included. Each additional seat costs{" "}
-                          <Var>
-                            {money(target()?.additionalSeatAmountCents ?? 0)}
-                          </Var>{" "}
-                          per month and adds{" "}
-                          <Var>
-                            {money(
-                              ((target()?.additionalSeatCreditUnits ?? 0) /
-                                (catalog()?.creditUnitsPerUSD ?? 1)) *
-                                100
-                            )}
-                          </Var>{" "}
-                          of shared usage. Replacing a member does not replenish
-                          credits.
-                        </T>
+                        <Show
+                          when={!target()?.perSeat}
+                          fallback={
+                            <T>
+                              Each licensed seat costs{" "}
+                              <Var>
+                                {money(target()?.monthlyAmountCents ?? 0)}
+                              </Var>{" "}
+                              per month and includes{" "}
+                              <Var>
+                                {money(
+                                  ((target()?.resources.find(
+                                    (resource) =>
+                                      resource.resource === "inference"
+                                  )?.included ?? 0) /
+                                    (catalog()?.creditUnitsPerUSD ?? 1)) *
+                                    100
+                                )}
+                              </Var>{" "}
+                              of shared usage. Replacing a member does not
+                              replenish credits.
+                            </T>
+                          }
+                        >
+                          <T>
+                            <Var>{target()?.includedSeats ?? 1}</Var> seats are
+                            included. Each additional seat costs{" "}
+                            <Var>
+                              {money(target()?.additionalSeatAmountCents ?? 0)}
+                            </Var>{" "}
+                            per month and adds{" "}
+                            <Var>
+                              {money(
+                                ((target()?.additionalSeatCreditUnits ?? 0) /
+                                  (catalog()?.creditUnitsPerUSD ?? 1)) *
+                                  100
+                              )}
+                            </Var>{" "}
+                            of shared usage. Replacing a member does not
+                            replenish credits.
+                          </T>
+                        </Show>
                       </Show>
                     </p>
                   </Show>
@@ -1129,6 +1158,8 @@ const WebResourcePlanCard: Component<{
                     disabled={
                       !ready() ||
                       membersQuery.isError ||
+                      (subscription()?.billingModel === "flexible_credits" &&
+                        subscription()?.fundingOwnerUID === member.userUid) ||
                       (!subscription()?.assignedMemberUIDs.includes(
                         member.userUid
                       ) &&

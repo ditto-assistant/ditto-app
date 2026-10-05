@@ -98,10 +98,8 @@ export function flexiblePlansFixture(): BillingPlans {
             : plan.monthlyAmountCents,
       includedSeats: plan.planKey === "pro" ? 4 : 1,
       minimumSeats: plan.planKey === "pro" ? 4 : 1,
-      additionalSeatAmountCents:
-        plan.planKey === "pro" || plan.planKey === "business" ? 2500 : 0,
-      additionalSeatCreditUnits:
-        plan.planKey === "pro" || plan.planKey === "business" ? 10000000000 : 0,
+      additionalSeatAmountCents: plan.planKey === "pro" ? 2500 : 0,
+      additionalSeatCreditUnits: plan.planKey === "pro" ? 10000000000 : 0,
       resources: plan.resources.map((resource) => ({
         ...resource,
         included:

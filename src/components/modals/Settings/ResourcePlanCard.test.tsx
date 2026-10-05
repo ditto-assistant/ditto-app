@@ -130,6 +130,65 @@ describe("resource plans and voluntary migrations", () => {
       )
     )
   })
+  it("describes Business's per-seat price and shared usage instead of free extra licenses", async () => {
+    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    renderCard()
+    fireEvent.change(await screen.findByLabelText("New plan"), {
+      target: { value: "business" },
+    })
+    expect(
+      await screen.findByText(/Each licensed seat costs/)
+    ).toHaveTextContent("$25.00 per month and includes $10.00")
+    expect(screen.queryByText(/Each additional seat costs/)).toBeNull()
+    fireEvent.input(screen.getByLabelText("Total licensed seats"), {
+      target: { value: "2" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        expect.objectContaining({ planKey: "business", paidSeats: 2 }),
+        undefined
+      )
+    )
+  })
+  it("keeps the funding owner's implicit license fixed while a co-owner can receive a purchased license", async () => {
+    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        billingModel: "flexible_credits",
+        planKey: "pro",
+        ownerFunded: true,
+        fundingOwnerUID: "me",
+      })
+    )
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "active",
+        planKey: "pro",
+        billingModel: "flexible_credits",
+        fundingOwnerUID: "me",
+        includedSeats: 4,
+        paidSeats: 4,
+        assignedSeats: 1,
+        assignedMemberUIDs: ["me"],
+      })
+    )
+    mocks.members = [
+      { userUid: "me", name: "Funding owner", status: "active" },
+      { userUid: "co-owner", name: "Co-owner", status: "active" },
+    ]
+    renderCard("org-1")
+    const owner = await screen.findByRole("checkbox", { name: "Funding owner" })
+    expect(owner).toBeChecked()
+    expect(owner).toBeDisabled()
+    const coOwner = screen.getByRole("checkbox", { name: "Co-owner" })
+    expect(coOwner).not.toBeDisabled()
+    fireEvent.click(coOwner)
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledWith("org-1", "co-owner", true)
+    )
+  })
   it("requires a payer-bound preview and separate consent before buying extra spaces", async () => {
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({

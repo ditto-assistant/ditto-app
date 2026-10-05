@@ -75,6 +75,12 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
     }
   })
   const isOwner = () => props.company.role === "owner"
+  const canManageFunding = () =>
+    isOwner() &&
+    (!ownerFunded() ||
+      resourceBilling.snapshot()?.fundingOwnerUID === user()?.uid)
+  const canManageBilling = () =>
+    canManageFunding() || (!ownerFunded() && props.company.role === "admin")
   const myAllowance = createMemo(() =>
     retainedCredits()
       ? (retainedCredits()?.allowances ?? []).find(
@@ -146,7 +152,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
         <div class="mt-4">
           <OrgSpendControlsCard
             companyId={props.company.id}
-            canManage={isOwner()}
+            canManage={canManageFunding()}
             onFundingChanged={() => void resourceBilling.query.refetch()}
           />
         </div>
@@ -315,15 +321,11 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
       <div class="mt-4 space-y-4">
         <ResourceUsageCard
           companyId={props.company.id}
-          canManage={
-            isOwner() || (!ownerFunded() && props.company.role === "admin")
-          }
+          canManage={canManageBilling()}
         />
         <ResourcePlanCard
           companyId={props.company.id}
-          canManage={
-            isOwner() || (!ownerFunded() && props.company.role === "admin")
-          }
+          canManage={canManageBilling()}
         />
       </div>
     </div>
