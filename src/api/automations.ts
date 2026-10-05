@@ -217,8 +217,9 @@ export const AutomationToolsResponseSchema = z.object({
     .array(AutomationToolSchema)
     .nullable()
     .transform((v) => v ?? []),
-  // The model an agentic run uses when the automation pins none (shown in the
-  // UI with its price for cost transparency).
+  // The executor's fallback model. An agentic run with no model chosen runs on
+  // Auto ("ditto/auto"), not on this; this is only what a run falls back to
+  // when Auto cannot serve any of its models. The UI does not show it.
   defaultModel: z.string().default(""),
   limits: AutomationLimitsSchema.default(() =>
     AutomationLimitsSchema.parse({})

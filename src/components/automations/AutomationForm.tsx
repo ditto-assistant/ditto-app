@@ -47,7 +47,7 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
-import { autoLevelOf, autoModelId, autoModelLabel } from "@/lib/autoModel"
+import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import {
   isSimpleTemplate,
@@ -546,11 +546,6 @@ export const AutomationForm: Component<{
   const toolCatalog = createMemo<AutomationTool[]>(() =>
     toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
   )
-  // The exact model an agentic run uses when none is pinned — surfaced (with its
-  // price) so the cost is transparent instead of hidden behind "fast model".
-  const defaultModelId = createMemo(() =>
-    toolsQuery.isPending ? "" : (toolsQuery.data?.defaultModel ?? "")
-  )
   // System guardrails from the backend (min cron interval, per-user cap, per-run
   // ceilings) so the form can show the constraints before a 400.
   const limits = createMemo(() =>
@@ -570,14 +565,12 @@ export const AutomationForm: Component<{
     f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
   )
   const models = useModelsSync()
-  // The model that will actually run: the pinned one, else the backend default.
+  // A run is on Auto unless a model is picked: with no model chosen, Ditto
+  // picks one each run at the default Auto level.
+  const autoLevel = createMemo(() => stepAutoLevelOf(f.model))
+  // The picked model, for its price. Auto has no single model to price.
   const effectiveModel = createMemo(() =>
-    models.allModels().find((m) => m.name === (f.model || defaultModelId()))
-  )
-  const defaultLabel = createMemo(() =>
-    defaultModelId()
-      ? t(msg("Default — {{model}}"), { model: defaultModelId() })
-      : t(msg("Default (fast model)"))
+    autoLevel() ? undefined : models.allModels().find((m) => m.name === f.model)
   )
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
@@ -1148,7 +1141,11 @@ export const AutomationForm: Component<{
         <Show when={f.executionMode !== "recipe"}>
           <Field
             label={t(msg("Model"))}
-            hint={t(msg("Leave as default to use the model shown."))}
+            hint={t(
+              msg(
+                "Runs on Auto unless you pick a model: Ditto chooses one each time this runs."
+              )
+            )}
           >
             {/* The picker mounting can shift the page's scroll; preserveScrollAcross
               pins the scroll container so toggling never jumps to the top. */}
@@ -1156,23 +1153,16 @@ export const AutomationForm: Component<{
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
                 <div class="min-w-0">
                   <div class="truncate font-mono text-sm text-foreground">
-                    {autoModelLabel(f.model, t) || f.model || defaultLabel()}
+                    {autoModelLabel(f.model, t) ||
+                      f.model ||
+                      t(msg("Auto (default)"))}
                   </div>
-                  <Show when={autoLevelOf(f.model)}>
+                  <Show when={autoLevel()}>
                     <div class="text-xs text-muted-foreground">
                       <T>Ditto picks the model each time this runs</T>
                     </div>
                   </Show>
-                  <Show
-                    when={effectiveModel()}
-                    fallback={
-                      <Show when={!f.model && defaultModelId()}>
-                        <div class="text-xs text-muted-foreground">
-                          <T>default model</T>
-                        </div>
-                      </Show>
-                    }
-                  >
+                  <Show when={effectiveModel()}>
                     {(m) => (
                       <div class="text-xs text-muted-foreground">
                         {priceLabel(m())}
@@ -1195,27 +1185,26 @@ export const AutomationForm: Component<{
               </div>
               <Show when={showModelPicker()}>
                 <AutoModelControl
-                  level={autoLevelOf(f.model)}
-                  onChange={(level) =>
-                    set("model", level ? autoModelId(level) : "")
-                  }
+                  level={autoLevel()}
+                  // No model chosen is Auto too, so the switch has no "off"
+                  // to write: a run leaves Auto when a model is picked below.
+                  offByPickingModel
+                  onChange={(level) => {
+                    if (level) set("model", autoModelId(level))
+                  }}
                   description={t(
                     msg("Ditto picks the model each time this runs")
                   )}
                 />
                 <ModelPicker
-                  value={autoLevelOf(f.model) ? "" : f.model}
+                  value={autoLevel() ? "" : f.model}
                   onSelect={(m) => {
                     set("model", m)
                     setShowModelPicker(false)
                   }}
                   toolsOnly
                   hideSelectedSummary
-                  defaultLabel={
-                    autoLevelOf(f.model)
-                      ? t(msg("Auto — Ditto picks the model"))
-                      : defaultLabel()
-                  }
+                  defaultLabel={t(msg("Auto: Ditto picks the model"))}
                 />
               </Show>
             </div>
