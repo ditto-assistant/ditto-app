@@ -26,7 +26,6 @@
 import type { RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
 import { authoredStep } from "../mockRecipes"
-import { simulatorFlagOn } from "../simulatorFlags"
 import { reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -68,12 +67,12 @@ export function setSimulatorRehearsalScript(next: RehearsalOutcome[]) {
   tries = 0
 }
 
-/** Play a backend with trying switched off (as the flag being off does). */
+/** Play a backend that cannot try workflows (one older than this app). */
 export function setSimulatorRehearsalUnavailable(off: boolean) {
   unavailable = off
 }
 
-const isUnavailable = () => unavailable || !simulatorFlagOn("workflow_try")
+const isUnavailable = () => unavailable
 
 /** Test aid: the bodies of the tries this page started, oldest first. */
 const started: Record<string, unknown>[] = []

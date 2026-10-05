@@ -20,7 +20,6 @@ export const setTestFlags = (next: Record<string, boolean>): void => {
 /** The workflow flags, all on. */
 export const WORKFLOW_FLAGS_ON = {
   workflow_from_chat: true,
-  workflow_try: true,
   workflow_inline_suggestions: true,
   workflow_recommendations: true,
 }

@@ -333,13 +333,12 @@ describe("a try only ever starts from a tap", () => {
     expect(screen.getByText(TRYING)).toBeVisible()
   })
 
-  it("shows nothing about trying with workflow_try off", () => {
-    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_try: false })
+  it("offers a try with every workflow flag off", () => {
+    setTestFlags({})
     renderDraft()
-    expect(document.querySelector("[data-rehearsal]")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Try it once" })).toBeNull()
-    expect(screen.queryByText(TRY_HELP)).toBeNull()
-    // The rest of the review is there.
+    expect(
+      screen.getByRole("button", { name: "Try it once" })
+    ).toBeInTheDocument()
     expect(createButton()).toBeEnabled()
   })
 

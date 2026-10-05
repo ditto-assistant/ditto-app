@@ -104,8 +104,6 @@ import {
   type WorkflowDraft,
 } from "./workflowDraft"
 import { useWorkflowRehearsal } from "@/hooks/useWorkflowRehearsal"
-import { FLAG_WORKFLOW_TRY } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { trackWorkflow, type WorkflowEntry } from "@/lib/workflowEvents"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
@@ -1216,10 +1214,10 @@ export const WorkflowEditor: Component<{
   // A try only ever starts from a tap ("Try it once", "Try again"): it runs a
   // workflow the person hasn't agreed to yet, with real reads. Opening a draft
   // never starts one, and neither does editing it. Create never waits for one.
-  // The whole thing is behind workflow_from_chat: with the flag off nothing
-  // about trying is shown.
-  const tryAvailable = useFeature(FLAG_WORKFLOW_TRY)
+  // Trying is offered to everyone. It is hidden only once a backend has
+  // answered that it cannot try workflows (one older than this app).
   const rehearsal = useWorkflowRehearsal()
+  const tryAvailable = () => rehearsal.phase() !== "unavailable"
   // A fix the person took ("Use fix"), with the draft as it was for Undo.
   // `changed` marks the steps it touched.
   interface UsedFix {

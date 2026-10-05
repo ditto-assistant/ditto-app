@@ -31,7 +31,6 @@ import {
   getRecipeRehearsal,
   isRehearsalBusy,
   isRehearsalDailyLimit,
-  isRehearsalUnavailable,
   startRecipeRehearsal,
 } from "@/api/recipeRehearsals"
 import {
@@ -250,18 +249,11 @@ describe("the flags", () => {
       anchorPairId: PAIR,
     })
     expect(getErrorStatus(draft.err)).toBe(404)
-    // Trying has its own flag: a workflow drafted in the editor is tried the
-    // same way whether or not chats can be saved as workflows.
+    // Trying is not behind a flag: a workflow drafted in the editor is tried
+    // the same way whether or not chats can be saved as workflows.
     const tried = await startRecipeRehearsal(uid, { spec: digest })
     expect(tried.err).toBeUndefined()
     expect(simulatorRehearsalRequests()).toHaveLength(1)
-  })
-
-  it("workflow_try off: no try", async () => {
-    setSimulatorFlags({ workflow_try: false })
-    const tried = await startRecipeRehearsal(uid, { spec: digest })
-    expect(tried.err && isRehearsalUnavailable(tried.err)).toBe(true)
-    expect(simulatorRehearsalRequests()).toHaveLength(0)
   })
 
   it("workflow_inline_suggestions off: the status endpoint answers 404 and changes nothing", async () => {
