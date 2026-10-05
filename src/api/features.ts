@@ -51,8 +51,9 @@ export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
 // Conversation → workflow (DITTO-121). Each ships off; the app shows nothing
 // of a part whose flag is off, and fails closed while flags are unresolved.
-// - workflow_from_chat: "Save as workflow" on a turn, "Make a workflow from
-//   this chat" in a chat's menu, and trying a workflow once before saving it.
+// - workflow_from_chat: "Save as workflow" on a turn and "Make a workflow from
+//   this chat" in a chat's menu.
+//   Trying a workflow once before saving it ("Try it") is not behind a flag.
 // - workflow_inline_suggestions: the end-of-turn "save this as a workflow?"
 //   chip.
 // - workflow_recommendations: "Suggested for you" on the Workflows page, the

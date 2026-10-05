@@ -26,7 +26,6 @@
 import type { RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
 import { authoredStep } from "../mockRecipes"
-import { simulatorFlagOn } from "../simulatorFlags"
 import { reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -68,13 +67,12 @@ export function setSimulatorRehearsalScript(next: RehearsalOutcome[]) {
   tries = 0
 }
 
-/** Play a backend with trying switched off (as the flag being off does). */
+/** Play a backend that cannot try workflows (one older than this app). */
 export function setSimulatorRehearsalUnavailable(off: boolean) {
   unavailable = off
 }
 
-const isUnavailable = () =>
-  unavailable || !simulatorFlagOn("workflow_from_chat")
+const isUnavailable = () => unavailable
 
 /** Test aid: the bodies of the tries this page started, oldest first. */
 const started: Record<string, unknown>[] = []
@@ -216,6 +214,14 @@ function settled(t: Try) {
             : short
               ? "Found 2 of 3 things it looks for."
               : "Found everything it looks for.",
+        // What the step came back with, for the outline: a count per fetch
+        // on the first step, the first words of the answer on the last.
+        facts: last
+          ? [{ key: "", text: "A short write-up of what it found." }]
+          : [
+              { key: "", text: short ? "2 found" : "7 found" },
+              { key: "updates", text: short ? "2 found" : "7 found" },
+            ],
       }
     })
   if (t.outcome === "failed") {

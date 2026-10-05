@@ -660,7 +660,205 @@ function morningCron(description: string): string {
   return `${minute} ${hour} * * ${weekday ? "1-5" : "*"}`
 }
 
+// The outline the backend reads off a workflow's steps: one block per step, a
+// fan-out as a repeat holding its per-item work, a step's condition as an
+// "only if" around it.
+type SimBlock = {
+  id: string
+  kind: string
+  parts: { text: string; slot?: string }[]
+  detail?: string
+  step?: string
+  stepNo?: number
+  field?: string
+  children?: SimBlock[]
+}
+function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
+  return steps.map((s, i) => {
+    const id = text(s.key) || `step${i + 1}`
+    const name = text(s.name) || "Step"
+    const tools = Array.isArray(s.allowedTools) ? s.allowedTools : []
+    let block: SimBlock = {
+      id,
+      kind: "do",
+      step: id,
+      stepNo: i + 1,
+      parts: [{ text: name }],
+    }
+    if (s.kind === "agentic") {
+      block = {
+        id,
+        kind: tools.length === 1 && tools[0] === "none" ? "think" : "agent",
+        step: id,
+        stepNo: i + 1,
+        parts: [{ text: name, slot: "instruction" }],
+        detail: text(s.goal),
+      }
+    } else if (s.kind === "fanout") {
+      const control = (s.control ?? {}) as Record<string, unknown>
+      block = {
+        id,
+        kind: "repeat",
+        step: id,
+        stepNo: i + 1,
+        parts: [
+          { text: "For each item, up to " },
+          { text: String(control.maxItems ?? 12), slot: "count" },
+        ],
+        children: [
+          {
+            id: `${id}.each`,
+            kind: "agent",
+            step: id,
+            stepNo: i + 1,
+            parts: [{ text: name, slot: "instruction" }],
+            detail: text(control.subGoal),
+          },
+        ],
+      }
+    }
+    const condition = s.condition as Record<string, unknown> | null | undefined
+    if (!condition) return block
+    return {
+      id: `${id}.when`,
+      kind: "when",
+      parts: [
+        { text: "Only if " },
+        {
+          text: `${text(condition.key)} ${text(condition.op)}`,
+          slot: "condition",
+        },
+      ],
+      children: [block],
+    }
+  })
+}
+
+// The outline of the workflow the simulated plan becomes, known before its
+// steps are written.
+const plannedOutline: SimBlock[] = [
+  {
+    id: "get1",
+    kind: "get",
+    step: "gather",
+    stepNo: 1,
+    field: "updates",
+    parts: [
+      { text: "Get " },
+      { text: "updates", slot: "what" },
+      { text: " from " },
+      { text: "your memories", slot: "source" },
+    ],
+  },
+  {
+    id: "reason",
+    kind: "think",
+    step: "reason",
+    stepNo: 2,
+    parts: [{ text: "Write the summary", slot: "instruction" }],
+    detail:
+      "Summarize the updates in a few short points, most important first.",
+  },
+]
+
+// A workflow assembled from a plan, as the backend returns it: the steps, the
+// plan they came from, and the plan's outline.
+function assembledFrom(
+  plan: Record<string, unknown>,
+  outline: SimBlock[],
+  model: string
+) {
+  const reason =
+    text(plan.reason) ||
+    outline.find((b) => b.step === "reason")?.detail ||
+    "Summarize the updates."
+  return {
+    name: text(plan.name),
+    description: text(plan.task),
+    edges: [],
+    inputSchema: [],
+    issues: [],
+    model,
+    attempts: 0,
+    ok: true,
+    unmet: [],
+    question: "",
+    assembled: true,
+    outline,
+    brief: { ...plan, reason, outline },
+    steps: [
+      {
+        name: "Gather updates",
+        key: "gather",
+        kind: "agentic",
+        goal: `Collect the notes, messages and files relevant to: ${text(plan.task)}`,
+        script: "",
+        outputKey: "updates",
+        control: null,
+        allowedTools: ["search_memories"],
+        autoApproveTools: [],
+        onError: "stop",
+        inputMapping: null,
+        condition: null,
+      },
+      {
+        name: "Write the summary",
+        key: "reason",
+        kind: "agentic",
+        goal: reason,
+        script: "",
+        outputKey: "result",
+        control: null,
+        allowedTools: ["none"],
+        autoApproveTools: [],
+        onError: "stop",
+        inputMapping: null,
+        condition: null,
+      },
+    ],
+  }
+}
+
+const planOutline = (plan: Record<string, unknown>): SimBlock[] =>
+  Array.isArray(plan.outline) ? (plan.outline as SimBlock[]) : plannedOutline
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
+  // Words typed into a plan: used as typed, no model.
+  route("POST", `${USER}/recipes/replan`, ({ body }) => {
+    const plan = (body.plan ?? null) as Record<string, unknown> | null
+    const reason = text(body.reason).trim()
+    const alertWhen = text(body.alertWhen).trim()
+    if (!plan || (!reason && !alertWhen))
+      return failure(400, "Nothing to change.")
+    // The reasoning block: the plan's own, or a custom outline's think block.
+    const blocks = planOutline(plan)
+    const target =
+      blocks.find((b) => b.step === "reason") ??
+      blocks.find((b) => b.kind === "think")
+    const outline = blocks.map((b) =>
+      b === target
+        ? {
+            ...b,
+            detail: reason || b.detail,
+            // A watch's condition is the chip on this block.
+            parts: b.parts.map((p) =>
+              alertWhen && p.slot === "condition"
+                ? { ...p, text: alertWhen }
+                : p
+            ),
+          }
+        : b
+    )
+    return assembledFrom(
+      {
+        ...plan,
+        ...(reason ? { reason } : {}),
+        ...(alertWhen ? { alertWhen } : {}),
+      },
+      outline,
+      ""
+    )
+  }),
   // The plan for a described workflow, before its steps are written.
   route("POST", `${USER}/recipes/brief`, ({ body }) => {
     const description = text(body.description).trim()
@@ -677,6 +875,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
       cron: morningCron(description),
       unmet: [] as Record<string, string>[],
       question: "",
+      outline: plannedOutline,
     }
     const answered = Array.isArray(body.clarifications)
       ? body.clarifications.length
@@ -684,6 +883,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
       return {
         ...plan,
+        outline: [],
         outcome: "ask",
         question:
           "What should I keep track of for you: tasks, emails, or something else?",
@@ -692,6 +892,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     if (/\b(e-?mail|inbox)\b/i.test(description)) {
       return {
         ...plan,
+        outline: [],
         outcome: "decline",
         unmet: [
           {
@@ -719,6 +920,12 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     }
     return plan
   }),
+  // A workflow's steps as an outline. No model is involved.
+  route("POST", `${USER}/recipes/outline`, ({ body }) => ({
+    outline: outlineOfSteps(
+      Array.isArray(body.steps) ? (body.steps as Record<string, unknown>[]) : []
+    ),
+  })),
   // The check pass: the draft comes back as the workflow to show.
   route("POST", `${USER}/recipes/check`, ({ body }) => {
     const draft =
@@ -778,6 +985,34 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
           },
         ],
       }
+    }
+    // A change to a workflow that has a plan is made to the plan: the chip it
+    // was made on now says what was asked for, and the plan is kept.
+    const plan = (body.plan ?? null) as Record<string, unknown> | null
+    if (plan && body.current) {
+      // Only in the sentence the change was made on: two blocks can have a
+      // chip that says the same.
+      const about = text(body.about)
+      const match = /\(the part "([^"]+)"\)$/.exec(about)
+      const chip = match?.[1]
+      const sentence = match ? about.slice(0, match.index).trim() : ""
+      const editParts = (b: SimBlock): SimBlock => ({
+        ...b,
+        parts:
+          chip &&
+          b.parts
+            .map((p) => p.text)
+            .join("")
+            .trim() === sentence
+            ? b.parts.map((p) =>
+                p.slot && p.text === chip ? { ...p, text: description } : p
+              )
+            : b.parts,
+        // A sentence inside a repeat or a condition can be changed too.
+        children: b.children?.map(editParts),
+      })
+      const outline = planOutline(plan).map(editParts)
+      return assembledFrom(plan, outline, text(body.model))
     }
     // A described change comes back as the same workflow plus what was asked.
     const current = body.current as
@@ -840,6 +1075,15 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
           ]
         : [],
       question: "",
+      outline: plannedOutline,
+      // Assembled from a plan, which is saved with the workflow.
+      assembled: true,
+      brief: {
+        outcome: "build",
+        pattern: "gather_reason_deliver",
+        task: description,
+        outline: plannedOutline,
+      },
       name: titleFrom(description),
       description,
       steps: [

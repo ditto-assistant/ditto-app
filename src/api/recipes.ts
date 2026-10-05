@@ -185,6 +185,68 @@ export const InputParamSchema = z.object({
 })
 export type InputParam = z.infer<typeof InputParamSchema>
 
+// A workflow as the sentences a person reads (automationexec.OutlineBlock): one
+// block per thing it does. A repeat or a condition holds the blocks it applies
+// to. A part with a `slot` is a choice the person made (where it reads from,
+// the time span, how many, what to work out, where the result goes).
+export const OUTLINE_KINDS = [
+  "get",
+  "think",
+  "agent",
+  "decide",
+  "repeat",
+  "when",
+  "do",
+] as const
+export type OutlineKind = (typeof OUTLINE_KINDS)[number]
+export type OutlinePart = { text: string; slot: string }
+export type OutlineBlock = {
+  id: string
+  // A kind this build does not know is shown as a plain step.
+  kind: OutlineKind
+  parts: OutlinePart[]
+  detail: string
+  step: string
+  // The step's place in the workflow, from 1 (0: no step of its own), and the
+  // field of that step's output this block is about ("" for all of it).
+  stepNo?: number
+  field?: string
+  children: OutlineBlock[]
+}
+export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    kind: z.enum(OUTLINE_KINDS).catch("do"),
+    parts: z
+      .array(z.object({ text: z.string(), slot: z.string().default("") }))
+      .nullish()
+      .transform((v) => v ?? []),
+    detail: z.string().default(""),
+    step: z.string().default(""),
+    stepNo: z.number().int().nonnegative().optional().catch(undefined),
+    field: z.string().optional().catch(undefined),
+    children: z
+      .array(OutlineBlockSchema)
+      .nullish()
+      .transform((v) => v ?? []),
+  })
+)
+const outlineField = z
+  .array(OutlineBlockSchema)
+  .nullish()
+  .transform((v) => v ?? [])
+
+// The plan a workflow's steps were assembled from (the backend's compile
+// brief). The app reads its outline and otherwise carries it as it came: it is
+// sent back on save, and the backend keeps it only while it still assembles
+// into the steps saved beside it.
+export const WorkflowPlanSchema = z.looseObject({
+  outline: outlineField,
+  // What the workflow does, in one sentence: shown above the outline.
+  task: z.string().optional().catch(undefined),
+})
+export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
+
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -248,6 +310,9 @@ export const RecipeSchema = z.object({
   // workflows made any other way, and on older backends.
   sourceSessionId: z.string().nullish(),
   sourcePairIds: z.array(z.string()).nullish(),
+  // The plan the steps were assembled from, when Ditto built the workflow
+  // that way and no step has been changed by hand since.
+  plan: WorkflowPlanSchema.nullish(),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
 export type RecipeIssue = Recipe["issues"][number]
@@ -289,6 +354,20 @@ export const RecipeStepRunSchema = z.object({
   ]),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
+  // What a completed step came back with, in a few words each (a count, a yes
+  // or no, the first words of an answer). `key` is the field of the output a
+  // fact is about, "" for the output as a whole.
+  facts: z
+    .array(
+      z.object({
+        key: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? ""),
+        text: z.string(),
+      })
+    )
+    .optional(),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
@@ -466,6 +545,9 @@ export interface RecipeWriteSpec {
   edges?: RecipeEdgeSpec[]
   // Declared input signature (typed params with defaults).
   inputSchema?: InputParam[]
+  // The plan the steps were assembled from, sent back as it came. The backend
+  // stores it only when it still assembles into exactly these steps.
+  plan?: WorkflowPlan
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
@@ -817,6 +899,10 @@ export const RecipeSynthesisSchema = z.object({
     .nullish()
     .transform((v) => v ?? null),
   repaired: z.boolean().default(false),
+  // The workflow as an outline. Set whenever there are steps.
+  outline: outlineField,
+  // The plan the steps were assembled from, when they were (`assembled`).
+  brief: WorkflowPlanSchema.nullish(),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
 
@@ -842,6 +928,9 @@ export const WorkflowBriefSchema = z.object({
     .nullish()
     .transform((v) => v ?? []),
   question: z.string().default(""),
+  // The outline of the workflow this plan becomes, when Ditto already knows
+  // it; empty when the steps still have to be written to find out.
+  outline: outlineField,
 })
 export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
 
@@ -863,6 +952,25 @@ export function briefRecipe(
     },
     signal: opts.signal,
   })
+}
+
+const RecipeOutlineSchema = z.object({ outline: outlineField })
+
+/**
+ * The outline of a workflow the editor holds: a saved one, or one whose steps
+ * were changed by hand. It calls no model, so the same steps always read the
+ * same.
+ */
+export function outlineRecipe(
+  userId: string,
+  workflow: { steps: unknown[]; edges?: unknown[] },
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<OutlineBlock[]>> {
+  return fetchDittoAPI(`${base(userId)}/outline`, RecipeOutlineSchema, {
+    method: "POST",
+    body: { steps: workflow.steps, edges: workflow.edges ?? [] },
+    signal: opts.signal,
+  }).then((r) => (r.err ? { err: r.err } : { ok: r.ok.outline }))
 }
 
 /**
@@ -908,6 +1016,11 @@ export function synthesizeRecipe(
   opts: {
     model?: string
     current?: unknown
+    // plan: the plan `current` was assembled from. The change is then made to
+    // the plan and the steps assembled again, so the workflow keeps its plan.
+    // about: the sentence of the outline the change was made on.
+    plan?: WorkflowPlan
+    about?: string
     clarifications?: SynthesisClarification[]
     skipCheck?: boolean
     signal?: AbortSignal
@@ -919,11 +1032,37 @@ export function synthesizeRecipe(
       description,
       model: opts.model || undefined,
       current: opts.current,
+      plan: opts.current ? opts.plan : undefined,
+      about: opts.about || undefined,
       skipCheck: opts.skipCheck || undefined,
       clarifications: opts.clarifications?.length
         ? opts.clarifications
         : undefined,
     },
+    signal: opts.signal,
+  })
+}
+
+/**
+ * Words to put into a workflow's plan as they are: what Ditto works out
+ * (`reason`), or when a watch tells the person (`alertWhen`).
+ */
+export type PlanWords = { reason?: string; alertWhen?: string }
+
+/**
+ * Put typed words into a workflow's plan and get back the workflow assembled
+ * from it. No model is involved, so it says exactly what was typed. Fails when
+ * the plan no longer fits (the caller then asks for the change in words).
+ */
+export function replanRecipe(
+  userId: string,
+  plan: WorkflowPlan,
+  words: PlanWords,
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/replan`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: { plan, ...words },
     signal: opts.signal,
   })
 }

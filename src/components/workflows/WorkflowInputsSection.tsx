@@ -465,7 +465,9 @@ export const WorkflowInputsSection: Component<{
           ref={(el: HTMLButtonElement) => (addButton = el)}
           onClick={add}
         >
-          <T>Add an input</T>
+          <Show when={props.inputs.length} fallback={<T>Add one</T>}>
+            <T>Add another</T>
+          </Show>
         </TextAction>
       </ActionRow>
     </section>

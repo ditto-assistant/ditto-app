@@ -37,6 +37,7 @@ const reply = (over: Partial<RecipeSynthesis>): RecipeSynthesis => ({
   assembled: false,
   review: null,
   repaired: false,
+  outline: [],
   ...over,
 })
 
@@ -211,6 +212,7 @@ const brief = (over: Partial<WorkflowBrief>): WorkflowBrief => ({
   cron: "",
   unmet: [],
   question: "",
+  outline: [],
   ...over,
 })
 

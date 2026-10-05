@@ -124,6 +124,9 @@ function writeRecipe(
       : {}),
     id,
     userId,
+    // Every write stores the plan it was given, or none: a plan never
+    // outlives the steps it was assembled into.
+    plan: spec.plan ?? null,
     enabled: spec.enabled ?? existing?.enabled ?? true,
     createdAt: existing?.createdAt ?? at,
     updatedAt: at,
@@ -309,6 +312,8 @@ export function handleMockRecipes(
   if (
     !match ||
     match[2] === "synthesize" ||
+    match[2] === "outline" ||
+    match[2] === "replan" ||
     match[2] === "brief" ||
     match[2] === "check" ||
     match[2] === "synthesize-from-thread" ||

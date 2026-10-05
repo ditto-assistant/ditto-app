@@ -22,6 +22,7 @@ import {
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type RecipeWriteSpec,
+  type WorkflowPlan,
 } from "@/api/recipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
@@ -412,6 +413,8 @@ const WorkflowsSurface: Component = () => {
     // Its description, which the simple editor does not show: saved back as
     // loaded (or as drafted) rather than cleared.
     description?: string
+    // The plan a saved workflow's steps were assembled from, when it has one.
+    plan?: WorkflowPlan
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
@@ -489,6 +492,7 @@ const WorkflowsSurface: Component = () => {
           automationId: el.automationId,
           recipeId: el.recipeId,
           keepAutomation: el.keepAutomation,
+          draft: r.status === "draft",
         },
         n: ++seedNonce,
       })
@@ -514,6 +518,7 @@ const WorkflowsSurface: Component = () => {
         limits: keptStepLimits(s),
       })),
       description: r.description,
+      plan: r.plan ?? undefined,
       inputs: r.inputSchema,
       schedule: el.schedule,
       revisePrompt: el.revisePrompt,
@@ -521,6 +526,7 @@ const WorkflowsSurface: Component = () => {
         automationId: el.automationId,
         recipeId: el.recipeId,
         keepAutomation: el.keepAutomation,
+        draft: r.status === "draft",
       },
       n: ++seedNonce,
     })
@@ -529,6 +535,20 @@ const WorkflowsSurface: Component = () => {
 
   // Open a workflow in the single-page editor. Simple automations seed directly;
   // multi-step workflows load their steps first (see editLoad effect).
+  // The pencil on a scheduled workflow's own page: the workflow editor, as
+  // from the list. Only for a workflow the editor can open (one backed by a
+  // recipe); a legacy single-step automation keeps its own form.
+  const editSelectedAutomation = () => {
+    const a = selectedAutomation()
+    if (!a || a.executionMode !== "recipe" || !a.recipeId) return undefined
+    return () =>
+      editWorkflow({
+        kind: "automation",
+        id: a.id,
+        updatedAt: a.updatedAt,
+        automation: a,
+      })
+  }
   const editWorkflow = (row: WorkflowRow, revisePrompt?: string) => {
     // Every selection supersedes the previous fetch, including legacy rows
     // that seed synchronously and never need a recipe request of their own.
@@ -905,6 +925,7 @@ const WorkflowsSurface: Component = () => {
                                 onSelectRun={openRun}
                                 onDeleted={() => openAutomation(null)}
                                 writable={isWritable()}
+                                onEdit={editSelectedAutomation()}
                               />
                             }
                           >
@@ -1230,6 +1251,7 @@ const WorkflowsSurface: Component = () => {
                     seedSteps={editorSeed()?.steps}
                     seedInputs={editorSeed()?.inputs}
                     seedDescription={editorSeed()?.description}
+                    seedPlan={editorSeed()?.plan}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}

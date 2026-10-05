@@ -186,6 +186,7 @@ const tried = (over: Partial<RehearsalStep>): RehearsalStep => ({
   outputPreview: "",
   error: "",
   failureReason: "",
+  facts: [],
   ...over,
 })
 
@@ -194,7 +195,11 @@ const createButton = () =>
 
 const TRY_HELP = "Runs it now without posting or sending anything. Free."
 const TRYING = "Trying it once… nothing is posted or sent."
-const tryIt = () => screen.getByRole("button", { name: "Try it once" })
+// A draft from a chat offers it on its quiet line; the plain editor offers it
+// once, with the buttons at the bottom.
+const tryIt = () =>
+  screen.queryByRole("button", { name: "Try it once" }) ??
+  screen.getByRole("button", { name: "Try it" })
 const startTry = () => {
   fireEvent.click(tryIt())
   expect(rh.start).toHaveBeenCalled()
@@ -322,9 +327,10 @@ describe("a try only ever starts from a tap", () => {
     expect(tryIt()).toBeEnabled()
   })
 
-  it("offers Try it once in the plain editor too, with no chat to compare with", () => {
+  it("offers a try once in the plain editor, with no chat to compare with", () => {
     renderDraft(false)
     expect(rh.start).not.toHaveBeenCalled()
+    expect(screen.getAllByRole("button", { name: /^Try it/ })).toHaveLength(1)
     startTry()
     expect((rh.start.mock.calls[0][0] as { source?: unknown }).source).toBe(
       undefined
@@ -332,13 +338,12 @@ describe("a try only ever starts from a tap", () => {
     expect(screen.getByText(TRYING)).toBeVisible()
   })
 
-  it("shows nothing about trying with workflow_from_chat off", () => {
-    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+  it("offers a try with every workflow flag off", () => {
+    setTestFlags({})
     renderDraft()
-    expect(document.querySelector("[data-rehearsal]")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Try it once" })).toBeNull()
-    expect(screen.queryByText(TRY_HELP)).toBeNull()
-    // The rest of the review is there.
+    expect(
+      screen.getByRole("button", { name: "Try it once" })
+    ).toBeInTheDocument()
     expect(createButton()).toBeEnabled()
   })
 

@@ -20,6 +20,9 @@ const TOOL_ACTIONS: Record<string, string> = {
   create_image: msg("creates an image"),
   run_code: msg("runs code"),
   execute_agent_job: msg("starts a Ditto Code task"),
+  // A script's own model calls: one tool-free answer each.
+  ai_decide: msg("answers a yes or no question about what was fetched"),
+  ai_infer: msg("works something out from what was fetched"),
 }
 
 // The same actions as something a step can or can't do ("it can't read web
@@ -40,6 +43,8 @@ const TOOL_ABILITIES: Record<string, string> = {
   create_image: msg("create images"),
   run_code: msg("run code"),
   execute_agent_job: msg("start a Ditto Code task"),
+  ai_decide: msg("answer a yes or no question about what was fetched"),
+  ai_infer: msg("work something out from what was fetched"),
 }
 
 // Built-in tools whose effect reaches other people or can't be taken back.

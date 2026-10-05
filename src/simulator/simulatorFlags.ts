@@ -3,8 +3,8 @@
  *
  * Every seeded flag is on. `window.__dittoSimulator.setFlags({ key: false })`
  * turns one off (or back on) for this tab, so the off-states can be seen and
- * tested: with `workflow_from_chat` off there is no "Save as workflow" and
- * trying a workflow answers 404; with `workflow_inline_suggestions` off there
+ * tested: with `workflow_from_chat` off there is no "Save as workflow"; with
+ * `workflow_inline_suggestions` off there
  * is no chip and its status endpoint answers 404; with
  * `workflow_recommendations` off there are no suggested workflows.
  *
