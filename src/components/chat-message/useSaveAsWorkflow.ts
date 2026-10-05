@@ -140,16 +140,18 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
     }
   }
 
+  // `stayed` is asked after the draft is kept, not before: keeping it is a
+  // request of its own, and someone who leaves during it has moved on.
   const handOver = async (
     uid: string,
     pending: PendingWorkflowDraft,
-    stayed: boolean
+    stayed: () => boolean
   ) => {
     const draftId = await keepDraft(uid, pending)
     if (user()?.uid !== uid) return
     // The editor continues the kept draft instead of starting a second one.
     const target: WorkflowTarget = { draft: { ...pending, draftId } }
-    if (stayed) {
+    if (stayed()) {
       openWorkflowTarget(target)
       return
     }
@@ -251,7 +253,7 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
           undefined,
           origin
         ),
-        !disposed && currentPlace() === startedOn
+        () => !disposed && currentPlace() === startedOn
       )
       return true
     } catch (err) {

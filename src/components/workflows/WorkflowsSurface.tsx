@@ -593,7 +593,23 @@ const WorkflowsSurface: Component = () => {
     if (!row) {
       if (refetchedFor !== id) {
         refetchedFor = id
-        void recipesQ.refetch().finally(() => setFreshFor(id))
+        // Only a list that really came back fresh can say the draft is
+        // gone. A refetch that failed keeps the old list, and reading that
+        // as "deleted" would be wrong: it is a load error, and says so.
+        void recipesQ
+          .refetch()
+          .then((result) => {
+            if (result.isError) throw result.error
+            setFreshFor(id)
+          })
+          .catch(() => {
+            refetchedFor = null
+            setFreshFor(null)
+            setHandedDraft(null)
+            if (typeof params.draft === "string")
+              setParams({ draft: undefined }, { replace: true })
+            toast.error(t(msg("Couldn't load your workflows. Try again.")))
+          })
         return
       }
       if (freshFor() !== id) return

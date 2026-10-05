@@ -225,6 +225,25 @@ describe("SaveAsWorkflowButton", () => {
     expect(pending.draftId).toBe("draft-recipe-1")
   })
 
+  it("does not pull the person away when they leave while the draft is being kept", async () => {
+    // Still in the chat when the draft arrives, gone by the time it is saved.
+    let kept!: (value: unknown) => void
+    mocks.createRecipe.mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve
+      })
+    )
+    const finish = pendingDraft()
+    renderButton()
+    fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    finish()
+    await vi.waitFor(() => expect(mocks.createRecipe).toHaveBeenCalledOnce())
+    setSurface("files")
+    kept({ ok: { id: "draft-recipe-1" } })
+    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce())
+    expect(mocks.openTarget).not.toHaveBeenCalled()
+  })
+
   it("doesn't claim the draft is kept when keeping it failed", async () => {
     mocks.createRecipe.mockResolvedValue({ err: new Error("offline") })
     const finish = pendingDraft()
