@@ -607,7 +607,7 @@ export const RecipeApprovalCard: Component<{
     // backend keeps it only while it still assembles into these steps.
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
-    const base = plan && !isUpdate() ? { ...drafted, plan } : drafted
+    const base = plan ? { ...drafted, plan } : drafted
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -818,38 +818,48 @@ export const RecipeApprovalCard: Component<{
     })
     void queryClient.invalidateQueries({ queryKey: ["automations"] })
   })
-  // Undo puts back the steps (when the edit changed them) and the schedule
-  // (when it changed that), through the same writes an edit makes. `current`
-  // is the schedule row the workflow has now, from the live card.
+  // Undo puts back the schedule (when the edit changed it) and the steps,
+  // through the same writes an edit makes. `current` is the schedule row the
+  // workflow has now, from the live card.
+  //
+  // The schedule goes first. Writing the steps is what moves the workflow's
+  // updatedAt, and with it takes Undo off the card, so it is the last thing
+  // done: if either write fails, Undo is still there to finish the job, and
+  // the schedule, once back, is not written a second time.
+  let scheduleRestored = false
   const onUndo = async (currentAutomationId?: string): Promise<boolean> => {
     const prev = previous()
     const recipeId = targetRecipeId()
     if (!prev || !recipeId) return false
     try {
       const earlier = (prev.spec ?? props.proposal.spec) as RecipeWriteSpec
-      await updateMutation.mutateAsync({
-        id: recipeId,
-        spec: prev.plan
-          ? { ...earlier, plan: prev.plan as WorkflowPlan }
-          : earlier,
-      })
-      if (prev.scheduleChanged) {
+      if (prev.scheduleChanged && !scheduleRestored) {
         const was = prev.schedule
         const row = currentAutomationId?.trim() || ""
         if (was) {
-          // No idempotency key: this is a new write, not a repeat of Apply.
           const restored: AutomationWriteSpec = {
             ...scheduleSpec(recipeId, was),
             name: earlier.name,
           }
-          delete restored.idempotencyKey
+          // Its own key, not Apply's: a retry of this Undo whose first
+          // attempt did land must not make a second schedule.
+          if (props.idempotencyKey)
+            restored.idempotencyKey = `${props.idempotencyKey}:undo`
+          else delete restored.idempotencyKey
           if (row)
             await updateAutomation.mutateAsync({ id: row, spec: restored })
           else await createAutomation.mutateAsync(restored)
         } else if (row) {
           await deleteAutomation.mutateAsync(row)
         }
+        scheduleRestored = true
       }
+      await updateMutation.mutateAsync({
+        id: recipeId,
+        spec: prev.plan
+          ? { ...earlier, plan: prev.plan as WorkflowPlan }
+          : earlier,
+      })
       return true
     } catch {
       // The mutation hooks have already said what went wrong.

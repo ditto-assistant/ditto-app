@@ -298,7 +298,103 @@ describe("an edit made from chat", () => {
       id: "a1",
       spec: { recipeId: "r1", triggerType: "cron", cronExpr: "0 9 * * 1" },
     })
-    expect(sent.spec.idempotencyKey).toBeUndefined()
+    // Its own key: a repeat of this Undo cannot make a second schedule, and
+    // it is not Apply's key.
+    expect(sent.spec.idempotencyKey).toBe("c1:undo")
+  })
+
+  const rescheduled = () =>
+    edited({
+      scheduleAction: "set",
+      appliedAutomationId: "a1",
+      automationId: "a1",
+      schedule: {
+        runMode: "cron",
+        cronExpr: "0 7 * * 1",
+        timezone: "America/Denver",
+      },
+      previous: {
+        spec: { name: "Weekly house hunt email", steps: [step("email home")] },
+        scheduleChanged: true,
+        schedule: {
+          runMode: "cron",
+          cronExpr: "0 9 * * 1",
+          timezone: "America/Denver",
+        },
+      },
+    })
+  const scheduleRow = {
+    id: "a1",
+    executionMode: "recipe",
+    recipeId: "r1",
+    enabled: true,
+    triggerType: "cron",
+    cronExpr: "0 7 * * 1",
+    timezone: "America/Denver",
+  }
+
+  it("changes nothing, and keeps Undo, when the schedule can't be put back", async () => {
+    mocks.automations = [scheduleRow]
+    mocks.updateAutomation.mockRejectedValue(new Error("offline"))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={rescheduled()} idempotencyKey="c1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(mocks.updateAutomation).toHaveBeenCalledTimes(1))
+    // The schedule goes first, so the steps were never touched.
+    expect(mocks.updateRecipe).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
+    )
+    expect(screen.queryByText("Change undone")).toBeNull()
+  })
+
+  it("finishes on a second Undo without writing the schedule twice", async () => {
+    mocks.automations = [scheduleRow]
+    mocks.updateAutomation.mockResolvedValue({ id: "a1" })
+    mocks.updateRecipe
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ id: "r1" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={rescheduled()} idempotencyKey="c1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(mocks.updateRecipe).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    await screen.findByText("Change undone")
+    expect(mocks.updateAutomation).toHaveBeenCalledTimes(1)
+    expect(mocks.updateRecipe).toHaveBeenCalledTimes(2)
+  })
+
+  it("sends the plan with an edit the user confirms", async () => {
+    mocks.updateRecipe.mockResolvedValue({ id: "r1" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={edited({
+            status: "awaiting_confirmation",
+            appliedRecipeId: undefined,
+            appliedAt: undefined,
+            previous: undefined,
+            plan,
+          })}
+          idempotencyKey="c2"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Update workflow" }))
+    await waitFor(() => expect(mocks.updateRecipe).toHaveBeenCalledTimes(1))
+    expect(mocks.updateRecipe.mock.calls[0][0]).toMatchObject({
+      id: "r1",
+      spec: { plan },
+    })
   })
 
   it("offers no Undo once the workflow has changed again", () => {

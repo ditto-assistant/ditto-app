@@ -2,6 +2,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
+import { SIMULATOR_RECIPE_SEED_TIME } from "./mockRecipes"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { isNewUserScenario } from "./simulatorScenario"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
@@ -216,7 +217,8 @@ const workflowEditApplied = {
   status: "applied",
   recipeId: `sim-recipe-review-${SIMULATOR_USER_ID}`,
   appliedRecipeId: `sim-recipe-review-${SIMULATOR_USER_ID}`,
-  appliedAt: "2026-09-19T12:00:00.000Z",
+  // The seeded workflow's own updatedAt, so the edit still stands.
+  appliedAt: SIMULATOR_RECIPE_SEED_TIME,
   scheduleAction: "",
   changeSummary: "The summary now leads with open questions.",
   spec: {

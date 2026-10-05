@@ -297,6 +297,11 @@ describe("the Details-row save action follows the work a turn did", () => {
       ).toBe(undefined)
   })
 
+  it("is not offered on a turn that only asked a question, under either name", () => {
+    for (const name of ["ask_user", "AskUserQuestion"])
+      expect(turnDidRepeatableWork([call(name), text])).toBe(false)
+  })
+
   it("is offered on a turn that called a tool worth repeating", () => {
     const output = [call("search_web"), call("show_workflow"), text]
     expect(turnDidRepeatableWork(output)).toBe(true)

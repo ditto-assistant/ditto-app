@@ -5,6 +5,7 @@ import type {
   WorkflowSuggestionEvent,
   WorkflowSuggestionStatus,
 } from "@/api/workflowSuggestions"
+import { isAskUserQuestionTool } from "@/lib/askUserQuestion"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
 
@@ -149,7 +150,11 @@ const NOT_REPEATABLE_TOOLS = new Set([
 export function turnDidRepeatableWork(output: Memory["output"]): boolean {
   return (output ?? []).some((part) => {
     const name = part.toolCall?.name
-    return !!name && !NOT_REPEATABLE_TOOLS.has(name)
+    // A question to the person is recorded under either name, by where the
+    // turn ran: `ask_user` in chat, the harness's own in a coding session.
+    return (
+      !!name && !NOT_REPEATABLE_TOOLS.has(name) && !isAskUserQuestionTool(name)
+    )
   })
 }
 
