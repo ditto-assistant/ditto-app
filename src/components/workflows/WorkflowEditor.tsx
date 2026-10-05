@@ -2474,10 +2474,21 @@ export const WorkflowEditor: Component<{
               {fromChat() ? (
                 <T>From your chat · review and create</T>
               ) : (
-                <T>
-                  Say what you want done and when. Ditto drafts it, shows you
-                  what it will do, and you can try it before it runs for real.
-                </T>
+                <Show
+                  when={isEdit()}
+                  fallback={
+                    <T>
+                      Say what you want done and when. Ditto drafts it, shows
+                      you what it will do, and you can try it before it runs for
+                      real.
+                    </T>
+                  }
+                >
+                  <T>
+                    Describe what should be different, or tap a highlighted part
+                    below to change it.
+                  </T>
+                </Show>
               )}
             </p>
             <Show when={toolsNotInTraceLine()}>

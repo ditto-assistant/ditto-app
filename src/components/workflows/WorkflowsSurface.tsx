@@ -533,6 +533,20 @@ const WorkflowsSurface: Component = () => {
 
   // Open a workflow in the single-page editor. Simple automations seed directly;
   // multi-step workflows load their steps first (see editLoad effect).
+  // The pencil on a scheduled workflow's own page: the workflow editor, as
+  // from the list. Only for a workflow the editor can open (one backed by a
+  // recipe); a legacy single-step automation keeps its own form.
+  const editSelectedAutomation = () => {
+    const a = selectedAutomation()
+    if (!a || a.executionMode !== "recipe" || !a.recipeId) return undefined
+    return () =>
+      editWorkflow({
+        kind: "automation",
+        id: a.id,
+        updatedAt: a.updatedAt,
+        automation: a,
+      })
+  }
   const editWorkflow = (row: WorkflowRow, revisePrompt?: string) => {
     // Every selection supersedes the previous fetch, including legacy rows
     // that seed synchronously and never need a recipe request of their own.
@@ -909,6 +923,7 @@ const WorkflowsSurface: Component = () => {
                                 onSelectRun={openRun}
                                 onDeleted={() => openAutomation(null)}
                                 writable={isWritable()}
+                                onEdit={editSelectedAutomation()}
                               />
                             }
                           >

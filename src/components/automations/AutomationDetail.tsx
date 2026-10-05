@@ -37,6 +37,10 @@ export const AutomationDetail: Component<{
   onSelectRun: (runId: string) => void
   onDeleted: () => void
   writable: boolean
+  // Open the workflow editor for this workflow. When given, the pencil goes
+  // there, the same place "Configure" in the list goes, instead of to the
+  // schedule form here.
+  onEdit?: () => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
@@ -203,7 +207,9 @@ export const AutomationDetail: Component<{
                 variant="ghost"
                 title={t(msg("Edit"))}
                 aria-label={t(msg("Edit workflow"))}
-                onClick={() => setEditing(true)}
+                onClick={() =>
+                  props.onEdit ? props.onEdit() : setEditing(true)
+                }
               >
                 <Pencil size={15} />
               </Button>
