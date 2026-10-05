@@ -129,23 +129,26 @@ export const WorkflowTemplateGallery: Component<{
         <Show
           when={shown().length > 0}
           fallback={
-            <Show
-              when={searching()}
-              fallback={
-                <Show when={query.isSuccess}>
+            // Nothing is said about what matches until there is a catalog to
+            // look in: while it loads, or after it failed, an empty list is
+            // not a search that found nothing.
+            <Show when={query.isSuccess}>
+              <Show
+                when={searching()}
+                fallback={
                   <p class={helperText} role="status">
                     <T>Nothing ready-made in this group yet.</T>
                   </p>
-                </Show>
-              }
-            >
-              <p class={helperText} role="status">
-                <T>
-                  Nothing ready-made matches "
-                  <Var name="search">{search()}</Var>
-                  ". Describe it above and Ditto drafts it for you.
-                </T>
-              </p>
+                }
+              >
+                <p class={helperText} role="status">
+                  <T>
+                    Nothing ready-made matches "
+                    <Var name="search">{search()}</Var>
+                    ". Describe it above and Ditto drafts it for you.
+                  </T>
+                </p>
+              </Show>
             </Show>
           }
         >

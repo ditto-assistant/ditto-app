@@ -182,5 +182,11 @@ describe("WorkflowTemplateGallery", () => {
     renderGallery()
     expect(await screen.findByRole("status")).toHaveTextContent(/couldn't load/)
     expect(cards()).toEqual([])
+    // A search typed now has no catalog to look in: it is not "no match".
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search ready-made workflows" }),
+      { target: { value: "meal" } }
+    )
+    expect(screen.queryByText(/Nothing ready-made matches/)).toBeNull()
   })
 })
