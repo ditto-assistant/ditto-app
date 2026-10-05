@@ -36,7 +36,9 @@ export async function simulatorArtifactContentResponse(
     artifact.path.split("/").pop() ||
     artifact.title ||
     "artifact"
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = {
+    "X-Artifact-Revision": String(artifact.revision || 1),
+  }
   if (url.searchParams.get("download") === "1")
     headers["Content-Disposition"] = disposition(filename)
 
@@ -52,7 +54,12 @@ export async function simulatorArtifactContentResponse(
     artifact.fileURL,
     artifact.downloadURL,
     artifact.previewURL,
-  ].find((candidate) => candidate.startsWith("/"))
+  ].find(
+    (candidate) =>
+      candidate.startsWith("/") ||
+      (artifact.id.startsWith("catalog-") &&
+        (candidate.startsWith("blob:") || candidate.startsWith("data:")))
+  )
   if (!artifact.content && assetURL) {
     const asset = await fetch(assetURL)
     if (!asset.ok) return json({ error: "file content unavailable" }, 404)
