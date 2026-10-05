@@ -207,6 +207,10 @@ export type OutlineBlock = {
   parts: OutlinePart[]
   detail: string
   step: string
+  // The step's place in the workflow, from 1 (0: no step of its own), and the
+  // field of that step's output this block is about ("" for all of it).
+  stepNo?: number
+  field?: string
   children: OutlineBlock[]
 }
 export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
@@ -219,6 +223,8 @@ export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
       .transform((v) => v ?? []),
     detail: z.string().default(""),
     step: z.string().default(""),
+    stepNo: z.number().int().nonnegative().optional().catch(undefined),
+    field: z.string().optional().catch(undefined),
     children: z
       .array(OutlineBlockSchema)
       .nullish()

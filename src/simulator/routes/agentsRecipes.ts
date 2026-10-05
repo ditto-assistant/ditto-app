@@ -669,6 +669,8 @@ type SimBlock = {
   parts: { text: string; slot?: string }[]
   detail?: string
   step?: string
+  stepNo?: number
+  field?: string
   children?: SimBlock[]
 }
 function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
@@ -676,12 +678,19 @@ function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
     const id = text(s.key) || `step${i + 1}`
     const name = text(s.name) || "Step"
     const tools = Array.isArray(s.allowedTools) ? s.allowedTools : []
-    let block: SimBlock = { id, kind: "do", step: id, parts: [{ text: name }] }
+    let block: SimBlock = {
+      id,
+      kind: "do",
+      step: id,
+      stepNo: i + 1,
+      parts: [{ text: name }],
+    }
     if (s.kind === "agentic") {
       block = {
         id,
         kind: tools.length === 1 && tools[0] === "none" ? "think" : "agent",
         step: id,
+        stepNo: i + 1,
         parts: [{ text: name, slot: "instruction" }],
         detail: text(s.goal),
       }
@@ -691,6 +700,7 @@ function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
         id,
         kind: "repeat",
         step: id,
+        stepNo: i + 1,
         parts: [
           { text: "For each item, up to " },
           { text: String(control.maxItems ?? 12), slot: "count" },
@@ -700,6 +710,7 @@ function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
             id: `${id}.each`,
             kind: "agent",
             step: id,
+            stepNo: i + 1,
             parts: [{ text: name, slot: "instruction" }],
             detail: text(control.subGoal),
           },
@@ -730,6 +741,8 @@ const plannedOutline: SimBlock[] = [
     id: "get1",
     kind: "get",
     step: "gather",
+    stepNo: 1,
+    field: "updates",
     parts: [
       { text: "Get " },
       { text: "updates", slot: "what" },
@@ -741,6 +754,7 @@ const plannedOutline: SimBlock[] = [
     id: "reason",
     kind: "think",
     step: "reason",
+    stepNo: 2,
     parts: [{ text: "Write the summary", slot: "instruction" }],
     detail:
       "Summarize the updates in a few short points, most important first.",

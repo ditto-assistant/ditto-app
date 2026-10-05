@@ -216,6 +216,14 @@ function settled(t: Try) {
             : short
               ? "Found 2 of 3 things it looks for."
               : "Found everything it looks for.",
+        // What the step came back with, for the outline: a count per fetch
+        // on the first step, the first words of the answer on the last.
+        facts: last
+          ? [{ key: "", text: "A short write-up of what it found." }]
+          : [
+              { key: "", text: short ? "2 found" : "7 found" },
+              { key: "updates", text: short ? "2 found" : "7 found" },
+            ],
       }
     })
   if (t.outcome === "failed") {

@@ -18,6 +18,7 @@ import type {
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { BlockResult } from "./outlineResults"
 import {
   ActionRow,
   PrimaryAction,
@@ -86,6 +87,16 @@ export const blockSentence = (block: OutlineBlock): string =>
 type EditProps = {
   onEdit?: (edit: OutlineEdit) => void
   busy?: boolean
+  /** What a block came back with when the workflow was last tried. */
+  resultFor?: (block: OutlineBlock) => BlockResult | undefined
+}
+
+const RESULT_TONE: Record<BlockResult["tone"], string> = {
+  found: "text-muted-foreground",
+  empty: "text-muted-foreground",
+  held: "text-muted-foreground",
+  skipped: "text-muted-foreground",
+  failed: "text-destructive",
 }
 
 const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
@@ -113,6 +124,21 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
           }
     )
     setEditing(null)
+  }
+  const result = () => props.resultFor?.(props.block)
+  // The backend's words when it has some; otherwise the plain state.
+  const resultText = (r: BlockResult) => {
+    if (r.text) return r.text
+    switch (r.tone) {
+      case "held":
+        return t(msg("Held back in a try"))
+      case "skipped":
+        return t(msg("Skipped"))
+      case "failed":
+        return t(msg("Didn't work"))
+      default:
+        return ""
+    }
   }
   // An instruction the sentence already says in full adds nothing.
   const detail = () => {
@@ -165,6 +191,20 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
               )}
             </For>
           </p>
+          <Show when={result()}>
+            {(r) => (
+              <p
+                class={cn("text-xs text-pretty", RESULT_TONE[r().tone])}
+                data-testid="workflow-outline-result"
+                data-tone={r().tone}
+              >
+                <span class="sr-only">
+                  <T>In the last try:</T>{" "}
+                </span>
+                {resultText(r())}
+              </p>
+            )}
+          </Show>
           <Show when={editing()}>
             {(part) => (
               <form
@@ -232,6 +272,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
           class="mt-2 ml-4 border-l border-border pl-3"
           onEdit={props.onEdit}
           busy={props.busy}
+          resultFor={props.resultFor}
         />
       </Show>
     </li>
@@ -247,7 +288,12 @@ const Blocks: Component<
   <ol class={cn("flex list-none flex-col gap-2", props.class)}>
     <For each={props.blocks}>
       {(block) => (
-        <Block block={block} onEdit={props.onEdit} busy={props.busy} />
+        <Block
+          block={block}
+          onEdit={props.onEdit}
+          busy={props.busy}
+          resultFor={props.resultFor}
+        />
       )}
     </For>
   </ol>
@@ -262,6 +308,11 @@ export const WorkflowOutline: Component<
     aria-labelledby={props["aria-labelledby"]}
     data-testid="workflow-outline"
   >
-    <Blocks blocks={props.blocks} onEdit={props.onEdit} busy={props.busy} />
+    <Blocks
+      blocks={props.blocks}
+      onEdit={props.onEdit}
+      busy={props.busy}
+      resultFor={props.resultFor}
+    />
   </div>
 )

@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest"
+import type { RecipeRehearsal } from "@/api/recipeRehearsals"
+import type { OutlineBlock } from "@/api/recipes"
+import { blockResult } from "./outlineResults"
+
+const block = (over: Partial<OutlineBlock>): OutlineBlock => ({
+  id: "b",
+  kind: "get",
+  parts: [],
+  detail: "",
+  step: "",
+  stepNo: 0,
+  field: "",
+  children: [],
+  ...over,
+})
+
+type Tried = Pick<RecipeRehearsal, "steps" | "held">
+const step = (
+  name: string,
+  over: Partial<Tried["steps"][number]> = {}
+): Tried["steps"][number] => ({
+  name,
+  status: "completed",
+  outputPreview: "",
+  error: "",
+  failureReason: "",
+  facts: [],
+  ...over,
+})
+
+const names = ["Check your calendar", "Write the agenda", "Send it to you"]
+const tried: Tried = {
+  steps: [
+    step(names[0], {
+      facts: [
+        { key: "events", text: "3 found" },
+        { key: "mail", text: "Nothing found" },
+      ],
+    }),
+    step(names[1], {
+      facts: [
+        { key: "", text: "You have three meetings today." },
+        { key: "alert", text: "No" },
+      ],
+    }),
+    step(names[2]),
+  ],
+  held: [{ step: names[2], tool: "notify_me", effect: "", note: "" }],
+}
+
+describe("blockResult", () => {
+  it("puts each fetch's count on its own block", () => {
+    expect(
+      blockResult(block({ stepNo: 1, field: "events" }), tried, names)
+    ).toEqual({ tone: "found", text: "3 found" })
+    expect(
+      blockResult(block({ stepNo: 1, field: "mail" }), tried, names)
+    ).toEqual({ tone: "empty", text: "Nothing found" })
+  })
+
+  it("reads an answer, or a watch's yes or no, off the thinking step", () => {
+    expect(
+      blockResult(block({ kind: "think", stepNo: 2 }), tried, names)?.text
+    ).toBe("You have three meetings today.")
+    expect(
+      blockResult(
+        block({ kind: "decide", stepNo: 2, field: "alert" }),
+        tried,
+        names
+      )?.text
+    ).toBe("No")
+  })
+
+  it("says a send was held back, and nothing for one that was not", () => {
+    expect(blockResult(block({ kind: "do", stepNo: 3 }), tried, names)).toEqual(
+      { tone: "held", text: "" }
+    )
+    expect(
+      blockResult(
+        block({ kind: "do", stepNo: 3 }),
+        { ...tried, held: [] },
+        names
+      )
+    ).toBeUndefined()
+  })
+
+  it("says when a step failed or was skipped", () => {
+    const broke: Tried = {
+      steps: [
+        step(names[0], {
+          status: "failed",
+          failureReason: "Google Calendar isn't connected.",
+        }),
+        step(names[1], { status: "skipped" }),
+      ],
+      held: [],
+    }
+    expect(
+      blockResult(block({ stepNo: 1, field: "events" }), broke, names)
+    ).toEqual({ tone: "failed", text: "Google Calendar isn't connected." })
+    expect(blockResult(block({ stepNo: 2 }), broke, names)?.tone).toBe(
+      "skipped"
+    )
+  })
+
+  it("says nothing when the try has nothing certain for the block", () => {
+    // Not a step of its own (an "only if").
+    expect(blockResult(block({ kind: "when" }), tried, names)).toBeUndefined()
+    // A field the step did not return a fact for.
+    expect(
+      blockResult(block({ stepNo: 1, field: "notes" }), tried, names)
+    ).toBeUndefined()
+    // A step the try never reached, or one renamed since.
+    expect(blockResult(block({ stepNo: 3 }), tried, ["a", "b"])).toBeUndefined()
+    expect(
+      blockResult(block({ stepNo: 1, field: "events" }), tried, ["Renamed"])
+    ).toBeUndefined()
+  })
+})

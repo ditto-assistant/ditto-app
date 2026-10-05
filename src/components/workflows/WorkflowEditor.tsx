@@ -96,6 +96,7 @@ import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
 import { type OutlineEdit, WorkflowOutline } from "./WorkflowOutline"
+import { blockResult } from "./outlineResults"
 import { useWorkflowOutline } from "./useWorkflowOutline"
 import {
   DRAFT_TIMEOUT_MS,
@@ -114,6 +115,7 @@ import {
   checkRecipe,
   type InputParam,
   type InputType,
+  type OutlineBlock,
   type RecipeSource,
   type RecipeSynthesis,
   type RecipeWriteSpec,
@@ -1201,6 +1203,15 @@ export const WorkflowEditor: Component<{
   const currentKey = createMemo(() => {
     const spec = recipeSpec()
     return spec ? rehearsalKey(spec) : ""
+  })
+  // What each block of the outline came back with, once the workflow as it
+  // stands has been tried. A change since the try says nothing about it.
+  const triedResult = createMemo(() => {
+    const r = rehearsal.result()
+    if (!r || rehearsal.phase() !== "done") return undefined
+    if (rehearsal.triedKey() !== currentKey()) return undefined
+    const names = (recipeSpec()?.steps ?? []).map((s) => s.name ?? "")
+    return (block: OutlineBlock) => blockResult(block, r, names)
   })
   // Values typed for this try only, for needed inputs with no usual value.
   const [tryValues, setTryValues] = createSignal<Record<string, string>>({})
@@ -2818,6 +2829,7 @@ export const WorkflowEditor: Component<{
                   : undefined
               }
               busy={generating()}
+              resultFor={triedResult()}
             />
           </section>
         </Show>

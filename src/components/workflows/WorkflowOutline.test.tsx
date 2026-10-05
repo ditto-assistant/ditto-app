@@ -120,6 +120,39 @@ describe("changing a workflow on its outline", () => {
   })
 })
 
+describe("results on the outline", () => {
+  it("shows what each block came back with in the last try", () => {
+    render(() => (
+      <WorkflowOutline
+        blocks={outline}
+        resultFor={(b) =>
+          b.id === "get1"
+            ? { tone: "found", text: "3 found" }
+            : b.id === "do1"
+              ? { tone: "held", text: "" }
+              : b.id === "reason"
+                ? { tone: "failed", text: "" }
+                : undefined
+        }
+      />
+    ))
+    const results = screen.getAllByTestId("workflow-outline-result")
+    expect(results.map((r) => r.dataset.tone)).toEqual([
+      "found",
+      "failed",
+      "held",
+    ])
+    expect(results[0]).toHaveTextContent("In the last try: 3 found")
+    expect(results[1]).toHaveTextContent("Didn't work")
+    expect(results[2]).toHaveTextContent("Held back in a try")
+  })
+
+  it("shows nothing before a try", () => {
+    render(() => <WorkflowOutline blocks={outline} />)
+    expect(screen.queryByTestId("workflow-outline-result")).toBeNull()
+  })
+})
+
 describe("WorkflowOutline", () => {
   it("reads each block as one sentence, in order", () => {
     render(() => <WorkflowOutline blocks={outline} />)

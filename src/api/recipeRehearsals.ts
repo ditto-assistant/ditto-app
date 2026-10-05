@@ -54,6 +54,10 @@ export const RehearsalStepSchema = z.object({
   error: text,
   // The plain sentence for a failed step, when the backend has one.
   failureReason: text,
+  // What the step came back with, in a few words each: a count, a yes or no,
+  // the first words of an answer. `key` is the field of the step's output the
+  // fact is about, "" for the output as a whole.
+  facts: list(z.object({ key: text, text: z.string() })),
 })
 export type RehearsalStep = z.infer<typeof RehearsalStepSchema>
 

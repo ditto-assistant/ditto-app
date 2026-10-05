@@ -180,6 +180,7 @@ const tried = (over: Partial<RehearsalStep>): RehearsalStep => ({
   outputPreview: "",
   error: "",
   failureReason: "",
+  facts: [],
   ...over,
 })
 
