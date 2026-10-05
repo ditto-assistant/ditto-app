@@ -1854,13 +1854,23 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"reviews/weekly-review-{{stamp}}.md\",\"title\":\"Weekly review\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Weekly review\"}",
+            "as": ""
           }
         ],
         "gatherName": "Look back at your week",
         "reasonName": "Write the review and next week's goals",
         "deliverName": "",
-        "tools": ["search_memories", "notify_me", "save_artifact"],
-        "delivery": "an alert in Ditto and a saved file",
+        "tools": [
+          "search_memories",
+          "notify_me",
+          "save_artifact",
+          "save_memory"
+        ],
+        "delivery": "an alert in Ditto and a saved file, and it is remembered",
         "window": "the past 7 days",
         "limits": "",
         "inputs": null,
@@ -1929,6 +1939,21 @@
               },
               {
                 "text": "a saved file",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 3
+          },
+          {
+            "id": "do3",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
                 "slot": "destination"
               }
             ],
@@ -2002,6 +2027,21 @@
             }
           ],
           "stepNo": 3
+        },
+        {
+          "id": "do3",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 3
         }
       ],
       "schedule": {
@@ -2065,7 +2105,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.notify_me({ \"body\": __result, \"title\": \"Your weekly review\" })\ntools.save_artifact({ \"content\": __result, \"path\": String(\"reviews/weekly-review-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Weekly review\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.notify_me({ \"body\": __result, \"title\": \"Your weekly review\" })\ntools.save_artifact({ \"content\": __result, \"path\": String(\"reviews/weekly-review-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Weekly review\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Weekly review\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step3",
             "onError": "stop",
@@ -7609,6 +7649,11 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"competitors/watch-{{stamp}}.md\",\"title\":\"Competitor watch\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Competitor watch\"}",
+            "as": ""
           }
         ],
         "webName": "Read the competitor news",
@@ -7620,9 +7665,10 @@
           "read_links",
           "search_memories",
           "notify_me",
-          "save_artifact"
+          "save_artifact",
+          "save_memory"
         ],
-        "delivery": "an alert in Ditto and a saved file",
+        "delivery": "an alert in Ditto and a saved file, and it is remembered",
         "window": "",
         "limits": "",
         "inputs": [
@@ -7719,6 +7765,21 @@
               }
             ],
             "stepNo": 4
+          },
+          {
+            "id": "do3",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 4
           }
         ]
       },
@@ -7807,6 +7868,21 @@
             }
           ],
           "stepNo": 4
+        },
+        {
+          "id": "do3",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 4
         }
       ],
       "schedule": {
@@ -7890,7 +7966,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.notify_me({ \"body\": __result, \"title\": \"Competitor watch\" })\ntools.save_artifact({ \"content\": __result, \"path\": String(\"competitors/watch-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Competitor watch\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.notify_me({ \"body\": __result, \"title\": \"Competitor watch\" })\ntools.save_artifact({ \"content\": __result, \"path\": String(\"competitors/watch-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Competitor watch\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Competitor watch\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step4",
             "onError": "stop",
@@ -8294,13 +8370,23 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"feedback/themes-{{stamp}}.md\",\"title\":\"Feedback themes\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Feedback themes\"}",
+            "as": ""
           }
         ],
         "gatherName": "Recall the feedback you have noted",
         "reasonName": "Group it into themes and pick priorities",
         "deliverName": "Save the themes",
-        "tools": ["search_memories", "search_subjects", "save_artifact"],
-        "delivery": "an answer you can read, and a saved file",
+        "tools": [
+          "search_memories",
+          "search_subjects",
+          "save_artifact",
+          "save_memory"
+        ],
+        "delivery": "an answer you can read, and a saved file, and it is remembered",
         "window": "",
         "limits": "",
         "inputs": null,
@@ -8359,10 +8445,25 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Save the themes, using "
+                "text": "Save it, using "
               },
               {
                 "text": "a saved file",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 3
+          },
+          {
+            "id": "do2",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
                 "slot": "destination"
               }
             ],
@@ -8422,10 +8523,25 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Save the themes, using "
+              "text": "Save it, using "
             },
             {
               "text": "a saved file",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 3
+        },
+        {
+          "id": "do2",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
               "slot": "destination"
             }
           ],
@@ -8490,7 +8606,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"feedback/themes-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Feedback themes\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"feedback/themes-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Feedback themes\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Feedback themes\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step3",
             "onError": "stop",
@@ -9035,6 +9151,11 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"content/ideas-{{stamp}}.md\",\"title\":\"Content ideas\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Content ideas\"}",
+            "as": ""
           }
         ],
         "webName": "Read what your niche is talking about",
@@ -9045,9 +9166,10 @@
           "search_web",
           "read_links",
           "search_memories",
-          "save_artifact"
+          "save_artifact",
+          "save_memory"
         ],
-        "delivery": "an answer you can read, and a saved file",
+        "delivery": "an answer you can read, and a saved file, and it is remembered",
         "window": "",
         "limits": "",
         "inputs": [
@@ -9121,10 +9243,25 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Save the ideas, using "
+                "text": "Save it, using "
               },
               {
                 "text": "a saved file",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 4
+          },
+          {
+            "id": "do2",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
                 "slot": "destination"
               }
             ],
@@ -9194,10 +9331,25 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Save the ideas, using "
+              "text": "Save it, using "
             },
             {
               "text": "a saved file",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 4
+        },
+        {
+          "id": "do2",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
               "slot": "destination"
             }
           ],
@@ -9282,7 +9434,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"content/ideas-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Content ideas\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"content/ideas-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Content ideas\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Content ideas\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step4",
             "onError": "stop",
@@ -9335,6 +9487,11 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"newsletter/draft-{{stamp}}.md\",\"title\":\"Newsletter draft\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Newsletter draft\"}",
+            "as": ""
           }
         ],
         "webName": "Read this week's news",
@@ -9345,9 +9502,10 @@
           "search_memories",
           "search_web",
           "read_links",
-          "save_artifact"
+          "save_artifact",
+          "save_memory"
         ],
-        "delivery": "an answer you can read, and a saved file",
+        "delivery": "an answer you can read, and a saved file, and it is remembered",
         "window": "the past 7 days",
         "limits": "",
         "inputs": [
@@ -9428,10 +9586,25 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Save the draft, using "
+                "text": "Save it, using "
               },
               {
                 "text": "a saved file",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 4
+          },
+          {
+            "id": "do2",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
                 "slot": "destination"
               }
             ],
@@ -9508,10 +9681,25 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Save the draft, using "
+              "text": "Save it, using "
             },
             {
               "text": "a saved file",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 4
+        },
+        {
+          "id": "do2",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
               "slot": "destination"
             }
           ],
@@ -9596,7 +9784,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"newsletter/draft-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Newsletter draft\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"newsletter/draft-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Newsletter draft\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Newsletter draft\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step4",
             "onError": "stop",
@@ -9870,6 +10058,11 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"research/brief-{{stamp}}.md\",\"title\":\"Company brief\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Company brief\"}",
+            "as": ""
           }
         ],
         "webName": "Search and read the coverage",
@@ -9880,9 +10073,10 @@
           "search_web",
           "read_links",
           "search_memories",
-          "save_artifact"
+          "save_artifact",
+          "save_memory"
         ],
-        "delivery": "an answer you can read, and a saved file",
+        "delivery": "an answer you can read, and a saved file, and it is remembered",
         "window": "",
         "limits": "",
         "inputs": [
@@ -9956,10 +10150,25 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Save the brief, using "
+                "text": "Save it, using "
               },
               {
                 "text": "a saved file",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 4
+          },
+          {
+            "id": "do2",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
                 "slot": "destination"
               }
             ],
@@ -10029,10 +10238,25 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Save the brief, using "
+              "text": "Save it, using "
             },
             {
               "text": "a saved file",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 4
+        },
+        {
+          "id": "do2",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
               "slot": "destination"
             }
           ],
@@ -10117,7 +10341,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"research/brief-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Company brief\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"research/brief-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Company brief\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Company brief\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step4",
             "onError": "stop",
@@ -10170,6 +10394,11 @@
             "tool": "save_artifact",
             "args": "{\"content\":\"{{result}}\",\"path\":\"research/briefing-{{stamp}}.md\",\"title\":\"Research briefing\"}",
             "as": ""
+          },
+          {
+            "tool": "save_memory",
+            "args": "{\"content\":\"{{result}}\",\"source_context\":\"Research briefing\"}",
+            "as": ""
           }
         ],
         "webName": "Search and read the sources",
@@ -10180,9 +10409,10 @@
           "search_web",
           "read_links",
           "search_memories",
-          "save_artifact"
+          "save_artifact",
+          "save_memory"
         ],
-        "delivery": "an answer you can read, and a saved file",
+        "delivery": "an answer you can read, and a saved file, and it is remembered",
         "window": "",
         "limits": "",
         "inputs": [
@@ -10256,10 +10486,25 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Save the briefing, using "
+                "text": "Save it, using "
               },
               {
                 "text": "a saved file",
+                "slot": "destination"
+              }
+            ],
+            "stepNo": 4
+          },
+          {
+            "id": "do2",
+            "kind": "do",
+            "step": "deliver",
+            "parts": [
+              {
+                "text": "Remember it, using "
+              },
+              {
+                "text": "your memories",
                 "slot": "destination"
               }
             ],
@@ -10329,10 +10574,25 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Save the briefing, using "
+              "text": "Save it, using "
             },
             {
               "text": "a saved file",
+              "slot": "destination"
+            }
+          ],
+          "stepNo": 4
+        },
+        {
+          "id": "do2",
+          "kind": "do",
+          "step": "deliver",
+          "parts": [
+            {
+              "text": "Remember it, using "
+            },
+            {
+              "text": "your memories",
               "slot": "destination"
             }
           ],
@@ -10417,7 +10677,7 @@
             "kind": "script",
             "key": "deliver",
             "goal": "",
-            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"research/briefing-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Research briefing\" })\nreturn \"done\"",
+            "script": "const __result = typeof context.result === \"string\" ? context.result : JSON.stringify(context.result)\ntools.save_artifact({ \"content\": __result, \"path\": String(\"research/briefing-\") + String(new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")) + String(\".md\"), \"title\": \"Research briefing\" })\ntools.save_memory({ \"content\": __result, \"source_context\": \"Research briefing\" })\nreturn \"done\"",
             "model": "",
             "outputKey": "step4",
             "onError": "stop",
