@@ -966,7 +966,7 @@ body.platform-native
 .v2-studio-shell .v2-studio-configuration-heading h1 {
   margin: 0;
   color: var(--v2-ink);
-  font-size: 28px;
+  font-size: var(--v2-font-title, 1.5rem);
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.035em;
@@ -976,7 +976,7 @@ body.platform-native
     padding: 20px 18px 4px;
   }
   .v2-studio-shell .v2-studio-configuration-heading h1 {
-    font-size: 26px;
+    font-size: var(--v2-font-title, 1.5rem);
   }
 }
 
@@ -1382,10 +1382,8 @@ html
   .v2-product-shell.v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"] {
   --v2-settings-panel-gutter: 0px;
-  --v2-radius-control: 8px;
-  --v2-radius-panel: 12px;
   font-family: var(--font-brand);
-  font-size: 1rem;
+  font-size: var(--v2-font-control, 0.875rem);
   font-weight: 400;
   line-height: 1.5rem;
   font-synthesis: none;
@@ -1412,18 +1410,18 @@ html
       .v2-settings-stack,
       .v2-interface-settings-list
     ) {
-    gap: 32px;
+    gap: 24px;
   }
 
   & :is(.v2-settings-depth-header, .v2-personalization-intro) {
-    margin-block-end: 32px;
+    margin-block-end: 24px;
     padding-block-end: 16px;
   }
 
   & :is(h2, h3, .v2-interface-settings-group-title, .v2-dev-backends legend) {
-    font-size: 1.375rem;
+    font-size: 1.125rem;
     font-weight: 600;
-    line-height: 1.75rem;
+    line-height: 1.5rem;
     letter-spacing: normal;
     text-align: start;
   }
@@ -1438,9 +1436,9 @@ html
         .v2-settings-section-trigger
         > span
     ) {
-    font-size: 2rem;
-    font-weight: 800;
-    line-height: 2.5rem;
+    font-size: var(--v2-font-title, 1.5rem);
+    font-weight: 600;
+    line-height: 1.3;
     letter-spacing: -0.025em;
     text-align: start;
     overflow-wrap: anywhere;
@@ -1465,7 +1463,7 @@ html
       kbd,
       .text-sm:not(h2, h3, p)
     ) {
-    font-size: 1rem;
+    font-size: var(--v2-font-control, 0.875rem);
     line-height: 1.5rem;
     letter-spacing: normal;
   }
@@ -1511,7 +1509,7 @@ html
       .text-xs,
       [class~="text-[11px]"]
     ) {
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 400;
     line-height: 1.25rem;
     letter-spacing: normal;
@@ -1523,7 +1521,7 @@ html
       .v2-settings-field-label,
       .v2-settings-empty-title
     ) {
-    font-size: 1rem;
+    font-size: var(--v2-font-control, 0.875rem);
     font-weight: 600;
     line-height: 1.5rem;
   }
@@ -1534,7 +1532,7 @@ html
   }
 
   & .v2-studio-profile-form div.text-sm.text-muted-foreground {
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 400;
     line-height: 1.25rem;
   }
@@ -1594,7 +1592,7 @@ html
       )
     ) {
     min-height: 44px !important;
-    border-radius: 8px !important;
+    border-radius: var(--v2-radius-control, 8px) !important;
   }
 
   /* Navigation rows are excluded from the control defaults above: rounding a
@@ -1637,7 +1635,7 @@ html
     ) {
     height: auto;
     padding: 9px 12px;
-    font-size: 1rem;
+    font-size: var(--v2-font-control, 0.875rem);
     line-height: 1.5rem;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1649,7 +1647,7 @@ html
       .v2-personalization-preview,
       [data-slot="card"]
     ) {
-    border-radius: 12px !important;
+    border-radius: var(--v2-radius-panel, 12px) !important;
   }
 
   &
@@ -1668,9 +1666,9 @@ html
   }
 
   & [data-slot="card-title"] {
-    font-size: 1.375rem !important;
+    font-size: 1.125rem !important;
     font-weight: 600;
-    line-height: 1.75rem !important;
+    line-height: 1.5rem !important;
   }
 
   & [data-slot="card-description"] {
@@ -1780,8 +1778,8 @@ html
           .v2-settings-section-trigger
           > span
       ) {
-      font-size: 1.75rem;
-      line-height: 2.25rem;
+      font-size: var(--v2-font-title, 1.5rem);
+      line-height: 1.3;
     }
   }
 }
@@ -1888,4 +1886,146 @@ html
   outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* The same bounded form rhythm applies in Settings, AI and Connections.
+   Catalogs and editors keep their own full-width compositions. */
+.v2-studio-shell .v2-studio-settings-content .v2-settings-page {
+  width: 100%;
+  max-width: 760px;
+}
+.v2-studio-shell .v2-studio-settings-content .v2-settings-group-heading h3 {
+  font-size: 1.125rem;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-studio-settings-content .v2-settings-row-copy {
+  min-width: 0;
+  max-width: 52ch;
+}
+.v2-studio-shell .v2-studio-settings-content .v2-settings-row-title {
+  font-size: var(--v2-font-control, 0.875rem);
+  line-height: 1.5;
+  font-weight: 500;
+}
+.v2-studio-shell .v2-studio-settings-content .v2-settings-row-description {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.v2-studio-shell .v2-studio-settings-content .v2-settings-row-action {
+  max-width: min(100%, 340px);
+}
+.v2-studio-shell
+  .v2-studio-settings-content
+  .v2-settings-row-action:has([role="switch"], .ditto-switch-hit) {
+  margin-inline-start: auto;
+  flex: none;
+}
+.v2-studio-shell .v2-instructions-page {
+  margin: 0;
+  padding: 18px 32px 40px;
+}
+.v2-instructions-editor {
+  min-width: 0;
+  width: 100%;
+}
+.v2-instructions-editor textarea:focus-visible,
+.v2-instructions-editor input:focus-visible,
+.v2-instructions-editor select:focus-visible,
+.v2-instructions-editor summary:focus-visible {
+  outline: 2px solid var(--v2-studio-accent);
+  outline-offset: 3px;
+}
+.v2-instructions-scope {
+  max-width: 340px;
+  display: block;
+}
+.v2-instructions-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  min-height: 64px;
+  padding-block: 10px;
+  border-top: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+}
+.v2-notification-category + .v2-notification-category {
+  margin-top: 24px;
+}
+.v2-studio-shell .v2-notification-category > h3 {
+  margin: 0;
+  padding-block: 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--v2-muted);
+}
+.v2-personalization-current-theme {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 16px;
+}
+.v2-personalization-current-theme .v2-personalization-advanced-theme-swatch {
+  width: 44px;
+  height: 36px;
+}
+.v2-personalization-current-theme p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .v2-studio-shell .v2-instructions-page {
+    padding: 12px 18px 28px;
+  }
+  .v2-studio-shell .v2-studio-settings-content .v2-settings-row-action {
+    max-width: 100%;
+  }
+  html
+    .v2-product-shell.v2-studio-shell
+    .v2-studio-settings-layout
+    :is(input, textarea, select) {
+    font-size: max(16px, 1rem) !important;
+  }
+  .v2-instructions-scope {
+    max-width: none;
+  }
+}
+
+.v2-instructions-editor .v2-instructions-save-bar > button {
+  flex: 0 1 auto;
+  width: auto;
+}
+.v2-instructions-editor label:has([role="switch"]) {
+  justify-content: space-between;
+  flex-direction: row-reverse;
+}
+.v2-personalization-current-theme .v2-personalization-advanced-theme-swatch {
+  --v2-theme-chip-ground: var(--v2-surface);
+  --v2-theme-chip-ink: var(--v2-ink);
+}
+
+/* AI and connection forms center a 760px page inside the wider workspace.
+   Give their outer title that same measure and gutter. Catalogs never match. */
+@media (min-width: 1024px) {
+  .v2-studio-shell
+    .v2-studio-settings-layout:not([data-space="settings"])
+    .v2-studio-settings-content:has(.v2-settings-route > .v2-settings-page):not(
+      :has(.settings-apps-content)
+    )
+    > .v2-studio-configuration-heading {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+    padding-inline: 32px;
+  }
+  .v2-studio-shell
+    .v2-studio-settings-layout:not([data-space="settings"])
+    .v2-settings-route
+    > .v2-settings-page:not(.settings-apps-content) {
+    padding-inline: 32px;
+  }
+  .v2-instructions-editor .v2-instructions-save-bar > [data-slot="button"] {
+    height: auto;
+    min-height: max(36px, 2.25rem);
+  }
 }
