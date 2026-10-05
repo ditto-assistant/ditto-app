@@ -19,6 +19,14 @@ interface AutoModelControlProps {
    * step, for example. Replaces the line under the switch.
    */
   description?: string
+  /**
+   * Set where Auto is what runs when no model is picked (a workflow step, an
+   * automation), so there is no "off" to switch to: the person leaves Auto by
+   * picking a model. While Auto is on the switch then shows on and does
+   * nothing, and the levels can still be changed. Chat leaves this unset: its
+   * switch turns Auto off and back on.
+   */
+  offByPickingModel?: boolean
   class?: string
 }
 
@@ -46,10 +54,13 @@ const LEVEL_DESCRIPTIONS = {
 export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
   const t = useT()
   const enabled = () => props.level !== undefined
+  // On, with nothing for the switch to turn it off to.
+  const heldOn = () => enabled() && !!props.offByPickingModel
   // The switch is named by its visible label, so a voice-control user who
   // says "Auto" reaches it (WCAG 2.5.3); the line under it describes it.
   const labelId = createUniqueId()
   const descriptionId = createUniqueId()
+  const heldOnHintId = createUniqueId()
   const choose = (level: AutoLevel | undefined) => {
     triggerHaptic(VibrationPatterns.Success)
     props.onChange(level)
@@ -86,15 +97,24 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
         role="switch"
         aria-checked={enabled()}
         aria-labelledby={labelId}
-        aria-describedby={descriptionId}
+        aria-describedby={
+          heldOn() ? `${descriptionId} ${heldOnHintId}` : descriptionId
+        }
+        // Not `disabled`: the switch stays focusable, so focus is not lost
+        // when Auto comes on, and a screen reader still reads it as on.
+        aria-disabled={heldOn() ? "true" : undefined}
         onClick={(event) => {
+          if (heldOn()) return
           // Turning Auto off removes the level buttons. Where a click does not
           // focus a button (Safari), focus would be left on one of them and
           // then lost; put it on the switch first.
           event.currentTarget.focus()
           choose(enabled() ? undefined : DEFAULT_AUTO_LEVEL)
         }}
-        class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        class={cn(
+          "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          heldOn() && "cursor-default"
+        )}
       >
         <span class="flex min-w-0 items-center gap-2.5">
           <span
@@ -128,7 +148,8 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
           aria-hidden="true"
           class={cn(
             "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-            enabled() ? "bg-primary" : "bg-muted-foreground/40"
+            enabled() ? "bg-primary" : "bg-muted-foreground/40",
+            heldOn() && "opacity-50"
           )}
         >
           <span
@@ -177,6 +198,14 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             <p class="mt-2 text-[11px] leading-snug text-muted-foreground">
               {t(LEVEL_DESCRIPTIONS[level()])}
             </p>
+            <Show when={props.offByPickingModel}>
+              <p
+                id={heldOnHintId}
+                class="mt-2 text-[11px] leading-snug text-muted-foreground"
+              >
+                <T>To use one model every time, pick it from the list.</T>
+              </p>
+            </Show>
             <details class="mt-2 text-[11px] leading-snug text-muted-foreground">
               <summary class="cursor-pointer rounded font-medium hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 <T>How Auto works</T>
