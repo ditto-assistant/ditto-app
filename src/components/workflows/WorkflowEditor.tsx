@@ -104,7 +104,7 @@ import {
   type WorkflowDraft,
 } from "./workflowDraft"
 import { useWorkflowRehearsal } from "@/hooks/useWorkflowRehearsal"
-import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
+import { FLAG_WORKFLOW_TRY } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { trackWorkflow, type WorkflowEntry } from "@/lib/workflowEvents"
 import type { AutomationWriteSpec } from "@/api/automations"
@@ -1218,7 +1218,7 @@ export const WorkflowEditor: Component<{
   // never starts one, and neither does editing it. Create never waits for one.
   // The whole thing is behind workflow_from_chat: with the flag off nothing
   // about trying is shown.
-  const tryAvailable = useFeature(FLAG_WORKFLOW_FROM_CHAT)
+  const tryAvailable = useFeature(FLAG_WORKFLOW_TRY)
   const rehearsal = useWorkflowRehearsal()
   // A fix the person took ("Use fix"), with the draft as it was for Undo.
   // `changed` marks the steps it touched.

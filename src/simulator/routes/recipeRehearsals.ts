@@ -73,8 +73,7 @@ export function setSimulatorRehearsalUnavailable(off: boolean) {
   unavailable = off
 }
 
-const isUnavailable = () =>
-  unavailable || !simulatorFlagOn("workflow_from_chat")
+const isUnavailable = () => unavailable || !simulatorFlagOn("workflow_try")
 
 /** Test aid: the bodies of the tries this page started, oldest first. */
 const started: Record<string, unknown>[] = []

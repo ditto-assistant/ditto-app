@@ -333,8 +333,8 @@ describe("a try only ever starts from a tap", () => {
     expect(screen.getByText(TRYING)).toBeVisible()
   })
 
-  it("shows nothing about trying with workflow_from_chat off", () => {
-    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+  it("shows nothing about trying with workflow_try off", () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_try: false })
     renderDraft()
     expect(document.querySelector("[data-rehearsal]")).toBeNull()
     expect(screen.queryByRole("button", { name: "Try it once" })).toBeNull()

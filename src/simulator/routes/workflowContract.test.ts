@@ -243,13 +243,22 @@ describe("the flags", () => {
     expect((await features()).workflow_from_chat).toBe(true)
   })
 
-  it("workflow_from_chat off: no draft from a chat, no try", async () => {
+  it("workflow_from_chat off: no draft from a chat, but a workflow can still be tried", async () => {
     setSimulatorFlags({ workflow_from_chat: false })
     const draft = await synthesizeRecipeFromThread(uid, {
       sessionId: SESSION,
       anchorPairId: PAIR,
     })
     expect(getErrorStatus(draft.err)).toBe(404)
+    // Trying has its own flag: a workflow drafted in the editor is tried the
+    // same way whether or not chats can be saved as workflows.
+    const tried = await startRecipeRehearsal(uid, { spec: digest })
+    expect(tried.err).toBeUndefined()
+    expect(simulatorRehearsalRequests()).toHaveLength(1)
+  })
+
+  it("workflow_try off: no try", async () => {
+    setSimulatorFlags({ workflow_try: false })
     const tried = await startRecipeRehearsal(uid, { spec: digest })
     expect(tried.err && isRehearsalUnavailable(tried.err)).toBe(true)
     expect(simulatorRehearsalRequests()).toHaveLength(0)

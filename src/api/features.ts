@@ -51,13 +51,17 @@ export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
 // Conversation → workflow (DITTO-121). Each ships off; the app shows nothing
 // of a part whose flag is off, and fails closed while flags are unresolved.
-// - workflow_from_chat: "Save as workflow" on a turn, "Make a workflow from
-//   this chat" in a chat's menu, and trying a workflow once before saving it.
+// - workflow_from_chat: "Save as workflow" on a turn and "Make a workflow from
+//   this chat" in a chat's menu.
+// - workflow_try: trying a workflow once before saving it ("Try it"), from the
+//   editor or a chat draft. It ships on for everyone and is a kill switch; it
+//   does not depend on workflow_from_chat.
 // - workflow_inline_suggestions: the end-of-turn "save this as a workflow?"
 //   chip.
 // - workflow_recommendations: "Suggested for you" on the Workflows page, the
 //   nav count and the empty-chat starter.
 export const FLAG_WORKFLOW_FROM_CHAT = "workflow_from_chat"
+export const FLAG_WORKFLOW_TRY = "workflow_try"
 export const FLAG_WORKFLOW_INLINE_SUGGESTIONS = "workflow_inline_suggestions"
 export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 
