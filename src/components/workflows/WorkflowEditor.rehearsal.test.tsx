@@ -17,6 +17,7 @@ const rh = vi.hoisted(() => ({
   cancel: vi.fn(),
   track: vi.fn(),
   autosave: vi.fn(),
+  reducedMotion: false,
   ctl: null as null | {
     settle: (phase: RehearsalPhase, result?: RecipeRehearsal) => void
   },
@@ -57,6 +58,10 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
     },
   }
 })
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => false,
+  useReducedMotion: () => () => rh.reducedMotion,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
@@ -114,6 +119,7 @@ beforeEach(() => {
   rh.track.mockReset()
   rh.autosave.mockReset()
   rh.ctl = null
+  rh.reducedMotion = false
   setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(cleanup)
@@ -795,5 +801,122 @@ describe("a fix Ditto has is an offer", () => {
     expect(note.querySelector("button")).toBeNull()
     expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
     expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
+  })
+})
+
+describe("trying comes first on a new workflow", () => {
+  const tryFirstButton = () => screen.queryByRole("button", { name: "Try it" })
+  const createButton = () =>
+    screen.getByRole("button", { name: "Create workflow" })
+
+  it("makes Try it the main action and keeps Create one tap away", () => {
+    renderDraft()
+    expect(tryFirstButton()).toBeVisible()
+    expect(tryFirstButton()).toBeEnabled()
+    // Create is still there and still works; it is just not the lead.
+    expect(createButton()).toBeEnabled()
+    expect(
+      screen.getByText(
+        "Trying it runs it once now, without posting or sending anything. Free."
+      )
+    ).toBeVisible()
+  })
+
+  it("starts a try from the action row, and never by itself", () => {
+    renderDraft()
+    expect(rh.start).not.toHaveBeenCalled()
+    fireEvent.click(tryFirstButton()!)
+    expect(rh.start).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(TRYING)).toBeVisible()
+  })
+
+  it("moves focus to the try's report when the pressed button goes away", () => {
+    renderDraft()
+    const button = tryFirstButton()!
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(button)
+    // Starting the try removes the button; focus must not fall to the page.
+    expect(tryFirstButton()).toBeNull()
+    const report = screen.getByRole("group", { name: "Trying it once" })
+    expect(document.activeElement).toBe(report)
+    expect(report).toContainElement(screen.getByText(TRYING))
+    // Reachable from code only: it is not a stop in the tab order.
+    expect(report).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("scrolls to the report smoothly, or at once for reduced motion", () => {
+    const scrolled = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      renderDraft()
+      fireEvent.click(tryFirstButton()!)
+      expect(scrolled).toHaveBeenLastCalledWith({
+        behavior: "smooth",
+        block: "center",
+      })
+      cleanup()
+
+      rh.reducedMotion = true
+      renderDraft()
+      fireEvent.click(tryFirstButton()!)
+      expect(scrolled).toHaveBeenLastCalledWith({
+        behavior: "auto",
+        block: "center",
+      })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it("leaves the Enter that commits composed text (an IME) alone", () => {
+    renderDraft(false)
+    const name = screen.getByDisplayValue("Vector DB pricing")
+    expect(tryFirstButton()).toBeVisible()
+    expect(fireEvent.keyDown(name, { key: "Enter", isComposing: true })).toBe(
+      true
+    )
+    // Some browsers report the composing key as 229 without isComposing.
+    expect(fireEvent.keyDown(name, { key: "Enter", keyCode: 229 })).toBe(true)
+    // An ordinary Enter is still held.
+    expect(fireEvent.keyDown(name, { key: "Enter", keyCode: 13 })).toBe(false)
+  })
+
+  it("does not create the workflow on Enter in a field while Try leads", () => {
+    renderDraft(false)
+    const name = screen.getByDisplayValue("Vector DB pricing")
+    expect(tryFirstButton()).toBeVisible()
+    // fireEvent returns false when the default (the implicit submit through
+    // Create) was prevented.
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false)
+    expect(rh.start).not.toHaveBeenCalled()
+    // Other keys, and Enter on the buttons themselves, are left alone.
+    expect(fireEvent.keyDown(name, { key: "a" })).toBe(true)
+    expect(fireEvent.keyDown(createButton(), { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(tryFirstButton()!, { key: "Enter" })).toBe(true)
+  })
+
+  it("lets Enter in a field create again once Create leads", async () => {
+    renderDraft(false)
+    const name = screen.getByDisplayValue("Vector DB pricing")
+    fireEvent.click(tryFirstButton()!)
+    rh.ctl!.settle("done", settled({}))
+    expect(
+      await screen.findByText("Tried it: Found all 4 providers")
+    ).toBeVisible()
+    expect(tryFirstButton()).toBeNull()
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(true)
+  })
+
+  it("hands the lead back to Create once this draft has been tried", async () => {
+    renderDraft()
+    fireEvent.click(tryFirstButton()!)
+    rh.ctl!.settle("done", settled({}))
+    expect(
+      await screen.findByText("Tried it: Found all 4 providers")
+    ).toBeVisible()
+    expect(tryFirstButton()).toBeNull()
+    expect(createButton()).toBeEnabled()
   })
 })

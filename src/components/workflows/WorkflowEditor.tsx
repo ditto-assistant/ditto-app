@@ -142,6 +142,7 @@ import { msg, T, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestAI } from "@/hooks/useHomeScreen"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import {
   formatErrorDetails,
   notifyError,
@@ -575,6 +576,8 @@ export const WorkflowEditor: Component<{
     // goes away when the build ends any other way: an error, a question, a
     // refusal, Cancel or the time limit.
     let built = false
+    // What the plan filled in ahead of the draft, to take back with it.
+    let undoPlanFill: (() => void) | undefined
     // Every pass can be cancelled, and together they share the time limit.
     const signal = attempt.abort.signal
     const pass = <T,>(request: Promise<T>): Promise<T | "stopped"> =>
@@ -626,6 +629,7 @@ export const WorkflowEditor: Component<{
           // or drafts in its own right.
           if (brief.outcome === "build") {
             setPlan(brief)
+            const { cronExpr, runMode, name } = f
             // The request said when to run: fill it in, unless the person has
             // already chosen a schedule themselves. A schedule Ditto got wrong
             // is left out, so "When it runs" never holds one that cannot run.
@@ -638,6 +642,18 @@ export const WorkflowEditor: Component<{
               set("runMode", "cron")
             }
             if (brief.name && !f.name.trim()) set("name", brief.name)
+            const before = { cronExpr, runMode, name }
+            const after = {
+              cronExpr: f.cronExpr,
+              runMode: f.runMode,
+              name: f.name,
+            }
+            // Only what the person has not touched since goes back.
+            undoPlanFill = () => {
+              if (f.runMode === after.runMode && f.cronExpr === after.cronExpr)
+                set({ runMode: before.runMode, cronExpr: before.cronExpr })
+              if (f.name === after.name) set("name", before.name)
+            }
           }
         }
       }
@@ -797,7 +813,12 @@ export const WorkflowEditor: Component<{
       if (!disposed) {
         setGenerating(false)
         setStage(null)
-        if (!built) setPlan(null)
+        // No draft: the plan goes, and so do the name and schedule it filled
+        // in, so a build that was stopped or failed changes nothing.
+        if (!built) {
+          setPlan(null)
+          undoPlanFill?.()
+        }
       }
     }
   }
@@ -1377,6 +1398,46 @@ export const WorkflowEditor: Component<{
   }
   const tryStale = () =>
     !!rehearsal.triedKey() && rehearsal.triedKey() !== currentKey()
+  // Try comes first on a new, complete workflow that has not been tried as it
+  // now stands: "Try it" is then the main action and Create the quiet one.
+  // Once this draft has been tried, or the workflow exists, Create leads.
+  const tryFirst = () =>
+    tryAvailable() &&
+    !isEdit() &&
+    !createdId() &&
+    !validationError() &&
+    (rehearsal.phase() === "idle" ||
+      (rehearsal.phase() === "done" && tryStale()))
+  // The try reports near the top of the editor; bring it into view when the
+  // try is started from the action row at the bottom. Starting it removes the
+  // button that was pressed, so focus goes to the report too: left alone it
+  // would fall to the page and a keyboard user would lose their place.
+  let tryStatusEl: HTMLDivElement | undefined
+  const reducedMotion = useReducedMotion()
+  const tryFromActions = () => {
+    tryNow()
+    // Nothing started (the button is still there): focus stays on it.
+    if (tryFirst()) return
+    tryStatusEl?.focus({ preventScroll: true })
+    // Someone who asked for less motion gets the report in view at once.
+    tryStatusEl?.scrollIntoView?.({
+      behavior: reducedMotion() ? "auto" : "smooth",
+      block: "center",
+    })
+  }
+  // Enter in a one-line field submits a form through its submit button, which
+  // is Create. While Try leads, that would create the workflow untried from a
+  // key that reads as "done with this field", so Enter there does nothing.
+  // Create itself, and Enter on any button, work as usual.
+  const holdEnterWhileTryLeads = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.defaultPrevented) return
+    if (!(e.target instanceof HTMLInputElement)) return
+    // The Enter that commits text being composed (an IME) belongs to the
+    // composition: holding it would drop what was typed. Some browsers report
+    // that key as 229 without setting isComposing.
+    if (e.isComposing || e.keyCode === 229) return
+    if (tryFirst()) e.preventDefault()
+  }
   // A try of this very draft that fell short: said once, above Create.
   const triedShort = () => {
     const view = tryView()
@@ -2336,7 +2397,7 @@ export const WorkflowEditor: Component<{
   }
 
   return (
-    <form onSubmit={save} class={viewStack}>
+    <form onSubmit={save} onKeyDown={holdEnterWhileTryLeads} class={viewStack}>
       <fieldset disabled={leaving() || submitting()} class="contents">
         <BackAction onClick={requestClose}>
           <T>Cancel</T>
@@ -2429,47 +2490,57 @@ export const WorkflowEditor: Component<{
         {/* Trying it once: only ever on a tap. One line; Create never waits
           for it. */}
         <Show when={tryAvailable()}>
-          <RehearsalStatus
-            phase={rehearsal.phase()}
-            view={tryView()}
-            held={rehearsal.result()?.held}
-            limits={rehearsal.result()?.limits}
-            stale={tryStale()}
-            fix={
-              offeredFix()
-                ? {
-                    note: offeredFix()!.note,
-                    changes: offeredFix()!.changes,
-                  }
-                : undefined
-            }
-            fixUsed={usedFix() ? { note: usedFix()!.note } : undefined}
-            fixNote={
-              rehearsal.result()?.repairedSpec
-                ? undefined
-                : rehearsal.result()?.repairNote || undefined
-            }
-            firstTry={
-              usedFix() && rehearsal.result()?.firstTry?.summary
-                ? {
-                    summary: rehearsal.result()!.firstTry!.summary,
-                    steps: rehearsal.result()!.firstTry!.steps,
-                  }
-                : undefined
-            }
-            fixTry={fixTry()}
-            onUseFix={useFix}
-            onUndoFix={undoFix}
-            canTry={canTry()}
-            // Nothing to try on a blank or unfinished workflow.
-            offerTry={!validationError()}
-            needs={tryNeeds()}
-            onNeed={(name, value) =>
-              setTryValues((values) => ({ ...values, [name]: value }))
-            }
-            onTry={tryNow}
-            onCancel={rehearsal.cancel}
-          />
+          <div
+            ref={(el) => (tryStatusEl = el)}
+            // Focusable from code only: where focus lands when a try starts
+            // from the action row.
+            tabIndex={-1}
+            role="group"
+            aria-label={t(msg("Trying it once"))}
+            class="rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <RehearsalStatus
+              phase={rehearsal.phase()}
+              view={tryView()}
+              held={rehearsal.result()?.held}
+              limits={rehearsal.result()?.limits}
+              stale={tryStale()}
+              fix={
+                offeredFix()
+                  ? {
+                      note: offeredFix()!.note,
+                      changes: offeredFix()!.changes,
+                    }
+                  : undefined
+              }
+              fixUsed={usedFix() ? { note: usedFix()!.note } : undefined}
+              fixNote={
+                rehearsal.result()?.repairedSpec
+                  ? undefined
+                  : rehearsal.result()?.repairNote || undefined
+              }
+              firstTry={
+                usedFix() && rehearsal.result()?.firstTry?.summary
+                  ? {
+                      summary: rehearsal.result()!.firstTry!.summary,
+                      steps: rehearsal.result()!.firstTry!.steps,
+                    }
+                  : undefined
+              }
+              fixTry={fixTry()}
+              onUseFix={useFix}
+              onUndoFix={undoFix}
+              canTry={canTry()}
+              // Nothing to try on a blank or unfinished workflow.
+              offerTry={!validationError()}
+              needs={tryNeeds()}
+              onNeed={(name, value) =>
+                setTryValues((values) => ({ ...values, [name]: value }))
+              }
+              onTry={tryNow}
+              onCancel={rehearsal.cancel}
+            />
+          </div>
         </Show>
 
         {/* Draft autosave notice (create only; a chat draft skips the
@@ -3015,6 +3086,15 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
+        <Show when={tryFirst()}>
+          <p id="wf-try-first-note" class="text-sm text-muted-foreground">
+            <T>
+              Trying it runs it once now, without posting or sending anything.
+              Free.
+            </T>
+          </p>
+        </Show>
+
         <Show when={triedShort() && !createdId()}>
           <p id="wf-tried-short" class="text-sm text-muted-foreground">
             <T>
@@ -3025,7 +3105,22 @@ export const WorkflowEditor: Component<{
         </Show>
 
         <ActionRow>
+          {/* A new workflow nobody has tried yet: trying it is the main thing
+            to do next. Creating it untried stays one tap away. */}
+          <Show when={tryFirst()}>
+            <PrimaryAction
+              type="button"
+              disabled={!canTry()}
+              aria-describedby="wf-try-first-note"
+              onClick={tryFromActions}
+            >
+              {tryStale() ? <T>Try it again</T> : <T>Try it</T>}
+            </PrimaryAction>
+          </Show>
+          {/* One button, so focus and state survive the switch: it only
+            goes quiet while Try leads. */}
           <PrimaryAction
+            quiet={tryFirst()}
             type="submit"
             disabled={saving() || !!createError()}
             aria-describedby={
