@@ -210,11 +210,12 @@ export function v2LibraryEntryMatchesQuery(
 export function formatV2LibraryActivity(
   entry: Pick<V2LibraryEntry, "activityAt" | "activityKind">,
   t: TranslateFn,
-  now = Date.now()
+  now = Date.now(),
+  compact = false
 ): string {
   const at = entry.activityAt
   const kind = entry.activityKind
-  if (!at) return t(msg("No recent activity"))
+  if (!at) return compact ? "—" : t(msg("No recent activity"))
   const elapsed = Math.max(0, now - at)
   const minute = 60_000
   const hour = 60 * minute
@@ -238,6 +239,7 @@ export function formatV2LibraryActivity(
         : {}),
     })
   }
+  if (compact) return when
   switch (kind) {
     case "created":
       return t(msg("Created {{when}}"), { when })

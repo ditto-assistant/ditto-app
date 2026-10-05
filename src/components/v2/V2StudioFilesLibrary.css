@@ -668,6 +668,21 @@
     gap: 8px;
     margin-bottom: 8px;
   }
+  /* Detail and read-only empty states have no list actions to show. Keep
+     the screen-reader heading, without reserving an empty mobile toolbar. */
+  .v2-studio-shell.v2-product-shell
+    .v2-tasks-files-tray
+    > .v2-storage-file-heading:not(:has(button)) {
+    min-height: 0;
+    margin-bottom: 0;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-tasks-files-tray
+    > .v2-storage-file-heading:not(:has(button))
+    > div:first-child {
+    min-height: 0;
+  }
+
   .v2-studio-shell.v2-product-shell .v2-file-layout-toggle {
     height: 44px;
     padding: 0;

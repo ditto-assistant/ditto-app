@@ -317,8 +317,15 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           </div>
         </Match>
         <Match when={directory.categoryError() && directory.categoryEmpty()}>
-          <div class={`${stateClass()} is-error`}>
-            {directory.categoryLabel()} could not be loaded.
+          <div class={`${stateClass()} is-error`} role="alert">
+            <span>{directory.categoryLabel()} could not be loaded.</span>
+            <button
+              type="button"
+              class="v2-file-empty-clear"
+              onClick={directory.retryListing}
+            >
+              {t(msg("Try again"))}
+            </button>
           </div>
         </Match>
         <Match when={directory.categoryEmpty() && emptyReason() !== "empty"}>
@@ -449,7 +456,16 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         }
       >
         <div class={`${stateClass()} is-error`} role="alert">
-          Some projects could not be loaded. Showing available items.
+          <span>
+            Some projects could not be loaded. Showing available items.
+          </span>
+          <button
+            type="button"
+            class="v2-file-empty-clear"
+            onClick={directory.retryListing}
+          >
+            {t(msg("Try again"))}
+          </button>
         </div>
       </Show>
       <Show when={directory.projectError()}>

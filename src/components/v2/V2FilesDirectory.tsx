@@ -131,6 +131,7 @@ interface V2FilesDirectory {
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
+  retryListing: () => void
   categoryEmpty: Accessor<boolean>
   /**
    * Pages are still being pulled to satisfy a client-side (agent/source)
@@ -1246,6 +1247,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         categoryLabel,
         categoryPending,
         categoryError,
+        retryListing: () => {
+          void artifactsQuery.refetch()
+          if (category() === "projects") void projectsQuery.refetch()
+        },
         categoryEmpty,
         filterDraining,
         openingProject,
