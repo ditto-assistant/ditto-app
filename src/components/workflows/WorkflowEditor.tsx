@@ -2149,39 +2149,40 @@ export const WorkflowEditor: Component<{
               {/* AI step vs code step — a two-way toggle, for people who have
                 asked for the technical details. The chosen side is marked,
                 not filled: the filled button on this page is Create. */}
-              <div
-                role="group"
-                classList={{ hidden: !technical() }}
-                aria-label={t(msg("How step {{n}} runs"), { n: n() })}
-                class="inline-flex gap-1"
-              >
-                <button
-                  type="button"
-                  class={segmentClass}
-                  classList={{
-                    "bg-muted text-foreground": step.type === "agentic",
-                    "text-muted-foreground hover:bg-muted/50":
-                      step.type !== "agentic",
-                  }}
-                  aria-pressed={step.type === "agentic"}
-                  onClick={() => setStep(step.id, { type: "agentic" })}
+              <Show when={technical()}>
+                <div
+                  role="group"
+                  aria-label={t(msg("How step {{n}} runs"), { n: n() })}
+                  class="inline-flex gap-1"
                 >
-                  <T>AI</T>
-                </button>
-                <button
-                  type="button"
-                  class={segmentClass}
-                  classList={{
-                    "bg-muted text-foreground": step.type === "script",
-                    "text-muted-foreground hover:bg-muted/50":
-                      step.type !== "script",
-                  }}
-                  aria-pressed={step.type === "script"}
-                  onClick={() => setStep(step.id, { type: "script" })}
-                >
-                  <T>Code</T>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    class={segmentClass}
+                    classList={{
+                      "bg-muted text-foreground": step.type === "agentic",
+                      "text-muted-foreground hover:bg-muted/50":
+                        step.type !== "agentic",
+                    }}
+                    aria-pressed={step.type === "agentic"}
+                    onClick={() => setStep(step.id, { type: "agentic" })}
+                  >
+                    <T>AI</T>
+                  </button>
+                  <button
+                    type="button"
+                    class={segmentClass}
+                    classList={{
+                      "bg-muted text-foreground": step.type === "script",
+                      "text-muted-foreground hover:bg-muted/50":
+                        step.type !== "script",
+                    }}
+                    aria-pressed={step.type === "script"}
+                    onClick={() => setStep(step.id, { type: "script" })}
+                  >
+                    <T>Code</T>
+                  </button>
+                </div>
+              </Show>
               <Show when={f.steps.length > 1}>
                 <DeleteAction
                   aria-label={t(msg("Remove step {{n}}"), {
