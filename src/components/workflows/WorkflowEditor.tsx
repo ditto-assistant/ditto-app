@@ -1087,7 +1087,15 @@ export const WorkflowEditor: Component<{
   // A saved workflow opens on the outline of its plan.
   if (props.seedPlan) outline.adopt(props.seedPlan.outline)
   const [stepsOpen, setStepsOpen] = createSignal(false)
-  const stepsFoldable = () => outline.blocks().length > 0
+  // A blank new workflow leads with "describe it": building the steps by hand
+  // is there, one tap away, for the people who want it.
+  const blank = () => {
+    if (isEdit() || fromChat() || advanced() || props.seedSteps?.length)
+      return false
+    const spec = recipeSpec()
+    return !spec || !specHasContent(spec)
+  }
+  const stepsFoldable = () => outline.blocks().length > 0 || blank()
   const stepsFolded = () =>
     stepsFoldable() &&
     !stepsOpen() &&
@@ -2467,8 +2475,8 @@ export const WorkflowEditor: Component<{
                 <T>From your chat · review and create</T>
               ) : (
                 <T>
-                  One or more steps Ditto runs for you. Each step is an AI goal
-                  or a bit of code; results flow from one step to the next.
+                  Say what you want done and when. Ditto drafts it, shows you
+                  what it will do, and you can try it before it runs for real.
                 </T>
               )}
             </p>
@@ -2721,7 +2729,15 @@ export const WorkflowEditor: Component<{
                 <WorkflowBuildProgress stage={at()} change={changing()} />
               )}
             </Show>
-            <Show when={plan()}>
+            {/* Once there is an outline, it says what the workflow does (with
+                this sentence above it); the card is for while Ditto builds. */}
+            <Show
+              when={
+                generating() || outline.blocks().length === 0
+                  ? plan()
+                  : undefined
+              }
+            >
               {(p) => (
                 <div
                   class="mt-2 rounded-md border border-border bg-background p-2.5 text-sm"
@@ -2889,6 +2905,11 @@ export const WorkflowEditor: Component<{
             <h4 id="wf-outline-heading" class={sectionHeading}>
               <T>What it does</T>
             </h4>
+            <Show when={!generating() && plan()?.task}>
+              <p class="text-sm text-pretty" data-testid="workflow-task">
+                {plan()?.task}
+              </p>
+            </Show>
             {/* Only a workflow with a plan can be changed here: the change is
                 made to the plan, and the steps are assembled again from it. */}
             <WorkflowOutline
@@ -2908,29 +2929,33 @@ export const WorkflowEditor: Component<{
         {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
         <div class={viewStack} classList={{ hidden: advanced() }}>
-          {/* A problem on an input opens the form, so it is said on the
+          {/* Nothing varies between runs of a workflow that does not exist
+              yet: inputs appear once there is something to give them to. */}
+          <Show when={!blank() || f.inputs.length > 0}>
+            {/* A problem on an input opens the form, so it is said on the
               input it is about. */}
-          <Show
-            when={
-              inputsOpen() ||
-              inputIssues().length > 0 ||
-              unanswerable().length > 0
-            }
-            fallback={inputsSummary()}
-          >
-            <WorkflowInputsSection
-              inputs={f.inputs}
-              problems={inputIssues()}
-              usedBy={stepsUsing}
-              scheduled={scheduled()}
-              onAdd={addInput}
-              onLabel={renameInput}
-              onLabelDone={fixInputName}
-              onType={setInputType}
-              onDefault={setInputDefault}
-              onRequired={(id, required) => setInput(id, { required })}
-              onRemove={removeInput}
-            />
+            <Show
+              when={
+                inputsOpen() ||
+                inputIssues().length > 0 ||
+                unanswerable().length > 0
+              }
+              fallback={inputsSummary()}
+            >
+              <WorkflowInputsSection
+                inputs={f.inputs}
+                problems={inputIssues()}
+                usedBy={stepsUsing}
+                scheduled={scheduled()}
+                onAdd={addInput}
+                onLabel={renameInput}
+                onLabelDone={fixInputName}
+                onType={setInputType}
+                onDefault={setInputDefault}
+                onRequired={(id, required) => setInput(id, { required })}
+                onRemove={removeInput}
+              />
+            </Show>
           </Show>
           <section aria-labelledby="wf-steps-heading" class={sectionStack}>
             <h4
@@ -2950,7 +2975,9 @@ export const WorkflowEditor: Component<{
                   data-testid="workflow-edit-steps"
                   onClick={() => setStepsOpen(stepsFolded())}
                 >
-                  <T>Edit steps</T>
+                  <Show when={blank()} fallback={<T>Edit steps</T>}>
+                    <T>Or build the steps yourself</T>
+                  </Show>
                 </TextAction>
               </ActionRow>
             </Show>

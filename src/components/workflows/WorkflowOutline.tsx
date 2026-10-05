@@ -179,7 +179,9 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       type="button"
                       class={cn(
                         CHIP,
-                        "cursor-pointer text-sm! transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:bg-primary/10"
+                        // The chip stays the size of its words; the hit area is
+                        // an overlay tall enough for a thumb.
+                        "relative min-h-0! min-w-0! cursor-pointer text-sm! transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[''] hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:bg-primary/10"
                       )}
                       data-slot={part.slot}
                       disabled={props.busy}
