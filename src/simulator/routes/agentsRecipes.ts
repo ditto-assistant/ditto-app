@@ -827,11 +827,32 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   route("POST", `${USER}/recipes/replan`, ({ body }) => {
     const plan = (body.plan ?? null) as Record<string, unknown> | null
     const reason = text(body.reason).trim()
-    if (!plan || !reason) return failure(400, "Nothing to change.")
+    const alertWhen = text(body.alertWhen).trim()
+    if (!plan || (!reason && !alertWhen))
+      return failure(400, "Nothing to change.")
     const outline = planOutline(plan).map((b) =>
-      b.step === "reason" ? { ...b, detail: reason } : b
+      b.step === "reason"
+        ? {
+            ...b,
+            detail: reason || b.detail,
+            // A watch's condition is the chip on this block.
+            parts: b.parts.map((p) =>
+              alertWhen && p.slot === "condition"
+                ? { ...p, text: alertWhen }
+                : p
+            ),
+          }
+        : b
     )
-    return assembledFrom({ ...plan, reason }, outline, "")
+    return assembledFrom(
+      {
+        ...plan,
+        ...(reason ? { reason } : {}),
+        ...(alertWhen ? { alertWhen } : {}),
+      },
+      outline,
+      ""
+    )
   }),
   // The plan for a described workflow, before its steps are written.
   route("POST", `${USER}/recipes/brief`, ({ body }) => {
@@ -964,7 +985,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     // was made on now says what was asked for, and the plan is kept.
     const plan = (body.plan ?? null) as Record<string, unknown> | null
     if (plan && body.current) {
-      const chip = /\(the part "(.+)"\)$/.exec(text(body.about))?.[1]
+      const chip = /\(the part "([^"]+)"\)$/.exec(text(body.about))?.[1]
       const outline = planOutline(plan).map((b) => ({
         ...b,
         parts: b.parts.map((p) =>

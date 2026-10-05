@@ -37,6 +37,13 @@ export function useWorkflowOutline(opts: {
   planned: Accessor<OutlineBlock[]>
 }): {
   blocks: Accessor<OutlineBlock[]>
+  /**
+   * The outline shown is the one that came with the draft (or the saved plan)
+   * and the steps are still the ones it was written for. False once a step is
+   * changed by hand: the outline is then a reading of the steps, and the plan
+   * no longer says what the workflow does.
+   */
+  fromPlan: Accessor<boolean>
   /** Take the outline that came with a draft now in the editor. */
   adopt: (blocks: OutlineBlock[]) => void
 } {
@@ -52,21 +59,24 @@ export function useWorkflowOutline(opts: {
   const key = () => workflow()?.key ?? ""
   const [adopted, setAdopted] = createSignal<Keyed | null>(null)
   const [read, setRead] = createSignal<Keyed | null>(null)
+  // The steps whose reading failed: nothing shown would be about them.
+  const [unread, setUnread] = createSignal("")
 
   createEffect(
-    on(key, (k) => {
+    // The user id too: steps can be in the editor before the person is known.
+    on([key, opts.userId], ([k, uid]) => {
       const w = workflow()
-      const uid = opts.userId()
       if (!w || !uid || adopted()?.key === k || read()?.key === k) return
       const abort = new AbortController()
       const timer = setTimeout(() => {
         // A draft's own outline may have arrived while the steps settled.
         if (adopted()?.key === k) return
         void outlineRecipe(uid, w, { signal: abort.signal }).then((res) => {
-          // A failed read leaves the last outline in place: it is a reading
-          // aid, and the steps themselves are still on the page.
-          if (res.ok && !abort.signal.aborted)
-            setRead({ key: k, blocks: res.ok })
+          if (abort.signal.aborted) return
+          if (res.ok) setRead({ key: k, blocks: res.ok })
+          // An outline of other steps would say something untrue, and the
+          // step list (which unfolds when there is no outline) says it right.
+          else setUnread(k)
         })
       }, SETTLE_MS)
       onCleanup(() => {
@@ -83,12 +93,19 @@ export function useWorkflowOutline(opts: {
     if (!k) return []
     const a = adopted()
     if (a?.key === k) return a.blocks
-    // Between a hand edit and the new reading, the last reading stays up.
-    return read()?.blocks ?? a?.blocks ?? []
+    const r = read()
+    if (r?.key === k) return r.blocks
+    if (unread() === k) return []
+    // While the new reading is on its way the last outline stays up, so the
+    // page does not jump on every keystroke. It is never shown as the plan's
+    // (see fromPlan), and it goes if the reading fails.
+    return r?.blocks ?? a?.blocks ?? []
   }
 
   return {
     blocks,
+    fromPlan: () =>
+      opts.planned().length === 0 && !!key() && adopted()?.key === key(),
     adopt: (b) => {
       const k = key()
       if (k && b.length > 0) setAdopted({ key: k, blocks: b })

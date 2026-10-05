@@ -195,7 +195,11 @@ const createButton = () =>
 
 const TRY_HELP = "Runs it now without posting or sending anything. Free."
 const TRYING = "Trying it once… nothing is posted or sent."
-const tryIt = () => screen.getByRole("button", { name: "Try it once" })
+// A draft from a chat offers it on its quiet line; the plain editor offers it
+// once, with the buttons at the bottom.
+const tryIt = () =>
+  screen.queryByRole("button", { name: "Try it once" }) ??
+  screen.getByRole("button", { name: "Try it" })
 const startTry = () => {
   fireEvent.click(tryIt())
   expect(rh.start).toHaveBeenCalled()
@@ -323,9 +327,10 @@ describe("a try only ever starts from a tap", () => {
     expect(tryIt()).toBeEnabled()
   })
 
-  it("offers Try it once in the plain editor too, with no chat to compare with", () => {
+  it("offers a try once in the plain editor, with no chat to compare with", () => {
     renderDraft(false)
     expect(rh.start).not.toHaveBeenCalled()
+    expect(screen.getAllByRole("button", { name: /^Try it/ })).toHaveLength(1)
     startTry()
     expect((rh.start.mock.calls[0][0] as { source?: unknown }).source).toBe(
       undefined

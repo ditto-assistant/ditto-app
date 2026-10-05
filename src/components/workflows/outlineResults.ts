@@ -1,5 +1,5 @@
 import type { RecipeRehearsal } from "@/api/recipeRehearsals"
-import type { OutlineBlock, RecipeStepRun } from "@/api/recipes"
+import type { OutlineBlock, Recipe, RecipeStepRun } from "@/api/recipes"
 
 /**
  * What a block of the outline came back with when the workflow was tried.
@@ -91,4 +91,27 @@ export function runAsTried(
         : []
     ),
   }
+}
+
+/**
+ * The workflow's outline, when it can stand for what a run did. A run keeps no
+ * copy of the outline it ran, so the workflow's current one is used only while
+ * it is still about that run: the workflow has not been saved since the run
+ * began, and every step the run ran is still a step of the workflow. Otherwise
+ * results would be put beside sentences that never ran.
+ */
+export function outlineForRun(
+  recipe: Pick<Recipe, "plan" | "steps" | "updatedAt"> | undefined,
+  run: { startedAt?: string | null; createdAt: string } | undefined,
+  stepRuns: readonly Pick<RecipeStepRun, "name">[]
+): OutlineBlock[] | undefined {
+  const blocks = recipe?.plan?.outline
+  if (!recipe || !run || !blocks || blocks.length === 0) return undefined
+  const began = Date.parse(run.startedAt ?? run.createdAt)
+  const saved = Date.parse(recipe.updatedAt)
+  // Either date unreadable: not known to be the same workflow.
+  if (!(saved <= began)) return undefined
+  const names = new Set(recipe.steps.map((s) => s.name))
+  if (!stepRuns.every((s) => names.has(s.name))) return undefined
+  return blocks
 }

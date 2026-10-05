@@ -333,11 +333,7 @@ describe("describing a workflow", () => {
         })
       )
     renderBlankEditor()
-    describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
-      "Do the usual"
-    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Do the usual")
     expect(await screen.findByTestId("workflow-question")).toHaveTextContent(
       "What should I keep track of for you?"
     )
@@ -370,8 +366,8 @@ describe("describing a workflow", () => {
     )
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Check my email each morning"
     )
     const notice = await screen.findByTestId("workflow-unmet")
@@ -393,11 +389,7 @@ describe("describing a workflow", () => {
       })
     )
     renderBlankEditor()
-    describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
-      "Something hard"
-    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Something hard")
     expect(await screen.findByTestId("workflow-unfinished")).toBeVisible()
   })
 
@@ -418,14 +410,14 @@ describe("describing a workflow", () => {
       .mockResolvedValueOnce({ err: new Error("boom") })
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Check my email each morning"
     )
     expect(await screen.findByTestId("workflow-unmet")).toBeVisible()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Recap my notes each morning"
     )
     expect(
@@ -445,8 +437,8 @@ describe("describing a workflow", () => {
     )
     renderEditor({ recipeId: "recipe-1" })
     describeIt(
-      "Describe a change, and Ditto updates the steps",
-      "Update",
+      "Describe a change, and Ditto makes it",
+      "Change it",
       "Also post it to Slack"
     )
     expect(
@@ -491,8 +483,8 @@ describe("the plan comes first", () => {
     state.synthesize.mockReturnValueOnce(steps.promise)
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Every morning, tell me what's on my calendar"
     )
     const plan = await screen.findByTestId("workflow-plan")
@@ -525,8 +517,8 @@ describe("the plan comes first", () => {
     state.synthesize.mockReturnValueOnce(steps.promise)
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Tell me what's on my calendar"
     )
     expect(await screen.findByTestId("workflow-plan")).toBeVisible()
@@ -549,11 +541,7 @@ describe("the plan comes first", () => {
     )
     state.synthesize.mockReturnValueOnce(steps.promise)
     renderBlankEditor()
-    describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
-      "Do the usual"
-    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Do the usual")
     expect(await screen.findByTestId("workflow-plan")).toBeVisible()
     steps.resolve(draftReply({ question: "What should I keep track of?" }))
     expect(await screen.findByTestId("workflow-question")).toBeVisible()
@@ -572,15 +560,15 @@ describe("the plan comes first", () => {
     )
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Every morning, recap my day"
     )
     expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
     expect(screen.getByLabelText("On a schedule")).not.toBeChecked()
   })
 
-  it("shows the outline and folds the steps away behind Edit steps", async () => {
+  it("shows the outline and folds the steps away behind More options", async () => {
     state.brief.mockResolvedValueOnce(planReply({ task: "Recap the day." }))
     state.synthesize.mockResolvedValueOnce(
       draftReply({
@@ -600,12 +588,12 @@ describe("the plan comes first", () => {
     )
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Every morning, recap my day"
     )
     expect(await screen.findByText("Write the recap")).toBeVisible()
-    const toggle = screen.getByRole("button", { name: "Edit steps" })
+    const toggle = screen.getByRole("button", { name: "More options" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     const body = document.getElementById("wf-steps-body")
     expect(body).toHaveClass("hidden")
@@ -635,8 +623,8 @@ describe("the plan comes first", () => {
     )
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Every morning, recap my day"
     )
     expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
@@ -656,8 +644,8 @@ describe("the plan comes first", () => {
     )
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Every morning, recap my day"
     )
     expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
@@ -717,7 +705,11 @@ describe("the plan comes first", () => {
       within(screen.getByTestId("workflow-outline-edit")).getByRole("textbox"),
       { target: { value: "Recap only meetings." } }
     )
-    fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+    fireEvent.click(
+      within(screen.getByTestId("workflow-outline-edit")).getByRole("button", {
+        name: "Change it",
+      })
+    )
     await waitFor(() => expect(state.replan).toHaveBeenCalledTimes(1))
     expect(state.replan.mock.calls[0][1]).toEqual(plan)
     expect(state.replan.mock.calls[0][2]).toEqual({
@@ -726,6 +718,9 @@ describe("the plan comes first", () => {
     expect(
       await screen.findByDisplayValue("Recap only meetings.")
     ).toBeInTheDocument()
+    // Said where the change was made, and that a saved workflow needs saving.
+    expect(screen.getByTestId("workflow-outline-changed")).toBeInTheDocument()
+    expect(screen.getByTestId("workflow-unsaved")).toBeInTheDocument()
 
     // A choice: described, and sent with the plan and the sentence it was on.
     state.synthesize.mockResolvedValueOnce(rebuilt("Recap only meetings."))
@@ -734,13 +729,127 @@ describe("the plan comes first", () => {
       within(screen.getByTestId("workflow-outline-edit")).getByRole("textbox"),
       { target: { value: "tomorrow's events too" } }
     )
-    fireEvent.click(screen.getByRole("button", { name: "Change it" }))
+    fireEvent.click(
+      within(screen.getByTestId("workflow-outline-edit")).getByRole("button", {
+        name: "Change it",
+      })
+    )
     await waitFor(() => expect(state.synthesize).toHaveBeenCalledTimes(1))
     const [, change, opts] = state.synthesize.mock.calls[0]
     expect(change).toBe("tomorrow's events too")
     expect(opts.about).toBe('Get events (the part "events")')
     expect(opts.plan).toMatchObject({ reason: "Recap only meetings." })
     expect(opts.current).toBeTruthy()
+  })
+
+  const recapPlan = () => ({
+    outcome: "build",
+    reason: "Recap the day.",
+    outline: [
+      {
+        id: "reason",
+        kind: "think" as const,
+        parts: [{ text: "Write the recap", slot: "instruction" }],
+        detail: "Recap the day.",
+        step: "reason",
+        children: [],
+      },
+    ],
+  })
+  const renderRecap = () =>
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r1" }}
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        seedPlan={recapPlan()}
+        onDone={() => {}}
+      />
+    ))
+
+  it("stops changing through the plan once a step is changed by hand", async () => {
+    renderRecap()
+    expect(screen.getByTestId("workflow-outline-hint")).toBeInTheDocument()
+    fireEvent.input(screen.getByLabelText("Goal for step 1"), {
+      target: { value: "Recap the day, meetings only." },
+    })
+    // The plan would put the old step back: its parts are only read now.
+    expect(
+      screen.queryByRole("button", { name: "Change Write the recap" })
+    ).toBeNull()
+    expect(screen.queryByTestId("workflow-outline-hint")).toBeNull()
+    expect(
+      screen.getByTestId("workflow-outline-hand-edited")
+    ).toBeInTheDocument()
+    // A described change is made to the steps as they are, with no plan.
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({ steps: [{ kind: "agentic", goal: "Recap, shorter." }] })
+    )
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "make it shorter"
+    )
+    await waitFor(() => expect(state.synthesize).toHaveBeenCalledTimes(1))
+    const [, , opts] = state.synthesize.mock.calls[0]
+    expect(opts.plan).toBeUndefined()
+    expect(JSON.stringify(opts.current)).toContain("meetings only")
+    expect(state.replan).not.toHaveBeenCalled()
+  })
+
+  it("keeps a declined change made on the outline out of the request box", async () => {
+    renderRecap()
+    state.replan.mockResolvedValueOnce(
+      draftReply({
+        ok: false,
+        unmet: [{ need: "read your email", kind: "connect_app", app: "Gmail" }],
+      })
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Change Write the recap" })
+    )
+    const form = within(screen.getByTestId("workflow-outline-edit"))
+    fireEvent.input(form.getByRole("textbox"), {
+      target: { value: "Recap my email." },
+    })
+    fireEvent.click(form.getByRole("button", { name: "Change it" }))
+    await screen.findByTestId("workflow-unmet")
+    expect(
+      screen.getByLabelText("Describe a change, and Ditto makes it")
+    ).toHaveValue("")
+  })
+
+  it("keeps a blank page to describing it until the steps are asked for", () => {
+    renderBlankEditor()
+    const name = () => screen.getByText("Name").closest("label")
+    expect(name()).toHaveClass("hidden")
+    expect(
+      screen.getByRole("button", { name: "Create workflow" }).parentElement
+    ).toHaveClass("hidden")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Or build the steps yourself" })
+    )
+    expect(name()).not.toHaveClass("hidden")
+    expect(
+      screen.getByRole("button", { name: "Create workflow" }).parentElement
+    ).not.toHaveClass("hidden")
+  })
+
+  it("reads a draft opened again as a new workflow still to create", () => {
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r1", draft: true }}
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        onDone={() => {}}
+      />
+    ))
+    expect(
+      screen.getByRole("heading", { name: "New workflow" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toBeInTheDocument()
   })
 
   it("opens a saved workflow on the outline of its plan", () => {
@@ -770,10 +879,9 @@ describe("the plan comes first", () => {
     expect(screen.getByTestId("workflow-outline")).toHaveTextContent(
       "Get events"
     )
-    expect(screen.getByRole("button", { name: "Edit steps" })).toHaveAttribute(
-      "aria-expanded",
-      "false"
-    )
+    expect(
+      screen.getByRole("button", { name: "More options" })
+    ).toHaveAttribute("aria-expanded", "false")
   })
 
   it("goes on to write the steps when the plan asks without a question", async () => {
@@ -784,11 +892,7 @@ describe("the plan comes first", () => {
       draftReply({ question: "What should I keep track of?" })
     )
     renderBlankEditor()
-    describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
-      "Do the usual"
-    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Do the usual")
     expect(await screen.findByTestId("workflow-question")).toHaveTextContent(
       "What should I keep track of?"
     )
@@ -801,11 +905,7 @@ describe("the plan comes first", () => {
       planReply({ outcome: "ask", question: "What should I keep track of?" })
     )
     renderBlankEditor()
-    describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
-      "Do the usual"
-    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Do the usual")
     expect(await screen.findByTestId("workflow-question")).toHaveTextContent(
       "What should I keep track of?"
     )
@@ -830,8 +930,8 @@ describe("the plan comes first", () => {
     )
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Check my email each morning"
     )
     expect(
@@ -856,8 +956,8 @@ describe("building a workflow shows each pass", () => {
     state.check.mockReturnValueOnce(check.promise)
     renderBlankEditor()
     describeIt(
-      "Describe it, and Ditto drafts the steps",
-      "Generate",
+      "Describe it, and Ditto drafts it",
+      "Draft it",
       "Every morning, tell me what's on my calendar"
     )
 
@@ -903,8 +1003,8 @@ describe("building a workflow shows each pass", () => {
     state.synthesize.mockReturnValueOnce(steps.promise)
     renderEditor({ recipeId: "recipe-1" })
     describeIt(
-      "Describe a change, and Ditto updates the steps",
-      "Update",
+      "Describe a change, and Ditto makes it",
+      "Change it",
       "Make it shorter"
     )
     await screen.findByTestId("workflow-build-progress")
@@ -1127,7 +1227,7 @@ describe("things that change each time", () => {
     expect(
       within(section()).getByText(/Add one for anything you'd change/)
     ).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Add an input" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
     const s = within(section())
     fireEvent.input(s.getByLabelText("Name"), {
       target: { value: "Max items" },
@@ -1153,7 +1253,7 @@ describe("things that change each time", () => {
 
   it("fixes a new input's name once the person leaves the field", async () => {
     const closed = renderInputs()
-    fireEvent.click(screen.getByRole("button", { name: "Add an input" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
     const name = within(section()).getByLabelText("Name")
     fireEvent.input(name, { target: { value: "Repo" } })
     fireEvent.blur(name)
@@ -1201,7 +1301,7 @@ describe("things that change each time", () => {
 
   it("flags two inputs with the same name", () => {
     renderInputs({ inputs: [topic] })
-    fireEvent.click(screen.getByRole("button", { name: "Add an input" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add another" }))
     const names = within(section()).getAllByLabelText("Name")
     fireEvent.input(names[1], { target: { value: "topic" } })
     expect(

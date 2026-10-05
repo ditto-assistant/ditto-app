@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { RecipeRehearsal } from "@/api/recipeRehearsals"
 import type { OutlineBlock } from "@/api/recipes"
-import { blockResult, runAsTried } from "./outlineResults"
+import { blockResult, outlineForRun, runAsTried } from "./outlineResults"
 
 const block = (over: Partial<OutlineBlock>): OutlineBlock => ({
   id: "b",
@@ -147,5 +147,50 @@ describe("a real run on the outline", () => {
     expect(
       blockResult(block({ kind: "do", stepNo: 3 }), finished, names)?.tone
     ).toBe("done")
+  })
+})
+
+describe("the outline that stands for a run", () => {
+  const blocks = [block({ id: "get1", stepNo: 1 })]
+  const recipe = (updatedAt: string) => ({
+    plan: { outline: blocks },
+    steps: [{ name: "Gather" }, { name: "Write" }],
+    updatedAt,
+  })
+  const run = { createdAt: "2026-10-05T09:00:00Z", startedAt: null }
+  type Workflow = Parameters<typeof outlineForRun>[0]
+
+  it("is the workflow's while it has not been saved since the run began", () => {
+    expect(
+      outlineForRun(recipe("2026-10-04T09:00:00Z") as Workflow, run, [
+        { name: "Gather" },
+      ])
+    ).toBe(blocks)
+  })
+
+  it("is not shown once the workflow was saved after the run", () => {
+    expect(
+      outlineForRun(recipe("2026-10-05T10:00:00Z") as Workflow, run, [
+        { name: "Gather" },
+      ])
+    ).toBeUndefined()
+  })
+
+  it("is not shown when the run ran a step the workflow no longer has", () => {
+    expect(
+      outlineForRun(recipe("2026-10-04T09:00:00Z") as Workflow, run, [
+        { name: "Fetch" },
+      ])
+    ).toBeUndefined()
+  })
+
+  it("is not shown for a workflow with no plan", () => {
+    expect(
+      outlineForRun(
+        { ...recipe("2026-10-04T09:00:00Z"), plan: null } as Workflow,
+        run,
+        []
+      )
+    ).toBeUndefined()
   })
 })

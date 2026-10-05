@@ -271,7 +271,11 @@ export const WorkflowEditor: Component<{
   // save updates/reconciles them instead of creating fresh ones. keepAutomation
   // carries the existing schedule row's full spec so a save preserves its
   // advanced settings (budget, tools, limits) the simple editor doesn't expose.
-  existing?: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  existing?: WorkflowBacking & {
+    keepAutomation?: AutomationWriteSpec
+    // Still a draft: saving it is what creates it.
+    draft?: boolean
+  }
   // The chat this new workflow was drafted from ("Save as workflow"). Sent on
   // create so the workflow links back to it.
   source?: RecipeSource
@@ -341,6 +345,9 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  // A draft opened again ("Continue editing"): it is kept already, but it was
+  // never created, so the page still reads as a new workflow.
+  const continuing = () => !!props.existing?.draft
   const fromChat = () => !!props.fromChat && !isEdit()
 
   // "When it runs", prefilled from what the chat said. It is labelled as a
@@ -466,6 +473,9 @@ export const WorkflowEditor: Component<{
   const [prompt, setPrompt] = createSignal(props.revisePrompt ?? "")
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // The last thing asked for was a change made on the outline.
+  const [onOutline, setOnOutline] = createSignal(false)
+  const outlineError = () => (onOutline() ? genError() : "")
   // Ditto asked a question instead of drafting: the next thing typed is the
   // answer to it, sent with the request it was about.
   const [pendingQuestion, setPendingQuestion] =
@@ -514,6 +524,12 @@ export const WorkflowEditor: Component<{
     genAttempt.abort.abort()
   }
   onCleanup(cancelGenerate)
+  // The block of the outline a change is being made to, and the one the last
+  // change was made to: said on the block, where the person is looking.
+  const [pendingBlock, setPendingBlock] = createSignal<string | null>(null)
+  const [changedBlock, setChangedBlock] = createSignal<string | null>(null)
+  // A saved workflow Ditto has changed here, not yet saved.
+  const [unsaved, setUnsaved] = createSignal(false)
   const generate = () => runGenerate()
   // `edit` is a change made on the outline instead of typed in the box: a
   // described change to one part, or words typed straight into one.
@@ -525,6 +541,13 @@ export const WorkflowEditor: Component<{
       : prompt().trim()
     const uid = user()?.uid
     if (!typed || !uid || generating()) return
+    // The plan the change is made through: only while the steps are still the
+    // ones it assembles into. After a step is changed by hand the plan would
+    // put the old steps back, so the change is made to the steps as they are.
+    const through = planNow()
+    setChangedBlock(null)
+    setPendingBlock(edit?.block ?? null)
+    setOnOutline(!!edit)
     // An answer goes back with the request it answers; anything else is the
     // request itself. A change made on the outline is never an answer.
     const asked = edit ? null : pendingQuestion()
@@ -679,12 +702,12 @@ export const WorkflowEditor: Component<{
               },
               signal
             )
-          : edit && "words" in edit && keptPlan()
-            ? replanRecipe(uid, keptPlan()!, edit.words, { signal })
+          : edit && "words" in edit && through
+            ? replanRecipe(uid, through, edit.words, { signal })
             : synthesizeRecipe(uid, desc, {
                 current: change?.current,
                 // A workflow with a plan is changed through its plan.
-                plan: keptPlan() ?? undefined,
+                plan: through ?? undefined,
                 about: edit && "change" in edit ? edit.about : undefined,
                 clarifications,
                 // A new workflow is checked as its own pass, so the person sees
@@ -730,9 +753,12 @@ export const WorkflowEditor: Component<{
           setPrompt("")
           return
         case "declined":
-          // Leave the request in the box so it can be reworded.
+          // Leave the request in the box so it can be reworded. Not what was
+          // typed on the outline: a few words about one part are no request
+          // on their own, and sending them from the box would lose the part
+          // they were about.
           setPendingQuestion(null)
-          if (asked || edit) setPrompt(desc)
+          if (asked) setPrompt(desc)
           setDeclined(true)
           return
         case "empty":
@@ -742,6 +768,8 @@ export const WorkflowEditor: Component<{
           return
       }
       built = true
+      if (edit) setChangedBlock(edit.block)
+      if (isEdit()) setUnsaved(true)
       setKeptPlan(reply.assembled ? (reply.brief ?? null) : null)
       setPendingQuestion(null)
       // What is in the box was not what was just asked for.
@@ -810,6 +838,7 @@ export const WorkflowEditor: Component<{
       if (genAttempt === attempt) genAttempt = undefined
       if (!disposed) {
         setGenerating(false)
+        setPendingBlock(null)
         setStage(null)
         // No draft: the plan goes, and so do the name and schedule it filled
         // in, so a build that was stopped or failed changes nothing.
@@ -1079,7 +1108,7 @@ export const WorkflowEditor: Component<{
     planned: () => (generating() ? (plan()?.outline ?? []) : []),
   })
   // With an outline to read, the step list is detail: it folds away behind
-  // "Edit steps". It opens by itself whenever a step has something to say
+  // "More options". It opens by itself whenever a step has something to say
   // that the outline does not: a tool that needs an OK, a draft Ditto could
   // not finish, or a tool the chat it came from never used.
   // A saved workflow opens on the outline of its plan.
@@ -1088,8 +1117,17 @@ export const WorkflowEditor: Component<{
   // through the plan rewrites and a saved workflow brings back with it.
   const taskSentence = () => {
     const task = keptPlan()?.task
-    return typeof task === "string" && task.trim() ? task : (plan()?.task ?? "")
+    return task?.trim() ? task : (plan()?.task ?? "")
   }
+  // The plan, while it still says what the steps do (see runGenerate).
+  function planNow(): WorkflowPlan | null {
+    return outline.fromPlan() ? keptPlan() : null
+  }
+  // The highlighted parts can be changed while the plan stands. After a step
+  // is changed by hand they are only read, and the page says why.
+  const outlineEditable = () => !!planNow() && !fromChat()
+  const handEdited = () =>
+    !!keptPlan() && !fromChat() && !generating() && !outline.fromPlan()
   const [stepsOpen, setStepsOpen] = createSignal(false)
   // A blank new workflow leads with "describe it": building the steps by hand
   // is there, one tap away, for the people who want it.
@@ -1099,7 +1137,14 @@ export const WorkflowEditor: Component<{
     const spec = recipeSpec()
     return !spec || !specHasContent(spec)
   }
+  // Nothing but "describe it" (and the way to the steps) until there is a
+  // workflow: a name, a schedule and Create are about one that exists.
+  const bare = () => blank() && !stepsOpen() && !generating()
   const stepsFoldable = () => outline.blocks().length > 0 || blank()
+  // Things that change each time that are set (or need attention) are always
+  // on the page.
+  const inputsShown = () =>
+    f.inputs.length > 0 || inputIssues().length > 0 || unanswerable().length > 0
   const stepsFolded = () =>
     stepsFoldable() &&
     !stepsOpen() &&
@@ -1413,13 +1458,17 @@ export const WorkflowEditor: Component<{
   // Try comes first on a new, complete workflow that has not been tried as it
   // now stands: "Try it" is then the main action and Create the quiet one.
   // Once this draft has been tried, or the workflow exists, Create leads.
-  const tryFirst = () =>
+  // A try can be started: nothing is running, and the workflow as it stands
+  // has not been tried.
+  const tryOffered = () =>
     tryAvailable() &&
-    !isEdit() &&
     !createdId() &&
     !validationError() &&
     (rehearsal.phase() === "idle" ||
       (rehearsal.phase() === "done" && tryStale()))
+  const tryFirst = () => tryOffered() && (!isEdit() || continuing())
+  // On a saved workflow saving leads, and a try sits beside it.
+  const tryBeside = () => tryOffered() && !tryFirst() && !fromChat()
   // The try reports near the top of the editor; bring it into view when the
   // try is started from the action row at the bottom. Starting it removes the
   // button that was pressed, so focus goes to the report too: left alone it
@@ -1429,7 +1478,7 @@ export const WorkflowEditor: Component<{
   const tryFromActions = () => {
     tryNow()
     // Nothing started (the button is still there): focus stays on it.
-    if (tryFirst()) return
+    if (tryOffered()) return
     tryStatusEl?.focus({ preventScroll: true })
     // Someone who asked for less motion gets the report in view at once.
     tryStatusEl?.scrollIntoView?.({
@@ -1917,7 +1966,7 @@ export const WorkflowEditor: Component<{
                 addInput()
               }}
             >
-              <T>Add an input</T>
+              <T>Add one</T>
             </TextAction>
           </ActionRow>
         }
@@ -2421,7 +2470,11 @@ export const WorkflowEditor: Component<{
               when={fromChat()}
               fallback={
                 <h3 class={viewTitle}>
-                  {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
+                  {isEdit() && !continuing() ? (
+                    <T>Edit workflow</T>
+                  ) : (
+                    <T>New workflow</T>
+                  )}
                 </h3>
               }
             >
@@ -2474,27 +2527,20 @@ export const WorkflowEditor: Component<{
                 />
               </Show>
             </Show>
-            <p class="mt-1 text-sm text-muted-foreground">
-              {fromChat() ? (
-                <T>From your chat · review and create</T>
-              ) : (
-                <Show
-                  when={isEdit()}
-                  fallback={
-                    <T>
-                      Say what you want done and when. Ditto drafts it, shows
-                      you what it will do, and you can try it before it runs for
-                      real.
-                    </T>
-                  }
-                >
+            {/* Only a blank page needs telling what to do: once there is a
+                workflow, what it does is the next thing on the page. */}
+            <Show when={fromChat() || bare()}>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {fromChat() ? (
+                  <T>From your chat · review and create</T>
+                ) : (
                   <T>
-                    Describe what should be different, or tap a highlighted part
-                    below to change it.
+                    Say what you want done and when. Ditto drafts it, shows you
+                    what it will do, and you can try it before it runs for real.
                   </T>
-                </Show>
-              )}
-            </p>
+                )}
+              </p>
+            </Show>
             <Show when={toolsNotInTraceLine()}>
               <p class="mt-1 text-sm text-muted-foreground">
                 {toolsNotInTraceLine()}
@@ -2554,8 +2600,13 @@ export const WorkflowEditor: Component<{
               onUseFix={useFix}
               onUndoFix={undoFix}
               canTry={canTry()}
-              // Nothing to try on a blank or unfinished workflow.
-              offerTry={!validationError()}
+              // In the plain editor a try is started from the buttons at the
+              // bottom, once: this line reports it, and offers it here only
+              // for what it needs first (a value to try with). A draft from a
+              // chat keeps its one quiet line up here.
+              offerTry={
+                !validationError() && (fromChat() || tryNeeds().length > 0)
+              }
               needs={tryNeeds()}
               onNeed={(name, value) =>
                 setTryValues((values) => ({ ...values, [name]: value }))
@@ -2570,14 +2621,11 @@ export const WorkflowEditor: Component<{
           reassurance to keep the page to the draft itself) + failure warning. */}
         <Show when={!isEdit() && !fromChat()}>
           <p class={helperText} role="status" aria-live="polite">
-            {draft.pending() && !draft.lastError() ? (
+            {draft.lastError() ? null : draft.pending() ? (
               <T>Saving draft…</T>
-            ) : draft.draftId() && !draft.lastError() ? (
-              <T>Name and steps saved as a draft.</T>
-            ) : (
-              <T>Your name and steps autosave as a draft.</T>
-            )}{" "}
-            <T>Use Create workflow to save the schedule.</T>
+            ) : draft.draftId() ? (
+              <T>Draft saved.</T>
+            ) : null}
           </p>
         </Show>
         <Show when={!isEdit() && draft.lastError()}>
@@ -2597,7 +2645,55 @@ export const WorkflowEditor: Component<{
           </div>
         </Show>
 
-        {/* Describe it, Ditto drafts the steps. Always available — for a new or
+        {/* What the workflow does comes first, as soon as there is one; the
+          box to describe a change sits right under it. */}
+        <Show when={outline.blocks().length > 0}>
+          <section aria-labelledby="wf-outline-heading" class={sectionStack}>
+            <h4 id="wf-outline-heading" class={sectionHeading}>
+              <T>What it does</T>
+            </h4>
+            <Show when={!generating() && taskSentence()}>
+              <p class="text-sm text-pretty" data-testid="workflow-task">
+                {taskSentence()}
+              </p>
+            </Show>
+            {/* Only a workflow with a plan can be changed here: the change is
+                made to the plan, and the steps are assembled again from it. */}
+            <WorkflowOutline
+              blocks={outline.blocks()}
+              aria-labelledby="wf-outline-heading"
+              onEdit={
+                outlineEditable() ? (edit) => void runGenerate(edit) : undefined
+              }
+              busy={generating()}
+              pending={pendingBlock() ?? undefined}
+              changed={changedBlock() ?? undefined}
+              resultFor={triedResult()}
+            />
+            <Show when={outlineEditable() && !generating()}>
+              <p class={helperText} data-testid="workflow-outline-hint">
+                <T>Tap an underlined part to change it.</T>
+              </p>
+            </Show>
+            {/* A change made on the outline that did not go through is said
+                here, where it was made, as well as in the box below. */}
+            <Show when={outlineError()}>
+              <p class="text-xs text-destructive" role="alert">
+                {outlineError()}
+              </p>
+            </Show>
+            <Show when={handEdited()}>
+              <p class={helperText} data-testid="workflow-outline-hand-edited">
+                <T>
+                  You changed the steps yourself, so this is read from them and
+                  its parts can't be tapped. Describe a change below instead.
+                </T>
+              </p>
+            </Show>
+          </section>
+        </Show>
+
+        {/* Describe it, Ditto drafts it. Always available — for a new or
           existing workflow, in the simple list or the graph editor. Rich goals
           ("until X", "at the same time", "if Y then Z") become branches, bounded
           loops, and parallel steps in the graph editor. A draft from a chat
@@ -2630,10 +2726,10 @@ export const WorkflowEditor: Component<{
                   <T>What should change?</T>
                 </Match>
                 <Match when={describingChange()}>
-                  <T>Describe a change, and Ditto updates the steps</T>
+                  <T>Describe a change, and Ditto makes it</T>
                 </Match>
                 <Match when={true}>
-                  <T>Describe it, and Ditto drafts the steps</T>
+                  <T>Describe it, and Ditto drafts it</T>
                 </Match>
               </Switch>
             </label>
@@ -2702,10 +2798,10 @@ export const WorkflowEditor: Component<{
                           <T>Redraft</T>
                         </Match>
                         <Match when={describingChange()}>
-                          <T>Update</T>
+                          <T>Change it</T>
                         </Match>
                         <Match when={true}>
-                          <T>Generate</T>
+                          <T>Draft it</T>
                         </Match>
                       </Switch>
                     }
@@ -2891,8 +2987,8 @@ export const WorkflowEditor: Component<{
                     </Show>
                     <span class="text-xs text-muted-foreground">
                       <T>
-                        Once it is connected, press Generate again. You can also
-                        change the request above.
+                        Once it is connected, try again. You can also change the
+                        request above.
                       </T>
                     </span>
                   </div>
@@ -2903,7 +2999,7 @@ export const WorkflowEditor: Component<{
         </Show>
 
         <Show when={!fromChat()}>
-          <label class={fieldStack}>
+          <label class={fieldStack} classList={{ hidden: bare() }}>
             <span class={fieldLabel}>
               <T>Name</T>
             </span>
@@ -2915,38 +3011,36 @@ export const WorkflowEditor: Component<{
           </label>
         </Show>
 
-        <Show when={outline.blocks().length > 0}>
-          <section aria-labelledby="wf-outline-heading" class={sectionStack}>
-            <h4 id="wf-outline-heading" class={sectionHeading}>
-              <T>What it does</T>
-            </h4>
-            <Show when={!generating() && taskSentence()}>
-              <p class="text-sm text-pretty" data-testid="workflow-task">
-                {taskSentence()}
-              </p>
-            </Show>
-            {/* Only a workflow with a plan can be changed here: the change is
-                made to the plan, and the steps are assembled again from it. */}
-            <WorkflowOutline
-              blocks={outline.blocks()}
-              aria-labelledby="wf-outline-heading"
-              onEdit={
-                keptPlan() && !fromChat()
-                  ? (edit) => void runGenerate(edit)
-                  : undefined
-              }
-              busy={generating()}
-              resultFor={triedResult()}
-            />
-          </section>
-        </Show>
-
         {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
         <div class={viewStack} classList={{ hidden: advanced() }}>
+          {/* The detail behind the outline, one tap away: the things that
+              change each time (when there are none yet) and the steps. */}
+          <Show when={stepsFoldable()}>
+            <ActionRow>
+              <TextAction
+                disclosure
+                open={!stepsFolded()}
+                aria-expanded={!stepsFolded()}
+                aria-controls="wf-steps-body"
+                data-testid="workflow-edit-steps"
+                onClick={() => setStepsOpen(stepsFolded())}
+              >
+                <Show when={blank()} fallback={<T>More options</T>}>
+                  <T>Or build the steps yourself</T>
+                </Show>
+              </TextAction>
+            </ActionRow>
+          </Show>
           {/* Nothing varies between runs of a workflow that does not exist
-              yet: inputs appear once there is something to give them to. */}
-          <Show when={!blank() || f.inputs.length > 0}>
+              yet: inputs appear once there is something to give them to.
+              With none set, the way to add one waits with the steps. */}
+          <Show
+            when={
+              (!blank() || f.inputs.length > 0) &&
+              (inputsShown() || !stepsFolded())
+            }
+          >
             {/* A problem on an input opens the form, so it is said on the
               input it is about. */}
             <Show
@@ -2976,26 +3070,10 @@ export const WorkflowEditor: Component<{
             <h4
               id="wf-steps-heading"
               class={sectionHeading}
-              classList={{ "sr-only": stepsFoldable() }}
+              classList={{ "sr-only": blank() || stepsFolded() }}
             >
               <T>Steps</T>
             </h4>
-            <Show when={stepsFoldable()}>
-              <ActionRow>
-                <TextAction
-                  disclosure
-                  open={!stepsFolded()}
-                  aria-expanded={!stepsFolded()}
-                  aria-controls="wf-steps-body"
-                  data-testid="workflow-edit-steps"
-                  onClick={() => setStepsOpen(stepsFolded())}
-                >
-                  <Show when={blank()} fallback={<T>Edit steps</T>}>
-                    <T>Or build the steps yourself</T>
-                  </Show>
-                </TextAction>
-              </ActionRow>
-            </Show>
             {/* Folded, not unmounted: what is typed in a step stays, and a
                 step's Allow button can still be found and scrolled to. */}
             <div
@@ -3045,7 +3123,9 @@ export const WorkflowEditor: Component<{
           </div>
         </Show>
 
-        {scheduleFieldset()}
+        <div classList={{ hidden: bare(), contents: !bare() }}>
+          {scheduleFieldset()}
+        </div>
 
         {/* The consent for what runs without asking: pressing Create (or
           Save) is the agreement, so it sits right above that button. */}
@@ -3104,7 +3184,7 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
-        <Show when={createError()}>
+        <Show when={createError() && !bare()}>
           <p id="wf-create-error" class="text-sm text-destructive">
             {createError()}
           </p>
@@ -3128,7 +3208,7 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
-        <Show when={tryFirst()}>
+        <Show when={tryFirst() || tryBeside()}>
           <p id="wf-try-first-note" class="text-sm text-muted-foreground">
             <T>
               Trying it runs it once now, without posting or sending anything.
@@ -3139,14 +3219,36 @@ export const WorkflowEditor: Component<{
 
         <Show when={triedShort() && !createdId()}>
           <p id="wf-tried-short" class="text-sm text-muted-foreground">
-            <T>
-              It didn't work fully when tried. You can still create it, or
-              change something first.
-            </T>
+            <Show
+              when={isEdit() && !continuing()}
+              fallback={
+                <T>
+                  It didn't work fully when tried. You can still create it, or
+                  change something first.
+                </T>
+              }
+            >
+              <T>
+                It didn't work fully when tried. You can still save it, or
+                change something first.
+              </T>
+            </Show>
           </p>
         </Show>
 
-        <ActionRow>
+        {/* Ditto changed a saved workflow here: it is not kept until saved. */}
+        <Show when={unsaved() && !saving()}>
+          <p
+            id="wf-unsaved"
+            class="text-sm text-muted-foreground"
+            role="status"
+            data-testid="workflow-unsaved"
+          >
+            <T>Your changes aren't saved yet.</T>
+          </p>
+        </Show>
+
+        <ActionRow class={bare() ? "hidden" : undefined}>
           {/* A new workflow nobody has tried yet: trying it is the main thing
             to do next. Creating it untried stays one tap away. */}
           <Show when={tryFirst()}>
@@ -3180,6 +3282,8 @@ export const WorkflowEditor: Component<{
           >
             {saving() ? (
               <T>Saving…</T>
+            ) : continuing() ? (
+              <T>Create workflow</T>
             ) : isEdit() ? (
               <T>Save workflow</T>
             ) : createdId() ? (
@@ -3193,6 +3297,16 @@ export const WorkflowEditor: Component<{
               <T>Create workflow</T>
             )}
           </PrimaryAction>
+          {/* A saved workflow can be tried from here too: saving leads. */}
+          <Show when={tryBeside()}>
+            <SecondaryAction
+              disabled={!canTry()}
+              aria-describedby="wf-try-first-note"
+              onClick={tryFromActions}
+            >
+              {tryStale() ? <T>Try it again</T> : <T>Try it</T>}
+            </SecondaryAction>
+          </Show>
           <Show
             when={createdId()}
             fallback={

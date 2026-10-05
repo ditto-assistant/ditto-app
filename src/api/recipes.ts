@@ -240,7 +240,11 @@ const outlineField = z
 // brief). The app reads its outline and otherwise carries it as it came: it is
 // sent back on save, and the backend keeps it only while it still assembles
 // into the steps saved beside it.
-export const WorkflowPlanSchema = z.looseObject({ outline: outlineField })
+export const WorkflowPlanSchema = z.looseObject({
+  outline: outlineField,
+  // What the workflow does, in one sentence: shown above the outline.
+  task: z.string().optional().catch(undefined),
+})
 export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 
 export const RecipeSchema = z.object({

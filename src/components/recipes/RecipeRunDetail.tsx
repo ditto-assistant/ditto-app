@@ -39,7 +39,11 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
-import { blockResult, runAsTried } from "@/components/workflows/outlineResults"
+import {
+  blockResult,
+  outlineForRun,
+  runAsTried,
+} from "@/components/workflows/outlineResults"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "./NextSteps"
@@ -170,10 +174,9 @@ export const RecipeRunDetail: Component<{
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
   // The workflow as an outline, when it kept its plan, and what each block
   // came back with in this run.
-  const runOutline = () => {
-    const blocks = recipeData()?.plan?.outline
-    return blocks && blocks.length > 0 ? blocks : undefined
-  }
+  // Only while the workflow is still the one this run ran (see
+  // outlineForRun).
+  const runOutline = () => outlineForRun(recipeData(), run(), steps())
   const outlineResult = createMemo(() => {
     const names = (recipeData()?.steps ?? []).map((s) => s.name)
     const tried = runAsTried(steps())

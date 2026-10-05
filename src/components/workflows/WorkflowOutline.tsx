@@ -1,7 +1,9 @@
 import {
+  Check,
   CornerDownRight,
   Download,
   GitBranch,
+  Loader2,
   Repeat,
   Search,
   Send,
@@ -15,6 +17,7 @@ import type {
   OutlinePart,
   PlanWords,
 } from "@/api/recipes"
+import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -45,10 +48,11 @@ import {
  * server sends back a new outline.
  */
 
-/** A change made on the outline. */
-export type OutlineEdit =
+/** A change made on the outline, and the block it was made on. */
+export type OutlineEdit = { block: string } & (
   | { words: PlanWords }
   | { change: string; about: string }
+)
 
 /**
  * The plain words a chip stands for, when it stands for words: the full
@@ -87,6 +91,10 @@ export const blockSentence = (block: OutlineBlock): string =>
 type EditProps = {
   onEdit?: (edit: OutlineEdit) => void
   busy?: boolean
+  /** The block a change is being made to right now. */
+  pending?: string
+  /** The block the last change was made to. */
+  changed?: string
   /** What a block came back with when the workflow was last tried. */
   resultFor?: (block: OutlineBlock) => BlockResult | undefined
   /** The results are a real run's, not a try's. */
@@ -110,10 +118,19 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   const [editing, setEditing] = createSignal<OutlinePart | null>(null)
   const [draft, setDraft] = createSignal("")
   const editId = `wf-outline-edit-${props.block.id}`
-  const begin = (part: OutlinePart) => {
+  // Where focus goes back to when the change is cancelled.
+  let opener: HTMLElement | undefined
+  const begin = (part: OutlinePart, from?: HTMLElement) => {
+    opener = from
     setDraft(wordsOf(props.block, part)?.text ?? "")
     setEditing(part)
   }
+  const cancel = () => {
+    setEditing(null)
+    opener?.focus()
+  }
+  const toggle = (part: OutlinePart, from: HTMLElement) =>
+    editing() === part ? cancel() : begin(part, from)
   const submit = () => {
     const part = editing()
     const typed = draft().trim()
@@ -121,14 +138,45 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
     const words = wordsOf(props.block, part)
     props.onEdit?.(
       words
-        ? { words: { [words.field]: typed } }
+        ? { block: props.block.id, words: { [words.field]: typed } }
         : {
+            block: props.block.id,
             change: typed,
             about: `${blockSentence(props.block)} (the part "${part.text}")`,
           }
     )
     setEditing(null)
   }
+  // Escape puts the change away and nothing else: left to travel, it would
+  // close the page this is on. Enter sends a one-line answer; in the longer
+  // box Enter is a new line, and Cmd/Ctrl+Enter sends.
+  const editKeys = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return
+    if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
+      cancel()
+      return
+    }
+    if (e.key !== "Enter") return
+    const long = e.target instanceof HTMLTextAreaElement
+    if (long && !(e.metaKey || e.ctrlKey)) return
+    // Never the page's own form: Enter in a field would create the workflow.
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.target instanceof HTMLButtonElement) return
+    submit()
+  }
+  // The full instruction can be changed where it is read: "What Ditto is
+  // told" then opens the same box the sentence does.
+  const instruction = () =>
+    props.onEdit
+      ? props.block.parts.find(
+          (p) => wordsOf(props.block, p)?.field === "reason"
+        )
+      : undefined
+  const pending = () => props.pending === props.block.id
+  const changed = () => !pending() && props.changed === props.block.id
   const result = () => props.resultFor?.(props.block)
   // The backend's words when it has some; otherwise the plain state.
   const resultText = (r: BlockResult) => {
@@ -181,7 +229,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                         CHIP,
                         // The chip stays the size of its words; the hit area is
                         // an overlay tall enough for a thumb.
-                        "relative min-h-0! min-w-0! cursor-pointer text-sm! transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[''] hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:bg-primary/10"
+                        "relative min-h-0! min-w-0! cursor-pointer text-sm! underline decoration-dotted decoration-foreground/40 underline-offset-4 transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[''] hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:bg-primary/10"
                       )}
                       data-slot={part.slot}
                       disabled={props.busy}
@@ -190,9 +238,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       aria-label={t(msg("Change {{what}}"), {
                         what: part.text,
                       })}
-                      onClick={() =>
-                        editing() === part ? setEditing(null) : begin(part)
-                      }
+                      onClick={(e) => toggle(part, e.currentTarget)}
                     >
                       {part.text}
                     </button>
@@ -208,25 +254,57 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                 data-testid="workflow-outline-result"
                 data-tone={r().tone}
               >
-                <span class="sr-only">
-                  <Show when={props.real} fallback={<T>In the last try:</T>}>
-                    <T>In this run:</T>
-                  </Show>{" "}
-                </span>
+                {/* A try's result says it is one, so it is not read as more of
+                    the sentence. On a run's page the heading already does. */}
+                <Show
+                  when={props.real}
+                  fallback={
+                    <span class="font-medium">
+                      <T>Last try:</T>{" "}
+                    </span>
+                  }
+                >
+                  <span class="sr-only">
+                    <T>In this run:</T>{" "}
+                  </span>
+                </Show>
                 {resultText(r())}
               </p>
             )}
           </Show>
+          <Show when={pending()}>
+            <p
+              class="flex items-center gap-1.5 text-xs text-muted-foreground"
+              role="status"
+              data-testid="workflow-outline-pending"
+            >
+              <Loader2
+                size={12}
+                class="animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              <T>Changing this…</T>
+            </p>
+          </Show>
+          <Show when={changed()}>
+            <p
+              class="flex items-center gap-1.5 text-xs text-foreground"
+              role="status"
+              data-testid="workflow-outline-changed"
+            >
+              <Check size={12} aria-hidden="true" />
+              <T>Changed</T>
+            </p>
+          </Show>
           <Show when={editing()}>
             {(part) => (
-              <form
+              // Not a form: this sits inside the page's own form.
+              <div
                 id={editId}
+                role="group"
                 class="mt-2 flex flex-col gap-2"
                 data-testid="workflow-outline-edit"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  submit()
-                }}
+                onKeyDown={editKeys}
               >
                 <label class="flex flex-col gap-1 text-xs text-muted-foreground">
                   <Show
@@ -239,41 +317,78 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                   >
                     <T>Ditto does exactly what this says</T>
                   </Show>
-                  <Textarea
-                    rows={wordsOf(props.block, part()) ? 4 : 2}
-                    value={draft()}
-                    onInput={(e) => setDraft(e.currentTarget.value)}
-                    ref={(el) => queueMicrotask(() => el.focus())}
-                  />
+                  <Show
+                    when={wordsOf(props.block, part())}
+                    fallback={
+                      <Input
+                        value={draft()}
+                        onInput={(e) => setDraft(e.currentTarget.value)}
+                        ref={(el: HTMLInputElement) =>
+                          queueMicrotask(() => el.focus())
+                        }
+                      />
+                    }
+                  >
+                    <Textarea
+                      rows={4}
+                      value={draft()}
+                      onInput={(e) => setDraft(e.currentTarget.value)}
+                      ref={(el: HTMLTextAreaElement) =>
+                        queueMicrotask(() => el.focus())
+                      }
+                    />
+                  </Show>
                 </label>
                 <ActionRow>
                   <PrimaryAction
-                    type="submit"
+                    type="button"
                     disabled={!draft().trim() || props.busy}
+                    onClick={submit}
                   >
                     <T>Change it</T>
                   </PrimaryAction>
-                  <SecondaryAction onClick={() => setEditing(null)}>
+                  <SecondaryAction onClick={cancel}>
                     <T>Cancel</T>
                   </SecondaryAction>
                 </ActionRow>
-              </form>
+              </div>
             )}
           </Show>
           <Show when={detail() && !editing()}>
-            <TextAction
-              disclosure
-              open={open()}
-              aria-expanded={open()}
-              class="text-xs!"
-              onClick={() => setOpen((v) => !v)}
+            <Show
+              when={instruction()}
+              fallback={
+                <>
+                  <TextAction
+                    disclosure
+                    open={open()}
+                    aria-expanded={open()}
+                    class="text-xs!"
+                    onClick={() => setOpen((v) => !v)}
+                  >
+                    <T>What Ditto is told</T>
+                  </TextAction>
+                  <Show when={open()}>
+                    <p class="mt-1 text-xs whitespace-pre-wrap text-muted-foreground">
+                      {detail()}
+                    </p>
+                  </Show>
+                </>
+              }
             >
-              <T>What Ditto is told</T>
-            </TextAction>
-            <Show when={open()}>
-              <p class="mt-1 text-xs whitespace-pre-wrap text-muted-foreground">
-                {detail()}
-              </p>
+              {(part) => (
+                <TextAction
+                  disclosure
+                  open={false}
+                  aria-expanded={false}
+                  aria-controls={editId}
+                  class="text-xs!"
+                  disabled={props.busy}
+                  onClick={(e) => begin(part(), e.currentTarget)}
+                >
+                  <T>What Ditto is told</T>
+                </TextAction>
+              )}
             </Show>
           </Show>
         </div>
@@ -284,6 +399,8 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
           class="mt-2 ml-4 border-l border-border pl-3"
           onEdit={props.onEdit}
           busy={props.busy}
+          pending={props.pending}
+          changed={props.changed}
           resultFor={props.resultFor}
           real={props.real}
         />
@@ -305,6 +422,8 @@ const Blocks: Component<
           block={block}
           onEdit={props.onEdit}
           busy={props.busy}
+          pending={props.pending}
+          changed={props.changed}
           resultFor={props.resultFor}
           real={props.real}
         />
@@ -326,6 +445,8 @@ export const WorkflowOutline: Component<
       blocks={props.blocks}
       onEdit={props.onEdit}
       busy={props.busy}
+      pending={props.pending}
+      changed={props.changed}
       resultFor={props.resultFor}
       real={props.real}
     />
