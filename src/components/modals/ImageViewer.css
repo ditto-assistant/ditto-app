@@ -824,12 +824,27 @@ button.media-gallery-loading {
   font-weight: 600;
 }
 .image-viewer-recovery {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: 44px;
   padding: 8px 16px;
   border: 1px solid #ffffff30;
   border-radius: 24px;
   color: #f3f4f5;
   background: transparent;
+}
+
+.image-viewer-recovery.is-primary {
+  border-color: #f3f4f5;
+  background: #f3f4f5;
+  color: #17191c;
+  font-weight: 600;
+}
+.image-viewer-recovery:focus-visible {
+  outline: 2px solid #dce7ff;
+  outline-offset: 3px;
 }
 
 @media (max-width: 640px) {

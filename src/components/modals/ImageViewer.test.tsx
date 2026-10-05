@@ -284,7 +284,7 @@ describe("image and media viewing", () => {
       naturalHeight: { value: 900 },
     })
     fireEvent.load(image)
-    expect(screen.queryByRole("status", { name: "" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Loading image…")).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Previous image" })
     ).toBeDisabled()
@@ -305,6 +305,7 @@ describe("image and media viewing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actual size" }))
     fireEvent.click(screen.getByRole("button", { name: "Next image" }))
     expect(viewer.mediaMetadata().artifact?.id).toBe("second")
+    fireEvent.load(screen.getByAltText("Second.png"))
     fireEvent.click(information)
     expect(screen.queryByText("Size")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Close information" }))
@@ -315,7 +316,7 @@ describe("image and media viewing", () => {
       "aria-current",
       "true"
     )
-    expect(screen.queryByRole("status", { name: "" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Loading image…")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Fit image" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -426,6 +427,7 @@ describe("image and media viewing", () => {
     expect(screen.getByLabelText("Zoom level")).toHaveTextContent("25%")
     fireEvent.keyDown(canvas, { key: "1" })
     fireEvent.click(screen.getByText("Open next image"))
+    fireEvent.load(screen.getByAltText("next.png"))
     expect(screen.getByRole("button", { name: "Fit image" })).toHaveAttribute(
       "aria-pressed",
       "true"

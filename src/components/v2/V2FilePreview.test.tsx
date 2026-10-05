@@ -660,6 +660,25 @@ describe("V2FilePreview", () => {
     expect(mocks.update).not.toHaveBeenCalled()
   })
 
+  it("keeps the live editor mounted while an edit autosaves", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    await replaceEditorHTML(editor, "<h1>Revised brief</h1>")
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+
+    await vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+    expect(editor).toHaveTextContent("Revised brief")
+  })
+
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
     mocks.read.data = {

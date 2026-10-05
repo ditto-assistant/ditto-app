@@ -6,6 +6,7 @@ import {
   Info,
   Pause,
   Play,
+  RotateCw,
   Volume2,
   X,
   ZoomIn,
@@ -23,6 +24,8 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
+import { toUserFacingError } from "@/lib/errors"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
@@ -127,6 +130,74 @@ function MediaViewer(props: MediaViewerProps) {
   const [imageStatus, setImageStatus] = createSignal<
     "loading" | "ready" | "error"
   >("loading")
+  const [imageURL, setImageURL] = createSignal(props.url)
+  const [imageAttempt, setImageAttempt] = createSignal(0)
+  const [imageError, setImageError] = createSignal("")
+  let imageRequest = 0
+  let recoveredImageURL: string | undefined
+  let triedAuthenticatedImage = false
+  const clearRecoveredImage = (): void => {
+    if (recoveredImageURL) URL.revokeObjectURL(recoveredImageURL)
+    recoveredImageURL = undefined
+  }
+  onCleanup(() => {
+    imageRequest += 1
+    clearRecoveredImage()
+  })
+  // Artifact display URLs expire. Fetch the actual image through the same
+  // authenticated content endpoint used by Download instead of retrying an
+  // expired signed URL forever. The captured identity prevents a slow retry
+  // from replacing another gallery item after navigation.
+  const retryImage = async (): Promise<void> => {
+    const request = ++imageRequest
+    const artifact = props.artifact
+    triedAuthenticatedImage = true
+    setImageError("")
+    setImageStatus("loading")
+    if (!artifact) {
+      setImageAttempt((attempt) => attempt + 1)
+      return
+    }
+    if (artifact.kg === undefined) {
+      setImageError(t(msg("Wait for the workspace to load, then try again.")))
+      setImageStatus("error")
+      return
+    }
+    try {
+      const response = await fetchAgentArtifactContent(
+        artifact.agentId || "main",
+        artifact.id,
+        { kg: artifact.kg, download: true }
+      )
+      const blob = await response.blob()
+      if (request !== imageRequest) return
+      if (
+        !blob.size ||
+        (blob.type &&
+          !blob.type.startsWith("image/") &&
+          blob.type !== "application/octet-stream")
+      ) {
+        throw new Error("Artifact content was not a displayable image")
+      }
+      clearRecoveredImage()
+      recoveredImageURL = URL.createObjectURL(blob)
+      setImageURL(recoveredImageURL)
+      setImageAttempt((attempt) => attempt + 1)
+    } catch (error) {
+      if (request !== imageRequest) return
+      setImageError(toUserFacingError(error, t).message)
+      setImageStatus("error")
+    }
+  }
+  const handleImageError = (): void => {
+    if (props.artifact && !triedAuthenticatedImage) {
+      void retryImage()
+      return
+    }
+    setImageStatus("error")
+  }
+  const imageReady = (): boolean =>
+    imageStatus() === "ready" && !props.galleryError
   let infoButton: HTMLButtonElement | undefined
   const [manualScale, setScale] = createSignal(1)
   const [fitMode, setFitMode] = createSignal(true)
@@ -187,9 +258,23 @@ function MediaViewer(props: MediaViewerProps) {
   })
   createEffect(
     on(
-      () => [props.url, props.artifact?.agentId, props.artifact?.id] as const,
+      () =>
+        [
+          props.url,
+          props.artifact?.agentId,
+          props.artifact?.id,
+          props.artifact?.kg,
+        ] as const,
       (current, previous) => {
-        if (!previous || current[0] !== previous[0]) {
+        if (
+          !previous ||
+          current.some((value, index) => value !== previous[index])
+        ) {
+          imageRequest += 1
+          clearRecoveredImage()
+          triedAuthenticatedImage = false
+          setImageURL(props.url)
+          setImageError("")
           setImageSize({ width: 0, height: 0 })
           setImageStatus("loading")
         }
@@ -309,28 +394,33 @@ function MediaViewer(props: MediaViewerProps) {
   )
 
   const handleZoomIn = () => {
+    if (!imageReady()) return
     triggerHaptic(HapticPattern.Light)
     zoomTo(scale() * 1.5)
   }
 
   const handleZoomOut = () => {
+    if (!imageReady()) return
     triggerHaptic(HapticPattern.Light)
     zoomTo(scale() / 1.5)
   }
 
   const handleReset = () => {
+    if (!imageReady()) return
     triggerHaptic(HapticPattern.Medium)
     setFitMode(true)
     setPosition({ x: 0, y: 0 })
   }
 
   const zoomTo = (requested: number) => {
+    if (!imageReady()) return
     const next = Math.min(4, Math.max(fitScale(), requested))
     setScale(next)
     setFitMode(next <= fitScale())
     setPosition((current) => boundedPosition(current, next))
   }
   const handleActualSize = () => {
+    if (!imageReady()) return
     setScale(1)
     setFitMode(false)
     setPosition({ x: 0, y: 0 })
@@ -675,28 +765,34 @@ function MediaViewer(props: MediaViewerProps) {
 
       default: // image
         return (
-          <img
-            src={props.url}
-            alt={props.filename || t(msg("Media preview"))}
-            draggable={false}
-            onLoad={(event) => {
-              setImageSize({
-                width: event.currentTarget.naturalWidth,
-                height: event.currentTarget.naturalHeight,
-              })
-              setImageStatus("ready")
-            }}
-            onError={() => setImageStatus("error")}
-            class="media-viewer-content image-viewer-img"
-            style={{
-              width: imageSize().width ? `${imageSize().width}px` : undefined,
-              height: imageSize().height
-                ? `${imageSize().height}px`
-                : undefined,
-              transform: `translate(-50%, -50%) translate(${position().x}px, ${position().y}px) scale(${scale()})`,
-              visibility: imageStatus() === "ready" ? "visible" : "hidden",
-            }}
-          />
+          <Show when={imageAttempt() + 1} keyed>
+            {(_attempt) => (
+              <img
+                src={imageURL()}
+                alt={props.filename || t(msg("Media preview"))}
+                draggable={false}
+                onLoad={(event) => {
+                  setImageSize({
+                    width: event.currentTarget.naturalWidth,
+                    height: event.currentTarget.naturalHeight,
+                  })
+                  setImageStatus("ready")
+                }}
+                onError={handleImageError}
+                class="media-viewer-content image-viewer-img"
+                style={{
+                  width: imageSize().width
+                    ? `${imageSize().width}px`
+                    : undefined,
+                  height: imageSize().height
+                    ? `${imageSize().height}px`
+                    : undefined,
+                  transform: `translate(-50%, -50%) translate(${position().x}px, ${position().y}px) scale(${scale()})`,
+                  visibility: imageStatus() === "ready" ? "visible" : "hidden",
+                }}
+              />
+            )}
+          </Show>
         )
     }
   }
@@ -774,10 +870,20 @@ function MediaViewer(props: MediaViewerProps) {
                   >
                     <strong>{t(msg("Image couldn’t be loaded"))}</strong>
                     <span>
-                      {t(
-                        msg("You can still try downloading the original file.")
-                      )}
+                      {imageError() ||
+                        t(msg("Check your connection and try again."))}
                     </span>
+                    <button
+                      type="button"
+                      class="image-viewer-recovery is-primary"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void retryImage()
+                      }}
+                    >
+                      <RotateCw size={16} aria-hidden="true" />
+                      {t(msg("Try again"))}
+                    </button>
                     <button
                       type="button"
                       class="image-viewer-recovery"
@@ -841,7 +947,9 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button zoom-out"
-                disabled={!imageSize().width || scale() <= fitScale()}
+                disabled={
+                  !imageReady() || !imageSize().width || scale() <= fitScale()
+                }
                 onClick={(e) => {
                   e.stopPropagation()
                   handleZoomOut()
@@ -855,12 +963,12 @@ function MediaViewer(props: MediaViewerProps) {
                 class="media-zoom-level"
                 aria-label={t(msg("Zoom level"))}
               >
-                {Math.round(scale() * 100)}%
+                {imageReady() ? `${Math.round(scale() * 100)}%` : "—"}
               </output>
               <button
                 type="button"
                 class="media-control-button zoom-in"
-                disabled={!imageSize().width || scale() >= 4}
+                disabled={!imageReady() || !imageSize().width || scale() >= 4}
                 onClick={(e) => {
                   e.stopPropagation()
                   handleZoomIn()
@@ -874,7 +982,8 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button media-view-mode"
-                aria-pressed={fitMode()}
+                aria-pressed={imageReady() && fitMode()}
+                disabled={!imageReady()}
                 onClick={(e) => {
                   e.stopPropagation()
                   handleReset()
@@ -887,7 +996,8 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button media-view-mode"
-                aria-pressed={!fitMode() && scale() === 1}
+                aria-pressed={imageReady() && !fitMode() && scale() === 1}
+                disabled={!imageReady()}
                 title={t(msg("Actual size (1)"))}
                 aria-label={t(msg("Actual size"))}
                 onClick={(event) => {
