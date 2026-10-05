@@ -71,7 +71,11 @@ describe("WorkflowTemplateGallery", () => {
     expect(groups.at(-1)).toBe("For developers")
 
     fireEvent.click(screen.getByRole("button", { name: "Money" }))
-    expect(cards()).toEqual(["bills-and-subscriptions", "price-watch"])
+    expect(cards()).toEqual([
+      "bills-and-subscriptions",
+      "price-watch",
+      "spreadsheet-digest",
+    ])
   })
 
   it("searches across every kind, and says so when nothing matches", async () => {

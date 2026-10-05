@@ -111,6 +111,40 @@ describe("templateEditorSeed", () => {
     expect(seed.inputs?.map((i) => i.name)).toEqual(["item", "target_price"])
   })
 
+  it("opens every everyday template on an outline, with its plan", () => {
+    const everyday = catalog.templates.filter(
+      (t) => t.category !== DEVELOPER_CATEGORY
+    )
+    expect(everyday.length).toBeGreaterThan(30)
+    for (const t of everyday) {
+      const seed = templateEditorSeed(t)
+      expect(seed.advancedSpec, t.id).toBeUndefined()
+      expect(seed.plan?.outline.length, t.id).toBeGreaterThan(0)
+    }
+  })
+
+  it("keeps the step that reads the web apart from the one that reads your notes", () => {
+    const seed = templateEditorSeed(byId("deep-research-briefing"))
+    expect(seed.steps?.map((s) => s.name)).toEqual([
+      "Search and read the sources",
+      "Recall your notes on it",
+      "Write the briefing",
+      "Save the briefing",
+    ])
+    const [web, notes] = seed.steps ?? []
+    expect(web.allowedTools).toEqual(["search_web", "read_links"])
+    expect(web.autoApproveTools).toEqual(["read_links"])
+    expect(notes.script).not.toContain("read_links")
+  })
+
+  it("carries a usual value, so a scheduled template can run without being asked", () => {
+    const inputs = templateEditorSeed(byId("spreadsheet-digest")).inputs ?? []
+    const range = inputs.find((i) => i.name === "range")
+    expect(range?.default).toBe("Sheet1!A1:Z500")
+    expect(range?.required).toBe(false)
+    expect(inputs.find((i) => i.name === "spreadsheet_id")?.required).toBe(true)
+  })
+
   it("opens a template that branches in the graph editor, as it is", () => {
     const t = byId("research-with-depth-routing")
     const seed = templateEditorSeed(t)
