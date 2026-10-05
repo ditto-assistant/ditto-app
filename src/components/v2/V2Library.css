@@ -10,6 +10,8 @@
   --v2-library-pdf: oklch(62% 0.2 27);
   --v2-library-image: oklch(66% 0.14 300);
   --v2-library-media: oklch(66% 0.12 200);
+  --v2-library-activity-width: 150px;
+  --v2-library-actions-width: 72px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -342,7 +344,7 @@
 /* ── List view ──────────────────────────────────────────────────────── */
 .v2-library-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px;
+  grid-template-columns: minmax(0, 1fr) var(--v2-library-actions-width);
   align-items: center;
   column-gap: 8px;
 }
@@ -352,7 +354,9 @@
    gap and 72px of actions. */
 .v2-library-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px 78px;
+  grid-template-columns: minmax(0, 1fr) var(--v2-library-activity-width) calc(
+      var(--v2-library-actions-width) + 6px
+    );
   column-gap: 12px;
   padding: 0 0 8px 54px;
   color: var(--v2-muted);
@@ -392,7 +396,7 @@
 }
 .v2-library-row-main {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 150px;
+  grid-template-columns: 32px minmax(0, 1fr) var(--v2-library-activity-width);
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -485,7 +489,7 @@
   height: 17px;
 }
 /* Quiet until the row is in play; a favorite always shows its star. */
-@media (hover: hover) {
+@media (min-width: 761px) and (hover: hover) {
   .v2-library-row .v2-library-favorite:not([aria-pressed="true"]),
   .v2-library-row .v2-file-row-menu,
   .v2-library-card .v2-library-favorite:not([aria-pressed="true"]),
@@ -589,6 +593,9 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.v2-library-card-compact-activity {
+  display: none;
 }
 .v2-library-card-actions {
   position: absolute;
@@ -877,28 +884,53 @@
   flex: 0 0 auto;
 }
 
+.v2-library-refresh-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+.v2-library-refresh-error button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  color: var(--v2-ink);
+  background: var(--v2-surface);
+  cursor: pointer;
+}
+
 /* ── Narrow: toolbar folds under the title, grid goes two-up ───────── */
 @media (max-width: 760px) {
   .v2-studio-shell .v2-library,
   .v2-library {
-    gap: 12px;
+    --v2-library-actions-width: 46px;
+    gap: 10px;
     padding: 16px 16px 40px;
   }
-  /* Actions sit above a full-width search row; filters and view controls
-     align together beneath the gear and New. The toolbar joins this grid. */
+  /* Title, New and settings share the first row; search takes the second
+     row's width with the filter and view controls beside it. The toolbar's
+     own box dissolves so its controls can join the header grid. */
   .v2-library-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto auto;
     grid-template-areas:
-      "title title settings new"
       "search search search search"
-      ". . filter view";
+      "new filter view settings";
     align-items: center;
     gap: 10px 6px;
   }
   .v2-library-header h1 {
-    grid-area: title;
-    font-size: 24px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .v2-library-toolbar {
     display: contents;
@@ -906,7 +938,10 @@
   .v2-library-search {
     grid-area: search;
     width: auto;
-    height: 40px;
+    height: 44px;
+  }
+  .v2-library-search input {
+    font-size: 16px;
   }
   .v2-library .v2-file-filter-trigger.v2-library-icon-button {
     grid-area: filter;
@@ -916,11 +951,11 @@
   }
   .v2-library-new {
     grid-area: new;
+    justify-self: start;
   }
   .v2-library .v2-library-settings-trigger {
     grid-area: settings;
   }
-  .v2-library-new,
   .v2-library .v2-library-settings-trigger,
   .v2-library .v2-file-filter-trigger.v2-library-icon-button,
   .v2-library .v2-file-layout-toggle {
@@ -954,20 +989,35 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .v2-library-card-main {
-    min-height: 184px;
-    padding: 12px 12px 10px;
+  .v2-library-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--v2-line);
+    border-radius: 14px;
+    background: var(--v2-surface);
   }
-  /* Only the menu (and a set star) sits in a phone card's corner. */
-  .v2-library-card .v2-library-favorite:not([aria-pressed="true"]) {
+  .v2-library-card-main {
+    flex: 1;
+    height: auto;
+    min-height: 150px;
+    padding: 12px 12px 8px;
+    border: 0;
+    border-radius: 13px 13px 0 0;
+    background: transparent;
+  }
+  /* Phone cards give actions their own row so filenames keep their width. */
+  .v2-library-card .v2-library-favorite {
+    display: none;
+  }
+  .v2-library-card-footer {
     display: none;
   }
   .v2-library-card-title {
-    padding-right: 30px;
+    padding-right: 0;
   }
   .v2-library-card:has(.v2-library-favorite[aria-pressed="true"])
     .v2-library-card-title {
-    padding-right: 64px;
+    padding-right: 0;
   }
   .v2-library-card-art {
     min-height: 88px;
@@ -978,8 +1028,63 @@
   }
   .v2-library-favorite,
   .v2-library .v2-file-row-menu {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+  }
+  .v2-library .v2-library-icon-button,
+  .v2-library .v2-file-filter-trigger.v2-library-icon-button,
+  .v2-library .v2-file-layout-toggle > button,
+  .v2-library-search > button {
+    width: 44px;
+    height: 44px;
+  }
+  .v2-library-new {
+    min-height: 44px;
+  }
+  .v2-library .v2-file-layout-toggle {
+    padding: 0;
+  }
+  .v2-library-row:has(.v2-library-favorite[aria-pressed="true"]) {
+    --v2-library-actions-width: 90px;
+  }
+  .v2-library-card-actions {
+    position: static;
+    align-self: stretch;
+    min-height: 44px;
+    padding: 0 4px 0 10px;
+    border-top: 1px solid var(--v2-line);
+  }
+  .v2-library-card-compact-activity {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-right: auto;
+    color: var(--v2-muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .v2-library-card-compact-activity > svg,
+  .v2-library-card-favorite-mark {
+    flex: 0 0 auto;
+  }
+  .v2-library-card-compact-activity > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .v2-library-card-favorite-mark {
+    display: inline-flex;
+    color: oklch(80% 0.14 85);
+  }
+  .v2-library-card-favorite-mark svg {
+    width: 12px;
+    height: 12px;
+  }
+  .v2-library-row .v2-file-row-menu,
+  .v2-library-card .v2-file-row-menu,
+  .v2-library-row .v2-library-favorite,
+  .v2-library-card .v2-library-favorite {
+    opacity: 1;
   }
   /* On a phone the row's menu carries Favorites; a star stays only where it
      says something (the file is a favorite). */

@@ -632,8 +632,12 @@ function V2LibraryEntries() {
           </div>
         </Match>
         <Match when={directory.categoryError() && entries().length === 0}>
-          <div class="v2-directory-state is-error">
-            {t(msg("Your Library could not be loaded."))}
+          <div class="v2-library-empty" role="alert">
+            <h2>{t(msg("Your Library could not be loaded"))}</h2>
+            <p>{t(msg("Check your connection and try again."))}</p>
+            <button type="button" onClick={directory.retryListing}>
+              {t(msg("Try again"))}
+            </button>
           </div>
         </Match>
         <Match when={entries().length === 0 && directory.filtersActive()}>
@@ -677,6 +681,14 @@ function V2LibraryEntries() {
           </ul>
         </Match>
       </Switch>
+      <Show when={directory.categoryError() && entries().length > 0}>
+        <div class="v2-library-refresh-error" role="status">
+          <span>{t(msg("Could not refresh. Showing your saved files."))}</span>
+          <button type="button" onClick={directory.retryListing}>
+            {t(msg("Try again"))}
+          </button>
+        </div>
+      </Show>
       <Show when={pagesMore()}>
         <InfiniteListSentinel
           class="v2-file-load-more-sentinel"
@@ -905,7 +917,7 @@ function V2LibraryRow(props: { entry: V2LibraryEntry }) {
           )}
         </Show>
         <span class="v2-library-row-name">
-          <strong>{props.entry.name}</strong>
+          <strong title={props.entry.name}>{props.entry.name}</strong>
           <Show when={hidden()}>
             <small>{t(msg("Hidden"))}</small>
           </Show>
@@ -939,7 +951,9 @@ function V2LibraryCard(props: { entry: V2LibraryEntry }) {
         aria-label={entryAccessibleName(props.entry, t)}
         onClick={() => directory.openLibraryEntry(props.entry)}
       >
-        <strong class="v2-library-card-title">{props.entry.name}</strong>
+        <strong class="v2-library-card-title" title={props.entry.name}>
+          {props.entry.name}
+        </strong>
         <span class="v2-library-card-art" aria-hidden="true">
           <Show
             when={previewURL()}
@@ -956,6 +970,27 @@ function V2LibraryCard(props: { entry: V2LibraryEntry }) {
         </span>
       </button>
       <span class="v2-library-card-actions">
+        <span
+          class="v2-library-card-compact-activity"
+          title={formatV2LibraryActivity(props.entry, t)}
+          aria-label={formatV2LibraryActivity(props.entry, t)}
+        >
+          <Show when={props.entry.source === "google_drive"}>
+            <DriveLogo size={14} aria-hidden="true" />
+          </Show>
+          <Show when={directory.isEntryFavorite(props.entry)}>
+            <span
+              class="v2-library-card-favorite-mark"
+              role="img"
+              aria-label={t(msg("Favorite"))}
+            >
+              <V2FileStarIcon filled />
+            </span>
+          </Show>
+          <span>
+            {formatV2LibraryActivity(props.entry, t, Date.now(), true)}
+          </span>
+        </span>
         <V2LibraryFavoriteButton entry={props.entry} />
         <V2LibraryEntryMenu entry={props.entry} />
       </span>
