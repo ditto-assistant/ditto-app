@@ -21,6 +21,9 @@ export interface WorkflowTarget {
   automationId?: string
   runId?: string
   draft?: PendingWorkflowDraft
+  // A draft workflow already kept, to open in the editor (the link in a
+  // "draft ready" notification).
+  draftRecipeId?: string
   recommendationId?: string
   // The suggested workflow was reached from the chat home's starter prompt,
   // so a draft made from it now records that as where it started.
@@ -53,4 +56,18 @@ export function consumeWorkflowTarget(): WorkflowTarget | null {
   const target = pendingTarget()
   if (target) setPendingTarget(null)
   return target
+}
+
+/**
+ * The draft a "workflow draft ready" link points at
+ * (/ai/workflows?draft=<id>, see the backend's workflowDraftHref), when the
+ * link is to this app; undefined for any other link.
+ */
+export function workflowDraftFromHref(target: URL): string | undefined {
+  if (
+    target.origin !== window.location.origin ||
+    target.pathname !== "/ai/workflows"
+  )
+    return undefined
+  return target.searchParams.get("draft") || undefined
 }

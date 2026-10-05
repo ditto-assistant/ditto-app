@@ -132,8 +132,16 @@ describe("SaveAsWorkflowButton", () => {
       "Weekly PR digest"
     )
     expect(mocks.toast).not.toHaveBeenCalled()
-    // Still where they asked: the editor has it, nothing is saved for them.
-    expect(mocks.createRecipe).not.toHaveBeenCalled()
+    // Kept as a draft, with a notification asked for that links to it; the
+    // editor continues that draft instead of starting another.
+    expect(mocks.createRecipe).toHaveBeenCalledOnce()
+    const [uid, spec, opts] = mocks.createRecipe.mock.calls[0]
+    expect(uid).toBe("user-1")
+    expect(spec.status).toBe("draft")
+    expect(opts).toEqual({ notifyDraft: true })
+    expect(mocks.openTarget.mock.calls[0][0].draft.draftId).toBe(
+      "draft-recipe-1"
+    )
     expect(
       await screen.findByRole("button", { name: "Save as workflow" })
     ).not.toBeDisabled()

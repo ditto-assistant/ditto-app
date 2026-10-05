@@ -11,6 +11,7 @@ import {
   on,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import type {
   Automation,
@@ -388,6 +389,14 @@ const WorkflowsSurface: Component = () => {
       openDraft(target.draft)
       return
     }
+    if (target.draftRecipeId) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      setWantedDraft(target.draftRecipeId)
+      return
+    }
     setParams(
       {
         a: target.automationId || undefined,
@@ -548,7 +557,32 @@ const WorkflowsSurface: Component = () => {
         automation: a,
       })
   }
-  const editWorkflow = (row: WorkflowRow, revisePrompt?: string) => {
+  // A kept draft to open in the editor: the link in a "draft ready"
+  // notification, as ?draft=<id> in the address or handed over in the app.
+  // It waits for the list, since the draft may have been made a moment ago.
+  const [handedDraft, setHandedDraft] = createSignal<string | null>(null)
+  const setWantedDraft = setHandedDraft
+  const wantedDraft = () =>
+    handedDraft() ?? (typeof params.draft === "string" ? params.draft : null)
+  createEffect(() => {
+    const id = wantedDraft()
+    if (!id || !recipesData()) return
+    const row = untrack(rows).find(
+      (candidate) => candidate.kind === "recipe" && candidate.recipe.id === id
+    )
+    untrack(() => {
+      setHandedDraft(null)
+      if (typeof params.draft === "string")
+        setParams({ draft: undefined }, { replace: true })
+      // Created since, or deleted: its page (or the list) says so better
+      // than an editor on something that is no longer a draft.
+      if (!row || row.kind !== "recipe") return
+      if (row.recipe.status === "draft") editWorkflow(row)
+      else openRecipe(id)
+    })
+  })
+
+  function editWorkflow(row: WorkflowRow, revisePrompt?: string) {
     // Every selection supersedes the previous fetch, including legacy rows
     // that seed synchronously and never need a recipe request of their own.
     setEditLoad(null)
