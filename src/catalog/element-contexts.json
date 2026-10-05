@@ -1,0 +1,82 @@
+[
+  {
+    "id": "text-attachment",
+    "label": "Text attachment",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/TextAttachmentPreview.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "text-attachment"
+  },
+  {
+    "id": "video-preview",
+    "label": "Camera preview",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/VideoPreview.tsx",
+    "kind": "overlay",
+    "access": "Camera permission",
+    "capture": "context"
+  },
+  {
+    "id": "graph-keys",
+    "label": "Graph keys",
+    "group": "Details",
+    "route": "/ai/groups",
+    "source": "src/components/modals/Settings/GraphKeysList.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "graph-keys"
+  },
+  {
+    "id": "graph-key-threads",
+    "label": "Graph key threads",
+    "group": "Details",
+    "route": "/ai/groups",
+    "source": "src/components/modals/Settings/GraphKeyThreadEditor.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "graph-key-threads"
+  },
+  {
+    "id": "graph-key-tools",
+    "label": "Graph key tools",
+    "group": "Details",
+    "route": "/ai/groups",
+    "source": "src/components/modals/Settings/GraphKeyToolEditor.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "graph-key-tools"
+  },
+  {
+    "id": "endpoint-health",
+    "label": "Router health",
+    "group": "Details",
+    "route": "/ai/router",
+    "source": "src/components/modals/Settings/EndpointHealthPanel.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "endpoint-health"
+  },
+  {
+    "id": "app-metadata",
+    "label": "App editor",
+    "group": "Details",
+    "route": "/settings/developer",
+    "source": "src/components/modals/Settings/AppMetadataEditor.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "app-metadata"
+  },
+  {
+    "id": "agent-connection",
+    "label": "Agent connection",
+    "group": "Details",
+    "route": "/ai/agents",
+    "source": "src/components/agents/AgentConnectionForm.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "agent-connection"
+  }
+]
