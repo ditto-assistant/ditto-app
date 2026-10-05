@@ -62,7 +62,7 @@
         ],
         "gatherName": "Gather today's meetings, mail and mentions",
         "reasonName": "Write the brief",
-        "deliverName": "",
+        "deliverName": "Tell you",
         "tools": ["calendar_list_events", "search_memories", "notify_me"],
         "delivery": "an alert in Ditto, and a Slack message when Slack is connected",
         "window": "",
@@ -130,7 +130,7 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Send it to you, using "
+                "text": "Tell you, using "
               },
               {
                 "text": "an alert in Ditto",
@@ -200,7 +200,7 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Send it to you, using "
+              "text": "Tell you, using "
             },
             {
               "text": "an alert in Ditto",
@@ -267,7 +267,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -923,7 +923,7 @@
         ],
         "gatherName": "Go through your unread mail",
         "reasonName": "List what was drafted and what is left",
-        "deliverName": "",
+        "deliverName": "Tell you",
         "tools": [
           "gmail__fetch_emails",
           "notify_me",
@@ -1059,7 +1059,7 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Send it to you, using "
+                "text": "Tell you, using "
               },
               {
                 "text": "an alert in Ditto",
@@ -1192,7 +1192,7 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Send it to you, using "
+              "text": "Tell you, using "
             },
             {
               "text": "an alert in Ditto",
@@ -1259,7 +1259,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -1863,7 +1863,7 @@
         ],
         "gatherName": "Look back at your week",
         "reasonName": "Write the review and next week's goals",
-        "deliverName": "",
+        "deliverName": "Tell you, save a copy and remember it",
         "tools": [
           "search_memories",
           "notify_me",
@@ -2101,7 +2101,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you, save a copy and remember it",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -2596,7 +2596,7 @@
         ],
         "gatherName": "Look back at your work week",
         "reasonName": "Write the update",
-        "deliverName": "",
+        "deliverName": "Tell you and save a copy",
         "tools": ["search_memories", "notify_me", "save_artifact"],
         "delivery": "an alert in Ditto and a saved file",
         "window": "the past 7 days",
@@ -2799,7 +2799,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you and save a copy",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -3320,7 +3320,7 @@
         ],
         "gatherName": "Read the channel and recall feedback",
         "reasonName": "Group it into themes",
-        "deliverName": "",
+        "deliverName": "Tell you and save a copy",
         "tools": [
           "slack_read_channel",
           "search_memories",
@@ -3593,7 +3593,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you and save a copy",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -3914,7 +3914,7 @@
         ],
         "gatherName": "Go through tomorrow's meetings",
         "reasonName": "Put the prep notes together",
-        "deliverName": "",
+        "deliverName": "Tell you",
         "tools": ["calendar_list_events", "notify_me", "search_memories"],
         "delivery": "an alert in Ditto, and a Slack message when Slack is connected",
         "window": "tomorrow",
@@ -4031,7 +4031,7 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Send it to you, using "
+                "text": "Tell you, using "
               },
               {
                 "text": "an alert in Ditto",
@@ -4150,7 +4150,7 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Send it to you, using "
+              "text": "Tell you, using "
             },
             {
               "text": "an alert in Ditto",
@@ -4217,7 +4217,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -4306,7 +4306,7 @@
         ],
         "gatherName": "Read the channel",
         "reasonName": "Pick out what matters",
-        "deliverName": "",
+        "deliverName": "Tell you",
         "tools": ["slack_read_channel", "notify_me"],
         "delivery": "an alert in Ditto, and a Slack message when Slack DMs are connected",
         "window": "the past day",
@@ -4370,7 +4370,7 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Send it to you, using "
+                "text": "Tell you, using "
               },
               {
                 "text": "an alert in Ditto",
@@ -4431,7 +4431,7 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Send it to you, using "
+              "text": "Tell you, using "
             },
             {
               "text": "an alert in Ditto",
@@ -4498,7 +4498,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -6155,7 +6155,7 @@
         ],
         "gatherName": "Read the sheet and add up its columns",
         "reasonName": "Say what moved",
-        "deliverName": "",
+        "deliverName": "Tell you",
         "tools": ["sheets_read", "notify_me"],
         "delivery": "an alert in Ditto, and a Slack message when Slack is connected",
         "window": "",
@@ -6220,7 +6220,7 @@
             "step": "deliver",
             "parts": [
               {
-                "text": "Send it to you, using "
+                "text": "Tell you, using "
               },
               {
                 "text": "an alert in Ditto",
@@ -6277,7 +6277,7 @@
           "step": "deliver",
           "parts": [
             {
-              "text": "Send it to you, using "
+              "text": "Tell you, using "
             },
             {
               "text": "an alert in Ditto",
@@ -6344,7 +6344,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -6871,7 +6871,7 @@
         "webName": "Find and read good explainers",
         "gatherName": "",
         "reasonName": "Teach three things",
-        "deliverName": "",
+        "deliverName": "Tell you and remember it",
         "tools": ["search_web", "read_links", "notify_me", "save_memory"],
         "delivery": "an alert in Ditto, and it is remembered",
         "window": "",
@@ -7085,7 +7085,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you and remember it",
             "kind": "script",
             "key": "deliver",
             "goal": "",
@@ -7659,7 +7659,7 @@
         "webName": "Read the competitor news",
         "gatherName": "Recall your own plans",
         "reasonName": "Work out what it means for you",
-        "deliverName": "",
+        "deliverName": "Tell you, save a copy and remember it",
         "tools": [
           "search_web",
           "read_links",
@@ -7962,7 +7962,7 @@
           },
           {
             "condition": null,
-            "name": "Send it to you",
+            "name": "Tell you, save a copy and remember it",
             "kind": "script",
             "key": "deliver",
             "goal": "",
