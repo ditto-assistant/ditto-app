@@ -1055,7 +1055,7 @@ export const AppCatalog: Component<{
         </Show>
       </div>
 
-      <Show when={props.connectionDirectory && directoryView() === "browse"}>
+      <Show when={props.connectionDirectory}>
         <div
           class="v2-connection-category-chips"
           role="group"
