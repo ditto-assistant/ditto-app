@@ -13,6 +13,8 @@ export function AgentTasksSurface() {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [createActionTarget, setCreateActionTarget] =
     createSignal<HTMLElement>()
+  const [statusActionTarget, setStatusActionTarget] =
+    createSignal<HTMLElement>()
 
   return (
     <section
@@ -38,14 +40,19 @@ export function AgentTasksSurface() {
                 classList={{ "is-desktop": isDesktop() }}
               >
                 <div>
-                  <h2>
+                  <h1
+                    class="text-xl font-semibold tracking-tight"
+                    classList={{ "sr-only": !isDesktop() }}
+                  >
                     <T>Tasks</T>
-                  </h2>
+                  </h1>
+                  <div
+                    ref={setStatusActionTarget}
+                    class="min-w-0 max-w-48"
+                    classList={{ hidden: isDesktop() }}
+                  />
                 </div>
-                <div
-                  class="min-w-0 items-center justify-end gap-2"
-                  classList={{ flex: isDesktop(), hidden: !isDesktop() }}
-                >
+                <div class="flex min-w-0 items-center justify-end gap-2">
                   <div ref={setCreateActionTarget} class="shrink-0" />
                   <Show when={isDesktop()}>
                     <V2FilesDesktopActions tasksSelected />
@@ -58,6 +65,9 @@ export function AgentTasksSurface() {
                 <AgentJobsList
                   createActionTarget={
                     isDesktop() ? createActionTarget() : undefined
+                  }
+                  statusActionTarget={
+                    isDesktop() ? undefined : statusActionTarget()
                   }
                 />
               </div>

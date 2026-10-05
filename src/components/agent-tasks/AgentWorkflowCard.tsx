@@ -125,7 +125,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
   return (
     <div
       class={cn(
-        "group relative w-full rounded-xl border border-border/60 transition-colors",
+        "group relative w-full rounded-lg border-b border-border/60 transition-colors",
         props.selected
           ? "bg-primary/5 ring-1 ring-primary/50"
           : "hover:bg-muted/30"
@@ -134,31 +134,21 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
       <button
         type="button"
         onClick={props.onClick}
-        class="w-full rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        class="w-full rounded-lg px-3 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <div
+        <p
           class={cn(
-            "flex flex-wrap items-center justify-between gap-x-2 gap-y-1",
-            isRunning() && props.canMutate && "min-h-9 pr-12"
+            "text-sm font-semibold leading-snug text-foreground",
+            isRunning() && props.canMutate && "pr-12"
           )}
         >
-          <div class="flex min-w-0 items-center gap-2">
-            <Layers class="h-3.5 w-3.5 shrink-0 text-primary" />
-            <WorkflowStatusBadge status={props.workflow.status} />
-          </div>
-          <span class="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
-            {relativeTime(props.workflow.createdAt, t)}
-          </span>
-        </div>
-        <p class="mt-2 text-[13px] leading-snug text-foreground/85">
           {truncate(props.workflow.goal)}
         </p>
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span class="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
-            <T>Workflow</T>
-          </span>
+        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+          <WorkflowStatusBadge status={props.workflow.status} />
           <Show when={subtaskCount() > 0}>
-            <span>
+            <span class="inline-flex items-center gap-1">
+              <Layers class="h-3.5 w-3.5" aria-hidden="true" />
               <Plural
                 n={subtaskCount()}
                 one="{n} sub-agent"
@@ -177,6 +167,9 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
                 <Var>{formatCost(props.workflow.actualMillicents)}</Var> spent
               </T>
             </Show>
+          </span>
+          <span class="ml-auto shrink-0">
+            {relativeTime(props.workflow.createdAt, t)}
           </span>
         </div>
       </button>
