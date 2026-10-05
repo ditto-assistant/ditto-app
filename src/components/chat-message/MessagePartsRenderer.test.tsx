@@ -1819,6 +1819,72 @@ describe("MessagePartsRenderer attachments", () => {
   })
 })
 
+it("renders generated images unwrapped at their natural aspect ratio", () => {
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="generated-image"
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/montreal.png",
+          toolCallResponse: {
+            id: "create-image-1",
+            output: JSON.stringify({
+              title: "Montreal with a Giant Crescent Roll",
+              artifactId: "artifact-1",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+
+  const image = screen.getByAltText("Montreal with a Giant Crescent Roll")
+
+  expect(container.querySelector("[data-chat-image-frame]")).toBeNull()
+  expect(image).toHaveClass("block", "h-auto", "max-w-full")
+  expect(image.getAttribute("style")).toContain("max-height:70vh")
+})
+
+it("places generated-image artifact actions in the message utility row", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="generated-image-actions"
+      compactAssistant
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/montreal.png",
+          toolCallResponse: {
+            id: "create-image-2",
+            output: JSON.stringify({
+              title: "Montreal with a Giant Crescent Roll",
+              artifactId,
+            }),
+          },
+        },
+      ]}
+      footer={<button>Copy answer</button>}
+    />
+  ))
+
+  const utilityRow = container.querySelector(".chat-response-utility-row")
+  const openArtifact = screen.getByRole("button", {
+    name: "Open artifact Montreal with a Giant Crescent Roll",
+  })
+  expect(utilityRow).toContainElement(
+    screen.getByRole("button", { name: "Copy answer" })
+  )
+  expect(utilityRow).toContainElement(openArtifact)
+  expect(openArtifact).toHaveClass("chat-image-result-open")
+  expect(container.querySelector(".bg-green-50")).toBeNull()
+  expect(container.querySelector("[data-chat-image-frame]")).toBeNull()
+
+  fireEvent.click(openArtifact)
+  expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
+})
+
 describe("MessagePartsRenderer run_code rendering", () => {
   it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [
@@ -2166,7 +2232,7 @@ describe("compact assistant transcript", () => {
     }
   )
 
-  it("puts closed execution Details before the answer and pricing beneath it", async () => {
+  it("puts closed execution Details to the right of pricing beneath the answer", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "The useful answer." }, usage]}
@@ -2180,11 +2246,17 @@ describe("compact assistant transcript", () => {
       name: /No Ditto charge/i,
     })
     expect(
-      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(
       answer.compareDocumentPosition(pricing) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+    expect(
+      pricing.compareDocumentPosition(details) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(details.closest(".chat-response-billing-row")).toBeTruthy()
+    expect(container.querySelector(".chat-token-usage-summary")).toHaveClass(
+      "min-w-max",
+      "shrink-0"
+    )
     expect(details).toHaveAttribute("aria-expanded", "false")
     expect(details).toHaveTextContent(/^Details$/)
     expect(screen.queryByText("1 recalled memory")).not.toBeInTheDocument()
@@ -2201,7 +2273,7 @@ describe("compact assistant transcript", () => {
 
   it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()
-    const { container } = render(() => (
+    render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "Answer" }, usage]}
         keyPrefix="utility-row"
@@ -2212,11 +2284,10 @@ describe("compact assistant transcript", () => {
     const copy = screen.getByRole("button", { name: "Copy answer" })
     const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
     const answer = screen.getByText("Answer")
-    const rail = container.querySelector(".chat-response-utility-row")!
-    expect(rail).toContainElement(details)
-    expect(rail).not.toContainElement(copy)
+    expect(details.closest(".chat-response-billing-row")).toBeTruthy()
+    expect(copy.closest(".chat-response-billing-row")).toBeNull()
     expect(
-      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
+      answer.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
       answer.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING

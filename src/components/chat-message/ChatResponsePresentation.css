@@ -135,6 +135,116 @@
   min-width: 0;
   margin-block: 0 !important;
 }
+.chat-generated-image-disclosure,
+.chat-generated-image-disclosure-inner {
+  width: 100%;
+}
+.chat-generated-image-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.chat-generated-image-toggle:hover {
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+.chat-generated-image-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.chat-generated-image-toggle-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.chat-generated-image-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.chat-image-result-title {
+  overflow: hidden;
+  max-width: min(48ch, 62vw);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-image-result-status {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.chat-response-utility-row .chat-image-result-open {
+  flex: 0 0 auto;
+  min-height: 36px;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 6px;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chat-response-utility-row .chat-image-result-open:hover {
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--foreground);
+}
+.chat-response-utility-row .chat-activity-group-trigger {
+  width: auto;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding-inline: 8px;
+}
+.chat-response-billing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 16px;
+  min-width: 0;
+}
+.chat-response-billing-row .chat-token-usage {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.chat-response-billing-row .chat-response-details {
+  flex: 0 1 auto;
+  margin: 0;
+}
+.chat-message-row.has-response-layout
+  .chat-response-billing-row
+  .chat-response-details
+  .chat-activity-group-trigger {
+  min-height: 22px;
+  padding-block: 0;
+}
+@media (max-width: 640px) {
+  .chat-generated-image-toggle {
+    gap: 8px;
+  }
+  .chat-image-result-title {
+    max-width: calc(100vw - 104px);
+  }
+  .chat-response-utility-row .chat-image-result-open {
+    min-height: 36px;
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+}
 .v2-product-shell .chat-message-row.is-user .chat-message-card {
   box-shadow: none !important;
 }
