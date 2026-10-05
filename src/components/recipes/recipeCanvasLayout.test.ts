@@ -126,8 +126,11 @@ describe("canReach", () => {
 
 // The backend catalog, as exported into the simulator fixture.
 describe("workflow templates", () => {
+  // The templates that branch, loop or fan out: the ones the canvas lays out.
   const workflows = catalog.templates.filter(
-    (t) => t.category === "Flow patterns"
+    (t) =>
+      (t.spec.edges?.length ?? 0) > 0 ||
+      (t.spec.steps ?? []).some((s) => s.kind === "fanout")
   )
 
   it("exist and each declares graph edges", () => {

@@ -64,7 +64,7 @@ import {
   type WorkflowRow,
 } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
-import { isSimpleTemplate, type WorkflowTemplate } from "./workflowTemplates"
+import { templateEditorSeed, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
 import {
   automationSchedule,
@@ -477,9 +477,7 @@ const WorkflowsSurface: Component = () => {
     if (!r || r.id !== el.recipeId) return
     const linear =
       (r.edges?.length ?? 0) === 0 &&
-      r.steps.every(
-        (s) => (s.kind === "agentic" || s.kind === "script") && !s.condition
-      )
+      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
     setEditLoad(null)
     if (!linear) {
       // Branches/loops → open the editor straight into its inline graph editor.
@@ -515,6 +513,7 @@ const WorkflowsSurface: Component = () => {
         outputSchema: s.outputSchema,
         suggestNextSteps: s.suggestNextSteps,
         onError: s.onError,
+        condition: s.condition,
         limits: keptStepLimits(s),
       })),
       description: r.description,
@@ -722,13 +721,12 @@ const WorkflowsSurface: Component = () => {
     setCreatingNew(false)
     setEditorSeed(null)
   }
-  // A one-step ("simple") template seeds the editor's step list. A multi-step
-  // ("graph") template is inherently a graph (branches/loops), so it opens the
-  // editor straight into its inline graph editor, pre-built.
+  // A template seeds the editor with its steps and, when it has one, the plan
+  // they were assembled from, so it opens on its outline (templateEditorSeed).
   const [editorAnchor, setEditorAnchor] = createSignal<HTMLDivElement>()
-  // Picking a template swaps the editor below the gallery. Bring it into view so
-  // the pick visibly did something, instead of leaving the person looking at
-  // the (now collapsed) gallery.
+  // Picking a template replaces the blank editor (and the starters under it)
+  // with the template's. Bring its top into view so the pick visibly did
+  // something.
   const revealEditor = () =>
     requestAnimationFrame(() =>
       editorAnchor()?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -736,42 +734,7 @@ const WorkflowsSurface: Component = () => {
   const pickTemplate = (t: WorkflowTemplate) =>
     runAfterSurfaceLeave(() => {
       setEditLoad(null)
-      // The template promises "every morning" / "every Monday"; keep it.
-      const schedule = t.schedule
-        ? { runMode: "cron" as const, cronExpr: t.schedule.cronExpr }
-        : undefined
-      const spec = t.spec as RecipeWriteSpec
-      if (isSimpleTemplate(t)) {
-        const step = spec.steps[0]
-        setEditorSeed({
-          name: spec.name,
-          steps: [
-            {
-              type: step.kind === "script" ? "script" : "agentic",
-              goal: step.goal ?? "",
-              script: step.script ?? "",
-              // A template's tool list keeps an agentic step fast (it is sent
-              // only these schemas) and lets a script call what it pre-approved.
-              allowedTools: step.allowedTools ?? [],
-              autoApproveTools: step.autoApproveTools ?? [],
-              // What the template's step answers with.
-              outputSchema: step.outputSchema,
-              suggestNextSteps: step.suggestNextSteps,
-            },
-          ],
-          schedule,
-          n: ++seedNonce,
-        })
-      } else {
-        // Several steps, a graph, or declared inputs: open the full editor with
-        // the spec exactly as the catalog has it.
-        setEditorSeed({
-          name: spec.name,
-          advancedSpec: spec,
-          schedule,
-          n: ++seedNonce,
-        })
-      }
+      setEditorSeed({ ...templateEditorSeed(t), n: ++seedNonce })
       setCreatingNew(true)
       revealEditor()
     })
@@ -1234,15 +1197,11 @@ const WorkflowsSurface: Component = () => {
                 </>
               }
             >
-              {/* Single-page workflow editor. The template gallery seeds it;
-                  graph templates open its inline graph editor. */}
+              {/* Single-page workflow editor. A new, still blank one offers
+                  the starter templates under "describe it"; picking one
+                  re-seeds the editor with it. */}
               <div class={viewStack}>
-                <Show
-                  when={!editorSeed()?.fromChat && !editorSeed()?.revisePrompt}
-                >
-                  <WorkflowTemplateGallery onPick={pickTemplate} />
-                </Show>
-                {/* Takes no room of its own between the gallery and the editor. */}
+                {/* Takes no room of its own above the editor. */}
                 <div ref={setEditorAnchor} class="-mb-6 scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>
@@ -1253,6 +1212,9 @@ const WorkflowsSurface: Component = () => {
                     seedDescription={editorSeed()?.description}
                     seedPlan={editorSeed()?.plan}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
+                    starters={() => (
+                      <WorkflowTemplateGallery onPick={pickTemplate} />
+                    )}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}
                     source={editorSeed()?.source}

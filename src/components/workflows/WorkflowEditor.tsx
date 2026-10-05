@@ -14,6 +14,7 @@ import {
   For,
   Match,
   on,
+  type JSX,
   onCleanup,
   Show,
   Switch,
@@ -264,6 +265,10 @@ export const WorkflowEditor: Component<{
   // The plan a saved workflow's steps were assembled from, when it has one.
   seedPlan?: WorkflowPlan
   seedSchedule?: WorkflowEditorSchedule
+  // Ready-made workflows to start from, shown under "describe it" for as long
+  // as a new workflow is still blank. A function, so they are only built (and
+  // their catalog only fetched) when shown.
+  starters?: () => JSX.Element
   // Open straight into the graph editor, seeded with this spec (a graph template,
   // a branchy synthesis, or an existing multi-step workflow being edited).
   seedAdvancedSpec?: RecipeWriteSpec
@@ -2049,6 +2054,15 @@ export const WorkflowEditor: Component<{
     }
     return (
       <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
+        {/* A step that does not always run says so. What it waits on was
+            set when the workflow was drafted and is kept as it is here. */}
+        <Show when={step.condition}>
+          <p class={cn("mb-2", helperText)} data-step-condition>
+            <T>
+              Only runs when an earlier step says there is something to act on.
+            </T>
+          </p>
+        </Show>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h5
             id={titleId}
@@ -3000,6 +3014,10 @@ export const WorkflowEditor: Component<{
               </div>
             </Show>
           </div>
+        </Show>
+
+        <Show when={bare() && props.starters}>
+          {(starters) => starters()()}
         </Show>
 
         <Show when={!fromChat()}>

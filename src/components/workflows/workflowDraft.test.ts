@@ -98,30 +98,29 @@ describe("synthesisToWorkflowDraft", () => {
     ).toBe(true)
   })
 
-  it("opens the graph editor for a step with a condition", () => {
-    // The simple editor has nowhere to keep a condition.
-    expect(
-      synthesisToWorkflowDraft(
-        synthesis({
-          steps: [
-            { name: "A", key: "a", kind: "agentic", goal: "Do A" },
-            {
-              name: "B",
-              key: "b",
-              kind: "agentic",
-              goal: "Do B",
-              condition: {
-                key: "a",
-                op: "truthy",
-                value: "",
-                otherwise: "skip",
-              },
-            },
-          ],
-        }),
-        "New workflow"
-      ).needsGraph
-    ).toBe(true)
+  it("keeps a step with a condition in the simple editor, condition intact", () => {
+    // A watch delivers only when there is something to tell: still a
+    // straight list, and the condition must survive into the save.
+    const condition = {
+      key: "a",
+      op: "truthy" as const,
+      value: "",
+      otherwise: "skip" as const,
+    }
+    const draft = synthesisToWorkflowDraft(
+      synthesis({
+        steps: [
+          { name: "A", key: "a", kind: "agentic", goal: "Do A" },
+          { name: "B", key: "b", kind: "agentic", goal: "Do B", condition },
+        ],
+      }),
+      "New workflow"
+    )
+    expect(draft.needsGraph).toBe(false)
+    expect(draft.steps[1].condition).toEqual(condition)
+    expect(simpleStepsToSpec(draft.steps as never)[1].condition).toEqual(
+      condition
+    )
   })
 
   it("keeps a linear draft with inputs in the simple editor, inputs intact", () => {

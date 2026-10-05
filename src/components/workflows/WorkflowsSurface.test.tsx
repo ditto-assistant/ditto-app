@@ -287,11 +287,14 @@ vi.mock("./WorkflowEditor", () => ({
     revisePrompt?: string
     entry?: string
     seedDraftId?: string
+    starters?: () => unknown
     onCreated?: (recipeId: string) => void
     onDone: () => void
   }) => (
     <>
       <p>Editor: {props.seedName || "New workflow"}</p>
+      {/* The real editor shows these only while a new workflow is blank. */}
+      {props.seedName ? null : (props.starters?.() as never)}
       {/* Stand-ins for the editor's Create and Cancel. */}
       <button type="button" onClick={() => props.onCreated?.("recipe-new")}>
         Editor creates it
@@ -567,8 +570,10 @@ describe("workflow edit loading", () => {
       )
       const expected = destination === "New" ? "New workflow" : destination
       expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
-      // Starting from scratch still offers the templates.
-      expect(screen.getByText("Start from a template")).toBeVisible()
+      // Starting from scratch offers the templates; an edit does not.
+      if (destination === "New")
+        expect(screen.getByText("Start from a template")).toBeVisible()
+      else expect(screen.queryByText("Start from a template")).toBeNull()
       pending.resolve(recipe)
       await pending.promise
       await new Promise((done) => setTimeout(done, 0))

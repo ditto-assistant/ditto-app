@@ -103,12 +103,13 @@ describe("workflowEditSeed", () => {
     })
   })
 
-  it("seeds the graph editor for a step that runs on a condition", () => {
+  it("seeds the simple editor for a step that runs on a condition, and keeps it", () => {
     const seed = workflowEditSeed(
       recipe({ steps: [step("s1"), { ...step("s2"), condition: "x" }] })
     )
-    expect(seed.steps).toBeUndefined()
-    expect(seed.advancedSpec?.steps).toHaveLength(2)
+    expect(seed.advancedSpec).toBeUndefined()
+    expect(seed.steps).toHaveLength(2)
+    expect(seed.steps?.[1].condition).toBe("x")
   })
 
   it("seeds the graph editor when the flow branches", () => {

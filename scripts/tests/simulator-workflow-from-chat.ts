@@ -415,7 +415,7 @@ async function assertDraftEditor(
     .getByRole("button", { name: "Change something…", exact: true })
     .waitFor()
   assert.equal(
-    await page.getByText("Start from a template").count(),
+    await page.getByTestId("workflow-starters").count(),
     0,
     `${where}: no template gallery on a draft from chat`
   )

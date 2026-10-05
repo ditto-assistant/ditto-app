@@ -767,6 +767,53 @@ describe("the plan comes first", () => {
       />
     ))
 
+  it("offers ready-made workflows only while a new workflow is blank", () => {
+    const starters = () => <p>Ready-made workflows</p>
+    render(() => <WorkflowEditor starters={starters} onDone={() => {}} />)
+    expect(screen.getByText("Ready-made workflows")).toBeInTheDocument()
+    cleanup()
+    // One picked from them (or any workflow being edited) is past that.
+    render(() => (
+      <WorkflowEditor
+        starters={starters}
+        seedName="Morning recap"
+        seedSteps={[{ type: "agentic", goal: "Recap the day." }]}
+        seedPlan={recapPlan()}
+        onDone={() => {}}
+      />
+    ))
+    expect(screen.queryByText("Ready-made workflows")).toBeNull()
+    expect(screen.getByTestId("workflow-outline-hint")).toBeInTheDocument()
+  })
+
+  it("says so on a step that only runs when there is something to act on", () => {
+    render(() => (
+      <WorkflowEditor
+        seedName="Price watch"
+        seedSteps={[
+          { type: "agentic", goal: "Check the price." },
+          {
+            type: "script",
+            script: 'return "done"',
+            condition: {
+              key: "result.alert",
+              op: "truthy",
+              value: "",
+              otherwise: "skip",
+            },
+          },
+        ]}
+        onDone={() => {}}
+      />
+    ))
+    const notes = document.querySelectorAll("[data-step-condition]")
+    expect(notes).toHaveLength(1)
+    expect(notes[0].closest("[data-step-card]")).toHaveAttribute(
+      "data-step-card",
+      "2"
+    )
+  })
+
   it("stops changing through the plan once a step is changed by hand", async () => {
     renderRecap()
     expect(screen.getByTestId("workflow-outline-hint")).toBeInTheDocument()
