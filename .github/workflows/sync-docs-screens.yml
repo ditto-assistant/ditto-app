@@ -4,7 +4,9 @@ name: Sync docs screens to landing
 # from this repo's simulator (simulator/scripts/generate-docs-screens.ts).
 # On every merge to main that could change the UI, poke landing-astro's
 # docs-screens-sync workflow so it regenerates the renders against the new
-# main and commits them if anything changed.
+# main and commits them if anything changed. landing-astro's simulator-sync.yml
+# listens to the same dispatch and opens a PR that re-pins the homepage
+# simulator to the new main commit.
 #
 # Requires the LANDING_ASTRO_TOKEN secret: a fine-grained PAT with
 # Contents read/write on ditto-assistant/landing-astro.
