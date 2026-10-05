@@ -10569,7 +10569,7 @@ async function main() {
           )
           await message.waitFor({ state: "attached", timeout: 45_000 })
           const dismissButton = message.getByRole("button", {
-            name: /^Not now$/i,
+            name: /^Don't save$/i,
           })
           await dismissButton.waitFor({ state: "visible", timeout: 45_000 })
           const layout = await dismissButton.evaluate((button) => {
@@ -10603,7 +10603,7 @@ async function main() {
             layout.dismissButton.right - layout.approvalCard.right
           if (overflowRight > 1) {
             throw new Error(
-              `workflow Not now action overflowed its approval card by ${overflowRight.toFixed(1)}px`
+              `workflow Don't save action overflowed its approval card by ${overflowRight.toFixed(1)}px`
             )
           }
           const overflowLeft =

@@ -197,7 +197,7 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     expect(mocks.hookOptions.createAutomation).toMatchObject({
       quietSuccess: true,
     })
-    fireEvent.click(screen.getByRole("button", { name: /Create workflow/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
     expect(mocks.hold).toHaveBeenCalledTimes(1)
     expect(mocks.hold.mock.calls[0][0]).toBe(

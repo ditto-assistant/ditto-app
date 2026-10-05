@@ -1892,7 +1892,7 @@ async function proposalCard(
   assert.equal(await card.getByText(/destructive/i).count(), 0)
   await shot(page, `${label}-01-proposal`)
   const before = await card.evaluate((el) => el.getBoundingClientRect().top)
-  await card.getByRole("button", { name: "Create workflow" }).click()
+  await card.getByRole("button", { name: "Save workflow" }).click()
   await card
     .getByRole("button", { name: /Open/ })
     .first()
@@ -2067,7 +2067,7 @@ async function failedRun(
     .first()
   await proposal.waitFor({ timeout: 20_000 })
   await proposal.evaluate((el) => el.scrollIntoView({ block: "center" }))
-  await proposal.getByRole("button", { name: "Create workflow" }).click()
+  await proposal.getByRole("button", { name: "Save workflow" }).click()
   const runNow = proposal.getByRole("button", { name: "Run now" })
   await runNow.waitFor({ timeout: 15_000 })
   const inline = proposal.locator('[data-run-outcome="failed"]')

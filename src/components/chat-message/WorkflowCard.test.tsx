@@ -244,7 +244,7 @@ describe("WorkflowCard", () => {
         <WorkflowCard card={card} applied="created" />
       </QueryClientProvider>
     ))
-    expect(screen.getByText("Workflow created")).toBeTruthy()
+    expect(screen.getByText("Workflow saved")).toBeTruthy()
   })
 
   // Editing and deleting happen on the card: the chat stays where it is.
