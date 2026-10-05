@@ -554,6 +554,45 @@ describe("workflow edit loading", () => {
     ).toMatchObject({ graph: true, nextSteps: [true, null] })
   })
 
+  it("opens a draft from its link even when the list on screen predates it", async () => {
+    // The first list has no such draft (it was made a moment ago); the link
+    // asks for a fresh one instead of giving up.
+    let lists = 0
+    const base = state.fetch.getMockImplementation()
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes") {
+        lists += 1
+        return Promise.resolve(
+          lists === 1
+            ? { recipes: [] }
+            : { recipes: [{ ...recipe, status: "draft" }] }
+        )
+      }
+      return base ? base(url) : Promise.resolve({})
+    })
+    params.reset({ draft: "recipe-edit" })
+    renderSurface(client())
+    await screen.findByText("Editor: Research workflow")
+    expect(lists).toBeGreaterThanOrEqual(2)
+    // The link is used once: it is taken off the address.
+    expect(state.setParams).toHaveBeenCalledWith(
+      { draft: undefined },
+      { replace: true }
+    )
+  })
+
+  it("gives up on a draft link quietly when a fresh list lacks it too", async () => {
+    params.reset({ draft: "gone" })
+    renderSurface(client())
+    await vi.waitFor(() =>
+      expect(state.setParams).toHaveBeenCalledWith(
+        { draft: undefined },
+        { replace: true }
+      )
+    )
+    expect(screen.queryByText(/^Editor:/)).toBeNull()
+  })
+
   it.each(["New", "Daily project brief"])(
     "ignores a late recipe after opening %s",
     async (destination) => {

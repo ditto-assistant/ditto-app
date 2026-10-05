@@ -564,13 +564,28 @@ const WorkflowsSurface: Component = () => {
   const setWantedDraft = setHandedDraft
   const wantedDraft = () =>
     handedDraft() ?? (typeof params.draft === "string" ? params.draft : null)
+  // The list on screen may predate the draft (it was made seconds ago, on
+  // this device or another). A miss asks once for a fresh list and waits for
+  // it; the link is only given up on when the fresh list lacks it too.
+  let refetchedFor: string | null = null
+  const [freshFor, setFreshFor] = createSignal<string | null>(null)
   createEffect(() => {
     const id = wantedDraft()
     if (!id || !recipesData()) return
-    const row = untrack(rows).find(
+    const row = rows().find(
       (candidate) => candidate.kind === "recipe" && candidate.recipe.id === id
     )
+    if (!row) {
+      if (refetchedFor !== id) {
+        refetchedFor = id
+        void recipesQ.refetch().finally(() => setFreshFor(id))
+        return
+      }
+      if (freshFor() !== id) return
+    }
     untrack(() => {
+      refetchedFor = null
+      setFreshFor(null)
       setHandedDraft(null)
       if (typeof params.draft === "string")
         setParams({ draft: undefined }, { replace: true })

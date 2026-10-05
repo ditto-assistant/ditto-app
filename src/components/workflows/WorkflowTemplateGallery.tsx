@@ -43,12 +43,19 @@ export const WorkflowTemplateGallery: Component<{
       query.isSuccess ? query.data.categories : []
     )
   )
-  const [group, setGroup] = createSignal(POPULAR)
+  const [picked, setGroup] = createSignal(POPULAR)
   const [search, setSearch] = createSignal("")
   const searching = () => search().trim().length > 0
+  const popular = createMemo(() => featuredTemplates(templates()))
+  // A catalog with nothing to lead with (only developer templates, say) has
+  // no Popular group: it opens on its first kind instead of on nothing.
+  const group = () =>
+    picked() === POPULAR && popular().length === 0
+      ? (cats()[0] ?? POPULAR)
+      : picked()
   const shown = createMemo(() => {
     if (searching()) return searchTemplates(templates(), search())
-    if (group() === POPULAR) return featuredTemplates(templates())
+    if (group() === POPULAR) return popular()
     return templates().filter((tpl) => tpl.category === group())
   })
 
@@ -100,11 +107,13 @@ export const WorkflowTemplateGallery: Component<{
             role="group"
             aria-label={t(msg("Kinds of workflow"))}
           >
-            <GroupChip
-              label={t(msg("Popular"))}
-              active={group() === POPULAR}
-              onPick={() => setGroup(POPULAR)}
-            />
+            <Show when={popular().length > 0}>
+              <GroupChip
+                label={t(msg("Popular"))}
+                active={group() === POPULAR}
+                onPick={() => setGroup(POPULAR)}
+              />
+            </Show>
             <For each={cats()}>
               {(cat) => (
                 <GroupChip

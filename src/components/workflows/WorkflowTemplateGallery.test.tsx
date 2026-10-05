@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   // Set by the mock: drops a category's templates from the catalog, as a
   // refetch can (an app disconnected, a template withdrawn).
   drop: (_category: string | null) => {},
+  // Serve only the developer templates.
+  developersOnly: false,
 }))
 
 vi.mock("@/hooks/useWorkflowTemplates", async () => {
@@ -33,6 +35,13 @@ vi.mock("@/hooks/useWorkflowTemplates", async () => {
             isSuccess: true,
             isError: false,
             get data() {
+              if (state.developersOnly)
+                return {
+                  ...data,
+                  templates: data.templates.filter(
+                    (t) => t.category === "For developers"
+                  ),
+                }
               const gone = dropped()
               return gone
                 ? {
@@ -64,6 +73,7 @@ const cards = () =>
 afterEach(() => {
   cleanup()
   state.fail = false
+  state.developersOnly = false
   state.drop(null)
 })
 
@@ -131,6 +141,15 @@ describe("WorkflowTemplateGallery", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Nothing ready-made in this group yet."
     )
+  })
+
+  it("opens on the first kind when there is nothing to lead with", async () => {
+    state.developersOnly = true
+    renderGallery()
+    const first = await screen.findByRole("button", { name: "For developers" })
+    expect(first).toHaveAttribute("aria-pressed", "true")
+    expect(screen.queryByRole("button", { name: "Popular" })).toBeNull()
+    expect(cards().length).toBeGreaterThan(0)
   })
 
   it("hands the picked template to the caller", async () => {
