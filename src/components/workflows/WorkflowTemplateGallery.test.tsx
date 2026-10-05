@@ -9,19 +9,41 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 
-const state = vi.hoisted(() => ({ fail: false }))
+const state = vi.hoisted(() => ({
+  fail: false,
+  // Set by the mock: drops a category's templates from the catalog, as a
+  // refetch can (an app disconnected, a template withdrawn).
+  drop: (_category: string | null) => {},
+}))
 
 vi.mock("@/hooks/useWorkflowTemplates", async () => {
+  const { createSignal } = await import("solid-js")
   const { WorkflowTemplatesResponseSchema } =
     await import("@/api/workflowTemplates")
   const data = WorkflowTemplatesResponseSchema.parse(
     (await import("@/simulator/fixtures/workflowTemplates.json")).default
   )
+  const [dropped, setDropped] = createSignal<string | null>(null)
+  state.drop = setDropped
   return {
     useWorkflowTemplates: () =>
       state.fail
         ? { isSuccess: false, isError: true, data: undefined }
-        : { isSuccess: true, isError: false, data },
+        : {
+            isSuccess: true,
+            isError: false,
+            get data() {
+              const gone = dropped()
+              return gone
+                ? {
+                    ...data,
+                    templates: data.templates.filter(
+                      (t) => t.category !== gone
+                    ),
+                  }
+                : data
+            },
+          },
   }
 })
 vi.mock("./ConnectAppButton", () => ({
@@ -42,6 +64,7 @@ const cards = () =>
 afterEach(() => {
   cleanup()
   state.fail = false
+  state.drop(null)
 })
 
 describe("WorkflowTemplateGallery", () => {
@@ -95,6 +118,18 @@ describe("WorkflowTemplateGallery", () => {
     expect(cards()).toEqual([])
     expect(screen.getByRole("status")).toHaveTextContent(
       /Nothing ready-made matches "zzzz"/
+    )
+  })
+
+  it("says so when the group being looked at empties", async () => {
+    renderGallery()
+    fireEvent.click(await screen.findByRole("button", { name: "Money" }))
+    expect(cards().length).toBeGreaterThan(0)
+    // The catalog refetches without that group's templates.
+    state.drop("Money")
+    expect(cards()).toEqual([])
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Nothing ready-made in this group yet."
     )
   })
 

@@ -2074,14 +2074,29 @@ export const WorkflowEditor: Component<{
     }
     return (
       <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
-        {/* A step that does not always run says so. What it waits on was
-            set when the workflow was drafted and is kept as it is here. */}
+        {/* A step that does not always run says so, and says what happens
+            when it does not: it is skipped, or the workflow ends there. What
+            it waits on was set when the workflow was drafted and is kept as
+            it is here; the outline says the condition in words. */}
         <Show when={step.condition}>
-          <p class={cn("mb-2", helperText)} data-step-condition>
-            <T>
-              Only runs when an earlier step says there is something to act on.
-            </T>
-          </p>
+          {(condition) => (
+            <p class={cn("mb-2", helperText)} data-step-condition>
+              <Show
+                when={condition().otherwise === "stop"}
+                fallback={
+                  <T>
+                    Only runs when its condition is met. Otherwise it is
+                    skipped.
+                  </T>
+                }
+              >
+                <T>
+                  Only runs when its condition is met. Otherwise the workflow
+                  stops here.
+                </T>
+              </Show>
+            </p>
+          )}
         </Show>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h5

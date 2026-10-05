@@ -50,7 +50,10 @@ export function featuredTemplates(
   templates: WorkflowTemplate[],
   limit = 6
 ): WorkflowTemplate[] {
-  const featured = templates.filter((t) => t.featured)
+  // A developer template is never one of them, whatever the catalog marks.
+  const featured = templates.filter(
+    (t) => t.featured && t.category !== DEVELOPER_CATEGORY
+  )
   if (featured.length > 0) return featured.slice(0, limit)
   return templates
     .filter((t) => t.category !== DEVELOPER_CATEGORY)
@@ -109,8 +112,10 @@ export function templateEditorSeed(t: WorkflowTemplate): TemplateEditorSeed {
   const base = {
     name: spec.name || t.label,
     plan: t.plan,
-    // The template promises "every morning" / "every Monday"; keep it.
-    schedule: t.schedule
+    // The template promises "every morning" / "every Monday"; keep it. One
+    // with no expression promises nothing, and seeding it would let the
+    // editor's default stand in as a schedule nobody chose.
+    schedule: t.schedule?.cronExpr.trim()
       ? { runMode: "cron" as const, cronExpr: t.schedule.cronExpr }
       : undefined,
   }

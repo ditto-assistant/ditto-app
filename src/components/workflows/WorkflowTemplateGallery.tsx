@@ -120,7 +120,16 @@ export const WorkflowTemplateGallery: Component<{
         <Show
           when={shown().length > 0}
           fallback={
-            <Show when={searching()}>
+            <Show
+              when={searching()}
+              fallback={
+                <Show when={query.isSuccess}>
+                  <p class={helperText} role="status">
+                    <T>Nothing ready-made in this group yet.</T>
+                  </p>
+                </Show>
+              }
+            >
               <p class={helperText} role="status">
                 <T>
                   Nothing ready-made matches "

@@ -40,6 +40,16 @@ describe("the template catalog", () => {
     }
   })
 
+  it("never features a developer template, whatever the catalog marks", () => {
+    const marked = catalog.templates.map((t) => ({
+      ...t,
+      featured: t.category === DEVELOPER_CATEGORY,
+    }))
+    const lead = featuredTemplates(marked)
+    expect(lead.length).toBeGreaterThan(0)
+    expect(lead.every((t) => t.category !== DEVELOPER_CATEGORY)).toBe(true)
+  })
+
   it("falls back to the first everyday templates when none is featured", () => {
     const plain = catalog.templates.map((t) => ({ ...t, featured: undefined }))
     const lead = featuredTemplates(plain, 4)
@@ -104,6 +114,17 @@ describe("templateEditorSeed", () => {
     const condition = t.spec.steps.at(-1)?.condition
     expect(condition).toBeTruthy()
     expect(seed.steps?.at(-1)?.condition).toEqual(condition)
+  })
+
+  it("does not schedule a template whose schedule names no time", () => {
+    const t = byId("weekly-meal-plan")
+    for (const cronExpr of ["", "   "])
+      expect(
+        templateEditorSeed({ ...t, schedule: { cronExpr } }).schedule
+      ).toBeUndefined()
+    expect(
+      templateEditorSeed({ ...t, schedule: undefined }).schedule
+    ).toBeUndefined()
   })
 
   it("carries what the person has to fill in", () => {
