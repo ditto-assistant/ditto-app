@@ -696,6 +696,8 @@ describe("building a workflow shows each pass", () => {
     expect(screen.getByTestId("workflow-fixed")).toHaveTextContent(
       "Step 1 only looked at 3 days."
     )
+    // The plan described the draft before the repair, so it is not left up.
+    expect(screen.queryByTestId("workflow-plan")).toBeNull()
   })
 
   it("shows one pass for a change to an existing workflow", async () => {

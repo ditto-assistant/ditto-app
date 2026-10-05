@@ -688,6 +688,9 @@ export const WorkflowEditor: Component<{
         if (checked.ok && checked.ok.steps.length > 0) {
           reply = checked.ok
           if (reply.repaired && reply.review) {
+            // The plan described the draft before the repair; the steps
+            // below are what was actually built.
+            setPlan(null)
             setFixedNotes([
               ...reply.review.limits,
               ...reply.review.missing,
@@ -2789,10 +2792,19 @@ export const WorkflowEditor: Component<{
                       </SecondaryAction>
                     </Show>
                     <span class="text-xs text-muted-foreground">
-                      <T>
-                        Once it is connected, press Generate again. You can also
-                        change the request above.
-                      </T>
+                      <Show
+                        when={unmet().some((u) => u.kind === "connect_app")}
+                        fallback={
+                          <T>
+                            Change the request above, then press Generate again.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Once it is connected, press Generate again. You can
+                          also change the request above.
+                        </T>
+                      </Show>
                     </span>
                   </div>
                 </Show>
