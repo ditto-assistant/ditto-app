@@ -1,5 +1,5 @@
 import type { RecipeRehearsal } from "@/api/recipeRehearsals"
-import type { OutlineBlock } from "@/api/recipes"
+import type { OutlineBlock, RecipeStepRun } from "@/api/recipes"
 
 /**
  * What a block of the outline came back with when the workflow was tried.
@@ -7,10 +7,12 @@ import type { OutlineBlock } from "@/api/recipes"
  * - `found`: the step ran and has something to show for this block;
  * - `empty`: it ran and found nothing;
  * - `held`: it would have sent or changed something, so the try held it back;
+ * - `done`: a real run sent or saved it;
+ * - `waiting`: a real run is waiting for the person's OK before it does;
  * - `failed` / `skipped`: the step did not finish, or was not reached.
  */
 export type BlockResult = {
-  tone: "found" | "empty" | "held" | "failed" | "skipped"
+  tone: "found" | "empty" | "held" | "done" | "waiting" | "failed" | "skipped"
   /** The backend's own words, when it has some; the caller words the rest. */
   text: string
 }
@@ -23,27 +25,70 @@ export type BlockResult = {
  */
 export function blockResult(
   block: OutlineBlock,
-  tried: Pick<RecipeRehearsal, "steps" | "held">,
+  // `real`: these are the steps of a real run, not a try.
+  tried: Pick<RecipeRehearsal, "steps" | "held"> & {
+    real?: boolean
+    waiting?: string[]
+  },
   stepNames: string[]
 ): BlockResult | undefined {
   if (!block.stepNo || block.stepNo < 1) return undefined
   const name = stepNames[block.stepNo - 1]
   if (name === undefined) return undefined
+  if (block.kind === "do" && tried.waiting?.includes(name))
+    return { tone: "waiting", text: "" }
   const step = tried.steps.find((s) => s.name === name)
   if (!step) return undefined
   if (step.status === "failed")
     return { tone: "failed", text: step.failureReason }
   if (step.status === "skipped") return { tone: "skipped", text: "" }
-  // A block that sends or saves: the try never does, and says so.
+  // A block that sends or saves: a try never does, and says so; a real run
+  // did.
   if (block.kind === "do") {
-    return tried.held.some((h) => h.step === name)
-      ? { tone: "held", text: "" }
-      : undefined
+    if (tried.held.some((h) => h.step === name))
+      return { tone: "held", text: "" }
+    return tried.real ? { tone: "done", text: "" } : undefined
   }
   const fact = step.facts.find((f) => f.key === (block.field ?? ""))
   if (!fact) return undefined
   return {
     tone: fact.text === "Nothing found" ? "empty" : "found",
     text: fact.text,
+  }
+}
+
+/**
+ * A real run's steps in the shape `blockResult` reads. A step still running or
+ * not yet started says nothing; one waiting for an OK says so on the block
+ * that sends or saves.
+ */
+export function runAsTried(
+  steps: readonly Pick<
+    RecipeStepRun,
+    "name" | "status" | "facts" | "failureReason"
+  >[]
+): Pick<RecipeRehearsal, "steps" | "held"> & { real: true; waiting: string[] } {
+  return {
+    real: true,
+    held: [],
+    waiting: steps
+      .filter((s) => s.status === "awaiting_approval")
+      .map((s) => s.name),
+    steps: steps.flatMap((s) =>
+      s.status === "completed" ||
+      s.status === "failed" ||
+      s.status === "skipped"
+        ? [
+            {
+              name: s.name,
+              status: s.status,
+              outputPreview: "",
+              error: "",
+              failureReason: s.failureReason ?? "",
+              facts: s.facts ?? [],
+            },
+          ]
+        : []
+    ),
   }
 }

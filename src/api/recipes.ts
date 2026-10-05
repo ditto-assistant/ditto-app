@@ -350,6 +350,12 @@ export const RecipeStepRunSchema = z.object({
   ]),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
+  // What a completed step came back with, in a few words each (a count, a yes
+  // or no, the first words of an answer). `key` is the field of the output a
+  // fact is about, "" for the output as a whole.
+  facts: z
+    .array(z.object({ key: z.string().default(""), text: z.string() }))
+    .optional(),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),

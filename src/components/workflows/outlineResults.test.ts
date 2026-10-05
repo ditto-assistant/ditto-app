@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { RecipeRehearsal } from "@/api/recipeRehearsals"
 import type { OutlineBlock } from "@/api/recipes"
-import { blockResult } from "./outlineResults"
+import { blockResult, runAsTried } from "./outlineResults"
 
 const block = (over: Partial<OutlineBlock>): OutlineBlock => ({
   id: "b",
@@ -116,5 +116,36 @@ describe("blockResult", () => {
     expect(
       blockResult(block({ stepNo: 1, field: "events" }), tried, ["Renamed"])
     ).toBeUndefined()
+  })
+})
+
+describe("a real run on the outline", () => {
+  const run = runAsTried([
+    {
+      name: names[0],
+      status: "completed",
+      facts: [{ key: "events", text: "4 found" }],
+    },
+    { name: names[1], status: "running" },
+    { name: names[2], status: "awaiting_approval" },
+  ])
+
+  it("shows what finished, and nothing for what is still running", () => {
+    expect(
+      blockResult(block({ stepNo: 1, field: "events" }), run, names)
+    ).toEqual({ tone: "found", text: "4 found" })
+    expect(
+      blockResult(block({ kind: "think", stepNo: 2 }), run, names)
+    ).toBeUndefined()
+  })
+
+  it("says a send is waiting for an OK, and done once it has run", () => {
+    expect(
+      blockResult(block({ kind: "do", stepNo: 3 }), run, names)?.tone
+    ).toBe("waiting")
+    const finished = runAsTried([{ name: names[2], status: "completed" }])
+    expect(
+      blockResult(block({ kind: "do", stepNo: 3 }), finished, names)?.tone
+    ).toBe("done")
   })
 })

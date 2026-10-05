@@ -89,12 +89,16 @@ type EditProps = {
   busy?: boolean
   /** What a block came back with when the workflow was last tried. */
   resultFor?: (block: OutlineBlock) => BlockResult | undefined
+  /** The results are a real run's, not a try's. */
+  real?: boolean
 }
 
 const RESULT_TONE: Record<BlockResult["tone"], string> = {
   found: "text-muted-foreground",
   empty: "text-muted-foreground",
   held: "text-muted-foreground",
+  done: "text-muted-foreground",
+  waiting: "text-foreground",
   skipped: "text-muted-foreground",
   failed: "text-destructive",
 }
@@ -132,6 +136,10 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
     switch (r.tone) {
       case "held":
         return t(msg("Held back in a try"))
+      case "done":
+        return t(msg("Done"))
+      case "waiting":
+        return t(msg("Waiting for your OK"))
       case "skipped":
         return t(msg("Skipped"))
       case "failed":
@@ -199,7 +207,9 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                 data-tone={r().tone}
               >
                 <span class="sr-only">
-                  <T>In the last try:</T>{" "}
+                  <Show when={props.real} fallback={<T>In the last try:</T>}>
+                    <T>In this run:</T>
+                  </Show>{" "}
                 </span>
                 {resultText(r())}
               </p>
@@ -273,6 +283,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
           onEdit={props.onEdit}
           busy={props.busy}
           resultFor={props.resultFor}
+          real={props.real}
         />
       </Show>
     </li>
@@ -293,6 +304,7 @@ const Blocks: Component<
           onEdit={props.onEdit}
           busy={props.busy}
           resultFor={props.resultFor}
+          real={props.real}
         />
       )}
     </For>
@@ -313,6 +325,7 @@ export const WorkflowOutline: Component<
       onEdit={props.onEdit}
       busy={props.busy}
       resultFor={props.resultFor}
+      real={props.real}
     />
   </div>
 )

@@ -31,12 +31,15 @@ import {
 } from "solid-js"
 import {
   foundNothing,
+  type OutlineBlock,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeProposedAction,
   type RecipeRun,
   type RecipeRunEvent,
   type RecipeStepRun,
 } from "@/api/recipes"
+import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import { blockResult, runAsTried } from "@/components/workflows/outlineResults"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "./NextSteps"
@@ -165,6 +168,17 @@ export const RecipeRunDetail: Component<{
   const run = () => (detail.isPending ? undefined : detail.data)
   const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  // The workflow as an outline, when it kept its plan, and what each block
+  // came back with in this run.
+  const runOutline = () => {
+    const blocks = recipeData()?.plan?.outline
+    return blocks && blocks.length > 0 ? blocks : undefined
+  }
+  const outlineResult = createMemo(() => {
+    const names = (recipeData()?.steps ?? []).map((s) => s.name)
+    const tried = runAsTried(steps())
+    return (block: OutlineBlock) => blockResult(block, tried, names)
+  })
   // The run timeline. The backend records each model turn, tool call and parked
   // action against the step that produced it; recipe events carry stepRunId,
   // which the automation timeline has no equivalent for.
@@ -743,6 +757,28 @@ export const RecipeRunDetail: Component<{
                 <CircleSlash size={16} />
                 <T>This run was cancelled before it finished.</T>
               </div>
+            </Show>
+
+            {/* What the workflow does, sentence by sentence, with what each
+                part came back with in this run. Only a workflow that kept its
+                plan has an outline to show here. */}
+            <Show when={runOutline()}>
+              {(blocks) => (
+                <section aria-labelledby="run-outline-heading">
+                  <h3
+                    id="run-outline-heading"
+                    class={cn(sectionHeading, "mb-3")}
+                  >
+                    <T>What it did</T>
+                  </h3>
+                  <WorkflowOutline
+                    blocks={blocks()}
+                    aria-labelledby="run-outline-heading"
+                    resultFor={outlineResult()}
+                    real
+                  />
+                </section>
+              )}
             </Show>
 
             {/* Steps: what ran, how long each took, what each produced. */}
