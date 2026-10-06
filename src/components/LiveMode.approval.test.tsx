@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   transcriptMayBeIncomplete: false,
   recoveryNoticeAccessor: undefined as (() => boolean) | undefined,
   recoveryUnmuteAccessor: undefined as (() => boolean) | undefined,
+  callControlNoticeAccessor: undefined as (() => boolean) | undefined,
   transcriptNoticeAccessor: undefined as (() => boolean) | undefined,
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
@@ -35,6 +36,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     meetingSummary: () => mocks.meetingSummary,
     recoveryNeedsInput: () => mocks.recoveryNoticeAccessor?.() ?? false,
     recoveryNeedsUnmute: () => mocks.recoveryUnmuteAccessor?.() ?? false,
+    callControlNotice: () => mocks.callControlNoticeAccessor?.() ?? false,
     transcriptMayBeIncomplete: () =>
       mocks.transcriptNoticeAccessor?.() ?? mocks.transcriptMayBeIncomplete,
     activeToolCall: () => null,
@@ -68,6 +70,7 @@ describe("LiveMode feedback approval UI", () => {
     mocks.transcriptMayBeIncomplete = false
     mocks.recoveryNoticeAccessor = undefined
     mocks.recoveryUnmuteAccessor = undefined
+    mocks.callControlNoticeAccessor = undefined
     mocks.transcriptNoticeAccessor = undefined
     mocks.pendingApproval = null
     mocks.approvalResolution = null
@@ -76,6 +79,50 @@ describe("LiveMode feedback approval UI", () => {
   })
 
   afterEach(() => cleanup())
+
+  it("renders one translated denied-end notice without suggesting recovery or replacing normal controls", () => {
+    const [notice, setNotice] = createSignal(false)
+    mocks.callControlNoticeAccessor = notice
+    render(() => <LiveMode />)
+    const copy =
+      "Call is still active. You can ask a new question or end the call."
+    expect(screen.queryByText(copy)).toBeNull()
+    setNotice(true)
+    setNotice(true)
+    const notices = screen.getAllByText(copy)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toHaveAttribute("role", "status")
+    expect(notices[0]).toHaveAttribute("aria-live", "polite")
+    expect(
+      screen.queryByText(/Connection recovered|didn’t produce|PRIVATE PROVIDER/)
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Mute microphone" })
+    ).not.toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Turn on camera" })
+    ).not.toBeDisabled()
+    const end = screen.getByRole("button", { name: "End live mode" })
+    expect(end).not.toBeDisabled()
+    fireEvent.click(end)
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+    setNotice(false)
+    expect(screen.queryByText(copy)).toBeNull()
+  })
+
+  it("never renders live call-control guidance in intentionally quiet meeting mode", () => {
+    mocks.mode = "meeting"
+    mocks.callControlNoticeAccessor = () => true
+    render(() => <LiveMode />)
+    expect(
+      screen.queryByText(
+        "Call is still active. You can ask a new question or end the call."
+      )
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "End meeting" })
+    ).not.toBeDisabled()
+  })
 
   it("keeps the result of a claimed interrupted action explicitly unconfirmed", () => {
     mocks.approvalResolution = {

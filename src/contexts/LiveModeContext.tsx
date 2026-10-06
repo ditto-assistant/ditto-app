@@ -53,6 +53,8 @@ export type LiveClientMessage =
   | { type: "recovery_input_ready"; id: string }
   | { type: "user_approval_response"; id: string; approved: boolean }
 
+const MAX_CALL_CONTROL_NOTICE_IDS = 64
+
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
@@ -187,6 +189,7 @@ interface LiveModeContextValue {
   transcriptMayBeIncomplete: Accessor<boolean>
   recoveryNeedsInput: Accessor<boolean>
   recoveryNeedsUnmute: Accessor<boolean>
+  callControlNotice: Accessor<boolean>
   activeToolCall: Accessor<ToolCallInfo | null>
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
@@ -260,6 +263,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal(false)
   const [recoveryNeedsInput, setRecoveryNeedsInput] = createSignal(false)
   const [recoveryNeedsUnmute, setRecoveryNeedsUnmute] = createSignal(false)
+  const [callControlNotice, setCallControlNotice] = createSignal(false)
+  const seenCallControlNotices = new Set<string>()
   let providerRecoveryId = ""
   let providerRecoveryStatus: "reconnecting" | "input_required" | null = null
   let speechActivityOpen = false
@@ -679,6 +684,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     audio.flushPlayback()
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
+    setCallControlNotice(false)
     setState("resume_unavailable")
     toast.error(message)
     track("Live Mode Resume Unavailable")
@@ -780,6 +786,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           applyProviderRecovery(data.id, data.status)
         break
 
+      case "call_control_notice":
+        // A denied end request is an explicit control decision, not a lost
+        // connection or proof that the provider finished replying. Render only
+        // fixed translated UI copy, never a provider-supplied message.
+        if (
+          isActive() &&
+          mode() === "live" &&
+          state() !== "resume_unavailable" &&
+          data.code === "end_call_denied" &&
+          data.status === "active" &&
+          typeof data.id === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            data.id
+          ) &&
+          !seenCallControlNotices.has(data.id)
+        ) {
+          if (seenCallControlNotices.size >= MAX_CALL_CONTROL_NOTICE_IDS) {
+            const oldest = seenCallControlNotices.values().next().value
+            if (oldest !== undefined) seenCallControlNotices.delete(oldest)
+          }
+          seenCallControlNotices.add(data.id)
+          setCallControlNotice(true)
+        }
+        break
+
       case "context_fallback":
         // Only a known machine state controls this notice. Never render the
         // server message/reason, and ignore late events while awaiting End ack.
@@ -816,8 +847,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           (providerRecoveryStatus === "input_required" && !recoveryNewInputSent)
         )
           break
-        if (typeof data.data === "string" && data.data !== "")
+        if (typeof data.data === "string" && data.data !== "") {
+          setCallControlNotice(false)
           clearRecoveryForNewReply()
+        }
         resetToolResultGraceTimer()
         if (mode() === "meeting") {
           // Gemini Live currently emits audio for every model response. Meeting
@@ -850,6 +883,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
               break
             clearRecoveryForNewReply()
           }
+          if (
+            (role === "user" || role === "assistant") &&
+            typeof text === "string" &&
+            text.trim() !== ""
+          )
+            setCallControlNotice(false)
           setTranscripts((prev) => [
             ...prev,
             { role, text, timestamp: Date.now() },
@@ -1030,6 +1069,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       setTranscriptMayBeIncomplete(false)
       setRecoveryNeedsInput(false)
       setRecoveryNeedsUnmute(false)
+      setCallControlNotice(false)
+      seenCallControlNotices.clear()
       providerRecoveryId = ""
       providerRecoveryStatus = null
       speechActivityOpen = false
@@ -1084,6 +1125,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
               recoveryAwaitingSpeech = false
               recoveryNewInputSent = true
             }
+            if (!wasOpen) setCallControlNotice(false)
             sendLiveMessage({
               type: "activity_start",
               ...(freshRecoveryId ? { id: freshRecoveryId } : {}),
@@ -1359,6 +1401,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setTranscriptMayBeIncomplete(false)
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
+    setCallControlNotice(false)
+    seenCallControlNotices.clear()
     providerRecoveryId = ""
     providerRecoveryStatus = null
     speechActivityOpen = false
@@ -1379,6 +1423,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function sendText(text: string) {
+    if (text.trim() !== "") setCallControlNotice(false)
     if (providerRecoveryStatus === "reconnecting") {
       queuePendingLiveClientMessage(pendingClientMessages, {
         type: "text",
@@ -1509,6 +1554,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     transcriptMayBeIncomplete,
     recoveryNeedsInput,
     recoveryNeedsUnmute,
+    callControlNotice,
     activeToolCall,
     pendingApproval,
     approvalResolution,

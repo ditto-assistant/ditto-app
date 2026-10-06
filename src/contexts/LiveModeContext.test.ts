@@ -544,6 +544,222 @@ describe("LiveModeProvider websocket setup", () => {
     socket.onclose?.({ code } as CloseEvent)
   }
 
+  const callNoticeID = "11111111-2222-4333-8444-555555555555"
+  function callNotice(socket: MockWebSocket, id = callNoticeID) {
+    receiveMessage(socket, {
+      type: "call_control_notice",
+      id,
+      code: "end_call_denied",
+      status: "active",
+      message: "<img src=x onerror=alert(1)> PRIVATE PROVIDER TEXT",
+    })
+  }
+
+  it("shows a denied-end notice without changing playback, capture, recovery, approvals or resending input", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, { type: "audio", data: "existing-playback" })
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "existing-approval",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+    const approval = live().pendingApproval()
+    const state = live().state()
+    const flushes = mocks.audio.flushPlayback.mock.calls.length
+    const stops = mocks.audio.stopCapture.mock.calls.length
+    socket.send.mockClear()
+    callNotice(socket)
+    expect(live().callControlNotice()).toBe(true)
+    expect(live().state()).toBe(state)
+    expect(live().isActive()).toBe(true)
+    expect(live().pendingApproval()).toBe(approval)
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+    expect(mocks.audio.flushPlayback).toHaveBeenCalledTimes(flushes)
+    expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops)
+    expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
+    expect(mocks.camera.stopCamera).not.toHaveBeenCalled()
+    expect(socket.send).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(live().transcripts()).toEqual([])
+  })
+
+  it.each([
+    { code: "empty_reply" },
+    { status: "ended" },
+    { id: "" },
+    { id: "   " },
+    { id: undefined },
+    { id: 1 },
+    { id: "not-a-server-uuid" },
+    { id: "a".repeat(10_000) },
+  ])("ignores unsupported call-control notice fields %j", async (invalid) => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "call_control_notice",
+      id: callNoticeID,
+      code: "end_call_denied",
+      status: "active",
+      ...invalid,
+    })
+    expect(live().callControlNotice()).toBe(false)
+    expect(live().state()).toBe("listening")
+  })
+
+  it("deduplicates a denied decision even after fresh typed intent clears it", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    callNotice(socket)
+    live().sendText("   ")
+    expect(live().callControlNotice()).toBe(true)
+    live().sendText("A genuinely new question")
+    expect(live().callControlNotice()).toBe(false)
+    callNotice(socket)
+    expect(live().callControlNotice()).toBe(false)
+    callNotice(socket, "66666666-7777-4888-8999-000000000000")
+    expect(live().callControlNotice()).toBe(true)
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "text", text: "A genuinely new question" })
+    )
+  })
+
+  it("bounds denial deduplication to the most recent 64 fixed-size server IDs", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const ids = Array.from(
+      { length: 100 },
+      (_, index) =>
+        `${index.toString(16).padStart(8, "0")}-2222-4333-8444-555555555555`
+    )
+    for (const id of ids) {
+      callNotice(socket, id)
+      expect(live().callControlNotice()).toBe(true)
+      live().sendText("A new question")
+    }
+    // All retained IDs stay deduplicated after the visible notice clears.
+    for (const id of ids.slice(-64)) {
+      callNotice(socket, id)
+      expect(live().callControlNotice()).toBe(false)
+    }
+    // The oldest ID has been evicted instead of growing a call-long cache.
+    callNotice(socket, ids[0])
+    expect(live().callControlNotice()).toBe(true)
+  })
+
+  it.each([
+    { type: "audio", data: "new-pcm" },
+    { type: "transcript", role: "assistant", text: "Late real follow-up" },
+    { type: "transcript", role: "user", text: "Genuinely new spoken question" },
+  ])(
+    "clears denied-end guidance on actual new input/output %j",
+    async (output) => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      callNotice(socket)
+      receiveMessage(socket, { type: "audio", data: "" })
+      receiveMessage(socket, {
+        type: "transcript",
+        role: "assistant",
+        text: "   ",
+      })
+      expect(live().callControlNotice()).toBe(true)
+      receiveMessage(socket, output)
+      expect(live().callControlNotice()).toBe(false)
+      expect(live().isActive()).toBe(true)
+    }
+  )
+
+  it("keeps denied-end guidance through ongoing PCM and clears only a new manual speech boundary", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const capture = mocks.audio.startCapture.mock.calls[0][0] as {
+      onAudioChunk: (chunk: string) => void
+      onActivityStart: () => void
+      onActivityEnd: () => void
+    }
+    capture.onActivityStart()
+    callNotice(socket)
+    capture.onAudioChunk("old-ongoing-pcm")
+    capture.onActivityStart()
+    expect(live().callControlNotice()).toBe(true)
+    capture.onActivityEnd()
+    capture.onActivityStart()
+    expect(live().callControlNotice()).toBe(false)
+  })
+
+  it("does not let ambient continuous PCM dismiss a denied-end notice", async () => {
+    mocks.audio.startCapture.mockResolvedValue("continuous")
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const capture = mocks.audio.startCapture.mock.calls[0][0] as {
+      onAudioChunk: (chunk: string) => void
+    }
+    callNotice(socket)
+    capture.onAudioChunk("continuous-ambient-pcm")
+    capture.onAudioChunk("continuous-ambient-pcm-again")
+    expect(live().callControlNotice()).toBe(true)
+    expect(live().isMuted()).toBe(false)
+    expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "user",
+      text: "Next question",
+    })
+    expect(live().callControlNotice()).toBe(false)
+  })
+
+  it("ignores denied-end events during meeting mode and terminal resume loss", async () => {
+    const live = renderLiveModeProvider()
+    await live().startMeetingMode()
+    callNotice(openSocket())
+    expect(live().callControlNotice()).toBe(false)
+    live().stopLiveMode()
+    await live().startLiveMode()
+    const socket = openSocket(1)
+    callNotice(socket)
+    receiveMessage(socket, { type: "resume_unavailable" })
+    expect(live().callControlNotice()).toBe(false)
+    callNotice(socket, "66666666-7777-4888-8999-000000000000")
+    expect(live().callControlNotice()).toBe(false)
+  })
+
+  it("clears denied-end notices on End/new call/unmount and fences both retired socket handlers", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const old = openSocket()
+    const staleHandler = old.onmessage!
+    callNotice(old)
+    live().stopLiveMode()
+    expect(live().callControlNotice()).toBe(false)
+    await live().startLiveMode()
+    const current = openSocket(1)
+    expect(live().callControlNotice()).toBe(false)
+    const event = {
+      type: "call_control_notice",
+      id: callNoticeID,
+      code: "end_call_denied",
+      status: "active",
+    }
+    receiveMessage(old, event)
+    staleHandler({ data: JSON.stringify(event) } as MessageEvent)
+    expect(live().callControlNotice()).toBe(false)
+    callNotice(current)
+    expect(live().callControlNotice()).toBe(true)
+    cleanup()
+    expect(live().callControlNotice()).toBe(false)
+    expect(current.close).toHaveBeenCalledOnce()
+  })
+
   it("records known transcript fallback once without interrupting audio or displaying server text", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()

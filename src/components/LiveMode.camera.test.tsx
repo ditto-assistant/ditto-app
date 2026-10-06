@@ -26,6 +26,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     ],
     meetingSummary: () => "",
     recoveryNeedsInput: () => false,
+    callControlNotice: () => false,
     recoveryNeedsUnmute: () => false,
     transcriptMayBeIncomplete: () => false,
     activeToolCall: () => null,

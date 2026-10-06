@@ -140,6 +140,20 @@ function TranscriptNotice(props: { show: boolean }) {
   )
 }
 
+function CallControlNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>Call is still active. You can ask a new question or end the call.</T>
+      </p>
+    </Show>
+  )
+}
+
 function RecoveryNotice(props: { show: boolean; unmute: boolean }) {
   return (
     <Show when={props.show || props.unmute}>
@@ -406,6 +420,7 @@ export default function LiveMode() {
           unmute={liveMode.recoveryNeedsUnmute()}
         />
         <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
+        <CallControlNotice show={liveMode.callControlNotice()} />
 
         {/* Paper Ditto reflects the live voice state in the center. */}
         <div
