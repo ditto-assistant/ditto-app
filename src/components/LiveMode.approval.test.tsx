@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   }>,
   meetingSummary: "",
   transcriptMayBeIncomplete: false,
+  recoveryNoticeAccessor: undefined as (() => boolean) | undefined,
+  recoveryUnmuteAccessor: undefined as (() => boolean) | undefined,
   transcriptNoticeAccessor: undefined as (() => boolean) | undefined,
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
@@ -31,6 +33,8 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     state: () => "listening",
     transcripts: () => mocks.transcripts,
     meetingSummary: () => mocks.meetingSummary,
+    recoveryNeedsInput: () => mocks.recoveryNoticeAccessor?.() ?? false,
+    recoveryNeedsUnmute: () => mocks.recoveryUnmuteAccessor?.() ?? false,
     transcriptMayBeIncomplete: () =>
       mocks.transcriptNoticeAccessor?.() ?? mocks.transcriptMayBeIncomplete,
     activeToolCall: () => null,
@@ -62,6 +66,8 @@ describe("LiveMode feedback approval UI", () => {
     mocks.transcripts = []
     mocks.meetingSummary = ""
     mocks.transcriptMayBeIncomplete = false
+    mocks.recoveryNoticeAccessor = undefined
+    mocks.recoveryUnmuteAccessor = undefined
     mocks.transcriptNoticeAccessor = undefined
     mocks.pendingApproval = null
     mocks.approvalResolution = null
@@ -70,6 +76,80 @@ describe("LiveMode feedback approval UI", () => {
   })
 
   afterEach(() => cleanup())
+
+  it("keeps the result of a claimed interrupted action explicitly unconfirmed", () => {
+    mocks.approvalResolution = {
+      id: "approval-interrupted",
+      name: "file_feedback_for_team",
+      args: {},
+      status: "interrupted",
+    }
+    render(() => <LiveMode />)
+    expect(
+      screen.getByText("Action interrupted — result not confirmed")
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "The connection changed after this action started. Its result has not been confirmed."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByText("Approval canceled — feedback wasn’t sent")
+    ).toBeNull()
+  })
+
+  it.each(["live", "meeting"] as const)(
+    "shows safe recovery guidance in %s while retaining usable End controls",
+    (mode) => {
+      mocks.mode = mode
+      const [notice, setNotice] = createSignal(false),
+        [unmute, setUnmute] = createSignal(false)
+      mocks.recoveryNoticeAccessor = notice
+      mocks.recoveryUnmuteAccessor = unmute
+      render(() => <LiveMode />)
+      setNotice(true)
+      const copy =
+        "Connection recovered. Please tell me what you’d like to do next."
+      expect(screen.getByText(copy)).toHaveAttribute("role", "status")
+      expect(screen.getByText(copy)).toHaveAttribute("aria-live", "polite")
+      expect(screen.queryByText(/speech may be missing/)).toBeNull()
+      setUnmute(true)
+      expect(screen.queryByText(copy)).toBeNull()
+      expect(
+        screen.getByText("Connection recovered. Unmute to continue.")
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", {
+          name: mode === "live" ? "End live mode" : "End meeting",
+        })
+      ).not.toBeDisabled()
+      setNotice(false)
+      expect(
+        screen.getByText("Connection recovered. Unmute to continue.")
+      ).toBeVisible()
+      setUnmute(false)
+      expect(screen.queryByText(/Connection recovered/)).toBeNull()
+    }
+  )
+
+  it("shows server-confirmed parked approval cancellation without claiming an executing action was undone", () => {
+    mocks.approvalResolution = {
+      id: "approval-canceled",
+      name: "file_feedback_for_team",
+      args: {},
+      status: "canceled",
+    }
+    render(() => <LiveMode />)
+    expect(
+      screen.getByText("Approval canceled — feedback wasn’t sent")
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "The connection changed before this request was approved."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText("Your report was filed successfully.")).toBeNull()
+  })
 
   it.each(["live", "meeting"] as const)(
     "shows one polite transcript notice in %s without replacing the call controls",

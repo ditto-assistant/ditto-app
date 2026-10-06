@@ -543,6 +543,62 @@ describe("useLiveModeAudio", () => {
     expect(onPlaybackEnd).toHaveBeenCalledOnce()
   })
 
+  it("flushes all queued output, closes the mouth, and fences late old-source endings from a new reply", () => {
+    const onPlaybackEnd = vi.fn()
+    const audio = renderLiveModeAudio({ onPlaybackEnd })
+    audio().playPCM(pcmBase64([0, 1000, -1000]))
+    audio().playPCM(pcmBase64([0, 2000, -2000]))
+    const oldSources = [...MockAudioBufferSourceNode.instances]
+    MockAnalyserNode.instances[0].getByteTimeDomainData.mockImplementation(
+      (array) => array.fill(255)
+    )
+    Array.from(rafCallbacks.values())[0](0)
+    expect(audio().playbackAmplitude()).toBeGreaterThan(0)
+    audio().flushPlayback()
+    expect(
+      oldSources.every((source) => source.stop.mock.calls.length === 1)
+    ).toBe(true)
+    expect(audio().isPlaying()).toBe(false)
+    expect(audio().playbackAmplitude()).toBe(0)
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+    audio().playPCM(pcmBase64([0, 3000, -3000]))
+    const newSource = MockAudioBufferSourceNode.instances[2]
+    expect(newSource.start).toHaveBeenCalledWith(10)
+    oldSources.forEach((source) => source.finish())
+    expect(audio().isPlaying()).toBe(true)
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+    newSource.finish()
+    expect(audio().isPlaying()).toBe(false)
+  })
+
+  it("mutes and resumes continuous capture on the same owned track without requesting permissions again", async () => {
+    mocks.micVadNew.mockRejectedValue(new Error("Synthetic VAD unavailable"))
+    const audio = renderLiveModeAudio()
+    const chunks = vi.fn()
+    expect(await audio().startCapture({ onAudioChunk: chunks })).toBe(
+      "continuous"
+    )
+    const processor = MockAudioContext.instances[0].createScriptProcessor.mock
+      .results[0].value as unknown as MockScriptProcessorNode
+    const event = {
+      inputBuffer: { getChannelData: () => frame(0.04) },
+    } as unknown as AudioProcessingEvent
+    processor.onaudioprocess?.(event)
+    expect(chunks).toHaveBeenCalledOnce()
+    audio().toggleMute()
+    processor.onaudioprocess?.(event)
+    expect(chunks).toHaveBeenCalledOnce()
+    expect(lastAudioTracks[0].enabled).toBe(false)
+    expect(lastAudioTracks[0].stop).not.toHaveBeenCalled()
+    audio().toggleMute()
+    processor.onaudioprocess?.(event)
+    expect(chunks).toHaveBeenCalledTimes(2)
+    expect(lastAudioTracks[0].enabled).toBe(true)
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
+    audio().stopCapture()
+    expect(lastAudioTracks[0].stop).toHaveBeenCalledOnce()
+  })
+
   it("samples the audible output and clears its amplitude when playback ends", () => {
     const audio = renderLiveModeAudio()
 

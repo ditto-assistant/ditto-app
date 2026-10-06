@@ -85,7 +85,10 @@ export default function VideoPreview(props: VideoPreviewProps) {
                 >
                   <For each={props.cameras}>
                     {(camera, index) => (
-                      <option value={camera.deviceId}>
+                      <option
+                        value={camera.deviceId}
+                        selected={props.selectedCameraId === camera.deviceId}
+                      >
                         {camera.label || `${t(msg("Camera"))} ${index() + 1}`}
                       </option>
                     )}

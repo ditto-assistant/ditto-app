@@ -75,6 +75,10 @@ function resolutionHeading(
       return t(msg("Feedback sent to the Ditto team"))
     case "declined":
       return t(msg("Feedback wasn’t sent"))
+    case "interrupted":
+      return t(msg("Action interrupted — result not confirmed"))
+    case "canceled":
+      return t(msg("Approval canceled — feedback wasn’t sent"))
     case "expired":
       return t(msg("Approval expired — feedback wasn’t sent"))
     case "failed":
@@ -94,6 +98,14 @@ function resolutionDescription(
       return t(msg("Your report was filed successfully."))
     case "declined":
       return t(msg("You declined the request."))
+    case "interrupted":
+      return t(
+        msg(
+          "The connection changed after this action started. Its result has not been confirmed."
+        )
+      )
+    case "canceled":
+      return t(msg("The connection changed before this request was approved."))
     case "expired":
       return t(msg("No approval was received before the request timed out."))
     case "failed":
@@ -123,6 +135,29 @@ function TranscriptNotice(props: { show: boolean }) {
           Your call can continue, but some speech may be missing from the
           transcript.
         </T>
+      </p>
+    </Show>
+  )
+}
+
+function RecoveryNotice(props: { show: boolean; unmute: boolean }) {
+  return (
+    <Show when={props.show || props.unmute}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <Show
+          when={props.unmute}
+          fallback={
+            <T>
+              Connection recovered. Please tell me what you’d like to do next.
+            </T>
+          }
+        >
+          <T>Connection recovered. Unmute to continue.</T>
+        </Show>
       </p>
     </Show>
   )
@@ -188,6 +223,10 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
           </div>
         </div>
       </header>
+      <RecoveryNotice
+        show={props.liveMode.recoveryNeedsInput()}
+        unmute={props.liveMode.recoveryNeedsUnmute()}
+      />
       <TranscriptNotice show={props.liveMode.transcriptMayBeIncomplete()} />
 
       <main class="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 grid-rows-2 md:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)] md:grid-rows-1">
@@ -362,10 +401,19 @@ export default function LiveMode() {
           </div>
         </div>
 
+        <RecoveryNotice
+          show={liveMode.recoveryNeedsInput()}
+          unmute={liveMode.recoveryNeedsUnmute()}
+        />
         <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
 
         {/* Paper Ditto reflects the live voice state in the center. */}
-        <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">
+        <div
+          class={cn(
+            "min-h-0 flex-1 flex items-center justify-center overflow-hidden",
+            liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
+          )}
+        >
           <LiveModeFace
             state={liveMode.state()}
             amplitude={liveMode.speechAmplitude()}
@@ -579,7 +627,7 @@ export default function LiveMode() {
         </Show>
 
         {/* Controls */}
-        <div class="flex items-center justify-center gap-4 p-6 pb-safe">
+        <div class="mt-auto flex shrink-0 items-center justify-center gap-4 p-6 pb-safe">
           <Button
             variant="ghost"
             size="icon"

@@ -21,6 +21,8 @@ function harness(initialCameraOn = true) {
   const [video, setVideo] = createSignal<HTMLVideoElement | null>(null)
   const [busy, setBusy] = createSignal(false)
   const [available, setAvailable] = createSignal(true)
+  const [devices, setDevices] = createSignal(cameras)
+  const [selected, setSelected] = createSignal("front")
   const selectCamera = vi.fn()
   const flipCamera = vi.fn()
   const result = render(() => (
@@ -28,8 +30,8 @@ function harness(initialCameraOn = true) {
       cameraOn={cameraOn()}
       cameraBusy={busy()}
       cameraAvailable={available()}
-      cameras={cameras}
-      selectedCameraId="front"
+      cameras={devices()}
+      selectedCameraId={selected()}
       getVideoElement={video}
       selectCamera={selectCamera}
       flipCamera={flipCamera}
@@ -41,6 +43,8 @@ function harness(initialCameraOn = true) {
     setVideo,
     setBusy,
     setAvailable,
+    setDevices,
+    setSelected,
     selectCamera,
     flipCamera,
   }
@@ -118,6 +122,18 @@ describe("live camera preview", () => {
     view.setAvailable(false)
     expect(flip).toBeDisabled()
     expect(selector).toBeDisabled()
+  })
+
+  it("keeps the selected lens label when device enumeration refreshes after a mobile flip", () => {
+    const view = harness()
+    const selector = screen.getByRole("combobox", {
+      name: "Camera",
+    }) as HTMLSelectElement
+    view.setSelected("back")
+    expect(selector.value).toBe("back")
+    view.setDevices(cameras.map((camera) => ({ ...camera })))
+    expect(selector.value).toBe("back")
+    expect(selector.selectedOptions[0].textContent).toBe("Back camera")
   })
 
   it("does not offer camera switching for a single-camera device", () => {

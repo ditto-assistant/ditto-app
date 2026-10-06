@@ -907,6 +907,620 @@ describe("LiveModeProvider websocket setup", () => {
     expect(liveMode().pendingApproval()).toBeNull()
   })
 
+  const recoveryID = "live-recovery-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-1"
+  function recovery(
+    socket: MockWebSocket,
+    status: "reconnecting" | "input_required",
+    id = recoveryID
+  ) {
+    receiveMessage(socket, {
+      type: "provider_recovery",
+      id,
+      status,
+      contextMode: "native_context",
+      message: "UNTRUSTED COPY",
+    })
+  }
+
+  it("stops a lost partial answer and preserves its honest transcript and approval", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "An unfinished answer",
+    })
+    receiveMessage(socket, { type: "audio", data: "queued" })
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "approval-1",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+    expect(live().state()).toBe("speaking")
+    recovery(socket, "reconnecting")
+    expect(mocks.audio.flushPlayback).toHaveBeenCalledOnce()
+    expect(live().state()).toBe("reconnecting")
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().transcripts().at(-1)?.text).toBe("An unfinished answer")
+    expect(live().pendingApproval()?.id).toBe("approval-1")
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(mocks.camera.stopCamera).not.toHaveBeenCalled()
+    mocks.playbackHandlers?.onPlaybackStart?.()
+    expect(live().state()).toBe("reconnecting")
+    recovery(socket, "input_required")
+    expect(live().state()).toBe("listening")
+    expect(live().recoveryNeedsInput()).toBe(true)
+    expect(live().transcriptMayBeIncomplete()).toBe(false)
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-1",
+      status: "canceled",
+    })
+    expect(live().pendingApproval()).toBeNull()
+    expect(live().approvalResolution()?.status).toBe("canceled")
+    recovery(socket, "reconnecting")
+    expect(live().state()).toBe("listening")
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it("drops old speech tails until silence and a genuine new speech start after recovery", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
+      onActivityStart: () => void
+      onActivityEnd: () => void
+      onAudioChunk: (s: string) => void
+    }
+    handlers.onActivityStart()
+    handlers.onAudioChunk("old input")
+    recovery(socket, "reconnecting")
+    recovery(socket, "input_required")
+    socket.send.mockClear()
+    handlers.onAudioChunk("old tail")
+    handlers.onActivityStart()
+    handlers.onAudioChunk("still old tail")
+    expect(socket.send).not.toHaveBeenCalled()
+    expect(live().recoveryNeedsInput()).toBe(true)
+    handlers.onActivityEnd()
+    handlers.onActivityStart()
+    handlers.onAudioChunk("new question")
+    handlers.onActivityEnd()
+    expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
+      { type: "activity_start", id: recoveryID },
+      { type: "audio", data: "new question" },
+      { type: "activity_end" },
+    ])
+    expect(live().recoveryNeedsInput()).toBe(true)
+    receiveMessage(socket, { type: "audio", data: "new answer" })
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().state()).toBe("speaking")
+  })
+
+  it("does not accept a speech start during recovery or clear notice on stale output", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
+      onActivityStart: () => void
+      onActivityEnd: () => void
+      onAudioChunk: (s: string) => void
+    }
+    recovery(socket, "reconnecting")
+    handlers.onActivityStart()
+    handlers.onAudioChunk("recovering input")
+    recovery(socket, "input_required")
+    socket.send.mockClear()
+    handlers.onAudioChunk("tail after ready")
+    receiveMessage(socket, { type: "audio", data: "stale answer" })
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "stale answer",
+    })
+    expect(live().recoveryNeedsInput()).toBe(true)
+    expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+    expect(live().transcripts()).toEqual([])
+    handlers.onActivityEnd()
+    handlers.onActivityStart()
+    handlers.onAudioChunk("fresh input")
+    expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
+      { type: "activity_start", id: recoveryID },
+      { type: "audio", data: "fresh input" },
+    ])
+  })
+
+  it("restores a pending recovery without inventing missing voice transcripts", async () => {
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      closeSocket(first, 1006)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      const resumed = webSockets[1]
+      resumed.readyState = MockWebSocket.OPEN
+      receiveMessage(resumed, {
+        type: "session_started",
+        resumed: true,
+        resumeToken: "new-token",
+        contextMode: "native_context",
+        recoveryId: recoveryID,
+        recoveryStatus: "input_required",
+      })
+      expect(live().recoveryNeedsInput()).toBe(true)
+      expect(live().transcriptMayBeIncomplete()).toBe(false)
+      live().sendText("A genuine new question")
+      receiveMessage(resumed, {
+        type: "transcript",
+        role: "assistant",
+        text: "A new answer",
+      })
+      expect(live().recoveryNeedsInput()).toBe(false)
+      recovery(resumed, "input_required")
+      expect(live().recoveryNeedsInput()).toBe(false)
+      live().stopLiveMode()
+      expect(live().recoveryNeedsInput()).toBe(false)
+      await live().startLiveMode()
+      openSocket(2)
+      recovery(
+        resumed,
+        "reconnecting",
+        "live-recovery-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-2"
+      )
+      expect(live().state()).toBe("listening")
+      expect(live().recoveryNeedsInput()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("mutes continuous capture on loss and sends an explicit fresh-capture gesture before PCM", async () => {
+    mocks.audio.startCapture.mockResolvedValue("continuous")
+    let muted = false
+    mocks.audio.isMuted.mockImplementation(() => muted)
+    mocks.audio.toggleMute.mockImplementation(() => {
+      muted = !muted
+    })
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
+      onAudioChunk: (s: string) => void
+    }
+    recovery(socket, "reconnecting")
+    expect(muted).toBe(true)
+    live().toggleMute()
+    expect(muted).toBe(true)
+    handlers.onAudioChunk("old tail")
+    recovery(socket, "input_required")
+    expect(live().recoveryNeedsUnmute()).toBe(true)
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
+    socket.send.mockClear()
+    live().sendText("New typed question")
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "A typed reply",
+    })
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(true)
+    handlers.onAudioChunk("still gated")
+    expect(socket.send).toHaveBeenCalledOnce()
+    live().toggleMute()
+    handlers.onAudioChunk("fresh continuous input")
+    expect(muted).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+    expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
+      { type: "text", text: "New typed question" },
+      { type: "recovery_input_ready", id: recoveryID },
+      { type: "audio", data: "fresh continuous input" },
+    ])
+  })
+
+  it("preserves an already-muted continuous microphone and rejects older recovery IDs", async () => {
+    mocks.audio.startCapture.mockResolvedValue("continuous")
+    mocks.audio.isMuted.mockReturnValue(true)
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    recovery(socket, "reconnecting")
+    expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
+    const next = recoveryID.replace(/-1$/, "-2")
+    recovery(socket, "reconnecting", next)
+    recovery(socket, "input_required", recoveryID)
+    expect(live().state()).toBe("reconnecting")
+    expect(live().recoveryNeedsInput()).toBe(false)
+    recovery(socket, "input_required", next)
+    live().toggleMute()
+    expect(socket.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "recovery_input_ready", id: next })
+    )
+  })
+
+  it.each([
+    "provider_recovery_incomplete_generation",
+    "missing_input_transcription",
+  ])("restores cause-specific fallback copy for %s", async (reason) => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "session_started",
+      contextMode: "native_context",
+      contextReason: reason,
+      recoveryId: recoveryID,
+      recoveryStatus: "input_required",
+    })
+    expect(live().transcriptMayBeIncomplete()).toBe(
+      reason !== "provider_recovery_incomplete_generation"
+    )
+    expect(live().recoveryNeedsInput()).toBe(true)
+  })
+
+  it("restores a separate continuous audio gate after typed reply without reviving the generic notice", async () => {
+    mocks.audio.startCapture.mockResolvedValue("continuous")
+    let muted = false
+    mocks.audio.isMuted.mockImplementation(() => muted)
+    mocks.audio.toggleMute.mockImplementation(() => {
+      muted = !muted
+    })
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "session_started",
+      contextMode: "native_context",
+      contextReason: "provider_recovery_incomplete_generation",
+      audioRecoveryId: recoveryID,
+    })
+    expect(muted).toBe(true)
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(true)
+    expect(live().transcriptMayBeIncomplete()).toBe(false)
+    live().toggleMute()
+    expect(socket.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "recovery_input_ready", id: recoveryID })
+    )
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+    live().stopLiveMode()
+    await live().startLiveMode()
+    openSocket(1)
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+    receiveMessage(socket, {
+      type: "session_started",
+      audioRecoveryId: recoveryID,
+    })
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+  })
+
+  it("closes only the server-confirmed interrupted approval and preserves outcome uncertainty", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "approval-new",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-old",
+      status: "interrupted",
+    })
+    expect(live().pendingApproval()?.id).toBe("approval-new")
+    expect(live().approvalResolution()).toBeNull()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-new",
+      status: "interrupted",
+    })
+    expect(live().pendingApproval()).toBeNull()
+    expect(live().approvalResolution()?.status).toBe("interrupted")
+  })
+
+  it.each([false, true])(
+    "leaves reconnecting when restoring the same continuous recovery (typed notice consumed=%s)",
+    async (typed) => {
+      vi.useFakeTimers()
+      try {
+        mocks.audio.startCapture.mockResolvedValue("continuous")
+        let muted = false
+        mocks.audio.isMuted.mockImplementation(() => muted)
+        mocks.audio.toggleMute.mockImplementation(() => {
+          muted = !muted
+        })
+        const live = renderLiveModeProvider()
+        await live().startLiveMode()
+        const first = openSocket()
+        recovery(first, "reconnecting")
+        recovery(first, "input_required")
+        if (typed) {
+          live().sendText("A typed question")
+          receiveMessage(first, {
+            type: "transcript",
+            role: "assistant",
+            text: "New reply",
+          })
+        }
+        closeSocket(first, 1006)
+        expect(live().state()).toBe("reconnecting")
+        await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+        const resumed = webSockets[1]
+        resumed.readyState = MockWebSocket.OPEN
+        receiveMessage(resumed, {
+          type: "session_started",
+          resumed: true,
+          resumeToken: "resumed-token",
+          contextMode: "native_context",
+          contextReason: "provider_recovery_incomplete_generation",
+          audioRecoveryId: recoveryID,
+          ...(typed
+            ? {}
+            : { recoveryId: recoveryID, recoveryStatus: "input_required" }),
+        })
+        expect(live().state()).toBe("listening")
+        expect(live().cameraAvailable()).toBe(true)
+        expect(live().recoveryNeedsInput()).toBe(!typed)
+        expect(live().recoveryNeedsUnmute()).toBe(true)
+        expect(live().transcriptMayBeIncomplete()).toBe(false)
+        live().toggleMute()
+        expect(resumed.send).toHaveBeenLastCalledWith(
+          JSON.stringify({ type: "recovery_input_ready", id: recoveryID })
+        )
+        const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
+          onAudioChunk: (s: string) => void
+        }
+        handlers.onAudioChunk("fresh input")
+        receiveMessage(resumed, { type: "audio", data: "fresh response" })
+        expect(live().state()).toBe("speaking")
+        recovery(resumed, "reconnecting")
+        expect(live().state()).toBe("speaking")
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "does not leak a recovery-forced mute into a fresh call (originally muted=%s)",
+    async (originallyMuted) => {
+      mocks.audio.startCapture.mockResolvedValue("continuous")
+      let muted = originallyMuted
+      mocks.audio.isMuted.mockImplementation(() => muted)
+      mocks.audio.toggleMute.mockImplementation(() => {
+        muted = !muted
+      })
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      recovery(socket, "reconnecting")
+      expect(muted).toBe(true)
+      live().stopLiveMode()
+      expect(muted).toBe(originallyMuted)
+      expect(live().recoveryNeedsUnmute()).toBe(false)
+      await live().startLiveMode()
+      openSocket(1)
+      expect(muted).toBe(originallyMuted)
+      expect(live().recoveryNeedsInput()).toBe(false)
+      expect(live().recoveryNeedsUnmute()).toBe(false)
+    }
+  )
+
+  it("holds explicit new typed input during provider recovery and dispatches it only after ready", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    recovery(socket, "reconnecting")
+    socket.send.mockClear()
+    live().sendText("An explicit new question during reconnect")
+    expect(socket.send).not.toHaveBeenCalled()
+    recovery(socket, "input_required")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "text",
+        text: "An explicit new question during reconnect",
+      })
+    )
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "A genuine reply to new input",
+    })
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().transcripts().at(-1)?.text).toBe(
+      "A genuine reply to new input"
+    )
+  })
+
+  it("clears actionable recovery notices on terminal resume loss while retaining transcript and uncertain action outcome", async () => {
+    mocks.audio.startCapture.mockResolvedValue("continuous")
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "An honest partial answer",
+    })
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "action-1",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "action-1",
+      status: "interrupted",
+    })
+    recovery(socket, "reconnecting")
+    recovery(socket, "input_required")
+    expect(live().recoveryNeedsInput()).toBe(true)
+    expect(live().recoveryNeedsUnmute()).toBe(true)
+    receiveMessage(socket, { type: "resume_unavailable" })
+    expect(live().state()).toBe("resume_unavailable")
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+    expect(live().transcripts()[0].text).toBe("An honest partial answer")
+    expect(live().approvalResolution()?.status).toBe("interrupted")
+    expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
+    expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
+  })
+
+  it("restores the exact manual audio-only boundary and tags only the genuine new start", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
+      onActivityStart: () => void
+      onActivityEnd: () => void
+      onAudioChunk: (s: string) => void
+    }
+    handlers.onActivityStart()
+    expect(socket.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "activity_start" })
+    )
+    receiveMessage(socket, {
+      type: "session_started",
+      contextMode: "native_context",
+      contextReason: "provider_recovery_incomplete_generation",
+      audioRecoveryId: recoveryID,
+    })
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsUnmute()).toBe(false)
+    expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
+    socket.send.mockClear()
+    handlers.onAudioChunk("pre-restore tail")
+    handlers.onActivityStart()
+    expect(socket.send).not.toHaveBeenCalled()
+    handlers.onActivityEnd()
+    handlers.onActivityStart()
+    handlers.onAudioChunk("new boundary input")
+    expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
+      { type: "activity_start", id: recoveryID },
+      { type: "audio", data: "new boundary input" },
+    ])
+    handlers.onActivityEnd()
+    handlers.onActivityStart()
+    expect(socket.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "activity_start" })
+    )
+  })
+
+  it.each(["client_vad", "continuous"])(
+    "does not treat the audio gate as provider readiness during %s restoration",
+    async (mode) => {
+      mocks.audio.startCapture.mockResolvedValue(mode)
+      let muted = false
+      mocks.audio.isMuted.mockImplementation(() => muted)
+      mocks.audio.toggleMute.mockImplementation(() => {
+        muted = !muted
+      })
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      receiveMessage(socket, {
+        type: "session_started",
+        contextMode: "native_context",
+        contextReason: "provider_recovery_incomplete_generation",
+        recoveryId: recoveryID,
+        recoveryStatus: "reconnecting",
+        audioRecoveryId: recoveryID,
+      })
+      expect(live().state()).toBe("reconnecting")
+      expect(live().recoveryNeedsInput()).toBe(false)
+      expect(live().recoveryNeedsUnmute()).toBe(false)
+      expect(live().cameraAvailable()).toBe(false)
+      if (mode === "continuous") {
+        live().toggleMute()
+        expect(muted).toBe(true)
+        expect(socket.send).not.toHaveBeenCalled()
+      }
+      recovery(socket, "input_required")
+      expect(live().state()).toBe("listening")
+      expect(live().recoveryNeedsInput()).toBe(true)
+      expect(live().recoveryNeedsUnmute()).toBe(mode === "continuous")
+    }
+  )
+
+  it("keeps queued typed input undispatched through browser reattachment until the provider is ready", async () => {
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      recovery(first, "reconnecting")
+      live().sendText("An explicit question while the provider recovers")
+      closeSocket(first, 1006)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      const restored = webSockets[1]
+      restored.readyState = MockWebSocket.OPEN
+      receiveMessage(restored, {
+        type: "session_started",
+        resumed: true,
+        resumeToken: "resumed-token",
+        contextMode: "native_context",
+        contextReason: "provider_recovery_incomplete_generation",
+        recoveryId: recoveryID,
+        recoveryStatus: "reconnecting",
+        audioRecoveryId: recoveryID,
+      })
+      expect(live().state()).toBe("reconnecting")
+      expect(restored.send).not.toHaveBeenCalled()
+      recovery(restored, "input_required")
+      expect(restored.send).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({
+          type: "text",
+          text: "An explicit question while the provider recovers",
+        })
+      )
+      receiveMessage(restored, {
+        type: "transcript",
+        role: "assistant",
+        text: "New answer after accepted provider",
+      })
+      expect(live().recoveryNeedsInput()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("ignores unknown recovery states and keeps ordinary healthy sessions silent", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    for (const data of [
+      {
+        type: "provider_recovery",
+        id: recoveryID,
+        status: "finished",
+        contextMode: "native_context",
+      },
+      {
+        type: "provider_recovery",
+        id: "malformed",
+        status: "input_required",
+        contextMode: "native_context",
+      },
+      {
+        type: "provider_recovery",
+        id: recoveryID,
+        status: "input_required",
+        contextMode: "unknown",
+      },
+    ])
+      receiveMessage(socket, data)
+    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(mocks.audio.flushPlayback).not.toHaveBeenCalled()
+    expect(live().state()).toBe("listening")
+  })
+
   it("reconnects after an unexpected websocket close and flushes queued audio", async () => {
     vi.useFakeTimers()
 
