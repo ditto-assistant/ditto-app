@@ -16,6 +16,9 @@ import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import SignupEmailChoices, {
+  initialSignupEmailChoices,
+} from "@/components/onboarding/SignupEmailChoices"
 
 export interface TermsOfServiceProps {
   open: Accessor<boolean> | boolean
@@ -34,6 +37,9 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [ageAcknowledged, setAgeAcknowledged] = createSignal(false)
+  const [emailChoices, setEmailChoices] = createSignal(
+    initialSignupEmailChoices()
+  )
 
   // Helper to get open value (handles both Accessor and boolean)
   const isOpen = () =>
@@ -75,7 +81,11 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     }
 
     try {
-      const success = await acceptTOS(tosService.tos.id, ageAcknowledged())
+      const success = await acceptTOS(
+        tosService.tos.id,
+        ageAcknowledged(),
+        props.isNewAccount ? emailChoices() : undefined
+      )
 
       if (success) {
         track("tos_accepted", {
@@ -93,6 +103,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
         }
 
         setAgeAcknowledged(false)
+        setEmailChoices(initialSignupEmailChoices())
         props.onOpenChange(false)
       } else {
         toast.error(t(msg("Failed to record terms acceptance")))
@@ -221,6 +232,13 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           </label>
         )}
 
+        {props.isNewAccount && !isLoading() && !hasError() && (
+          <SignupEmailChoices
+            value={emailChoices()}
+            onChange={setEmailChoices}
+            disabled={isLoading()}
+          />
+        )}
         <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
           {requiresAcceptance() ? (
             <>
