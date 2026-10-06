@@ -510,6 +510,79 @@
       "source": "curated"
     },
     {
+      "id": "about.workflow-approvals",
+      "title": "Why a workflow waits for approval",
+      "summary": "Ditto does not send, post, change or delete things on its own unless you said it may. When you save a workflow, a box lists what it would do without asking; leave it ticked and scheduled runs finish by themselves, untick it and each run pauses until you approve. A paused run does not continue until you do.",
+      "category": "about",
+      "kind": "concept",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "why is my workflow waiting",
+        "why did my workflow pause",
+        "approve a workflow step",
+        "let my workflow send email without asking",
+        "is it safe to let a workflow run on its own"
+      ],
+      "howTo": [
+        "When saving, read 'Let it run these without asking each time': it names each thing the workflow would do on its own",
+        "A run that is waiting shows on the Workflows page; open it to approve or decline the held action",
+        "A try never sends or posts anything: held actions are listed instead",
+        "Change what a workflow may do on its own later with Edit"
+      ],
+      "keywords": [
+        "approval",
+        "approve",
+        "paused",
+        "waiting",
+        "permission"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "about.workflows",
+      "title": "How workflows work",
+      "summary": "A workflow is a saved job Ditto can do again: a short list of steps, each either gathering something, having Ditto think and write, or delivering a result. Ditto writes the steps from your description, so you never have to. It can use the web, your memories, and the apps you have connected, and it runs when you start it or on a schedule.",
+      "category": "about",
+      "kind": "concept",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "what is a workflow",
+        "what can workflows do",
+        "how do workflows work",
+        "can you automate things for me",
+        "what's the difference between a workflow and a chat"
+      ],
+      "howTo": [
+        "A chat does something once; a workflow does it again whenever you start it or on a schedule",
+        "You describe the job; Ditto drafts the steps and shows them as plain sentences you can change",
+        "Steps that only read (searching the web, your memories, a connected app) run on their own; steps that send, post or delete wait for your approval unless you allowed them when saving",
+        "Steps where Ditto thinks use the Auto model unless you pick one; steps that only gather data cost nothing to run",
+        "Results show up on the workflow's run page, and can also be emailed, posted, saved to Files, or sent as an alert in Ditto",
+        "Full guide with pictures: https://heyditto.ai/docs/workflows"
+      ],
+      "keywords": [
+        "workflow",
+        "workflows",
+        "automation",
+        "automate",
+        "recurring",
+        "what is"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "action.artifacts",
       "title": "Files & documents",
       "summary": "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
@@ -994,9 +1067,148 @@
       "source": "curated"
     },
     {
+      "id": "action.workflow-from-chat",
+      "title": "Save a chat as a workflow",
+      "summary": "When Ditto has just done a task you will want again, you can turn that chat into a workflow. Ditto offers it under longer answers, and Save as workflow is also on the row above any reply. The draft opens for you to review, try and create.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "save this as a workflow",
+        "do this again every week",
+        "turn this chat into a workflow",
+        "make this repeatable"
+      ],
+      "howTo": [
+        "Do the task in chat once so Ditto knows what a good result looks like",
+        "Press Save as workflow under the answer (or on the Details row above it), or just say 'save this as a workflow'",
+        "Review the draft that opens, press Try it, then Create workflow",
+        "After its first real run Ditto checks the result against what the chat produced and tells you if it fell short"
+      ],
+      "keywords": [
+        "save as workflow",
+        "repeat",
+        "again",
+        "from chat"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "action.workflow-runs",
+      "title": "See a workflow's runs and results",
+      "summary": "Every run of a workflow is kept. A run's page shows how long it took, who or what started it, the result at the top, and each step with what it returned; the workflow's page lists its run history with the cost of each run. A run that fails says which step stopped and why.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "did my workflow run",
+        "show my workflow results",
+        "why did my workflow fail",
+        "how much did that workflow run cost",
+        "run my workflow now"
+      ],
+      "howTo": [
+        "Press Run now on a workflow to start a run and watch its steps finish",
+        "Open the workflow, then a row under Run history, to read an earlier run",
+        "Show data on a step shows exactly what it returned",
+        "If a run failed or found nothing, press Fix it or ask Ditto in chat to fix the workflow: it is given the error from that run",
+        "Full guide: https://heyditto.ai/docs/workflow-schedules-and-runs"
+      ],
+      "keywords": [
+        "run history",
+        "runs",
+        "results",
+        "failed",
+        "run now",
+        "cost"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "action.workflow-templates",
+      "title": "Start from a ready-made workflow",
+      "summary": "The New workflow screen lists ready-made workflows by category: Everyday, Work, Home & family, Money, Health & habits, Learning, Small business, Creators, Research & writing, and For developers. Picking one opens it as an outline you can change before saving.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "workflow templates",
+        "show me example workflows",
+        "what workflows can I start from",
+        "morning brief workflow",
+        "weekly meal plan workflow"
+      ],
+      "howTo": [
+        "Open Workflows and press New workflow",
+        "Browse a category or search under 'Or start from a ready-made one'",
+        "Pick one: it opens as an outline with its schedule filled in",
+        "Change anything you like, Try it, then Create workflow"
+      ],
+      "keywords": [
+        "template",
+        "templates",
+        "ready-made",
+        "starter",
+        "examples"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "action.workflow-try",
+      "title": "Try a workflow before it runs for real",
+      "summary": "Try it runs a workflow once, right now, without posting or sending anything, and it is free. You see how the try went, what each step came back with, and a suggested fix when something fell short. Anything that would send or post is held back and listed.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "test my workflow",
+        "try a workflow without sending anything",
+        "dry run a workflow",
+        "does my workflow work"
+      ],
+      "howTo": [
+        "Open the workflow's draft or press Edit on a saved one",
+        "Press Try it; fill in any value the try asks for",
+        "Read the line that says how it went, and open Show what happened for each step",
+        "Use the fix Ditto offers, change something yourself, or press Create workflow"
+      ],
+      "keywords": [
+        "try",
+        "test",
+        "dry run",
+        "rehearsal",
+        "preview"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "agent.automations",
       "title": "Run a workflow on a schedule",
-      "summary": "A workflow can run when you start it or on a schedule — a daily digest, a weekly report, a topic watch. Ask in chat and Ditto drafts the whole thing, schedule included, for you to approve with one click. Runs happen unattended; destructive actions park for your approval.",
+      "summary": "A workflow can run only when you start it, once at a set time, or on a repeating schedule (hourly, daily, weekly, monthly, or custom) in your timezone. Say when in the same sentence as the job and Ditto fills the schedule in. Scheduled runs happen without you; anything that sends, posts or deletes waits for your approval unless you allowed it when you saved the workflow.",
       "category": "code",
       "kind": "agent-tool",
       "deepLink": "/ai/workflows",
@@ -1004,21 +1216,26 @@
         "every morning summarize my memories",
         "check the news for me daily",
         "remind me weekly with a report",
-        "schedule this to run at 8am"
+        "schedule this to run at 8am",
+        "run my weekly report on Mondays instead",
+        "stop running that automatically"
       ],
       "howTo": [
-        "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
-        "Ditto returns one workflow card with the steps AND the schedule on it",
-        "Click Apply to create and schedule it in one go; manage runs on Agents & AI → Workflows",
-        "Scripts run free per-run; agentic runs use a model you can pin and budget"
+        "Ask in chat, for example 'every weekday at 8, send me a briefing on X': the card Ditto returns has the steps and the schedule on it",
+        "Or set it under When it runs in the workflow editor: Only when I start it, Once at a time, or On a schedule",
+        "Change the schedule later by asking in chat or with Edit on the Workflows page; Pause stops scheduled runs without deleting anything",
+        "A schedule can fire at most every 10 minutes",
+        "Full guide: https://heyditto.ai/docs/workflow-schedules-and-runs"
       ],
       "keywords": [
         "schedule",
         "cron",
         "recurring",
         "daily",
+        "weekly",
         "digest",
-        "unattended"
+        "unattended",
+        "pause"
       ],
       "requires": [],
       "platforms": [
@@ -1128,45 +1345,39 @@
     },
     {
       "id": "agent.recipes",
-      "title": "Build multi-step workflows",
-      "summary": "Ditto designs multi-step workflows from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, and outputs thread between steps. Flows are not limited to a straight line — Ditto can branch on a condition, run steps in parallel and merge them, loop a bounded number of times, or fan a sub-goal out over a list, and it proposes the flow as a diagram you can inspect and edit before saving.",
+      "title": "Build a workflow by describing it",
+      "summary": "Describe a job in plain words, in chat or on the Workflows page, and Ditto drafts the workflow: steps that gather what is needed (from the web, your memories, or your connected apps), a step where Ditto thinks and writes, and a step that delivers the result. You read it as an outline of sentences, try it once, and save it. More involved flows can branch, loop, or run steps side by side.",
       "category": "code",
       "kind": "agent-tool",
       "deepLink": "/ai/workflows",
       "exampleQueries": [
         "build a workflow that researches then reports",
         "gather data, summarize it, then save it",
-        "make a pipeline with an approval step",
+        "make me a workflow",
+        "create a workflow from this chat",
         "design a multi-step workflow for me",
-        "branch depending on the result",
-        "retry that step until it succeeds",
         "add a step to my morning digest",
-        "change that workflow to post to Slack instead",
-        "run my weekly report on Mondays instead",
-        "stop running that automatically"
+        "change that workflow to post to Slack instead"
       ],
       "howTo": [
-        "Describe the whole flow in chat — Ditto proposes a workflow card to Apply",
-        "Branchy flows show as a diagram on the card; click Edit to adjust before applying",
-        "Ask for a change in chat and Ditto revises it — before applying, or later on a saved one — and shows the updated flow to approve",
-        "Say when it should run (or stop running) in the same breath — the schedule is part of the workflow, not a separate thing to manage",
-        "Steps can run real code via Ditto Code, including several coding agents in parallel that merge into one report",
-        "Or open Agents & AI → Workflows and build/edit steps by hand (templates included)",
-        "Run it now or on a schedule — the schedule is a field on the workflow",
-        "Each run shows per-step status, cost, outputs, and any skipped steps"
+        "In chat: ask for the workflow. Ditto builds it and shows it on a card with Save workflow, Edit and Don't save",
+        "On the Workflows page: New workflow, describe it, Draft it. Ditto shows its plan while it drafts",
+        "To change a draft, tap an underlined part of the outline or describe the change; for a saved workflow, ask in chat and the edit is applied with Undo",
+        "If the job needs an app that is not connected, Ditto says so and offers Connect instead of drafting something else",
+        "Branches, loops and hand-written steps live under More options and the graph editor",
+        "Full guide: https://heyditto.ai/docs/creating-workflows"
       ],
       "keywords": [
         "workflow",
+        "workflows",
         "multi-step",
         "pipeline",
-        "orchestration",
-        "conditions",
         "steps",
+        "outline",
+        "draft",
         "branch",
         "loop",
-        "parallel steps",
-        "graph",
-        "dag"
+        "graph"
       ],
       "requires": [],
       "platforms": [
@@ -2789,23 +3000,25 @@
     {
       "id": "settings.workflows",
       "title": "Workflows",
-      "summary": "Create and manage workflows — a workflow is a unit of work Ditto runs for you (a goal it pursues, a deterministic Code Mode script, or a multi-step graph of steps), one time or on a schedule, with run history, budgets, and approval controls. Start simple and 'Make it multi-step' to build a graph when you need branching, loops, or parallel steps.",
+      "summary": "Create and manage workflows. A workflow is work Ditto does for you again and again: you describe the job once, Ditto drafts it as a few plain steps, and it runs when you start it or on a schedule. The page lists every workflow with its schedule and last run, and is where you try, edit, pause, and review runs.",
       "category": "code",
       "kind": "settings-tab",
       "deepLink": "/ai/workflows",
       "exampleQueries": [
         "run something every morning",
         "schedule a daily digest",
-        "build a multi-step workflow",
-        "chain steps together",
         "manage my workflows",
+        "where are my workflows",
+        "pause a workflow",
         "why didn't my workflow run"
       ],
       "howTo": [
-        "Open Agents & AI → Workflows (or just describe it in chat — Ditto builds it and you choose whether to save it)",
-        "Describe the job; set an optional schedule (cron or one-time), review tools and limits, then create it",
-        "Need multiple steps? Click 'Make it multi-step' to build a graph — script steps are free and deterministic, agentic steps reason with a model; thread each step's output downstream and gate steps with run-only-if conditions",
-        "Run it now or on its schedule; watch runs, outputs, and any pending approvals on the same page"
+        "Open Customize → Agents & AI → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+        "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
+        "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
+        "Press Try it to run it once without posting or sending anything, then Create workflow",
+        "Each row has Run now, Pause and Edit; open a workflow to see its run history and each run's result",
+        "Full guide with pictures: https://heyditto.ai/docs/workflows"
       ],
       "keywords": [
         "workflows",
@@ -2821,7 +3034,8 @@
         "steps",
         "pipelines",
         "multi-step",
-        "jobs"
+        "jobs",
+        "recurring task"
       ],
       "requires": [],
       "platforms": [
