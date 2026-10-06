@@ -455,7 +455,24 @@ export function selectResultStep(
     isSavedRecord(final.output) ||
     (isBrief(outputToMarkdown(final.output)) &&
       (savedFile || final.kind === "script"))
-  if (!confirmsSave) return final
+  // The answer a trailing acknowledgement ("done") came after: the last
+  // earlier output that is neither a save record, an acknowledgement, nor a
+  // script's own one-line confirmation ("saved").
+  const saidBefore = () =>
+    selectFinalOutput(
+      steps
+        .slice(0, steps.indexOf(final))
+        .filter(
+          (s) =>
+            !isSavedRecord(s.output) &&
+            !isAcknowledgement(s.output) &&
+            !(s.kind === "script" && isBrief(outputToMarkdown(s.output)))
+        )
+    )
+  // An AI step can end on "done" too, with nothing saved.
+  if (!confirmsSave) {
+    return (isAcknowledgement(final.output) && saidBefore()) || final
+  }
   const earlier = steps
     .slice(0, steps.indexOf(final))
     .filter(
@@ -469,11 +486,7 @@ export function selectResultStep(
   // the result, however short the answer before it was: lead with that
   // answer rather than the acknowledgement.
   if (isAcknowledgement(final.output)) {
-    const said = selectFinalOutput(
-      steps
-        .slice(0, steps.indexOf(final))
-        .filter((s) => !isSavedRecord(s.output) && !isAcknowledgement(s.output))
-    )
+    const said = saidBefore()
     if (said) return said
   }
   // A bare save record says nothing the file card doesn't.

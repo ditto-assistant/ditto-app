@@ -333,6 +333,27 @@ describe("selectResultStep", () => {
       step({ id: "send", kind: "script", output: "done" }),
     ]
     expect(selectResultStep(run, false)?.id).toBe("pick")
+    // A script's "saved" between the answer and the "done" is not the answer.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "pick", output: "None found." }),
+          step({ id: "save", kind: "script", output: "saved" }),
+          step({ id: "send", kind: "script", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("pick")
+    // An AI step that ends on "done" is looked past the same way.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "pick", output: "None of the results list a rating." }),
+          step({ id: "send", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("pick")
     // With nothing said before it, the acknowledgement is all there is.
     expect(
       selectResultStep(
