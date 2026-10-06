@@ -1,0 +1,38 @@
+import { type Component, createMemo, Show, untrack } from "solid-js"
+import { pendingQuestion } from "@/api/recipes"
+import { useAnswerRecipeRun, useRecipeRunDetail } from "@/hooks/useRecipes"
+import { RunQuestionForm } from "./RunQuestionForm"
+
+/**
+ * The question a run is stopped on, inside the notification that says so.
+ * Renders nothing when the run is not waiting on a question (it was answered
+ * elsewhere, or it is waiting on an approval, which the run page handles).
+ */
+export const NotificationRunQuestion: Component<{
+  recipeId: string
+  runId: string
+}> = (props) => {
+  const run = useRecipeRunDetail(() => props.runId)
+  const question = createMemo(() =>
+    run.isSuccess ? pendingQuestion(run.data) : undefined
+  )
+  const answer = useAnswerRecipeRun()
+  return (
+    <Show when={question()?.stepRun.id} keyed>
+      {(_stepRunId) => (
+        <RunQuestionForm
+          embedded
+          form={untrack(() => question()!.form)}
+          pending={answer.isPending}
+          onAnswer={(answers) =>
+            answer.mutate({
+              runId: props.runId,
+              recipeId: props.recipeId,
+              answers,
+            })
+          }
+        />
+      )}
+    </Show>
+  )
+}

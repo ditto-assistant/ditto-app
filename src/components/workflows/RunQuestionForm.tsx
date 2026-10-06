@@ -54,6 +54,9 @@ export const RunQuestionForm: Component<{
   form: AskForm
   pending: boolean
   onAnswer: (answers: Record<string, unknown>) => void
+  // Inside something that already says the run is waiting (the run's line in
+  // a chat card): just the question, with no box or heading of its own.
+  embedded?: boolean
 }> = (props) => {
   const t = useT()
   const questions = createMemo(() => props.form.questions.map(withFieldKind))
@@ -100,21 +103,36 @@ export const RunQuestionForm: Component<{
 
   return (
     <section
-      aria-labelledby="run-question-heading"
-      class="rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
+      aria-labelledby={props.embedded ? undefined : "run-question-heading"}
+      aria-label={
+        props.embedded ? t(msg("The workflow's question")) : undefined
+      }
+      data-run-question
+      class={
+        props.embedded
+          ? "mt-2"
+          : "rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
+      }
     >
-      <h3
-        id="run-question-heading"
-        class={cn("flex items-center gap-2", cardTitle)}
-      >
-        <CirclePause size={18} class="text-[var(--status-warning)]" />
-        <T>Waiting for your answer</T>
-      </h3>
-      <p class="mt-1 text-sm text-muted-foreground">
-        <T>This workflow is paused. It continues when you answer.</T>
-      </p>
+      <Show when={!props.embedded}>
+        <h3
+          id="run-question-heading"
+          class={cn("flex items-center gap-2", cardTitle)}
+        >
+          <CirclePause size={18} class="text-[var(--status-warning)]" />
+          <T>Waiting for your answer</T>
+        </h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          <T>This workflow is paused. It continues when you answer.</T>
+        </p>
+      </Show>
       <Show when={props.form.prompt}>
-        <p class="mt-3 text-sm text-foreground">{props.form.prompt}</p>
+        <p
+          class="text-sm text-foreground"
+          classList={{ "mt-3": !props.embedded }}
+        >
+          {props.form.prompt}
+        </p>
       </Show>
       <Show when={shown().lines.length > 0}>
         <ul

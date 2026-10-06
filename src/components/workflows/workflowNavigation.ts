@@ -59,6 +59,25 @@ export function consumeWorkflowTarget(): WorkflowTarget | null {
 }
 
 /**
+ * The run a workflow link points at (the backend's workflowRunHref:
+ * /settings/recipes?r=<workflow>&run=<run>, or the same under /ai/workflows),
+ * when the link is to this app; undefined for any other link.
+ */
+export function workflowRunFromHref(
+  target: URL
+): { recipeId: string; runId: string } | undefined {
+  if (
+    target.origin !== window.location.origin ||
+    (target.pathname !== "/settings/recipes" &&
+      target.pathname !== "/ai/workflows")
+  )
+    return undefined
+  const recipeId = target.searchParams.get("r")
+  const runId = target.searchParams.get("run")
+  return recipeId && runId ? { recipeId, runId } : undefined
+}
+
+/**
  * The draft a "workflow draft ready" link points at
  * (/ai/workflows?draft=<id>, see the backend's workflowDraftHref), when the
  * link is to this app; undefined for any other link.

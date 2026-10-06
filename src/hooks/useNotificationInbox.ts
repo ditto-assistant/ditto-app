@@ -76,6 +76,11 @@ export const NOTIFICATION_KINDS = [
     hint: "A scheduled workflow finished a run.",
   },
   {
+    kind: "workflow_needs_you",
+    label: "Workflows waiting on you",
+    hint: "A workflow stopped to ask you a question or for your approval.",
+  },
+  {
     kind: "workflow_draft_ready",
     label: "Workflow drafts",
     hint: "A workflow made from one of your chats is ready to review.",

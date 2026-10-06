@@ -17,6 +17,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: (opts: unknown) => {
     mocks.hookOptions.createRecipe = opts
