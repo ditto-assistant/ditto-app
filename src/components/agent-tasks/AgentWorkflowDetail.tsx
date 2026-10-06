@@ -140,7 +140,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
       {/* Plan rationale */}
       <Show when={plan()?.rationale}>
         <CollapsibleSection
-          title={t(msg("Plan rationale"))}
+          title={t(msg("Why this plan"))}
           defaultExpanded={false}
         >
           <CollapsibleText text={plan()?.rationale ?? ""} />
@@ -150,7 +150,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
       {/* Sub-agents */}
       <Show when={subtasks().length > 0}>
         <CollapsibleSection
-          title={t(msg("Sub-agents ({{count}})"), {
+          title={t(msg("Parts ({{count}})"), {
             count: subtasks().length,
           })}
           defaultExpanded
@@ -212,7 +212,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Synthesis output */}
       <Show when={props.workflow.synthesisOutput}>
-        <CollapsibleSection title={t(msg("Synthesis"))} defaultExpanded>
+        <CollapsibleSection title={t(msg("Result"))} defaultExpanded>
           <CollapsibleText text={props.workflow.synthesisOutput ?? ""} />
         </CollapsibleSection>
       </Show>
@@ -238,7 +238,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <StatCard
             icon={<Coins class="h-3.5 w-3.5" />}
-            label={t(msg("Est. cost"))}
+            label={t(msg("Estimated cost"))}
             value={formatCost(props.workflow.estimatedMillicents)}
           />
           <StatCard
@@ -257,7 +257,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
           />
           <StatCard
             icon={<Layers class="h-3.5 w-3.5" />}
-            label={t(msg("Sub-agents"))}
+            label={t(msg("Parts"))}
             value={String(props.workflow.jobIds.length)}
           />
           <Show when={props.workflow.approvedAt}>

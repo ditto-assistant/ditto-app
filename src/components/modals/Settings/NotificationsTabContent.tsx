@@ -57,6 +57,10 @@ const notificationCopy = {
     label: msg("Workflow runs"),
     hint: msg("A scheduled workflow finished a run."),
   },
+  workflow_draft_ready: {
+    label: msg("Workflow drafts"),
+    hint: msg("A workflow made from one of your chats is ready to review."),
+  },
   friend_request: {
     label: msg("Friend requests"),
     hint: msg("Someone asked to connect."),

@@ -28749,6 +28749,1170 @@
     "Zoom level": {
       "hash": "3926ced4e6c448d0",
       "source": "Zoom level"
+    },
+    ", {{count}} suggested workflows": {
+      "hash": "28e504384fe43325",
+      "source": ", {{count}} suggested workflows"
+    },
+    ", 1 suggested workflow": {
+      "hash": "2ff892b24e1247f4",
+      "source": ", 1 suggested workflow"
+    },
+    "“{{name}}” needs a usual value before this can be scheduled.": {
+      "hash": "d94cdc502a2dfb6c",
+      "source": "“{{name}}” needs a usual value before this can be scheduled."
+    },
+    "(needed)": {
+      "hash": "68342682ab35305e",
+      "source": "(needed)"
+    },
+    "{{action}} every time it runs, without asking.": {
+      "hash": "8d6f8547cb3cfb54",
+      "source": "{{action}} every time it runs, without asking."
+    },
+    "{{action}} every time it runs. Your chat didn't do this.": {
+      "hash": "53ef1f12189051f4",
+      "source": "{{action}} every time it runs. Your chat didn't do this."
+    },
+    "{{apps}} isn't connected yet. You can create this now; runs will stop where it's needed until you connect it.": {
+      "hash": "7a4a0ea73dd86ec8",
+      "source": "{{apps}} isn't connected yet. You can create this now; runs will stop where it's needed until you connect it."
+    },
+    "{{first}} and {{last}}": {
+      "hash": "35feea28ee4ad5c1",
+      "source": "{{first}} and {{last}}"
+    },
+    "{{first}} or {{last}}": {
+      "hash": "7fce27630741e013",
+      "source": "{{first}} or {{last}}"
+    },
+    "{{first}}, then {{last}}": {
+      "hash": "349e866e6bc29687",
+      "source": "{{first}}, then {{last}}"
+    },
+    "{{steps}} use “{{name}}”. If you remove it, those steps get nothing in its place.": {
+      "hash": "be4570b8c89f2c9e",
+      "source": "{{steps}} use “{{name}}”. If you remove it, those steps get nothing in its place."
+    },
+    "A scheduled run can't ask for “{{name}}”. Add a usual value, or run it only when you start it.": {
+      "hash": "d477648d45ebb1c6",
+      "source": "A scheduled run can't ask for “{{name}}”. Add a usual value, or run it only when you start it."
+    },
+    "A scheduled run can't ask for this. Add a usual value, or run it only when you start it.": {
+      "hash": "5d1d083b56a3b796",
+      "source": "A scheduled run can't ask for this. Add a usual value, or run it only when you start it."
+    },
+    "A try needs a value for {{inputs}}. It's used for this try only.": {
+      "hash": "68c5704061cc5cf2",
+      "source": "A try needs a value for {{inputs}}. It's used for this try only."
+    },
+    "A workflow can't {{need}}.": {
+      "hash": "0b9554f721ceec97",
+      "source": "A workflow can't {{need}}."
+    },
+    "Add another": {
+      "hash": "d7246da527c1e839",
+      "source": "Add another"
+    },
+    "Add one": {
+      "hash": "156e294d5dcd656e",
+      "source": "Add one"
+    },
+    "Add one for anything you'd change between runs, like a topic or a person's name.": {
+      "hash": "6a12d69ea01b9d94",
+      "source": "Add one for anything you'd change between runs, like a topic or a person's name."
+    },
+    "add to {{app}}": {
+      "hash": "528aee6a645c7c2e",
+      "source": "add to {{app}}"
+    },
+    "Adds step {{n}}": {
+      "hash": "e1f16f2945320243",
+      "source": "Adds step {{n}}"
+    },
+    "Adds step {{n}}: {{name}}": {
+      "hash": "c1dd2e204d5b1965",
+      "source": "Adds step {{n}}: {{name}}"
+    },
+    "adds to {{app}}": {
+      "hash": "e8733d903c68a6c8",
+      "source": "adds to {{app}}"
+    },
+    "And {{count}} more changes": {
+      "hash": "78dce7546922ede7",
+      "source": "And {{count}} more changes"
+    },
+    "Another input already has this name.": {
+      "hash": "d8f2614ee96c072c",
+      "source": "Another input already has this name."
+    },
+    "answer a yes or no question about what was fetched": {
+      "hash": "5a84770c7ce65e57",
+      "source": "answer a yes or no question about what was fetched"
+    },
+    "answers a yes or no question about what was fetched": {
+      "hash": "5f208c30c3999f2d",
+      "source": "answers a yes or no question about what was fetched"
+    },
+    "Ask before step {{n}} {{action}}": {
+      "hash": "8674909bcd75c85c",
+      "source": "Ask before step {{n}} {{action}}"
+    },
+    "Ask first": {
+      "hash": "4a9e8cf39abb59f1",
+      "source": "Ask first"
+    },
+    "asked each run": {
+      "hash": "670f259051a6bdff",
+      "source": "asked each run"
+    },
+    "Auto (default)": {
+      "hash": "98dd788eeab33872",
+      "source": "Auto (default)"
+    },
+    "Auto: Ditto picks the model": {
+      "hash": "9f2da43a5ad3efbd",
+      "source": "Auto: Ditto picks the model"
+    },
+    "Building your workflow": {
+      "hash": "b0355edf3ce3c61d",
+      "source": "Building your workflow"
+    },
+    "Change {{what}}": {
+      "hash": "ecf700ba8a98050d",
+      "source": "Change {{what}}"
+    },
+    "Change it": {
+      "hash": "e6b6ce31b14c6e62",
+      "source": "Change it"
+    },
+    "Change my request instead": {
+      "hash": "0bc680a56a7a82bf",
+      "source": "Change my request instead"
+    },
+    "Change something…": {
+      "hash": "3b47eedf2d1c3a5e",
+      "source": "Change something…"
+    },
+    "Changed": {
+      "hash": "2a6141e43be0c212",
+      "source": "Changed"
+    },
+    "Changing this…": {
+      "hash": "834471aa7898672e",
+      "source": "Changing this…"
+    },
+    "Chat › Save as workflow": {
+      "hash": "8ac2465733d0287b",
+      "source": "Chat › Save as workflow"
+    },
+    "Chat › Workflow suggestion": {
+      "hash": "222ee98b2a17a388",
+      "source": "Chat › Workflow suggestion"
+    },
+    "Check its steps, then try again.": {
+      "hash": "95bb6726308c13c1",
+      "source": "Check its steps, then try again."
+    },
+    "Checking it does what you asked": {
+      "hash": "80a283b58da1cc10",
+      "source": "Checking it does what you asked"
+    },
+    "Choose": {
+      "hash": "c7f937836f5d82d5",
+      "source": "Choose"
+    },
+    "Code for step {{n}}": {
+      "hash": "9f00d8d482990926",
+      "source": "Code for step {{n}}"
+    },
+    "Couldn't draft a workflow from this chat": {
+      "hash": "e737fc47e6c9df84",
+      "source": "Couldn't draft a workflow from this chat"
+    },
+    "Couldn't draft this workflow": {
+      "hash": "ccc3b06b074c67ab",
+      "source": "Couldn't draft this workflow"
+    },
+    "Couldn't load this workflow. Try again in a moment.": {
+      "hash": "a1f558d894150cd0",
+      "source": "Couldn't load this workflow. Try again in a moment."
+    },
+    "Couldn't load your workflows. Try again.": {
+      "hash": "f322e693cf5dc710",
+      "source": "Couldn't load your workflows. Try again."
+    },
+    "Couldn't open the editor. Try again in a moment.": {
+      "hash": "51f163b2e2576631",
+      "source": "Couldn't open the editor. Try again in a moment."
+    },
+    "Couldn't try it this time.": {
+      "hash": "9be757d9a7cab755",
+      "source": "Couldn't try it this time."
+    },
+    "Couldn't update this suggestion": {
+      "hash": "aaf0e58c6c27a0e8",
+      "source": "Couldn't update this suggestion"
+    },
+    "create images": {
+      "hash": "47675f82738d8e9f",
+      "source": "create images"
+    },
+    "creates an image": {
+      "hash": "59da13db38f4c173",
+      "source": "creates an image"
+    },
+    "Creating the workflow allows this.": {
+      "hash": "cdfbbed1b0a98d62",
+      "source": "Creating the workflow allows this."
+    },
+    "delete in {{app}}": {
+      "hash": "eaf35ffb9c307df6",
+      "source": "delete in {{app}}"
+    },
+    "Delete this workflow? Its schedule and past runs are deleted too. This can't be undone.": {
+      "hash": "acb2cb27241de9b1",
+      "source": "Delete this workflow? Its schedule and past runs are deleted too. This can't be undone."
+    },
+    "deletes in {{app}}": {
+      "hash": "7e7dfda8ae80f949",
+      "source": "deletes in {{app}}"
+    },
+    "Describe a change, and Ditto makes it": {
+      "hash": "ffddb1c56eaec961",
+      "source": "Describe a change, and Ditto makes it"
+    },
+    "Describe it, and Ditto drafts it": {
+      "hash": "6d91a4fbb73924a4",
+      "source": "Describe it, and Ditto drafts it"
+    },
+    "Didn't actually {{abilities}} while trying.": {
+      "hash": "1854f8a9fe7fb986",
+      "source": "Didn't actually {{abilities}} while trying."
+    },
+    "Didn't work": {
+      "hash": "d12965728e908fa2",
+      "source": "Didn't work"
+    },
+    "Ditto asks for these when you start a run. Scheduled runs use the usual value.": {
+      "hash": "0c88e7f87fa0120e",
+      "source": "Ditto asks for these when you start a run. Scheduled runs use the usual value."
+    },
+    "Ditto can't build this yet": {
+      "hash": "dbd2232f525b40e0",
+      "source": "Ditto can't build this yet"
+    },
+    "Ditto checked this and fixed it before showing you": {
+      "hash": "0fcc36979fa3fcac",
+      "source": "Ditto checked this and fixed it before showing you"
+    },
+    "Ditto couldn't finish this draft. Check each step before you save, or describe it differently.": {
+      "hash": "feaf28a0817f29ff",
+      "source": "Ditto couldn't finish this draft. Check each step before you save, or describe it differently."
+    },
+    "Ditto does exactly what this says": {
+      "hash": "dd93f26d30763a89",
+      "source": "Ditto does exactly what this says"
+    },
+    "Ditto has a fix: {{note}}": {
+      "hash": "9be4e2de7b427c37",
+      "source": "Ditto has a fix: {{note}}"
+    },
+    "Ditto needs one thing first": {
+      "hash": "a92fcefe362b5c12",
+      "source": "Ditto needs one thing first"
+    },
+    "Ditto picks the model each time this step runs": {
+      "hash": "0efd12d8aa694d10",
+      "source": "Ditto picks the model each time this step runs"
+    },
+    "Ditto picks the model when this step runs": {
+      "hash": "c62b431139cd04c3",
+      "source": "Ditto picks the model when this step runs"
+    },
+    "Don't show this suggestion": {
+      "hash": "41a819859485a27f",
+      "source": "Don't show this suggestion"
+    },
+    "Don't suggest this": {
+      "hash": "b36095213d0d51fd",
+      "source": "Don't suggest this"
+    },
+    "Draft it": {
+      "hash": "b5787ed92ef45daf",
+      "source": "Draft it"
+    },
+    "Draft saved.": {
+      "hash": "be997844b2a8950f",
+      "source": "Draft saved."
+    },
+    "Drafting a workflow from this chat…": {
+      "hash": "8c560710ad470fc2",
+      "source": "Drafting a workflow from this chat…"
+    },
+    "Drafting took more than a minute, so it was stopped. Nothing changed. Try again.": {
+      "hash": "2287a5b93801b13b",
+      "source": "Drafting took more than a minute, so it was stopped. Nothing changed. Try again."
+    },
+    "Drafting took too long": {
+      "hash": "9fac8d668323ce17",
+      "source": "Drafting took too long"
+    },
+    "e.g. also email me the result": {
+      "hash": "d6a235b6ca94fc47",
+      "source": "e.g. also email me the result"
+    },
+    "e.g. design, research": {
+      "hash": "5db4c9456717f3f6",
+      "source": "e.g. design, research"
+    },
+    "e.g. Topic": {
+      "hash": "fba6460087ed35d3",
+      "source": "e.g. Topic"
+    },
+    "Edit step {{n}}": {
+      "hash": "7212a2091dd9615b",
+      "source": "Edit step {{n}}"
+    },
+    "Edit the things that change each time": {
+      "hash": "7d944cd12a080869",
+      "source": "Edit the things that change each time"
+    },
+    "Edit when it runs": {
+      "hash": "800b423ce76aed29",
+      "source": "Edit when it runs"
+    },
+    "Finished, but found nothing": {
+      "hash": "8eac78fd42e665bb",
+      "source": "Finished, but found nothing"
+    },
+    "Finished. Nothing new this time.": {
+      "hash": "fb0a775c969d1714",
+      "source": "Finished. Nothing new this time."
+    },
+    "First run check: {{summary}}": {
+      "hash": "974dbfa0f661fc4e",
+      "source": "First run check: {{summary}}"
+    },
+    "First try: {{summary}}": {
+      "hash": "1dcc1e182ee27b21",
+      "source": "First try: {{summary}}"
+    },
+    "Fix it": {
+      "hash": "8c6c8d92dfc9629d",
+      "source": "Fix it"
+    },
+    "for tasks like this one": {
+      "hash": "70aef251e27d44ca",
+      "source": "for tasks like this one"
+    },
+    "Found nothing": {
+      "hash": "95ac01723575479f",
+      "source": "Found nothing"
+    },
+    "From your chat · review and create": {
+      "hash": "c0ac9b031f74f118",
+      "source": "From your chat · review and create"
+    },
+    "gets {{things}} from {{app}}": {
+      "hash": "9712e4cb68fbc968",
+      "source": "gets {{things}} from {{app}}"
+    },
+    "Give each input a name.": {
+      "hash": "e4ae89da091ca5d9",
+      "source": "Give each input a name."
+    },
+    "Give this input a name.": {
+      "hash": "14d0c4f86cef9d11",
+      "source": "Give this input a name."
+    },
+    "Goal for step {{n}}": {
+      "hash": "4d5dfbc8ce9983a4",
+      "source": "Goal for step {{n}}"
+    },
+    "Good to know": {
+      "hash": "aab7685123cf4b02",
+      "source": "Good to know"
+    },
+    "Held back in a try": {
+      "hash": "05809905fdb060c8",
+      "source": "Held back in a try"
+    },
+    "Here's what it does": {
+      "hash": "272cc07ed4bf4178",
+      "source": "Here's what it does"
+    },
+    "Hide chats": {
+      "hash": "85134af03f1ffd3d",
+      "source": "Hide chats"
+    },
+    "Hide code": {
+      "hash": "b92c5b5b58ddfd4b",
+      "source": "Hide code"
+    },
+    "Hide data": {
+      "hash": "3bfb0a2773825e66",
+      "source": "Hide data"
+    },
+    "Hide details": {
+      "hash": "c9722a7a962a8435",
+      "source": "Hide details"
+    },
+    "Hide error details": {
+      "hash": "cdb8d2c65b3734b7",
+      "source": "Hide error details"
+    },
+    "Hide raw data": {
+      "hash": "fd939f518d56fe58",
+      "source": "Hide raw data"
+    },
+    "Hide what happened": {
+      "hash": "dc7bc07bbada2205",
+      "source": "Hide what happened"
+    },
+    "How step {{n}} runs": {
+      "hash": "74e07c38e7f9593f",
+      "source": "How step {{n}} runs"
+    },
+    "Imported": {
+      "hash": "321f179c80ba93ea",
+      "source": "Imported"
+    },
+    "in progress": {
+      "hash": "2b6b853c9e59dbf4",
+      "source": "in progress"
+    },
+    "In this run:": {
+      "hash": "fc90accfd36ed820",
+      "source": "In this run:"
+    },
+    "Input {{n}}": {
+      "hash": "eee45319e2827e50",
+      "source": "Input {{n}}"
+    },
+    "Insert an input": {
+      "hash": "aeba5c97059c6721",
+      "source": "Insert an input"
+    },
+    "Insert an input into step {{n}}": {
+      "hash": "8152d7eb554586fe",
+      "source": "Insert an input into step {{n}}"
+    },
+    "It can't {{need}}, so it {{instead}}.": {
+      "hash": "edff8b7340973215",
+      "source": "It can't {{need}}, so it {{instead}}."
+    },
+    "It did what was asked.": {
+      "hash": "7061c11ffcbd21b6",
+      "source": "It did what was asked."
+    },
+    "It didn't do what was asked.": {
+      "hash": "d3c0a002fd6973cf",
+      "source": "It didn't do what was asked."
+    },
+    "it didn't work fully": {
+      "hash": "e9b8992c004e8d91",
+      "source": "it didn't work fully"
+    },
+    "It didn't work fully when tried. You can still create it, or change something first.": {
+      "hash": "c3722939e5f8ff47",
+      "source": "It didn't work fully when tried. You can still create it, or change something first."
+    },
+    "It didn't work fully when tried. You can still save it, or change something first.": {
+      "hash": "615bd6a32f4dd36a",
+      "source": "It didn't work fully when tried. You can still save it, or change something first."
+    },
+    "It missed part of what was asked.": {
+      "hash": "c81fcaf7b3e7ce64",
+      "source": "It missed part of what was asked."
+    },
+    "It ran to the end and there was nothing new to show. If you expected results, Ditto can change the workflow.": {
+      "hash": "107122b6609a0ce4",
+      "source": "It ran to the end and there was nothing new to show. If you expected results, Ditto can change the workflow."
+    },
+    "It ran to the end without anything to show. Ditto can change the workflow so it finds results.": {
+      "hash": "b983ad1a842250a0",
+      "source": "It ran to the end without anything to show. Ditto can change the workflow so it finds results."
+    },
+    "It was stopped after a minute. Nothing was saved. Try again.": {
+      "hash": "64a7950d4daad65f",
+      "source": "It was stopped after a minute. Nothing was saved. Try again."
+    },
+    "It won't run until you create it.": {
+      "hash": "37435673662282d5",
+      "source": "It won't run until you create it."
+    },
+    "it worked": {
+      "hash": "ea86226d3a82dbdd",
+      "source": "it worked"
+    },
+    "Keep it": {
+      "hash": "fdce5da2cec2ff02",
+      "source": "Keep it"
+    },
+    "Kind": {
+      "hash": "f5387f9bb6ed7031",
+      "source": "Kind"
+    },
+    "Last run found nothing": {
+      "hash": "6685968725cb041d",
+      "source": "Last run found nothing"
+    },
+    "Last try:": {
+      "hash": "34db5b65537a977f",
+      "source": "Last try:"
+    },
+    "lists {{things}} on {{app}}": {
+      "hash": "5df7309381d5e3e3",
+      "source": "lists {{things}} on {{app}}"
+    },
+    "look up topics": {
+      "hash": "f7f2edfad10f8d37",
+      "source": "look up topics"
+    },
+    "Looks daily": {
+      "hash": "0b35fbc8e4db02d4",
+      "source": "Looks daily"
+    },
+    "Looks like weekdays": {
+      "hash": "f14d859d54176d23",
+      "source": "Looks like weekdays"
+    },
+    "Looks monthly": {
+      "hash": "403a43ccf91ffa73",
+      "source": "Looks monthly"
+    },
+    "Looks weekly": {
+      "hash": "22b0f505eb8b7ec4",
+      "source": "Looks weekly"
+    },
+    "Make a workflow from this chat": {
+      "hash": "b1a80894e005c807",
+      "source": "Make a workflow from this chat"
+    },
+    "Mentions an input that no longer exists: {{names}}": {
+      "hash": "12d7fbf2612ae79d",
+      "source": "Mentions an input that no longer exists: {{names}}"
+    },
+    "More options": {
+      "hash": "bc79cdffbaa8df09",
+      "source": "More options"
+    },
+    "No": {
+      "hash": "1ea442a134b2a184",
+      "source": "No"
+    },
+    "No step uses this yet.": {
+      "hash": "e25251d598abb86d",
+      "source": "No step uses this yet."
+    },
+    "no usual value": {
+      "hash": "474ddf9681b9573c",
+      "source": "no usual value"
+    },
+    "No usual value": {
+      "hash": "6614e2fead7fb1ef",
+      "source": "No usual value"
+    },
+    "not started": {
+      "hash": "7a7400f466699598",
+      "source": "not started"
+    },
+    "Nothing new": {
+      "hash": "cb239d61e3071ebc",
+      "source": "Nothing new"
+    },
+    "Number": {
+      "hash": "bd82cf16699be29e",
+      "source": "Number"
+    },
+    "Once it is connected, try again. You can also change the request above.": {
+      "hash": "984609be05b63cec",
+      "source": "Once it is connected, try again. You can also change the request above."
+    },
+    "Open Apps & services": {
+      "hash": "f55f6e1662f819bd",
+      "source": "Open Apps & services"
+    },
+    "Open it without a schedule": {
+      "hash": "f9d81916882947ed",
+      "source": "Open it without a schedule"
+    },
+    "Or build the steps yourself": {
+      "hash": "812725900f2f37b9",
+      "source": "Or build the steps yourself"
+    },
+    "Pick yes or no.": {
+      "hash": "9adf553628b0e9b0",
+      "source": "Pick yes or no."
+    },
+    "post to {{app}}": {
+      "hash": "e355fb1719356598",
+      "source": "post to {{app}}"
+    },
+    "posts to {{app}}": {
+      "hash": "0136c1c4c527af8c",
+      "source": "posts to {{app}}"
+    },
+    "read a web page": {
+      "hash": "5e245ce7c139f3b6",
+      "source": "read a web page"
+    },
+    "read from {{app}}": {
+      "hash": "9edda8ad9e71c717",
+      "source": "read from {{app}}"
+    },
+    "read memories": {
+      "hash": "d8fe21b01ef49f5f",
+      "source": "read memories"
+    },
+    "read web pages": {
+      "hash": "4b1b14857f29a7b4",
+      "source": "read web pages"
+    },
+    "reads a web page": {
+      "hash": "bd6a69a51f4bfb66",
+      "source": "reads a web page"
+    },
+    "reads from {{app}}": {
+      "hash": "5d9d3f2c38bd6847",
+      "source": "reads from {{app}}"
+    },
+    "Remove “{{name}}”": {
+      "hash": "c775957faa84d870",
+      "source": "Remove “{{name}}”"
+    },
+    "Remove input": {
+      "hash": "95e788ac82936873",
+      "source": "Remove input"
+    },
+    "Remove step": {
+      "hash": "d4c76f463480c865",
+      "source": "Remove step"
+    },
+    "Removes step {{n}}": {
+      "hash": "5ec0641cf65e69aa",
+      "source": "Removes step {{n}}"
+    },
+    "Removes the last {{count}} steps": {
+      "hash": "08219a43e66a4b9c",
+      "source": "Removes the last {{count}} steps"
+    },
+    "Removes the last step": {
+      "hash": "ec6321ba11d5f040",
+      "source": "Removes the last step"
+    },
+    "Required": {
+      "hash": "4850b174b713d88c",
+      "source": "Required"
+    },
+    "Run again": {
+      "hash": "3e310b75051c78a3",
+      "source": "Run again"
+    },
+    "run code": {
+      "hash": "6d1ec4c14d4773f2",
+      "source": "run code"
+    },
+    "runs code": {
+      "hash": "c9ae94abd179bc23",
+      "source": "runs code"
+    },
+    "Runs it now without posting or sending anything. Free.": {
+      "hash": "606d6d18e905d2a0",
+      "source": "Runs it now without posting or sending anything. Free."
+    },
+    "Runs on a repeating schedule. Times are in {{zone}}.": {
+      "hash": "b9ebd25c86029c6f",
+      "source": "Runs on a repeating schedule. Times are in {{zone}}."
+    },
+    "Runs on Auto unless you pick a model: Ditto chooses one each time this runs.": {
+      "hash": "adeb1ab7230c71fe",
+      "source": "Runs on Auto unless you pick a model: Ditto chooses one each time this runs."
+    },
+    "Runs on its own without asking: {{tools}}.": {
+      "hash": "127679775cc0c7f0",
+      "source": "Runs on its own without asking: {{tools}}."
+    },
+    "Runs on its own:": {
+      "hash": "8faa0f90b5561f8a",
+      "source": "Runs on its own:"
+    },
+    "Runs once at the time you pick. Times are in {{zone}}.": {
+      "hash": "e68694b4c3f19cd5",
+      "source": "Runs once at the time you pick. Times are in {{zone}}."
+    },
+    "save a file": {
+      "hash": "23a5de2e2a89361f",
+      "source": "save a file"
+    },
+    "save a memory": {
+      "hash": "745c1148fda4e69b",
+      "source": "save a memory"
+    },
+    "Save as workflow": {
+      "hash": "ef70d0793d9b5910",
+      "source": "Save as workflow"
+    },
+    "Saving the workflow allows this.": {
+      "hash": "feabc54d732021e9",
+      "source": "Saving the workflow allows this."
+    },
+    "Say what you want done and when. Ditto drafts it, shows you what it will do, and you can try it before it runs for real.": {
+      "hash": "8e1879939bb9ff46",
+      "source": "Say what you want done and when. Ditto drafts it, shows you what it will do, and you can try it before it runs for real."
+    },
+    "search the web": {
+      "hash": "ffae05e9f708d582",
+      "source": "search the web"
+    },
+    "search X": {
+      "hash": "f3a54650f91fc309",
+      "source": "search X"
+    },
+    "search your memories": {
+      "hash": "ae674d517a884015",
+      "source": "search your memories"
+    },
+    "searches {{things}} on {{app}}": {
+      "hash": "5fd34b4fa9c7e4b1",
+      "source": "searches {{things}} on {{app}}"
+    },
+    "searches X": {
+      "hash": "ff6f95335b7fca36",
+      "source": "searches X"
+    },
+    "send an email": {
+      "hash": "ff299e4a2466ea7c",
+      "source": "send an email"
+    },
+    "send an email from {{app}}": {
+      "hash": "dc16d6edfe9ed074",
+      "source": "send an email from {{app}}"
+    },
+    "send you a notification": {
+      "hash": "cf728c23284b4aa1",
+      "source": "send you a notification"
+    },
+    "sends an email": {
+      "hash": "da18576c270c12c8",
+      "source": "sends an email"
+    },
+    "sends an email from {{app}}": {
+      "hash": "befe4f1046ea0b94",
+      "source": "sends an email from {{app}}"
+    },
+    "Separate items with commas.": {
+      "hash": "42aaded20f1f21af",
+      "source": "Separate items with commas."
+    },
+    "Separate with commas": {
+      "hash": "07263c31ab8baa3e",
+      "source": "Separate with commas"
+    },
+    "set in the graph editor": {
+      "hash": "41d1749bf60d1e59",
+      "source": "set in the graph editor"
+    },
+    "Set in the graph editor.": {
+      "hash": "77b6c541e384540a",
+      "source": "Set in the graph editor."
+    },
+    "Show chats": {
+      "hash": "18accb0b5d098adb",
+      "source": "Show chats"
+    },
+    "Show code": {
+      "hash": "c9eab29c97b914ff",
+      "source": "Show code"
+    },
+    "Show data": {
+      "hash": "bed297e112aafb4d",
+      "source": "Show data"
+    },
+    "Show details": {
+      "hash": "1af77ee273cbdaae",
+      "source": "Show details"
+    },
+    "Show error details": {
+      "hash": "0f426198083a75e2",
+      "source": "Show error details"
+    },
+    "Show raw data": {
+      "hash": "84b93a056a49f909",
+      "source": "Show raw data"
+    },
+    "Show the code for step {{n}}": {
+      "hash": "ca357880aaeaae9e",
+      "source": "Show the code for step {{n}}"
+    },
+    "Show what happened": {
+      "hash": "dab40fb2abf4f941",
+      "source": "Show what happened"
+    },
+    "start a Ditto Code task": {
+      "hash": "ab337305829ff7fa",
+      "source": "start a Ditto Code task"
+    },
+    "Step {{n}}": {
+      "hash": "b2d5a484bc311809",
+      "source": "Step {{n}}"
+    },
+    "Step {{n}} becomes a code step": {
+      "hash": "acd21cc238200b11",
+      "source": "Step {{n}} becomes a code step"
+    },
+    "Step {{n}} becomes an AI step": {
+      "hash": "b42fa69dca1558cc",
+      "source": "Step {{n}} becomes an AI step"
+    },
+    "Step {{n}} becomes an AI step: {{name}}": {
+      "hash": "fdd5c3353e079d16",
+      "source": "Step {{n}} becomes an AI step: {{name}}"
+    },
+    "Step {{n}} can't stop to ask. Without this, it can't {{abilities}}.": {
+      "hash": "8ad5548c09e31778",
+      "source": "Step {{n}} can't stop to ask. Without this, it can't {{abilities}}."
+    },
+    "Step {{n}} is rewritten": {
+      "hash": "a544cc28683371ca",
+      "source": "Step {{n}} is rewritten"
+    },
+    "Step {{n}} is rewritten: {{name}}": {
+      "hash": "dd8298347eab66c4",
+      "source": "Step {{n}} is rewritten: {{name}}"
+    },
+    "Step {{n}} needs your OK to {{abilities}}.": {
+      "hash": "c1304c7a4d7f1595",
+      "source": "Step {{n}} needs your OK to {{abilities}}."
+    },
+    "Step {{n}} reads web pages without asking, and it can also see your private data. A page could trick it into sending that data out. Take “{{action}}” off that step's “Runs on its own” list, or read the web in an earlier step.": {
+      "hash": "f4bf40fcfc1e1ceb",
+      "source": "Step {{n}} reads web pages without asking, and it can also see your private data. A page could trick it into sending that data out. Take “{{action}}” off that step's “Runs on its own” list, or read the web in an earlier step."
+    },
+    "Step {{n}} uses “{{name}}”. If you remove it, that step gets nothing in its place.": {
+      "hash": "ceda714e292c021d",
+      "source": "Step {{n}} uses “{{name}}”. If you remove it, that step gets nothing in its place."
+    },
+    "Steps run on Auto unless you pick a model: Ditto chooses one each time the step runs.": {
+      "hash": "8b3bc6630e556f71",
+      "source": "Steps run on Auto unless you pick a model: Ditto chooses one each time the step runs."
+    },
+    "Stopped at step {{n}}: {{name}}.": {
+      "hash": "edf35133c6f20da9",
+      "source": "Stopped at step {{n}}: {{name}}."
+    },
+    "Stopped at step {{n}}.": {
+      "hash": "761eec573a180885",
+      "source": "Stopped at step {{n}}."
+    },
+    "Stops suggestions for tasks like this one": {
+      "hash": "f12f6c5c97214622",
+      "source": "Stops suggestions for tasks like this one"
+    },
+    "Structured data": {
+      "hash": "6a2dc3111b5fd856",
+      "source": "Structured data"
+    },
+    "Suggested from your chat": {
+      "hash": "3e23f2cd68d03b1a",
+      "source": "Suggested from your chat"
+    },
+    "Tap an underlined part to change it.": {
+      "hash": "312beb3b00f3295c",
+      "source": "Tap an underlined part to change it."
+    },
+    "That workflow isn't in your list anymore.": {
+      "hash": "cbcbe4084d1236cb",
+      "source": "That workflow isn't in your list anymore."
+    },
+    "The draft came back empty. Try describing it differently.": {
+      "hash": "eda957980353a90a",
+      "source": "The draft came back empty. Try describing it differently."
+    },
+    "The first run fell short: {{summary}} Fix the workflow so it does all of it.": {
+      "hash": "a54a480aa6d02e95",
+      "source": "The first run fell short: {{summary}} Fix the workflow so it does all of it."
+    },
+    "The last run found nothing. Make it find results.": {
+      "hash": "d499d78471729368",
+      "source": "The last run found nothing. Make it find results."
+    },
+    "The plan": {
+      "hash": "d6a5fe7a20d1c0a3",
+      "source": "The plan"
+    },
+    "The try took more than 2 minutes, so we stopped waiting. You can still create it.": {
+      "hash": "ece18710b94442c5",
+      "source": "The try took more than 2 minutes, so we stopped waiting. You can still create it."
+    },
+    "The usual value for “{{name}}” doesn't fit its kind.": {
+      "hash": "3f45ac50a6d16647",
+      "source": "The usual value for “{{name}}” doesn't fit its kind."
+    },
+    "The usual value for “{{name}}” needs to be a list, separated by commas.": {
+      "hash": "afbad7e151305fcd",
+      "source": "The usual value for “{{name}}” needs to be a list, separated by commas."
+    },
+    "The usual value for “{{name}}” needs to be a number.": {
+      "hash": "042b7ba53eeb9f2a",
+      "source": "The usual value for “{{name}}” needs to be a number."
+    },
+    "The workflow was created, but its schedule wasn't saved. Try again.": {
+      "hash": "c7d1d5d1cf20f1a6",
+      "source": "The workflow was created, but its schedule wasn't saved. Try again."
+    },
+    "Things that change each time": {
+      "hash": "3bd72b49824bfad4",
+      "source": "Things that change each time"
+    },
+    "This chat was deleted": {
+      "hash": "213d9f66da11f027",
+      "source": "This chat was deleted"
+    },
+    "this input": {
+      "hash": "66d9dc63984acc67",
+      "source": "this input"
+    },
+    "This run stopped at step {{n}}: “{{name}}”.": {
+      "hash": "9782398fea2cdcc4",
+      "source": "This run stopped at step {{n}}: “{{name}}”."
+    },
+    "This step can't stop to ask. Without this, it can't {{abilities}}.": {
+      "hash": "824f679ae8851dd4",
+      "source": "This step can't stop to ask. Without this, it can't {{abilities}}."
+    },
+    "This step will stop and wait for you each time it {{actions}}.": {
+      "hash": "31fe30e1fb093c2a",
+      "source": "This step will stop and wait for you each time it {{actions}}."
+    },
+    "This workflow needs a change": {
+      "hash": "9f239f6867c88cbf",
+      "source": "This workflow needs a change"
+    },
+    "To {{need}}, connect {{app}} first.": {
+      "hash": "03137064e20a3813",
+      "source": "To {{need}}, connect {{app}} first."
+    },
+    "To {{need}}, connect an app that can do it first.": {
+      "hash": "0a662d2a6f2b65cc",
+      "source": "To {{need}}, connect an app that can do it first."
+    },
+    "To use one model every time, pick it from the list.": {
+      "hash": "cb27812d8b481aa4",
+      "source": "To use one model every time, pick it from the list."
+    },
+    "to use this.": {
+      "hash": "8c45e169a617d619",
+      "source": "to use this."
+    },
+    "Tried it before your changes: {{summary}}": {
+      "hash": "111c18a927df0848",
+      "source": "Tried it before your changes: {{summary}}"
+    },
+    "Tried it: {{summary}}": {
+      "hash": "c8c205c643882c5f",
+      "source": "Tried it: {{summary}}"
+    },
+    "Try it": {
+      "hash": "fe69511137842f6f",
+      "source": "Try it"
+    },
+    "Try it again": {
+      "hash": "64520dc41ab43382",
+      "source": "Try it again"
+    },
+    "Try it once": {
+      "hash": "e86dbab56f498e66",
+      "source": "Try it once"
+    },
+    "Trying it once": {
+      "hash": "debd602aa635e91b",
+      "source": "Trying it once"
+    },
+    "Trying it once… nothing is posted or sent.": {
+      "hash": "0beca9ab52fc5ca6",
+      "source": "Trying it once… nothing is posted or sent."
+    },
+    "Trying it runs it once now, without posting or sending anything. Free.": {
+      "hash": "360f8d2278aa00a9",
+      "source": "Trying it runs it once now, without posting or sending anything. Free."
+    },
+    "Turn your {{title}} into a workflow": {
+      "hash": "15daa0ffe155b4bd",
+      "source": "Turn your {{title}} into a workflow"
+    },
+    "Two inputs are both called “{{name}}”. Give each one its own name.": {
+      "hash": "4e7552bab293b510",
+      "source": "Two inputs are both called “{{name}}”. Give each one its own name."
+    },
+    "Two tries are already running. Wait for one to finish, then try again.": {
+      "hash": "2c6c907f84901b67",
+      "source": "Two tries are already running. Wait for one to finish, then try again."
+    },
+    "Type your answer": {
+      "hash": "d078bf7520a710d0",
+      "source": "Type your answer"
+    },
+    "Understanding what you asked for": {
+      "hash": "36cdd26213b877cc",
+      "source": "Understanding what you asked for"
+    },
+    "update {{app}}": {
+      "hash": "5916ca298a97b2db",
+      "source": "update {{app}}"
+    },
+    "updates {{app}}": {
+      "hash": "16c93d9c5837e4ee",
+      "source": "updates {{app}}"
+    },
+    "Updating the steps": {
+      "hash": "c56c6d66a16d11c7",
+      "source": "Updating the steps"
+    },
+    "use {{app}}": {
+      "hash": "ea4df3e37bf6d863",
+      "source": "use {{app}}"
+    },
+    "use {{tool}}": {
+      "hash": "4caa7fb5c44718c7",
+      "source": "use {{tool}}"
+    },
+    "Use a number here, like 10 or 2.5.": {
+      "hash": "b2a5a6dc62db7c1d",
+      "source": "Use a number here, like 10 or 2.5."
+    },
+    "Use fix": {
+      "hash": "d96eda7ebed79dda",
+      "source": "Use fix"
+    },
+    "Used in {{steps}}": {
+      "hash": "b2893514db0b7bc0",
+      "source": "Used in {{steps}}"
+    },
+    "uses {{app}}": {
+      "hash": "b7949c10c44d7eec",
+      "source": "uses {{app}}"
+    },
+    "Uses: {{inputs}}": {
+      "hash": "29bb19b42e9bde8a",
+      "source": "Uses: {{inputs}}"
+    },
+    "Using Ditto's fix: {{note}}": {
+      "hash": "b05596ad3364ab0e",
+      "source": "Using Ditto's fix: {{note}}"
+    },
+    "Usually": {
+      "hash": "d1d0ef18b611d385",
+      "source": "Usually"
+    },
+    "Waiting for your OK": {
+      "hash": "2c9582b95b21f615",
+      "source": "Waiting for your OK"
+    },
+    "Want to do this again later? Save it as a workflow.": {
+      "hash": "196d8e5d0f49cc73",
+      "source": "Want to do this again later? Save it as a workflow."
+    },
+    "What Ditto is told": {
+      "hash": "963758bb5692cb91",
+      "source": "What Ditto is told"
+    },
+    "What it did": {
+      "hash": "59bbe72008690983",
+      "source": "What it did"
+    },
+    "What should \"{0}\" be instead?": {
+      "hash": "68c98ee8c19bc2b3",
+      "source": "What should \"{0}\" be instead?"
+    },
+    "What should change?": {
+      "hash": "e6cbf7faa1b80e25",
+      "source": "What should change?"
+    },
+    "What the fix changes": {
+      "hash": "59a1fdc0773f765b",
+      "source": "What the fix changes"
+    },
+    "With Ditto's fix: {{summary}}": {
+      "hash": "3fc9fb7178bcf2bc",
+      "source": "With Ditto's fix: {{summary}}"
+    },
+    "Won't suggest tasks like this one again.": {
+      "hash": "d9a03a5c727a4e93",
+      "source": "Won't suggest tasks like this one again."
+    },
+    "work something out from what was fetched": {
+      "hash": "c3396c28194b6143",
+      "source": "work something out from what was fetched"
+    },
+    "Workflow name": {
+      "hash": "43d40c5c912ac933",
+      "source": "Workflow name"
+    },
+    "Workflow suggestion": {
+      "hash": "c57aa8fa26e9cb2a",
+      "source": "Workflow suggestion"
+    },
+    "Workflows › Review": {
+      "hash": "44e659500a482cfc",
+      "source": "Workflows › Review"
+    },
+    "Workflows › Suggested for you": {
+      "hash": "be3bf40795e6f6cf",
+      "source": "Workflows › Suggested for you"
+    },
+    "works something out from what was fetched": {
+      "hash": "2749a37cc327a594",
+      "source": "works something out from what was fetched"
+    },
+    "Writing the steps": {
+      "hash": "6c36ea524097c0df",
+      "source": "Writing the steps"
+    },
+    "Yes": {
+      "hash": "85a39ab345d672ff",
+      "source": "Yes"
+    },
+    "Yes or no": {
+      "hash": "2191a9d9fe42c7c3",
+      "source": "Yes or no"
+    },
+    "You asked for this {{count}} times since {{date}}": {
+      "hash": "c37f62516d73b889",
+      "source": "You asked for this {{count}} times since {{date}}"
+    },
+    "You asked for this on {{date}}": {
+      "hash": "34b685780db391b9",
+      "source": "You asked for this on {{date}}"
+    },
+    "You changed the steps yourself, so this is read from them and its parts can't be tapped. Describe a change below instead.": {
+      "hash": "17d4255896b137ac",
+      "source": "You changed the steps yourself, so this is read from them and its parts can't be tapped. Describe a change below instead."
+    },
+    "You'll fill this in each time you start a run.": {
+      "hash": "af94798ffc468da6",
+      "source": "You'll fill this in each time you start a run."
+    },
+    "You've used today's tries. You can still create it.": {
+      "hash": "cd09468f8d32ee9f",
+      "source": "You've used today's tries. You can still create it."
+    },
+    "Your changes aren't saved yet.": {
+      "hash": "d0948e1249d0a284",
+      "source": "Your changes aren't saved yet."
+    },
+    "Your chat didn't do this: {{tools}}": {
+      "hash": "6777ed59bb201b6c",
+      "source": "Your chat didn't do this: {{tools}}"
+    },
+    "Your draft is kept. It won't run until you create it.": {
+      "hash": "338e2f4c7726a49b",
+      "source": "Your draft is kept. It won't run until you create it."
+    },
+    "Your workflow draft is ready": {
+      "hash": "d4ae4ea8ee962197",
+      "source": "Your workflow draft is ready"
     }
   }
 }

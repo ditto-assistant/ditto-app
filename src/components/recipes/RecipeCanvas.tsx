@@ -123,7 +123,7 @@ const KIND_ACCENT: Record<NodeKind, string> = {
 }
 const KIND_LABEL: Record<NodeKind, string> = {
   agentic: msg("AI"),
-  script: msg("Script"),
+  script: msg("Code"),
   router: msg("Route"),
   fanout: msg("Fan out"),
   subrecipe: msg("Sub-workflow"),

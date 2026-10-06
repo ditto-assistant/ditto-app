@@ -132,8 +132,16 @@ describe("SaveAsWorkflowButton", () => {
       "Weekly PR digest"
     )
     expect(mocks.toast).not.toHaveBeenCalled()
-    // Still where they asked: the editor has it, nothing is saved for them.
-    expect(mocks.createRecipe).not.toHaveBeenCalled()
+    // Kept as a draft, with a notification asked for that links to it; the
+    // editor continues that draft instead of starting another.
+    expect(mocks.createRecipe).toHaveBeenCalledOnce()
+    const [uid, spec, opts] = mocks.createRecipe.mock.calls[0]
+    expect(uid).toBe("user-1")
+    expect(spec.status).toBe("draft")
+    expect(opts).toEqual({ notifyDraft: true })
+    expect(mocks.openTarget.mock.calls[0][0].draft.draftId).toBe(
+      "draft-recipe-1"
+    )
     expect(
       await screen.findByRole("button", { name: "Save as workflow" })
     ).not.toBeDisabled()
@@ -215,6 +223,25 @@ describe("SaveAsWorkflowButton", () => {
     expect(pending.draft.name).toBe("Weekly PR digest")
     // The editor continues the kept draft instead of saving a second one.
     expect(pending.draftId).toBe("draft-recipe-1")
+  })
+
+  it("does not pull the person away when they leave while the draft is being kept", async () => {
+    // Still in the chat when the draft arrives, gone by the time it is saved.
+    let kept!: (value: unknown) => void
+    mocks.createRecipe.mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve
+      })
+    )
+    const finish = pendingDraft()
+    renderButton()
+    fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    finish()
+    await vi.waitFor(() => expect(mocks.createRecipe).toHaveBeenCalledOnce())
+    setSurface("files")
+    kept({ ok: { id: "draft-recipe-1" } })
+    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce())
+    expect(mocks.openTarget).not.toHaveBeenCalled()
   })
 
   it("doesn't claim the draft is kept when keeping it failed", async () => {

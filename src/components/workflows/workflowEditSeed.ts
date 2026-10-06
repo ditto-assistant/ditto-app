@@ -118,7 +118,8 @@ export const automationSchedule = (a: Automation): EditorSchedule =>
 /**
  * The editor seed for a saved multi-step workflow and the schedule that
  * triggers it, if it has one. A flow that branches (edges or control steps)
- * seeds the graph editor; a straight list of steps seeds the simple one.
+ * seeds the graph editor; a straight list of steps seeds the simple one, and
+ * a step that only runs when a condition holds is still part of that list.
  */
 export function workflowEditSeed(
   recipe: Recipe,
@@ -137,9 +138,7 @@ export function workflowEditSeed(
   }
   const linear =
     (recipe.edges?.length ?? 0) === 0 &&
-    recipe.steps.every(
-      (s) => (s.kind === "agentic" || s.kind === "script") && !s.condition
-    )
+    recipe.steps.every((s) => s.kind === "agentic" || s.kind === "script")
   if (!linear) return { ...base, advancedSpec: recipeToWriteSpec(recipe) }
   return {
     ...base,
@@ -157,6 +156,7 @@ export function workflowEditSeed(
       outputSchema: s.outputSchema,
       suggestNextSteps: s.suggestNextSteps,
       onError: s.onError,
+      condition: s.condition,
       limits: keptStepLimits(s),
     })),
     description: recipe.description,

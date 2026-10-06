@@ -1,3 +1,4 @@
+import { setShowTechnicalDetails } from "./technicalDetails"
 import { describe, expect, it } from "vitest"
 import {
   isRehearsalBusy,
@@ -445,7 +446,23 @@ describe("what a fix changes", () => {
         ],
         t
       )
-    ).toEqual(["Step 1 becomes an AI step: Find and read"])
+    ).toEqual(["Step 1 is rewritten: Find and read"])
+    // How it is run is only said to someone who asked for the details.
+    setShowTechnicalDetails(true)
+    try {
+      expect(
+        repairChanges(
+          before,
+          [
+            { kind: "agentic", name: "Find and read", goal: "Find them" },
+            { kind: "agentic", name: "Write", goal: "Write it" },
+          ],
+          t
+        )
+      ).toEqual(["Step 1 becomes an AI step: Find and read"])
+    } finally {
+      setShowTechnicalDetails(false)
+    }
     expect(
       repairChanges(
         before,

@@ -621,11 +621,16 @@ export function setChatCardStatus(
 
 export function createRecipe(
   userId: string,
-  spec: RecipeWriteSpec
+  spec: RecipeWriteSpec,
+  opts: {
+    // Ask for a notification that this draft is kept, with a link to it. The
+    // backend sends one only for a draft made from a chat.
+    notifyDraft?: boolean
+  } = {}
 ): Promise<Result<Recipe>> {
   return fetchDittoAPI(base(userId), RecipeSchema, {
     method: "POST",
-    body: spec,
+    body: opts.notifyDraft ? { ...spec, notifyDraft: true } : spec,
   })
 }
 
