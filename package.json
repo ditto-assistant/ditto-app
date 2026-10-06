@@ -197,6 +197,7 @@
   "overrides": {
     "@babel/helper-module-imports": "7.27.1",
     "@exodus/bytes": "1.12.0",
+    "@isaacs/brace-expansion": "5.0.1",
     "fsevents": "2.3.3",
     "minipass": "7.1.3",
     "path-scurry": "2.0.2",
