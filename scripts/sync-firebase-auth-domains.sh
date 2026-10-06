@@ -22,11 +22,23 @@
 # channels (<site>--pr<N>-*.web.app). It never touches other PRs' domains and
 # succeeds when none are present.
 #
-# Every live write is guarded against concurrent modification: the read
-# captures the config's ETag and the PATCH sends If-Match, retrying the whole
-# read-modify-write up to 3 times on a conflict (HTTP 412/409). If the endpoint
-# exposes no ETag, or rejects If-Match, the write is refused: a re-read and
-# compare cannot make a full-list PATCH atomic.
+# Every live write is a full-list PATCH, so two writers that read the same
+# list can drop each other's change. When the config read carries an ETag the
+# PATCH sends If-Match and a conflict (HTTP 412/409) retries the whole
+# read-modify-write. The Identity Toolkit config endpoint returns no ETag
+# (checked 2026-10-06, DITTO-326), so the usual path is a settled write instead:
+#
+#   1. The PATCH is sent at most MAX_READ_AGE_SECONDS after the read it was
+#      computed from, and may take at most PATCH_MAX_TIME_SECONDS. Every
+#      writer's read-to-write window is therefore bounded.
+#   2. After its PATCH lands, the writer waits SETTLE_SECONDS, which is longer
+#      than that window, and re-reads. Any writer that read before this PATCH
+#      has written by then, so if it dropped this change the re-read shows it,
+#      and the whole read-modify-write is retried.
+#
+# The writes are still not atomic. Each writer detects and repairs the loss of
+# its own change rather than preventing it. That holds across GitHub and Depot
+# runners, where no single CI concurrency group can serialize the writers.
 
 set -euo pipefail
 
@@ -34,7 +46,13 @@ APPLY=false
 CONFIG_FILE="scripts/firebase-auth-authorized-domains.json"
 MODE="sync"
 DOMAIN=""
-MAX_RMW_ATTEMPTS=3
+MAX_RMW_ATTEMPTS=5
+MAX_READ_AGE_SECONDS=2
+PATCH_MAX_TIME_SECONDS=5
+SETTLE_SECONDS="${FIREBASE_AUTH_DOMAINS_SETTLE_SECONDS:-15}"
+RETRY_PAUSE_SECONDS="${FIREBASE_AUTH_DOMAINS_RETRY_PAUSE_SECONDS:-2}"
+# Set by guarded_patch when a write landed without If-Match.
+UNGUARDED_WRITE=false
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -70,7 +88,7 @@ while [ "$#" -gt 0 ]; do
             shift 2
             ;;
         -h|--help)
-            sed -n '1,30p' "$0"
+            sed -n '1,45p' "$0"
             exit 0
             ;;
         *)
@@ -159,9 +177,11 @@ fi
 CONFIG_URL="https://identitytoolkit.googleapis.com/admin/v2/projects/${FIREBASE_PROJECT_ID}/config"
 
 # GET the live config, saving the body to CURRENT_CONFIG and the response
-# headers to ETAG_HEADERS (used by guarded_patch for If-Match).
+# headers to ETAG_HEADERS (used by guarded_patch for If-Match). READ_AT bounds
+# how stale the read may be when an unguarded PATCH is computed from it.
 http_get_config() {
     local status
+    READ_AT=$(date +%s)
     # Explicit: run_with_retry calls this with errexit off, and a failed read
     # (transport error or non-200) must never stand in for "domain already absent".
     status=$(curl -sS -D "$ETAG_HEADERS" -o "$CURRENT_CONFIG" -w '%{http_code}' \
@@ -202,24 +222,45 @@ config_etag() {
     printf '%s' "$etag"
 }
 
-# One guarded PATCH attempt against the live config with the body in $1.
-# Returns 0 on success, 2 on a detected concurrent modification (caller
-# retries the whole read-modify-write), 1 on any other failure, including a
-# config without an ETag to guard the write with.
+# PATCH the live config with the body in $1, sending If-Match when $2 is set.
+# Prints the HTTP status; curl reports 000 when the request itself failed,
+# including hitting the PATCH_MAX_TIME_SECONDS limit.
+send_patch() {
+    local body_file="$1" etag="${2:-}"
+    local args=(-sS -o "$TMP_DIR/patch-result.json" -w '%{http_code}'
+        --max-time "$PATCH_MAX_TIME_SECONDS"
+        -X PATCH
+        -H "Authorization: Bearer ${TOKEN}"
+        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}"
+        -H "Content-Type: application/json")
+    if [ -n "$etag" ]; then
+        args+=(-H "If-Match: ${etag}")
+    fi
+    curl "${args[@]}" --data-binary "@${body_file}" \
+        "${CONFIG_URL}?updateMask=authorizedDomains" || true
+}
+
+report_patch_failure() {
+    echo "Firebase Auth config PATCH failed (HTTP $1)." >&2
+    if [ -s "$TMP_DIR/patch-result.json" ] && jq -e '.error != null' "$TMP_DIR/patch-result.json" >/dev/null 2>&1; then
+        jq '.error' "$TMP_DIR/patch-result.json" >&2
+    elif [ -s "$TMP_DIR/patch-result.json" ]; then
+        cat "$TMP_DIR/patch-result.json" >&2
+    fi
+}
+
+# One PATCH attempt against the live config with the body in $1. Returns 0 on
+# success, 2 when the caller should retry the whole read-modify-write (an
+# If-Match conflict, or a read too old to write unguarded), and 1 on any other
+# failure. A write without If-Match sets UNGUARDED_WRITE so the caller verifies
+# it with settled_read.
 guarded_patch() {
     local body_file="$1"
-    local etag status before after
+    local etag status age
 
     etag=$(config_etag)
     if [ -n "$etag" ]; then
-        status=$(curl -sS -o "$TMP_DIR/patch-result.json" -w '%{http_code}' \
-            -X PATCH \
-            -H "Authorization: Bearer ${TOKEN}" \
-            -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-            -H "Content-Type: application/json" \
-            -H "If-Match: ${etag}" \
-            --data-binary "@${body_file}" \
-            "${CONFIG_URL}?updateMask=authorizedDomains")
+        status=$(send_patch "$body_file" "$etag")
         if [ "$status" = "200" ]; then
             return 0
         fi
@@ -227,20 +268,46 @@ guarded_patch() {
             echo "Concurrent modification detected (HTTP ${status} on If-Match); re-reading config to retry." >&2
             return 2
         fi
-        echo "Firebase Auth config PATCH failed (HTTP ${status})." >&2
-        if jq -e '.error != null' "$TMP_DIR/patch-result.json" >/dev/null 2>&1; then
-            jq '.error' "$TMP_DIR/patch-result.json" >&2
-        else
-            cat "$TMP_DIR/patch-result.json" >&2
-        fi
+        report_patch_failure "$status"
         return 1
     fi
 
-    # No ETag: a re-read and compare cannot make the PATCH atomic (another
-    # writer can land between the compare and the write, and this full-list
-    # PATCH would silently drop its domain). The live endpoint returns an ETag;
-    # refuse rather than write unguarded if that ever stops being true.
-    echo "Refusing an unguarded Firebase Auth config PATCH: the config read returned no ETag." >&2
+    age=$(( $(date +%s) - READ_AT ))
+    if [ "$age" -gt "$MAX_READ_AGE_SECONDS" ]; then
+        echo "Config read is ${age}s old; re-reading before an unguarded write." >&2
+        return 2
+    fi
+    status=$(send_patch "$body_file")
+    if [ "$status" = "200" ]; then
+        UNGUARDED_WRITE=true
+        return 0
+    fi
+    # A timed-out PATCH may still land later, outside the bounded window that
+    # settled verification relies on. Fail loudly instead of retrying.
+    report_patch_failure "$status"
+    return 1
+}
+
+# Re-read the config to verify a write. After an unguarded write, first wait
+# out every other writer's read-to-write window (see the header).
+settled_read() {
+    if [ "$UNGUARDED_WRITE" = true ]; then
+        echo "The config has no ETag; waiting ${SETTLE_SECONDS}s before verifying that no concurrent writer overwrote this change." >&2
+        sleep "$SETTLE_SECONDS"
+    fi
+    http_get_config
+}
+
+# A verification read did not show this writer's change. After an unguarded
+# write that means a concurrent writer overwrote it, so retry the whole
+# read-modify-write (status 2). After an If-Match write it is a real failure.
+verification_failed() {
+    echo "Verification failed: $1" >&2
+    if [ "$UNGUARDED_WRITE" = true ]; then
+        echo "A concurrent writer overwrote this change; retrying." >&2
+        UNGUARDED_WRITE=false
+        return 2
+    fi
     return 1
 }
 
@@ -265,7 +332,8 @@ run_with_retry() {
             return 1
         fi
         echo "Retrying read-modify-write (attempt ${attempt}/${MAX_RMW_ATTEMPTS})..." >&2
-        sleep 2
+        UNGUARDED_WRITE=false
+        sleep "$RETRY_PAUSE_SECONDS"
         # Re-read config and ETag before the next attempt. Without this the
         # retry recomputes its patch body and If-Match from the FIRST read:
         # a real conflict fails identically every time, exhausting the
@@ -317,14 +385,14 @@ if [ "$MODE" = "remove-pr" ]; then
 
         guarded_patch "$PATCH_BODY" || return $?
 
-        http_get_config
+        settled_read
 
         REMAINING=$(jq -r --arg re "$MATCH_RE" '(.authorizedDomains // []) | map(select(test($re))) | length' \
             "$CURRENT_CONFIG")
         FINAL_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
         if [ "$REMAINING" != "0" ]; then
-            echo "Verification failed: ${REMAINING} PR ${DOMAIN} domain(s) still authorized (count ${FINAL_COUNT})"
-            exit 1
+            verification_failed "${REMAINING} PR ${DOMAIN} domain(s) still authorized (count ${FINAL_COUNT})"
+            return $?
         fi
 
         echo "Firebase Auth authorized domains updated (verified ${FINAL_COUNT} domains, 0 matching PR ${DOMAIN})."
@@ -367,14 +435,14 @@ if [ "$MODE" = "add" ] || [ "$MODE" = "remove" ]; then
 
         # Verify the change landed with a fresh read rather than trusting the
         # PATCH response; print what was actually inspected.
-        http_get_config
+        settled_read
 
         VERIFY_PRESENT=$(jq -r --arg d "$DOMAIN" '(.authorizedDomains // []) | any(. == $d)' "$CURRENT_CONFIG")
         VERIFY_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
         if { [ "$MODE" = "add" ] && [ "$VERIFY_PRESENT" != "true" ]; } ||
             { [ "$MODE" = "remove" ] && [ "$VERIFY_PRESENT" = "true" ]; } then
-            echo "Verification failed: after write, domain ${DOMAIN} present=${VERIFY_PRESENT} (count ${VERIFY_COUNT})"
-            exit 1
+            verification_failed "after write, domain ${DOMAIN} present=${VERIFY_PRESENT} (count ${VERIFY_COUNT})"
+            return $?
         fi
 
         echo "Firebase Auth authorized domains updated (verified ${VERIFY_COUNT} domains, ${DOMAIN} present=${VERIFY_PRESENT})."
@@ -426,7 +494,17 @@ rmw_sync() {
         '{ authorizedDomains: (((.[0].authorizedDomains // []) + (.[1].authorizedDomains // [])) | unique) }' \
         "$CURRENT_CONFIG" \
         "$CONFIG_FILE" > "$PATCH_BODY"
-    guarded_patch "$PATCH_BODY"
+    guarded_patch "$PATCH_BODY" || return $?
+    settled_read
+    STILL_MISSING=$(
+        jq -r --slurpfile expected "$CONFIG_FILE" \
+            '($expected[0].authorizedDomains // []) - (.authorizedDomains // []) | length' \
+            "$CURRENT_CONFIG"
+    )
+    if [ "$STILL_MISSING" != "0" ]; then
+        verification_failed "${STILL_MISSING} expected domain(s) missing after the write"
+        return $?
+    fi
 }
 run_with_retry rmw_sync
 
