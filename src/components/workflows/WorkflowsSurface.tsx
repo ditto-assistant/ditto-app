@@ -1,3 +1,5 @@
+import { SkillImportPanel } from "./SkillImportPanel"
+import type { SkillImportSeed } from "./skillImport"
 import { useStartGuide } from "./startGuide"
 import { toolActionTitle } from "@/components/recipes/stepDescription"
 import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
@@ -841,6 +843,16 @@ const WorkflowsSurface: Component = () => {
     requestAnimationFrame(() =>
       editorAnchor()?.scrollIntoView({ behavior: "smooth", block: "start" })
     )
+  // An imported skill opens like a picked template: a fresh editor on the
+  // draft, nothing saved until Create.
+  const openImportedSkill = (seed: SkillImportSeed) =>
+    runAfterSurfaceLeave(() => {
+      setEditLoad(null)
+      setEditorSeed({ ...seed, n: ++seedNonce })
+      setCreatingNew(true)
+      revealEditor()
+    })
+
   const pickTemplate = (t: WorkflowTemplate) =>
     runAfterSurfaceLeave(() => {
       setEditLoad(null)
@@ -1323,7 +1335,10 @@ const WorkflowsSurface: Component = () => {
                     seedPlan={editorSeed()?.plan}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     starters={() => (
-                      <WorkflowTemplateGallery onPick={pickTemplate} />
+                      <>
+                        <WorkflowTemplateGallery onPick={pickTemplate} />
+                        <SkillImportPanel onOpen={openImportedSkill} />
+                      </>
                     )}
                     seedSchedule={editorSeed()?.schedule}
                     seedRunsInChat={editorSeed()?.runsInChat}
