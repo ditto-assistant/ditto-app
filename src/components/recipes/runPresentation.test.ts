@@ -324,6 +324,55 @@ describe("selectResultStep", () => {
     expect(selectResultStep(run, false)?.id).toBe("write")
   })
 
+  // Seen on production: a workflow that ends by sending an alert showed
+  // "done" as its Result, because the answer before it was one short line.
+  it("leads with a short answer over the send step's acknowledgement", () => {
+    const run = [
+      step({ id: "search", kind: "script", output: { results: [] } }),
+      step({ id: "pick", output: "None of the results list a rating." }),
+      step({ id: "send", kind: "script", output: "done" }),
+    ]
+    expect(selectResultStep(run, false)?.id).toBe("pick")
+    // A script's "saved" between the answer and the "done" is not the answer.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "pick", output: "None found." }),
+          step({ id: "save", kind: "script", output: "saved" }),
+          step({ id: "send", kind: "script", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("pick")
+    // A short script result is an answer, not a confirmation.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "count", kind: "script", output: "42" }),
+          step({ id: "send", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("count")
+    // An AI step that ends on "done" is looked past the same way.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "pick", output: "None of the results list a rating." }),
+          step({ id: "send", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("pick")
+    // With nothing said before it, the acknowledgement is all there is.
+    expect(
+      selectResultStep(
+        [step({ id: "send", kind: "script", output: "done" })],
+        false
+      )?.id
+    ).toBe("send")
+  })
+
   it("treats a returned save record as a confirmation", () => {
     const record = { id: "a", path: "p.md", revision: 1, status: "saved" }
     const run = [
