@@ -220,6 +220,20 @@ export const shouldPreserveChatScroll = (
   !snapshot.wasAtTop &&
   snapshot.maxScroll > 300
 
+/**
+ * Whether a newly streaming turn slides its prompt into view. A `remote-*`
+ * slot is another device's (or a background) stream unless this device's own
+ * command send started it; only that foreign stream leaves a typing reader be.
+ */
+export const planPendingMessageSlide = (input: {
+  pendingId: string
+  localSend?: boolean
+  composerFocused: boolean
+}): { isRemote: boolean; slide: boolean } => {
+  const isRemote = input.pendingId.startsWith("remote-") && !input.localSend
+  return { isRemote, slide: !isRemote || !input.composerFocused }
+}
+
 export const getChatStreamReaderSnapshot = (): ChatScrollSnapshot | null =>
   typeof window === "undefined"
     ? null
@@ -523,4 +537,107 @@ export const takeChatSurfaceReturn = (
 /** Forget it — an explicit chat selection always opens at the newest message. */
 export const clearChatSurfaceReturn = () => {
   chatSurfaceReturn = null
+}
+
+/**
+ * Keep one element where the reader sees it while the content around it
+ * settles: a card that just changed shape (a workflow proposal turning into
+ * the live workflow card) and the refetches that follow must not scroll the
+ * thing the person clicked out from under them. Corrects the scroll offset
+ * every frame for `durationMs`, and stops at once when the person scrolls.
+ * With `yieldToScroll`, any other scroll of the feed (Jump to latest, a pin
+ * to the bottom) also ends the hold instead of being undone: use it when the
+ * change wasn't the person's own click. With `keepRoom`, an element near the
+ * end of the feed that would otherwise slide down as the content above the
+ * fold shrinks keeps its place too: the missing scroll room is added to the
+ * feed's kept empty space (the gesture buffer, which "Jump to latest" already
+ * ignores). Returns a function that stops early.
+ */
+export const holdChatElementInPlace = (
+  element: HTMLElement,
+  durationMs = 1_500,
+  options: { yieldToScroll?: boolean; keepRoom?: boolean } = {}
+): (() => void) => {
+  const container = element.closest<HTMLElement>(DEFAULT_CHAT_SCROLL_SELECTOR)
+  if (!container) return () => {}
+  const offsetOf = () =>
+    element.getBoundingClientRect().top - container.getBoundingClientRect().top
+  const target = offsetOf()
+  let expectedScrollTop = container.scrollTop
+  const until = performance.now() + durationMs
+  let frame = 0
+  let stopped = false
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    cancelAnimationFrame(frame)
+    for (const type of USER_SCROLL_EVENTS)
+      container.removeEventListener(type, stop)
+  }
+  for (const type of USER_SCROLL_EVENTS)
+    container.addEventListener(type, stop, { passive: true })
+  const tick = () => {
+    if (stopped) return
+    if (!element.isConnected) return stop()
+    if (
+      options.yieldToScroll &&
+      Math.abs(container.scrollTop - expectedScrollTop) > 1
+    )
+      return stop()
+    const drift = offsetOf() - target
+    if (Math.abs(drift) > 1) {
+      const wanted = container.scrollTop + drift
+      let max = Math.max(0, container.scrollHeight - container.clientHeight)
+      const list = container.firstElementChild as HTMLElement | null
+      if (options.keepRoom && list && wanted > max) {
+        const kept =
+          parseFloat(list.style.getPropertyValue("--gesture-buffer")) || 0
+        list.style.setProperty("transition", "none")
+        list.style.setProperty(
+          "--gesture-buffer",
+          `${Math.ceil(kept + wanted - max)}px`
+        )
+        requestAnimationFrame(() => list.style.removeProperty("transition"))
+        max = Math.max(0, container.scrollHeight - container.clientHeight)
+      }
+      container.scrollTop = clamp(wanted, 0, max)
+      expectedScrollTop = container.scrollTop
+    }
+    if (performance.now() >= until) return stop()
+    frame = requestAnimationFrame(tick)
+  }
+  frame = requestAnimationFrame(tick)
+  return stop
+}
+
+const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"]
+
+/**
+ * Let the newest turn grow into the empty space kept under it. After a stream
+ * the gesture buffer is retained so a short answer stays where the reader has
+ * it; content added to that turn later (a workflow suggestion arriving after
+ * the reply) would otherwise push that empty space further down and offer
+ * "Jump to latest" with nothing new below. Call before the change; the
+ * returned function, called after it, gives the growth back from the buffer.
+ * Does nothing for a turn that isn't the newest, or with no buffer kept.
+ */
+export const growIntoGestureBuffer = (row: HTMLElement): (() => void) => {
+  const list = row.closest<HTMLElement>(DEFAULT_CHAT_SCROLL_SELECTOR)
+    ?.firstElementChild as HTMLElement | null
+  if (!list || !list.lastElementChild?.contains(row)) return () => {}
+  const before = row.getBoundingClientRect().height
+  return () =>
+    requestAnimationFrame(() => {
+      if (!row.isConnected || !list.lastElementChild?.contains(row)) return
+      const grew = row.getBoundingClientRect().height - before
+      const kept =
+        parseFloat(list.style.getPropertyValue("--gesture-buffer")) || 0
+      if (grew <= 0 || kept <= 0) return
+      list.style.setProperty("transition", "none")
+      list.style.setProperty(
+        "--gesture-buffer",
+        `${Math.max(0, Math.round(kept - grew))}px`
+      )
+      requestAnimationFrame(() => list.style.removeProperty("transition"))
+    })
 }

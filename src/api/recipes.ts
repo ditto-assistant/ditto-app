@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
+import type { ChatWorkflowEntry, WorkflowEntry } from "@/lib/workflowEvents"
 import {
   type AutomationToolsResponse,
   AutomationToolsResponseSchema,
@@ -76,6 +77,37 @@ export const NodeControlSchema = z.object({
 })
 export type NodeControl = z.infer<typeof NodeControlSchema>
 
+// What a completed run produced: "ok", or "empty" when it found nothing. An
+// unknown value reads as no information rather than rejecting the whole row.
+export const RunOutcomeSchema = z
+  .enum(["ok", "empty"])
+  .nullish()
+  .catch(undefined)
+  .transform((v) => v ?? null)
+export type RunOutcome = "ok" | "empty" | null
+
+// The check the backend runs on a workflow's first completed run, when the
+// workflow came from a chat: did it do what the chat did? Present on that run
+// only. A malformed one reads as absent rather than rejecting the run.
+export const FirstRunCheckSchema = z
+  .object({
+    verdict: z.enum(["passed", "partial", "failed"]),
+    summary: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+  })
+  .nullish()
+  .catch(undefined)
+  .transform((v) => v ?? null)
+export type FirstRunCheck = NonNullable<z.infer<typeof FirstRunCheckSchema>>
+
+/** A completed run that found nothing. */
+export const foundNothing = (run: {
+  status?: string | null
+  outcome?: RunOutcome
+}): boolean => run.status === "completed" && run.outcome === "empty"
+
 export const RecipeStepSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
@@ -96,6 +128,10 @@ export const RecipeStepSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().default(""),
   outputSchema: z.unknown().optional(),
+  // True on an AI step that finishes with suggested next steps. Such a step
+  // comes back as its author wrote it: the goal alone and no outputSchema.
+  // Absent means off (or a backend that predates the field).
+  suggestNextSteps: z.boolean().optional().catch(undefined),
   // control is kind-specific config for control nodes (fanout/subrecipe).
   control: NodeControlSchema.nullish().transform((v) => v ?? null),
   condition: StepConditionSchema.nullish().transform((v) => v ?? null),
@@ -136,13 +172,80 @@ export const INPUT_TYPES = [
 export type InputType = (typeof INPUT_TYPES)[number]
 
 export const InputParamSchema = z.object({
+  // The stable machine key: steps read it as `inputs.<name>` and callers pass
+  // values by it. It never changes once the input exists.
   name: z.string(),
+  // What people see ("Repository" for repo_name). Display only; absent on
+  // inputs saved before labels existed.
+  label: z.string().optional(),
   type: z.enum(INPUT_TYPES).default("string"),
   required: z.boolean().default(false),
   default: z.unknown().optional(),
   description: z.string().default(""),
 })
 export type InputParam = z.infer<typeof InputParamSchema>
+
+// A workflow as the sentences a person reads (automationexec.OutlineBlock): one
+// block per thing it does. A repeat or a condition holds the blocks it applies
+// to. A part with a `slot` is a choice the person made (where it reads from,
+// the time span, how many, what to work out, where the result goes).
+export const OUTLINE_KINDS = [
+  "get",
+  "think",
+  "agent",
+  "decide",
+  "repeat",
+  "when",
+  "do",
+] as const
+export type OutlineKind = (typeof OUTLINE_KINDS)[number]
+export type OutlinePart = { text: string; slot: string }
+export type OutlineBlock = {
+  id: string
+  // A kind this build does not know is shown as a plain step.
+  kind: OutlineKind
+  parts: OutlinePart[]
+  detail: string
+  step: string
+  // The step's place in the workflow, from 1 (0: no step of its own), and the
+  // field of that step's output this block is about ("" for all of it).
+  stepNo?: number
+  field?: string
+  children: OutlineBlock[]
+}
+export const OutlineBlockSchema: z.ZodType<OutlineBlock> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    kind: z.enum(OUTLINE_KINDS).catch("do"),
+    parts: z
+      .array(z.object({ text: z.string(), slot: z.string().default("") }))
+      .nullish()
+      .transform((v) => v ?? []),
+    detail: z.string().default(""),
+    step: z.string().default(""),
+    stepNo: z.number().int().nonnegative().optional().catch(undefined),
+    field: z.string().optional().catch(undefined),
+    children: z
+      .array(OutlineBlockSchema)
+      .nullish()
+      .transform((v) => v ?? []),
+  })
+)
+const outlineField = z
+  .array(OutlineBlockSchema)
+  .nullish()
+  .transform((v) => v ?? [])
+
+// The plan a workflow's steps were assembled from (the backend's compile
+// brief). The app reads its outline and otherwise carries it as it came: it is
+// sent back on save, and the backend keeps it only while it still assembles
+// into the steps saved beside it.
+export const WorkflowPlanSchema = z.looseObject({
+  outline: outlineField,
+  // What the workflow does, in one sentence: shown above the outline.
+  task: z.string().optional().catch(undefined),
+})
+export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 
 export const RecipeSchema = z.object({
   id: z.string(),
@@ -176,6 +279,9 @@ export const RecipeSchema = z.object({
   // Absent on older backends, hence nullish.
   lastRunAt: z.string().nullish(),
   lastRunStatus: z.string().nullish(),
+  // Whether the most recent completed run found anything ("empty" when it
+  // finished with nothing to show). Absent on older backends and before a run.
+  lastRunOutcome: RunOutcomeSchema,
   pendingActionsCount: z
     .number()
     .nullish()
@@ -200,6 +306,13 @@ export const RecipeSchema = z.object({
     )
     .nullish()
     .transform((v) => v ?? []),
+  // The chat a workflow was saved from ("Save as workflow"). Absent on
+  // workflows made any other way, and on older backends.
+  sourceSessionId: z.string().nullish(),
+  sourcePairIds: z.array(z.string()).nullish(),
+  // The plan the steps were assembled from, when Ditto built the workflow
+  // that way and no step has been changed by hand since.
+  plan: WorkflowPlanSchema.nullish(),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
 export type RecipeIssue = Recipe["issues"][number]
@@ -210,6 +323,19 @@ export const RecipeListResponseSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
 })
+
+/** The step did its work, but its answer couldn't be put in its output shape. */
+export const FAILURE_OUTPUT_FORMAT = "output_format"
+
+// Why a run or a step failed, when the backend knows the failure: a code
+// ("output_format") and one plain sentence written for the workflow's owner
+// ("Ditto finished the work but couldn't format the result. Run it again.").
+// Both are absent for every other failure, and a malformed one reads as
+// absent rather than rejecting the run.
+const failureFields = {
+  failureCode: z.string().optional().catch(undefined),
+  failureReason: z.string().optional().catch(undefined),
+}
 
 export const RecipeStepRunSchema = z.object({
   id: z.string(),
@@ -228,6 +354,20 @@ export const RecipeStepRunSchema = z.object({
   ]),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
+  // What a completed step came back with, in a few words each (a count, a yes
+  // or no, the first words of an answer). `key` is the field of the output a
+  // fact is about, "" for the output as a whole.
+  facts: z
+    .array(
+      z.object({
+        key: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? ""),
+        text: z.string(),
+      })
+    )
+    .optional(),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
@@ -236,7 +376,9 @@ export const RecipeStepRunSchema = z.object({
   // is the id of the edge the executor followed out of this node (path highlight).
   iteration: z.number().default(0),
   edgeTaken: z.string().default(""),
+  // The technical detail. What a person reads is failureReason.
   errorMessage: z.string().default(""),
+  ...failureFields,
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
   createdAt: z.string(),
@@ -303,7 +445,14 @@ export const RecipeRunSchema = z.object({
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
+  // The technical detail. What a person reads is failureReason.
   errorMessage: z.string().default(""),
+  ...failureFields,
+  // Set when a run completes: "empty" means it finished but produced nothing
+  // (its last step was skipped, failed under continue, or returned nothing).
+  outcome: RunOutcomeSchema,
+  // On a chat workflow's first completed run only (see FirstRunCheckSchema).
+  firstRunCheck: FirstRunCheckSchema,
   createdAt: z.string(),
   // Attached only on the run-detail response; the runs list omits both keys.
   stepRuns: z
@@ -352,7 +501,9 @@ export interface RecipeStepSpec {
   outputKey?: string
   outputSchema?: unknown
   // suggestNextSteps asks an AI step to finish with suggested next steps; the
-  // server turns it into the step's output schema.
+  // server turns it into the step's output schema and goal instruction. It has
+  // three states: true is on, false is off, and left out keeps what the stored
+  // step has (when the step is sent with its id; a new step has none).
   suggestNextSteps?: boolean
   // control is kind-specific config for control nodes (fanout/subrecipe).
   control?: NodeControl | null
@@ -374,6 +525,13 @@ export interface RecipeEdgeSpec {
   maxIterations?: number
 }
 
+// The chat turns a workflow was drafted from. Written on create only; the
+// backend ignores it on update.
+export interface RecipeSource {
+  sessionId: string
+  pairIds: string[]
+}
+
 export interface RecipeWriteSpec {
   name: string
   description?: string
@@ -387,10 +545,21 @@ export interface RecipeWriteSpec {
   edges?: RecipeEdgeSpec[]
   // Declared input signature (typed params with defaults).
   inputSchema?: InputParam[]
+  // The plan the steps were assembled from, sent back as it came. The backend
+  // stores it only when it still assembles into exactly these steps.
+  plan?: WorkflowPlan
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
   idempotencyKey?: string
+  // The chat this workflow was saved from (create only).
+  source?: RecipeSource
+  // Read by the backend for its `workflow_created` event and never stored:
+  // where the person started (see WorkflowEntry), and whether the editor is
+  // giving the workflow a schedule (that is a separate request, so the
+  // backend can't know otherwise).
+  entry?: WorkflowEntry
+  scheduled?: boolean
 }
 
 const userBase = (userId: string) =>
@@ -452,11 +621,16 @@ export function setChatCardStatus(
 
 export function createRecipe(
   userId: string,
-  spec: RecipeWriteSpec
+  spec: RecipeWriteSpec,
+  opts: {
+    // Ask for a notification that this draft is kept, with a link to it. The
+    // backend sends one only for a draft made from a chat.
+    notifyDraft?: boolean
+  } = {}
 ): Promise<Result<Recipe>> {
   return fetchDittoAPI(base(userId), RecipeSchema, {
     method: "POST",
-    body: spec,
+    body: opts.notifyDraft ? { ...spec, notifyDraft: true } : spec,
   })
 }
 
@@ -654,6 +828,20 @@ export const RecipeStepDraftSchema = z.object({
 })
 export type RecipeStepDraft = z.infer<typeof RecipeStepDraftSchema>
 
+// connect_app: connecting an app would make it possible (`app` names it in
+// plain words). not_possible: no workflow can do it.
+export const UnmetNeedSchema = z.object({
+  need: z.string(),
+  kind: z.enum(["connect_app", "not_possible"]).catch("not_possible"),
+  app: z.string().default(""),
+  // How to connect the app, when it is one from Ditto's catalog. Filled in by
+  // the server; empty means there is nothing to connect with one click.
+  appSlug: z.string().default(""),
+  appProvider: z.string().default(""),
+  instead: z.string().default(""),
+})
+export type UnmetNeed = z.infer<typeof UnmetNeedSchema>
+
 export const RecipeSynthesisSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
@@ -684,16 +872,287 @@ export const RecipeSynthesisSchema = z.object({
   model: z.string().default(""),
   attempts: z.number().default(0),
   ok: z.boolean().default(false),
+  // What the request asks for that the workflow cannot do. With no steps,
+  // nothing was drafted and the person has to act first; with steps, each
+  // entry says what the workflow does instead.
+  unmet: z
+    .array(UnmetNeedSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  // The one thing Ditto needs answered before it can draft a request too open
+  // to plan. Only set when there are no steps.
+  question: z.string().default(""),
+  // True when the steps were assembled from a pattern. Sent back with the
+  // draft to the check so a repair keeps the same shape.
+  assembled: z.boolean().default(false),
+  // What the check of the finished draft found, and whether Ditto fixed it.
+  review: z
+    .object({
+      limits: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+      missing: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+      overclaims: z
+        .array(z.string())
+        .nullish()
+        .transform((v) => v ?? []),
+    })
+    .nullish()
+    .transform((v) => v ?? null),
+  repaired: z.boolean().default(false),
+  // The workflow as an outline. Set whenever there are steps.
+  outline: outlineField,
+  // The plan the steps were assembled from, when they were (`assembled`).
+  brief: WorkflowPlanSchema.nullish(),
 })
 export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
+
+// The plan for a described workflow, before its steps are written (POST
+// .../recipes/brief): build, decline (what is missing) or ask (one question).
+// It arrives in a couple of seconds; synthesize then writes the steps.
+export const WorkflowBriefSchema = z.object({
+  outcome: z.enum(["build", "decline", "ask"]),
+  name: z.string().default(""),
+  // What the workflow does, in one plain sentence.
+  task: z.string().default(""),
+  // The step names the person will read, in order; empty ones are skipped.
+  gatherName: z.string().default(""),
+  reasonName: z.string().default(""),
+  deliverName: z.string().default(""),
+  // How the result reaches the person, and the time span it covers.
+  delivery: z.string().default(""),
+  window: z.string().default(""),
+  // When it should run, as a 5-field cron, or "" when the request named none.
+  cron: z.string().default(""),
+  unmet: z
+    .array(UnmetNeedSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  question: z.string().default(""),
+  // The outline of the workflow this plan becomes, when Ditto already knows
+  // it; empty when the steps still have to be written to find out.
+  outline: outlineField,
+})
+export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
+
+export function briefRecipe(
+  userId: string,
+  description: string,
+  opts: {
+    clarifications?: SynthesisClarification[]
+    signal?: AbortSignal
+  } = {}
+): Promise<Result<WorkflowBrief>> {
+  return fetchDittoAPI(`${base(userId)}/brief`, WorkflowBriefSchema, {
+    method: "POST",
+    body: {
+      description,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+    signal: opts.signal,
+  })
+}
+
+const RecipeOutlineSchema = z.object({ outline: outlineField })
+
+/**
+ * The outline of a workflow the editor holds: a saved one, or one whose steps
+ * were changed by hand. It calls no model, so the same steps always read the
+ * same.
+ */
+export function outlineRecipe(
+  userId: string,
+  workflow: { steps: unknown[]; edges?: unknown[] },
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<OutlineBlock[]>> {
+  return fetchDittoAPI(`${base(userId)}/outline`, RecipeOutlineSchema, {
+    method: "POST",
+    body: { steps: workflow.steps, edges: workflow.edges ?? [] },
+    signal: opts.signal,
+  }).then((r) => (r.err ? { err: r.err } : { ok: r.ok.outline }))
+}
+
+/**
+ * The last pass: check a draft against the request it was built from. The
+ * reply is the workflow to show, either the same draft or one Ditto repaired.
+ */
+export function checkRecipe(
+  userId: string,
+  description: string,
+  draft: RecipeSynthesis,
+  opts: {
+    clarifications?: SynthesisClarification[]
+    signal?: AbortSignal
+  } = {}
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/check`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: {
+      description,
+      draft,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+    signal: opts.signal,
+  })
+}
+
+/** A question Ditto asked instead of drafting, and the person's answer. */
+export interface SynthesisClarification {
+  question: string
+  answer: string
+}
 
 export function synthesizeRecipe(
   userId: string,
   description: string,
-  model?: string
+  // current: the workflow being edited; `description` is then a change to it.
+  // clarifications: earlier questions with their answers.
+  // skipCheck: return the draft as built; the caller runs checkRecipe next,
+  // so each pass can be shown as it happens.
+  // signal: drafting takes a while; the caller may give up on it.
+  opts: {
+    model?: string
+    current?: unknown
+    // plan: the plan `current` was assembled from. The change is then made to
+    // the plan and the steps assembled again, so the workflow keeps its plan.
+    // about: the sentence of the outline the change was made on.
+    plan?: WorkflowPlan
+    about?: string
+    clarifications?: SynthesisClarification[]
+    skipCheck?: boolean
+    signal?: AbortSignal
+  } = {}
 ): Promise<Result<RecipeSynthesis>> {
   return fetchDittoAPI(`${base(userId)}/synthesize`, RecipeSynthesisSchema, {
     method: "POST",
-    body: { description, model: model || undefined },
+    body: {
+      description,
+      model: opts.model || undefined,
+      current: opts.current,
+      plan: opts.current ? opts.plan : undefined,
+      about: opts.about || undefined,
+      skipCheck: opts.skipCheck || undefined,
+      clarifications: opts.clarifications?.length
+        ? opts.clarifications
+        : undefined,
+    },
+    signal: opts.signal,
   })
+}
+
+/**
+ * Words to put into a workflow's plan as they are: what Ditto works out
+ * (`reason`), or when a watch tells the person (`alertWhen`).
+ */
+export type PlanWords = { reason?: string; alertWhen?: string }
+
+/**
+ * Put typed words into a workflow's plan and get back the workflow assembled
+ * from it. No model is involved, so it says exactly what was typed. Fails when
+ * the plan no longer fits (the caller then asks for the change in words).
+ */
+export function replanRecipe(
+  userId: string,
+  plan: WorkflowPlan,
+  words: PlanWords,
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/replan`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: { plan, ...words },
+    signal: opts.signal,
+  })
+}
+
+/** A repeating schedule a chat implied: cron in `timezone` ("" = the viewer's). */
+export const SuggestedScheduleSchema = z.object({
+  runMode: z.literal("recurring"),
+  cron: z.string().min(1),
+  timezone: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ""),
+  // How the chat put it, for people: "Mondays at 9:00".
+  note: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ""),
+})
+export type SuggestedSchedule = z.infer<typeof SuggestedScheduleSchema>
+
+// "Save as workflow" on a chat turn (POST .../recipes/synthesize-from-thread):
+// the same draft as synthesizeRecipe, compiled from what was actually done in
+// the chat instead of from a description.
+export const RecipeThreadSynthesisSchema = RecipeSynthesisSchema.extend({
+  // The turns the draft was compiled from; passed through to create.
+  source: z.object({
+    sessionId: z.string(),
+    pairIds: z
+      .array(z.string())
+      .nullish()
+      .transform((v) => v ?? []),
+  }),
+  // Tools the draft calls that the chat never did: where the compiler went
+  // beyond what the person saw happen.
+  toolsNotInTrace: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  // When the chat said how often ("every Monday at 9"), the schedule it
+  // implies, for the editor to prefill. Absent when the chat didn't say; the
+  // editor never guesses one from the draft's name.
+  suggestedSchedule: SuggestedScheduleSchema.nullish()
+    .catch(undefined)
+    .transform((v) => v ?? undefined),
+})
+export type RecipeThreadSynthesis = z.infer<typeof RecipeThreadSynthesisSchema>
+
+export interface SynthesizeFromThreadRequest {
+  sessionId: string
+  // The exact turns to compile; omit to let the backend choose the span ending
+  // at anchorPairId (or at the latest turn).
+  pairIds?: string[]
+  anchorPairId?: string
+  // Extra instruction, e.g. "and email me the result".
+  request?: string
+  model?: string
+  // Compile the whole chat rather than a span of turns ("Make a workflow from
+  // this chat"). Works for chats without tool activity, imported ones
+  // included: the backend then drafts from what was asked and answered.
+  wholeChat?: boolean
+  // Where the person started, for the backend's draft events. Analytics only.
+  entry?: ChatWorkflowEntry
+}
+
+export function synthesizeRecipeFromThread(
+  userId: string,
+  req: SynthesizeFromThreadRequest,
+  // Drafting takes a while; the caller may give up on it (Cancel, a timeout).
+  signal?: AbortSignal
+): Promise<Result<RecipeThreadSynthesis>> {
+  return fetchDittoAPI(
+    `${base(userId)}/synthesize-from-thread`,
+    RecipeThreadSynthesisSchema,
+    {
+      method: "POST",
+      body: {
+        sessionId: req.sessionId,
+        pairIds: req.pairIds?.length ? req.pairIds : undefined,
+        anchorPairId: req.anchorPairId || undefined,
+        request: req.request?.trim() || undefined,
+        model: req.model || undefined,
+        wholeChat: req.wholeChat || undefined,
+        entry: req.entry || undefined,
+      },
+      signal,
+    }
+  )
 }

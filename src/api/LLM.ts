@@ -17,6 +17,10 @@ import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  isWorkflowFromChatPrompt,
+  runWorkflowFromChatTurn,
+} from "@/simulator/scenarios/workflowFromChat"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -866,6 +870,13 @@ export async function prompt(opts: {
       const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
       return text
+    }
+
+    // "Save as workflow" QA (?scenario=workflow-from-chat): a long multi-step
+    // turn; its workflow suggestion follows a few seconds after it, on the
+    // user stream, as the backend's judge job sends it.
+    if (isWorkflowFromChatPrompt(opts.sessionId, inputText)) {
+      return runWorkflowFromChatTurn(opts, inputText, addSimulatorConversation)
     }
 
     const genUICard = simulatorGenUIForPrompt(inputText)

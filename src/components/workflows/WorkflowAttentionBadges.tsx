@@ -28,7 +28,7 @@ export const WorkflowAttentionChip: Component<{ automation: Automation }> = (
     <Show when={attention()}>
       {(a) => (
         <span
-          class={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${toneFill[a().tone]} ${toneText[a().tone]}`}
+          class={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${toneFill[a().tone]} ${toneText[a().tone]}`}
         >
           {t(a().chip)}
         </span>

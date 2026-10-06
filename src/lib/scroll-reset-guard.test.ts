@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { installScrollResetGuard } from "./scroll-reset-guard"
+import { installScrollResetGuard, scrollPageToTop } from "./scroll-reset-guard"
 
 function createScrollElement(initialScrollTop = 0) {
   const state = { scrollTop: initialScrollTop }
@@ -599,6 +599,29 @@ describe("installScrollResetGuard", () => {
     flushRaf()
 
     expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
+
+  it("lets a page inside a guarded scroller start at the top for good", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    // A surface scroller, guarded, with a page (the workflows list) inside.
+    const { element, state } = createScrollElement(1645)
+    const page = document.createElement("div")
+    element.appendChild(page)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+    element.dispatchEvent(new Event("scroll"))
+
+    scrollPageToTop(page)
+    expect(state.scrollTop).toBe(0)
+    // Taller content mounting afterwards does not bring the old offset back.
+    page.appendChild(document.createElement("p"))
+    await flushMutationsAndRaf()
+    flushRaf()
+    expect(state.scrollTop).toBe(0)
     guard.dispose()
   })
 })

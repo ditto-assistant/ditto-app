@@ -1,9 +1,15 @@
-import { ArrowRight, Check } from "@/components/v2/V2AppIcons"
+import { Check } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, For, Show } from "solid-js"
-import { Button } from "@/components/ui/button"
+import {
+  helperText,
+  itemTitle,
+  SecondaryAction,
+  sectionHeading,
+} from "@/components/workflows/WorkflowActions"
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { T } from "@/i18n"
+import { cn } from "@/lib/utils"
 import type { NextStep } from "./runPresentation"
 
 /**
@@ -46,38 +52,33 @@ export const NextStepsList: Component<{
   return (
     <Show when={props.steps.length > 0}>
       <section aria-label="Suggested next steps" class="mt-3">
-        <h4 class="mb-1.5 text-sm font-medium">
+        <h4 class={cn(sectionHeading, "mb-3")}>
           <T>Suggested next steps</T>
         </h4>
-        <ul class="flex flex-col gap-2">
+        <ul class="flex flex-col gap-3">
           <For each={props.steps}>
             {(s) => (
-              <li class="flex items-start justify-between gap-3 rounded-md border border-border p-2.5">
+              <li class="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
                 <div class="min-w-0">
-                  <p class="text-sm font-medium">{s.title}</p>
+                  <p class={itemTitle}>{s.title}</p>
                   <Show when={s.reason}>
-                    <p class="mt-0.5 text-xs text-muted-foreground">
-                      {s.reason}
-                    </p>
+                    <p class={cn("mt-1", helperText)}>{s.reason}</p>
                   </Show>
                 </div>
                 <Show
                   when={!sent().has(s.title)}
                   fallback={
-                    <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                    <span
+                      class={cn("flex shrink-0 items-center gap-1", helperText)}
+                    >
                       <Check size={12} />
                       <T>Asked</T>
                     </span>
                   }
                 >
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="shrink-0"
-                    onClick={() => doIt(s)}
-                  >
-                    <T>Do it</T> <ArrowRight size={14} />
-                  </Button>
+                  <SecondaryAction class="shrink-0" onClick={() => doIt(s)}>
+                    <T>Do it</T>
+                  </SecondaryAction>
                 </Show>
               </li>
             )}

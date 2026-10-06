@@ -7,16 +7,24 @@ import type {
 } from "@/api/recipes"
 import {
   elapsedMs,
+  emptyRunTone,
   findNextSteps,
   findSavedFiles,
+  firstRunCheckSummary,
   formatDuration,
   hasBranching,
   humanize,
+  isFirstCompletedRun,
+  outputPreview,
   outputToMarkdown,
+  runAgainFixes,
+  runFailure,
+  runInputs,
   runProgress,
   selectFinalOutput,
   selectResultStep,
   stepToolNames,
+  stoppedAtLine,
   toolLabel,
   triggerLabel,
   upcomingSteps,
@@ -316,6 +324,55 @@ describe("selectResultStep", () => {
     expect(selectResultStep(run, false)?.id).toBe("write")
   })
 
+  // Seen on production: a workflow that ends by sending an alert showed
+  // "done" as its Result, because the answer before it was one short line.
+  it("leads with a short answer over the send step's acknowledgement", () => {
+    const run = [
+      step({ id: "search", kind: "script", output: { results: [] } }),
+      step({ id: "pick", output: "None of the results list a rating." }),
+      step({ id: "send", kind: "script", output: "done" }),
+    ]
+    expect(selectResultStep(run, false)?.id).toBe("pick")
+    // A script's "saved" between the answer and the "done" is not the answer.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "pick", output: "None found." }),
+          step({ id: "save", kind: "script", output: "saved" }),
+          step({ id: "send", kind: "script", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("pick")
+    // A short script result is an answer, not a confirmation.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "count", kind: "script", output: "42" }),
+          step({ id: "send", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("count")
+    // An AI step that ends on "done" is looked past the same way.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "pick", output: "None of the results list a rating." }),
+          step({ id: "send", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("pick")
+    // With nothing said before it, the acknowledgement is all there is.
+    expect(
+      selectResultStep(
+        [step({ id: "send", kind: "script", output: "done" })],
+        false
+      )?.id
+    ).toBe("send")
+  })
+
   it("treats a returned save record as a confirmation", () => {
     const record = { id: "a", path: "p.md", revision: 1, status: "saved" }
     const run = [
@@ -477,5 +534,257 @@ describe("findNextSteps", () => {
   })
   it("is empty for a run without suggestions", () => {
     expect(findNextSteps([step("plain text")])).toEqual([])
+  })
+})
+
+describe("JSON text and previews", () => {
+  const raw = JSON.stringify({
+    reasoning: "",
+    results: [
+      { name: "Pinecone", detail: "$70 a month" },
+      { name: "Qdrant", detail: "free tier" },
+    ],
+  })
+
+  it("lays out a step that answered in JSON text, never raw JSON", () => {
+    const md = outputToMarkdown(raw)
+    expect(md).not.toContain('{"')
+    expect(md).toContain("### Results")
+    expect(md).toContain("**Pinecone** — $70 a month")
+    // A blank reasoning field says nothing.
+    expect(md).not.toMatch(/reasoning/i)
+  })
+
+  it("keeps text that only looks like JSON as text", () => {
+    expect(outputToMarkdown("{not json")).toBe("{not json")
+  })
+
+  it("previews output as one short plain line", () => {
+    expect(outputPreview(raw)).toBe(
+      "Results Pinecone — $70 a month Qdrant — free tier"
+    )
+    expect(
+      outputPreview(
+        "## Digest\n\n- **Fixes**: three\n- [the notes](https://x) read"
+      )
+    ).toBe("Digest Fixes: three the notes read")
+    const long = outputPreview("word ".repeat(80), 40)
+    expect(long.length).toBeLessThanOrEqual(41)
+    expect(long.endsWith("…")).toBe(true)
+    expect(outputPreview(null)).toBe("")
+    // A send step's acknowledgement and JSON cut off before it could be read
+    // are not previews: the row falls back to what the step is.
+    expect(outputPreview("done")).toBe("")
+    // A yes/no answer is a result, not an acknowledgement.
+    expect(outputPreview(true)).toBe("true")
+    expect(outputPreview('{"Everyone" is invited, the report is below.')).toBe(
+      '{"Everyone" is invited, the report is below.'
+    )
+    expect(outputPreview('{"news":{"queries":[{"query":"ChatGPT mem')).toBe("")
+    expect(outputPreview("[Docs](https://example.com) were updated")).toBe(
+      "Docs were updated"
+    )
+    expect(outputPreview('[[{"query":"ChatGPT mem')).toBe("")
+    expect(outputPreview("[[Note]] The report was updated")).toBe(
+      "[[Note]] The report was updated"
+    )
+    expect(outputPreview('```json\n{"news":{"queries":[{"query":"Chat')).toBe(
+      ""
+    )
+    // A closed fence does not hide the words after it.
+    expect(
+      outputPreview('```json\n{"n":4}\n```\nAll four providers replied.')
+    ).toBe("All four providers replied.")
+  })
+})
+
+describe("a run that found nothing", () => {
+  const run = (over: Record<string, unknown> = {}) =>
+    ({
+      id: "run-2",
+      createdAt: "2026-10-07T09:00:00Z",
+      firstRunCheck: null,
+      ...over,
+    }) as Parameters<typeof isFirstCompletedRun>[0]
+  const earlier = {
+    id: "run-1",
+    createdAt: "2026-09-30T09:00:00Z",
+    status: "completed" as const,
+  }
+  const self = {
+    id: "run-2",
+    createdAt: "2026-10-07T09:00:00Z",
+    status: "completed" as const,
+  }
+
+  it("knows a first completed run from a later one", () => {
+    expect(isFirstCompletedRun(run(), undefined)).toBeUndefined()
+    expect(isFirstCompletedRun(run(), [self])).toBe(true)
+    expect(isFirstCompletedRun(run(), [self, earlier])).toBe(false)
+    // An earlier run that never completed doesn't count as having worked.
+    expect(
+      isFirstCompletedRun(run(), [self, { ...earlier, status: "failed" }])
+    ).toBe(true)
+    // The check is only ever on the first completed run.
+    expect(
+      isFirstCompletedRun(
+        run({ firstRunCheck: { verdict: "passed", summary: "" } }),
+        undefined
+      )
+    ).toBe(true)
+    // A history long enough to be cut off proves nothing about "first".
+    const long = Array.from({ length: 50 }, (_, i) => ({
+      id: `r${i}`,
+      createdAt: `2026-11-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`,
+      status: "completed" as const,
+    }))
+    expect(
+      isFirstCompletedRun(
+        run({ id: "r0", createdAt: "2026-01-01T00:00:00Z" }),
+        long
+      )
+    ).toBe(false)
+  })
+
+  it("reads a first empty run, or a failed check, as a fault; a later one as quiet", () => {
+    expect(emptyRunTone(run(), true)).toBe("fault")
+    expect(emptyRunTone(run(), false)).toBe("quiet")
+    // Not known yet: no false alarm.
+    expect(emptyRunTone(run(), undefined)).toBe("quiet")
+    expect(
+      emptyRunTone(
+        run({ firstRunCheck: { verdict: "failed", summary: "" } }),
+        undefined
+      )
+    ).toBe("fault")
+    expect(
+      emptyRunTone(
+        run({ firstRunCheck: { verdict: "passed", summary: "" } }),
+        true
+      )
+    ).toBe("fault")
+  })
+
+  it("has a plain sentence for a check with no summary", () => {
+    const t = (text: string) => text
+    expect(
+      firstRunCheckSummary({ verdict: "partial", summary: " 1 of 4 " }, t)
+    ).toBe("1 of 4")
+    expect(firstRunCheckSummary({ verdict: "passed", summary: "" }, t)).toBe(
+      "It did what was asked."
+    )
+    expect(firstRunCheckSummary({ verdict: "partial", summary: "" }, t)).toBe(
+      "It missed part of what was asked."
+    )
+    expect(firstRunCheckSummary({ verdict: "failed", summary: "" }, t)).toBe(
+      "It didn't do what was asked."
+    )
+  })
+})
+
+describe("a failed run", () => {
+  const t = (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? ""))
+  const DETAIL =
+    "output_format: the step's answer did not match its declared output: the answer was not JSON"
+  const REASON =
+    "Ditto finished the work but couldn't format the result. Run it again."
+  const failed = (over: Partial<RecipeStepRun> = {}) =>
+    step({
+      id: "sr1",
+      stepId: "st1",
+      name: "Research and compare pricing",
+      status: "failed",
+      errorMessage: DETAIL,
+      ...over,
+    })
+
+  it("reads the plain reason and code, and never calls a step step 0", () => {
+    const f = runFailure(
+      {
+        errorMessage: `step 0 (Research and compare pricing) failed: ${DETAIL}`,
+        failureCode: "output_format",
+        failureReason: REASON,
+      },
+      [failed()]
+    )
+    expect(f).toEqual({
+      reason: REASON,
+      code: "output_format",
+      step: { number: 1, name: "Research and compare pricing" },
+      // The step is named above it; the detail is what went wrong.
+      detail: DETAIL,
+    })
+    expect(runAgainFixes(f)).toBe(true)
+    expect(stoppedAtLine(f, t)).toBe(
+      "Stopped at step 1: Research and compare pricing."
+    )
+  })
+
+  it("takes the reason from the failed step when the run carries none", () => {
+    const f = runFailure({ errorMessage: "" }, [
+      failed({ failureCode: "output_format", failureReason: REASON }),
+    ])
+    expect(f.reason).toBe(REASON)
+    expect(f.code).toBe("output_format")
+    expect(f.detail).toBe(DETAIL)
+  })
+
+  it("numbers the step as the editor lists it, whatever the runner called it", () => {
+    const linear = {
+      ...recipe(["agentic", "agentic"]),
+      steps: [
+        { id: "st2", position: 5, name: "Write it up", kind: "agentic" },
+        { id: "st1", position: 2, name: "Research", kind: "agentic" },
+      ],
+    } as unknown as Recipe
+    // The editor lists steps in position order: st1 first, st2 second.
+    const f = runFailure(
+      { errorMessage: "step 5 (Write it up) failed: boom" },
+      [failed({ stepId: "st2", position: 5, name: "Write it up" })],
+      linear
+    )
+    expect(f.step).toEqual({ number: 2, name: "Write it up" })
+    expect(f.detail).toBe("boom")
+    // With no workflow loaded, the step run's own place, counted from one.
+    expect(
+      runFailure({ errorMessage: "" }, [
+        failed({ position: 2, name: "Write it up" }),
+      ]).step
+    ).toEqual({ number: 3, name: "Write it up" })
+  })
+
+  it("names the step from the error text when no step run failed", () => {
+    const f = runFailure(
+      { errorMessage: "step 0 (Find news (weekly)) failed: timed out" },
+      []
+    )
+    expect(f.step).toEqual({ number: 1, name: "Find news (weekly)" })
+    expect(f.detail).toBe("timed out")
+    expect(f.reason).toBe("")
+    expect(runAgainFixes(f)).toBe(false)
+  })
+
+  it("has no step to name for a failure outside any step", () => {
+    const f = runFailure({ errorMessage: "context deadline exceeded" }, [])
+    expect(f.step).toBeNull()
+    expect(f.detail).toBe("context deadline exceeded")
+    expect(stoppedAtLine(f, t)).toBe("")
+  })
+
+  it("only offers running again as the remedy for a format failure", () => {
+    expect(runAgainFixes({ code: "output_format" })).toBe(true)
+    expect(runAgainFixes({ code: "" })).toBe(false)
+    expect(runAgainFixes({ code: "budget_exceeded" })).toBe(false)
+  })
+
+  it("reads the inputs a run was started with", () => {
+    expect(
+      runInputs({ context: { inputs: { repo: "a/b", days: 7 }, merged: [] } })
+    ).toEqual({ repo: "a/b", days: 7 })
+    expect(runInputs({ context: { inputs: {} } })).toBeUndefined()
+    expect(runInputs({ context: { merged: [] } })).toBeUndefined()
+    expect(runInputs({ context: undefined })).toBeUndefined()
+    expect(runInputs({ context: "inputs" })).toBeUndefined()
   })
 })

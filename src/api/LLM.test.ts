@@ -1060,6 +1060,27 @@ describe("prompt SSE events", () => {
     expect(onSeedMemories).not.toHaveBeenCalled()
   })
 
+  // --- workflow.suggestion ---
+
+  // The suggestion is decided after the turn and arrives on the user stream
+  // (ChatSocketContext); an older backend's SSE copy is ignored.
+  it("ignores a workflow.suggestion event inside the turn", async () => {
+    const onUsage = vi.fn()
+    simulateSSE([
+      {
+        event: "workflow.suggestion",
+        data: JSON.stringify({
+          data: { pairId: "pair-1", suggestion: { status: "open" } },
+        }),
+      },
+    ])
+
+    await expect(
+      promptFn({ input: [makeInput()], onUsage })
+    ).resolves.not.toThrow()
+    expect(onUsage).not.toHaveBeenCalled()
+  })
+
   // --- tool.calls ---
 
   it("invokes onToolCalls with array of tool call info", async () => {

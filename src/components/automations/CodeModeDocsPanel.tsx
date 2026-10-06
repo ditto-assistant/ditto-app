@@ -25,18 +25,18 @@ export const CodeModeDocsPanel: Component<{
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <aside
           role="complementary"
-          aria-label={t(msg("Code Mode reference"))}
+          aria-label={t(msg("Code step reference"))}
           class="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-xl duration-200 animate-in slide-in-from-right sm:max-w-md"
         >
           <div class="flex items-center gap-2 border-b border-border px-4 py-3">
             <Code2 size={18} class="shrink-0 text-primary" />
             <h2 class="min-w-0 flex-1 truncate text-sm font-semibold">
-              <T>Code Mode reference</T>
+              <T>Code step reference</T>
             </h2>
             <button
               type="button"
               class="rounded-full p-1 transition-colors hover:bg-muted"
-              aria-label={t(msg("Close Code Mode reference"))}
+              aria-label={t(msg("Close the code step reference"))}
               onClick={() => props.onClose()}
             >
               <XIcon class="h-5 w-5 text-muted-foreground" />

@@ -37,6 +37,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     mutateAsync: mocks.createRecipe,
   }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => mocks.recordDecision ?? vi.fn(),
@@ -135,7 +136,7 @@ describe("RecipeApprovalCard scheduling", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("Repeats")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /^create workflow$/i })
+      screen.getByRole("button", { name: /^save workflow$/i })
     ).toBeInTheDocument()
   })
 
@@ -168,6 +169,42 @@ describe("RecipeApprovalCard scheduling", () => {
     expect(screen.queryByText(`${cronExpr} (UTC)`)).not.toBeInTheDocument()
   })
 
+  it("names the proposal's inputs by their labels", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...manual,
+            spec: {
+              ...baseSpec,
+              inputSchema: [
+                {
+                  name: "repo_name",
+                  label: "Repository",
+                  type: "string" as const,
+                  required: true,
+                  description: "",
+                },
+                {
+                  name: "max_items",
+                  type: "number" as const,
+                  required: false,
+                  description: "",
+                },
+              ],
+            },
+          }}
+          idempotencyKey="call-labels"
+        />
+      ))
+    )
+
+    expect(screen.getByText("Repository")).toBeInTheDocument()
+    // Saved before labels existed: the name in plain words.
+    expect(screen.getByText("Max items")).toBeInTheDocument()
+    expect(screen.queryByText(/repo_name|Repo name/)).not.toBeInTheDocument()
+  })
+
   it("says the workflow runs on demand when no schedule was proposed", () => {
     render(
       withQuery(() => (
@@ -177,7 +214,7 @@ describe("RecipeApprovalCard scheduling", () => {
 
     expect(screen.getByText(/runs when you start it/i)).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /create workflow/i })
+      screen.getByRole("button", { name: /save workflow/i })
     ).toBeInTheDocument()
   })
 
@@ -192,7 +229,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
 
     await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
@@ -213,7 +250,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
 
     await waitFor(() => expect(mocks.createRecipe).toHaveBeenCalledTimes(1))
     expect(mocks.createAutomation).not.toHaveBeenCalled()
@@ -230,7 +267,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -263,7 +300,7 @@ describe("RecipeApprovalCard scheduling", () => {
     expect(screen.getByText("One time")).toBeInTheDocument()
     expect(screen.queryByText("Repeats")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /create workflow/i })
+      screen.getByRole("button", { name: /save workflow/i })
     ).toBeInTheDocument()
   })
 
@@ -276,7 +313,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
 
     await waitFor(() => expect(mocks.recordDecision).toHaveBeenCalledTimes(1))
     expect(mocks.recordDecision).toHaveBeenCalledWith("call-7", {
@@ -305,16 +342,16 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     const buttons = screen.getAllByRole("button", {
-      name: /create workflow/i,
+      name: /save workflow/i,
     })
     expect(buttons).toHaveLength(2)
     fireEvent.click(buttons[0])
 
     await waitFor(() =>
-      expect(screen.getAllByText("Workflow created")).toHaveLength(2)
+      expect(screen.getAllByText("Workflow saved")).toHaveLength(2)
     )
     expect(
-      screen.queryAllByRole("button", { name: /create workflow/i })
+      screen.queryAllByRole("button", { name: /save workflow/i })
     ).toHaveLength(0)
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
   })
@@ -340,10 +377,10 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     expect(
-      screen.queryByRole("button", { name: /create workflow/i })
+      screen.queryByRole("button", { name: /save workflow/i })
     ).not.toBeInTheDocument()
-    expect(screen.getByText("Workflow created")).toBeInTheDocument()
-    expect(screen.getByText("Dismissed")).toBeInTheDocument()
+    expect(screen.getByText("Workflow saved")).toBeInTheDocument()
+    expect(screen.getByText("Not saved")).toBeInTheDocument()
   })
 
   // A card scrolled back to, or reloaded from history, is the workflow as it
@@ -372,7 +409,7 @@ describe("RecipeApprovalCard scheduling", () => {
         <RecipeApprovalCard proposal={applied} idempotencyKey="call-11" />
       ))
     )
-    expect(screen.getByText("Workflow created")).toBeInTheDocument()
+    expect(screen.getByText("Workflow saved")).toBeInTheDocument()
     expect(screen.getByText(/Paused/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Resume/ })).toBeInTheDocument()
     expect(screen.queryByText("Summarize overnight activity")).toBeNull()
@@ -399,11 +436,11 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    fireEvent.click(screen.getByRole("button", { name: "Don't save" }))
 
     expect(mocks.recordDecision).toHaveBeenCalledWith("call-11", {
       status: "dismissed",
     })
-    expect(screen.getByText("Dismissed")).toBeInTheDocument()
+    expect(screen.getByText("Not saved")).toBeInTheDocument()
   })
 })

@@ -1,11 +1,13 @@
-import type {
-  Recipe,
-  RecipeProposedAction,
-  RecipeRun,
-  RecipeRunEvent,
-  RecipeStepRun,
+import {
+  FAILURE_OUTPUT_FORMAT,
+  type Recipe,
+  type RecipeProposedAction,
+  type RecipeRun,
+  type RecipeRunEvent,
+  type RecipeStepRun,
 } from "@/api/recipes"
 import { msg, type TranslateFn } from "@/i18n"
+import { plainText } from "@/lib/plainText"
 
 /**
  * Pure presentation helpers for the workflow run view. The run payload is an
@@ -359,7 +361,12 @@ function structuredToMarkdown(output: unknown): string {
  */
 export function outputToMarkdown(output: unknown): string {
   if (output == null) return ""
-  if (typeof output === "string") return output.trim()
+  if (typeof output === "string") {
+    // A step that answered in JSON text ({"reasoning":"","results":[…]}) is
+    // laid out like any structured result, never shown as raw JSON.
+    const parsed = parseJSONText(output)
+    return parsed === undefined ? output.trim() : outputToMarkdown(parsed)
+  }
   if (typeof output === "number" || typeof output === "boolean")
     return String(output)
   // An empty list is no result, so an earlier step's output leads instead.
@@ -367,6 +374,47 @@ export function outputToMarkdown(output: unknown): string {
   const md = structuredToMarkdown(output)
   if (md) return md
   return "```json\n" + JSON.stringify(output, null, 2) + "\n```"
+}
+
+/** An object or list written as JSON text; undefined for anything else. */
+function parseJSONText(text: string): unknown {
+  const trimmed = text.trim()
+  if (!/^[[{]/.test(trimmed)) return undefined
+  try {
+    const value: unknown = JSON.parse(trimmed)
+    return value && typeof value === "object" ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * JSON text that did not parse, so it was not laid out: `{"news":{"quer…`,
+ * `[{"id":…` or `[[{"query":…`. Prose that merely opens with brackets
+ * (`[[Note]] …`) is not JSON: after `[[` only `{`, `[` or `"` counts, and
+ * an object must open with a quoted key and its colon.
+ */
+const CUT_OFF_JSON = /^(?:\{\s*"(?:\\.|[^"\\])*"\s*:|\[\s*(?:[{"]|\[\s*[{["]))/
+
+/** What a step returns when it only did something: nothing to preview. */
+const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success)\.?$/i
+
+/** An output that only says an action happened ("done", "sent"). */
+export const isAcknowledgement = (output: unknown): boolean =>
+  ACKNOWLEDGEMENT.test(outputToMarkdown(output))
+
+/**
+ * A step's output in one short line of plain words, for a list of steps: the
+ * full data waits behind "Show data". Empty when there is nothing worth a
+ * line: no output, a bare acknowledgement ("done"), or JSON that was cut off
+ * before it could be read.
+ */
+export function outputPreview(output: unknown, max = 140): string {
+  const md = outputToMarkdown(output)
+  // JSON inside a code fence needs no check here: plainText drops a fence,
+  // closed or cut off, and keeps any prose around it.
+  if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
+  return plainText(md, max)
 }
 
 const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""
@@ -407,7 +455,28 @@ export function selectResultStep(
     isSavedRecord(final.output) ||
     (isBrief(outputToMarkdown(final.output)) &&
       (savedFile || final.kind === "script"))
-  if (!confirmsSave) return final
+  // The answer a trailing acknowledgement ("done") came after: the last
+  // earlier output that is neither a save record, an acknowledgement, nor a
+  // script's own confirmation of a save ("saved", "Saved the digest to …").
+  // Any other short script result ("42") is an answer and is kept.
+  const saidBefore = () =>
+    selectFinalOutput(
+      steps
+        .slice(0, steps.indexOf(final))
+        .filter(
+          (s) =>
+            !isSavedRecord(s.output) &&
+            !isAcknowledgement(s.output) &&
+            !(
+              s.kind === "script" &&
+              /^saved\b/i.test(outputToMarkdown(s.output))
+            )
+        )
+    )
+  // An AI step can end on "done" too, with nothing saved.
+  if (!confirmsSave) {
+    return (isAcknowledgement(final.output) && saidBefore()) || final
+  }
   const earlier = steps
     .slice(0, steps.indexOf(final))
     .filter(
@@ -417,6 +486,13 @@ export function selectResultStep(
     selectFinalOutput(earlier.filter((s) => s.kind === "agentic")) ??
     (savedFile ? selectFinalOutput(earlier) : null)
   if (substance) return substance
+  // A final step that only says "done" (it sent the result somewhere) is not
+  // the result, however short the answer before it was: lead with that
+  // answer rather than the acknowledgement.
+  if (isAcknowledgement(final.output)) {
+    const said = saidBefore()
+    if (said) return said
+  }
   // A bare save record says nothing the file card doesn't.
   return isSavedRecord(final.output) ? null : final
 }
@@ -614,4 +690,164 @@ export function findNextSteps(steps: RecipeStepRun[]): NextStep[] {
     if (out.length) return out.slice(0, 3)
   }
   return []
+}
+
+// --- A run that found nothing ------------------------------------------------
+
+/**
+ * How a run that finished with nothing to show reads.
+ *
+ * - `fault`: "Finished, but found nothing", with Fix it. A workflow's first
+ *   run that comes back empty probably has something wrong with it, and so
+ *   does one whose first-run check failed.
+ * - `quiet`: "Finished. Nothing new this time." A workflow that has worked
+ *   before and finds nothing on a later run has usually just had a quiet
+ *   week; the copy doesn't assume a fault.
+ */
+export type EmptyRunTone = "fault" | "quiet"
+
+/** A history this long may be cut off, so its oldest run proves nothing. */
+const RUN_HISTORY_MAY_BE_CUT = 50
+
+/**
+ * Whether `run` is the workflow's first run to complete, as far as the
+ * history shows. Undefined while the history isn't known.
+ */
+export function isFirstCompletedRun(
+  run: Pick<RecipeRun, "id" | "createdAt" | "firstRunCheck">,
+  history: readonly Pick<RecipeRun, "id" | "createdAt" | "status">[] | undefined
+): boolean | undefined {
+  // The backend checks a workflow's first completed run, and only that one.
+  if (run.firstRunCheck) return true
+  if (!history) return undefined
+  const earlier = history.some(
+    (other) =>
+      other.id !== run.id &&
+      other.status === "completed" &&
+      other.createdAt < run.createdAt
+  )
+  if (earlier) return false
+  return history.length >= RUN_HISTORY_MAY_BE_CUT ? false : true
+}
+
+export function emptyRunTone(
+  run: Pick<RecipeRun, "firstRunCheck">,
+  firstRun: boolean | undefined
+): EmptyRunTone {
+  if (run.firstRunCheck?.verdict === "failed") return "fault"
+  // Not known yet: say the calm thing rather than raise a false alarm.
+  return firstRun ? "fault" : "quiet"
+}
+
+/** The first-run check's sentence, with a plain default when it has none. */
+export function firstRunCheckSummary(
+  check: NonNullable<RecipeRun["firstRunCheck"]>,
+  t: TranslateFn
+): string {
+  const summary = check.summary.trim()
+  if (summary) return summary
+  switch (check.verdict) {
+    case "passed":
+      return t(msg("It did what was asked."))
+    case "partial":
+      return t(msg("It missed part of what was asked."))
+    case "failed":
+      return t(msg("It didn't do what was asked."))
+  }
+}
+
+// --- A run that failed -------------------------------------------------------
+
+/** A step as the editor numbers and names it: "Step 1", "Research pricing". */
+export interface StepRef {
+  number: number
+  name: string
+}
+
+export interface RunFailure {
+  /**
+   * Why it failed, in the backend's one plain sentence for the workflow's
+   * owner ("Ditto finished the work but couldn't format the result. Run it
+   * again."). Empty when the backend has no plain reason for this failure.
+   */
+  reason: string
+  /** The failure's code ("output_format"), or "". */
+  code: string
+  /** The step it stopped at, when one can be named. */
+  step: StepRef | null
+  /** The technical text. It belongs under "Show error details" only. */
+  detail: string
+}
+
+// The runner writes a failed run's error as "step 0 (Name) failed: detail",
+// counting steps from zero. Nobody reads a workflow as starting at step 0.
+const STEP_ERROR = /^step (\d+) \((.*?)\) failed:\s*/
+
+/** The step's place in the workflow as the editor lists it, from 1. */
+function stepNumber(sr: RecipeStepRun, recipe: Recipe | undefined): number {
+  if (recipe && sr.stepId) {
+    const i = [...recipe.steps]
+      .sort((a, b) => a.position - b.position)
+      .findIndex((s) => s.id === sr.stepId)
+    if (i >= 0) return i + 1
+  }
+  return sr.position + 1
+}
+
+/**
+ * What a failed run says: the plain reason when the backend gives one, the
+ * step it stopped at (numbered and named as the editor shows it, never
+ * "step 0"), and the technical text for the details view.
+ */
+export function runFailure(
+  run: Pick<RecipeRun, "errorMessage" | "failureCode" | "failureReason">,
+  steps: RecipeStepRun[],
+  recipe?: Recipe
+): RunFailure {
+  const failed = steps.find((s) => s.status === "failed")
+  const raw = (run.errorMessage || failed?.errorMessage || "").trim()
+  const named = STEP_ERROR.exec(raw)
+  const step: StepRef | null = failed
+    ? { number: stepNumber(failed, recipe), name: failed.name }
+    : named
+      ? { number: Number(named[1]) + 1, name: named[2] }
+      : null
+  return {
+    reason: (run.failureReason || failed?.failureReason || "").trim(),
+    code: run.failureCode || failed?.failureCode || "",
+    step,
+    // The step is already named above it, in the editor's numbering.
+    detail: named && step ? raw.slice(named[0].length) : raw,
+  }
+}
+
+/**
+ * Whether running it again is the remedy: nothing in the workflow needs
+ * fixing, the answer just didn't come out in shape this time.
+ */
+export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
+  failure.code === FAILURE_OUTPUT_FORMAT
+
+/** "Stopped at step 2: Write the digest.", or "" when no step can be named. */
+export function stoppedAtLine(
+  failure: Pick<RunFailure, "step">,
+  t: TranslateFn
+): string {
+  const step = failure.step
+  if (!step) return ""
+  const name = step.name.trim()
+  return name
+    ? t(msg("Stopped at step {{n}}: {{name}}."), { n: step.number, name })
+    : t(msg("Stopped at step {{n}}."), { n: step.number })
+}
+
+/**
+ * The inputs a run was started with, to start it again the same way. The
+ * runner keeps them in the run's context under "inputs".
+ */
+export function runInputs(
+  run: Pick<RecipeRun, "context">
+): Record<string, unknown> | undefined {
+  const inputs = asRecord(asRecord(run.context)?.inputs)
+  return inputs && Object.keys(inputs).length > 0 ? inputs : undefined
 }

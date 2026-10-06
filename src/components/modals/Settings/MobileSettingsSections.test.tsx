@@ -13,6 +13,12 @@ import { msg } from "@/i18n"
 import { SettingsSectionSelector } from "./MobileSettingsSections"
 import { visibleNavigationSpaceItems } from "./settingsNav"
 
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
 afterEach(cleanup)
 
 function setup(initial: SettingsSurfaceTab = "general") {

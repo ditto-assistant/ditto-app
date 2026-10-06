@@ -1,4 +1,8 @@
 import {
+  openWorkflowTarget,
+  workflowDraftFromHref,
+} from "@/components/workflows/workflowNavigation"
+import {
   type Component,
   createEffect,
   createSignal,
@@ -331,6 +335,12 @@ export const V2NotificationList: Component<{
         target.pathname === "/agents"
       ) {
         requestAgentTasks()
+        return
+      }
+      // A kept workflow draft opens in the editor without reloading the app.
+      const draft = workflowDraftFromHref(target)
+      if (draft) {
+        openWorkflowTarget({ draftRecipeId: draft })
         return
       }
       window.location.assign(entry.href)

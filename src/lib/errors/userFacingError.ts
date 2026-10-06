@@ -63,6 +63,9 @@ const identity: TranslateFn = (key, params) =>
       )
     : key
 
+// A workflow the backend won't save as written (see workflowInvalidReason).
+const WORKFLOW_INVALID_CODE = "workflow_invalid"
+
 const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "retry",
   "wait",
@@ -234,6 +237,32 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "provider_base_url_lookup_unavailable") {
+    return {
+      title: t(msg("Couldn't check the provider URL")),
+      message: t(
+        msg(
+          "The provider URL could not be checked right now. Try saving again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "provider_base_url_invalid") {
+    return {
+      title: t(msg("Check the provider URL")),
+      message: t(
+        msg(
+          "Enter a public HTTP or HTTPS base URL without credentials, a query, or a fragment. Local and private addresses are not supported."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "handle_required") {
     return {
       title: t(msg("Claim a Ditto handle first")),
@@ -375,6 +404,18 @@ function classify(
       reportable: false,
     }
   }
+  // A workflow the backend won't save as written. The surface that saved it
+  // shows the backend's reason inline (workflowInvalidReason); this is the
+  // fallback everywhere else.
+  if (code === WORKFLOW_INVALID_CODE) {
+    return {
+      title: t(msg("This workflow needs a change")),
+      message: t(msg("Check its steps, then try again.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "workspace_access_revoked" || status === 403) {
     return {
       title: t(msg("You don't have access to this")),
@@ -500,6 +541,24 @@ function classify(
     retryable: true,
     reportable: true,
   }
+}
+
+/**
+ * The backend's reason a workflow can't be saved, for the editor to show next
+ * to its save button. This is the one backend message rendered as-is: for
+ * `workflow_invalid` the backend writes `message` for the person ("Step 2 reads
+ * web pages without asking; allow it or remove the call"). Any other error, or
+ * one without a usable message, returns undefined and goes through
+ * toUserFacingError / notifyError as usual.
+ */
+export function workflowInvalidReason(error: unknown): string | undefined {
+  if (getErrorCode(error) !== WORKFLOW_INVALID_CODE) return undefined
+  const message = payloadOf(error)?.message
+  if (typeof message !== "string") return undefined
+  const reason = message.trim()
+  // A person-readable sentence, not a dump: one line, a sane length.
+  if (!reason || reason.length > 400 || /[\r\n]/.test(reason)) return undefined
+  return reason
 }
 
 /**

@@ -9,6 +9,23 @@ export const fmtCost = (mc: number) =>
 export const fmtDateTime = (s?: string | null) =>
   s ? new Date(s).toLocaleString() : "—"
 
+/**
+ * "Oct 5, 7:34 PM": a time a person reads at a glance. The year is added only
+ * when it is not this one. The full timestamp belongs on the element's title.
+ */
+export const fmtShortDateTime = (s?: string | null) => {
+  if (!s) return "—"
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return "—"
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })
+}
+
 type BadgeVariant =
   | "default"
   | "success"

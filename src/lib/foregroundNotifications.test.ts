@@ -73,6 +73,26 @@ describe("foreground native notification policy", () => {
     }
   )
 
+  it("shows a markdown result as a short plain line, and never an empty body", () => {
+    presentForegroundNotification({
+      id: "n-markdown",
+      kind: "workflow_alert",
+      title: "This week's dinners",
+      body:
+        "### Dinners\n- **Mon:** Sheet-pan chicken\n" + "- more\n".repeat(80),
+    })
+    const shown = mocks.toast.mock.calls.at(-1)?.[1].description as string
+    expect(shown.startsWith("Dinners Mon: Sheet-pan chicken")).toBe(true)
+    expect(shown.length).toBeLessThanOrEqual(181)
+    presentForegroundNotification({
+      id: "n-fence",
+      kind: "workflow_alert",
+      title: "Result",
+      body: "```json\n{}\n```",
+    })
+    expect(mocks.toast.mock.calls.at(-1)?.[1].description).not.toBe("")
+  })
+
   it("renders during foreground startup before lifecycle state resolves", () => {
     expect(
       presentForegroundNotification({
