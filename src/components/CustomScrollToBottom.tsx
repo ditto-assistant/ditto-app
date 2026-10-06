@@ -389,6 +389,15 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     )
   )
 
+  /** The empty space below the last message while a reply streams, in px. */
+  const gestureBufferPx = () => {
+    const list = scrollContainerRef?.firstElementChild as HTMLElement | null
+    return Math.max(
+      0,
+      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "") || 0
+    )
+  }
+
   const checkOverflow = () => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
@@ -396,14 +405,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     // is empty space below the last message. With the last message in view
     // there is nothing later to jump to, however much of it is left below.
     // Read from the inline custom property: no style recalc on scroll.
-    const list = scrollContainerRef.firstElementChild as HTMLElement | null
-    const bufferPx =
-      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "") || 0
+    const bufferPx = gestureBufferPx()
     const distanceFromBottom =
-      scrollHeight - scrollTop - clientHeight - Math.max(0, bufferPx)
+      scrollHeight - scrollTop - clientHeight - bufferPx
     const isAtBottom =
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-    const hasOverflow = scrollHeight - Math.max(0, bufferPx) > clientHeight
+    const hasOverflow = scrollHeight - bufferPx > clientHeight
     setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
     setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
@@ -485,8 +492,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (!scrollContainerRef) return
     hideScrollToBottom()
     const behavior = prefersReducedMotion() ? "auto" : "smooth"
+    // The latest message, not the end of the scroller: while a reply streams
+    // the list ends in a viewport of empty buffer, and landing at its end
+    // shows nothing at all until the reply has grown past it. This is the
+    // same bottom checkOverflow measures the control's visibility against.
+    const { scrollHeight, clientHeight } = scrollContainerRef
     scrollContainerRef.scrollTo({
-      top: scrollContainerRef.scrollHeight,
+      top: Math.max(0, scrollHeight - clientHeight - gestureBufferPx()),
       behavior,
     })
     if (behavior === "auto") {
