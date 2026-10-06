@@ -58,6 +58,8 @@ export const NODE_KINDS = [
   "router",
   "fanout",
   "subrecipe",
+  // Stops the run and asks the person a question (control.questions).
+  "ask",
 ] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 
@@ -381,6 +383,7 @@ export const RecipeStepRunSchema = z.object({
     "pending",
     "running",
     "awaiting_approval",
+    "awaiting_input",
     "completed",
     "failed",
     "skipped",
@@ -464,6 +467,8 @@ export const RecipeRunSchema = z.object({
     "running",
     "awaiting_approval",
     "awaiting_child",
+    // Stopped on an ask step, waiting for the person's answer.
+    "awaiting_input",
     "completed",
     "failed",
     "cancelled",
@@ -759,6 +764,41 @@ export function listPendingRecipeActions(
 // `always` also pre-authorizes this tool on the step that parked it, so the
 // workflow stops asking: future runs go straight through, and the other calls to
 // the same tool this step is already waiting on are approved with it.
+// What an ask step shows while its run waits (backend recipes.AskForm): the
+// step run's `input`. `show` is an earlier step's result, shown as data.
+export const AskFormSchema = z.object({
+  prompt: z.string().default(""),
+  show: z.unknown().optional(),
+  questions: z.array(InputParamSchema).default([]),
+})
+export type AskForm = z.infer<typeof AskFormSchema>
+
+/** The question a run is stopped on, with the step run it belongs to. */
+export function pendingQuestion(
+  run: Pick<RecipeRun, "stepRuns"> | undefined
+): { stepRun: RecipeStepRun; form: AskForm } | undefined {
+  for (const stepRun of run?.stepRuns ?? []) {
+    if (stepRun.kind !== "ask" || stepRun.status !== "awaiting_input") continue
+    const form = AskFormSchema.safeParse(stepRun.input)
+    if (form.success && form.data.questions.length > 0)
+      return { stepRun, form: form.data }
+  }
+  return undefined
+}
+
+// Answer the question a run is stopped on; the run then continues.
+export function answerRecipeRun(
+  userId: string,
+  runId: string,
+  answers: Record<string, unknown>
+): Promise<Result<RecipeRun>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-runs/${encodeURIComponent(runId)}/answer`,
+    RecipeRunSchema,
+    { method: "POST", body: { answers } }
+  )
+}
+
 export function applyRecipeAction(
   userId: string,
   actionId: string,

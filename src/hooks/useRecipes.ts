@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, untrack } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  answerRecipeRun,
   applyRecipeAction,
   type ChatCardStatus,
   createRecipe,
@@ -36,7 +37,11 @@ const RUNNING_RUN_STATUSES = new Set([
   "running",
   "awaiting_approval",
   "awaiting_child",
+  "awaiting_input",
 ])
+
+// A run waiting on the person won't change on its own: poll it slowly.
+const WAITING_ON_PERSON = new Set(["awaiting_approval", "awaiting_input"])
 
 /** unwrap throws the Result error so mutations surface it via onError. */
 function unwrap<T>(r: { ok?: T; err?: Error }): T {
@@ -81,7 +86,7 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
       const runs = q.state.data?.runs ?? []
       const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
       if (active.length === 0) return false
-      return active.every((r) => r.status === "awaiting_approval")
+      return active.every((r) => WAITING_ON_PERSON.has(r.status))
         ? 15_000
         : 4_000
     },
@@ -151,7 +156,7 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
     refetchInterval: (q) => {
       const status = q.state.data?.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
-      return status === "awaiting_approval" ? 15_000 : 4_000
+      return WAITING_ON_PERSON.has(status) ? 15_000 : 4_000
     },
   })
   // A run watched to its end changes what the workflows list says about its
@@ -367,6 +372,39 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
         operation: t(msg("Couldn't start the run")),
         where: "Workflows › run now",
       }),
+  }))
+}
+
+/** Answer the question a run is stopped on. */
+export function useAnswerRecipeRun() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    RecipeRun,
+    Error,
+    { runId: string; recipeId: string; answers: Record<string, unknown> }
+  >(() => ({
+    mutationFn: async ({ runId, answers }) =>
+      unwrap(await answerRecipeRun(user()!.uid, runId, answers)),
+    onSuccess: (_run, vars) => {
+      track("recipes", { action: "answer_question", context: vars.runId })
+    },
+    onError: (e) => {
+      notifyError(e, t, {
+        operation: t(msg("Couldn't send your answer")),
+        where: "Workflows › question",
+      })
+    },
+    // Refetch after an error too: a refused answer usually means the run
+    // moved on (answered in another tab, or cancelled).
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
+      queryClient.invalidateQueries({
+        queryKey: ["recipe-runs", vars.recipeId],
+      })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    },
   }))
 }
 

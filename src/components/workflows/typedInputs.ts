@@ -16,6 +16,24 @@ import { inputLabel } from "./workflowInputs"
  * number, a boolean, or a list of strings for several choices.
  */
 
+/**
+ * The input with a kind, for a place that asks every question with a form
+ * field (a question a run stops on). One saved without a kind gets the field
+ * its type would have; a list or structured value, which no field edits,
+ * is asked as text.
+ */
+export function withFieldKind(p: InputParam): InputParam {
+  if (p.kind) return p
+  switch (p.type) {
+    case "number":
+      return { ...p, kind: "number" }
+    case "boolean":
+      return { ...p, kind: "boolean" }
+    default:
+      return { ...p, kind: "text" }
+  }
+}
+
 /** Whether the input is asked with a form field instead of the plain box. */
 export function isTypedInput(p: InputParam): boolean {
   return p.kind !== undefined

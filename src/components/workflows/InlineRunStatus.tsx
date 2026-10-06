@@ -157,16 +157,23 @@ export const InlineRunStatus: Component<{
           >
             <Loader2 size={14} class="shrink-0 animate-spin" />
             <Show
-              when={status() === "awaiting_approval"}
+              when={status() === "awaiting_input"}
               fallback={
-                <span class="truncate">
-                  <Show when={current()} fallback={<T>Running…</T>}>
-                    {(s) => s().name}
-                  </Show>
-                </span>
+                <Show
+                  when={status() === "awaiting_approval"}
+                  fallback={
+                    <span class="truncate">
+                      <Show when={current()} fallback={<T>Running…</T>}>
+                        {(s) => s().name}
+                      </Show>
+                    </span>
+                  }
+                >
+                  <T>Waiting for your approval</T>
+                </Show>
               }
             >
-              <T>Waiting for your approval</T>
+              <T>Waiting for your answer</T>
             </Show>
           </Show>
         </span>
@@ -178,10 +185,17 @@ export const InlineRunStatus: Component<{
           </Show>
           <SecondaryAction onClick={open}>
             <Show
-              when={status() === "awaiting_approval"}
-              fallback={<T>Open run</T>}
+              when={status() === "awaiting_input"}
+              fallback={
+                <Show
+                  when={status() === "awaiting_approval"}
+                  fallback={<T>Open run</T>}
+                >
+                  <T>Review</T>
+                </Show>
+              }
             >
-              <T>Review</T>
+              <T>Answer</T>
             </Show>
           </SecondaryAction>
         </span>

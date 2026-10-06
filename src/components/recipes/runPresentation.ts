@@ -22,6 +22,7 @@ export const ACTIVE_RUN_STATUSES = new Set<RecipeRun["status"]>([
   "running",
   "awaiting_approval",
   "awaiting_child",
+  "awaiting_input",
 ])
 
 /**

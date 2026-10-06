@@ -29,10 +29,12 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import {
   foundNothing,
   type OutlineBlock,
+  pendingQuestion,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeProposedAction,
   type RecipeRun,
@@ -40,6 +42,7 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import { RunQuestionForm } from "@/components/workflows/RunQuestionForm"
 import {
   blockResult,
   outlineForRun,
@@ -51,6 +54,7 @@ import { NextStepsList } from "./NextSteps"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
+  useAnswerRecipeRun,
   useRecipe,
   useRecipeRunDetail,
   useRecipeRuns,
@@ -169,6 +173,7 @@ export const RecipeRunDetail: Component<{
   }
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
+  const answer = useAnswerRecipeRun()
 
   const run = () => (detail.isPending ? undefined : detail.data)
   const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
@@ -321,6 +326,10 @@ export const RecipeRunDetail: Component<{
   const resolved = createMemo(() =>
     actions().filter((a) => a.status !== "pending")
   )
+  // The question the run is stopped on, if any. Keyed by its step run below,
+  // so a poll does not reset what the person has typed but a second question
+  // in the same run starts clean.
+  const question = createMemo(() => pendingQuestion(run()))
 
   const act = (a: RecipeProposedAction, apply: boolean, always = false) => {
     setResolvingId(a.id)
@@ -411,6 +420,24 @@ export const RecipeRunDetail: Component<{
                 </span>
               </div>
             </header>
+
+            {/* A question the run is stopped on. First, like an approval:
+                nothing else moves until it is answered. */}
+            <Show when={question()?.stepRun.id} keyed>
+              {(_stepRunId) => (
+                <RunQuestionForm
+                  form={untrack(() => question()!.form)}
+                  pending={answer.isPending}
+                  onAnswer={(answers) =>
+                    answer.mutate({
+                      runId: r().id,
+                      recipeId: r().recipeId,
+                      answers,
+                    })
+                  }
+                />
+              )}
+            </Show>
 
             {/* Parked actions awaiting approval — resolving all of them resumes
                 the suspended run from the next step. First, because nothing
@@ -1025,6 +1052,10 @@ const RunStatusLine: Component<{
           <CirclePause size={16} class="text-[var(--status-warning)]" />
           <T>Waiting for your approval</T>
         </Match>
+        <Match when={props.run.status === "awaiting_input"}>
+          <CirclePause size={16} class="text-[var(--status-warning)]" />
+          <T>Waiting for your answer</T>
+        </Match>
         <Match when={props.run.status === "awaiting_child"}>
           <Hourglass size={16} class="text-muted-foreground" />
           <T>Waiting on a sub-workflow</T>
@@ -1176,7 +1207,12 @@ const StepStatusIcon: Component<{ status: RecipeStepRun["status"] }> = (
     <Match when={props.status === "failed"}>
       <CircleX size={18} class="text-destructive" />
     </Match>
-    <Match when={props.status === "awaiting_approval"}>
+    <Match
+      when={
+        props.status === "awaiting_approval" ||
+        props.status === "awaiting_input"
+      }
+    >
       <CirclePause size={18} class="text-[var(--status-warning)]" />
     </Match>
     <Match when={props.status === "skipped"}>
@@ -1189,6 +1225,7 @@ const STEP_STATUS_WORD: Record<RecipeStepRun["status"], string> = {
   pending: msg("Waiting"),
   running: msg("Running"),
   awaiting_approval: msg("Needs approval"),
+  awaiting_input: msg("Needs your answer"),
   completed: msg("Done"),
   failed: msg("Failed"),
   skipped: msg("Skipped"),
