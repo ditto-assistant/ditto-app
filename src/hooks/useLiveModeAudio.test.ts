@@ -99,6 +99,7 @@ class MockAudioContext {
 }
 
 type MockVadOptions = {
+  maxSpeechPauseMs: number
   submitUserSpeechOnPause: boolean
   onnxWASMBasePath: string
   ortConfig?: (ort: {
@@ -115,6 +116,7 @@ type MockVadOptions = {
 }
 
 type MockVad = {
+  resetSpeech: ReturnType<typeof vi.fn>
   start: ReturnType<typeof vi.fn>
   pause: ReturnType<typeof vi.fn>
   destroy: ReturnType<typeof vi.fn>
@@ -170,6 +172,7 @@ function mockSuccessfulVad(): () => MockVadOptions {
   mocks.micVadNew.mockImplementation(async (newOptions: MockVadOptions) => {
     options = newOptions
     lastMockVad = {
+      resetSpeech: vi.fn(),
       start: vi.fn(async () => {
         await options.getStream()
       }),
@@ -317,6 +320,7 @@ describe("useLiveModeAudio", () => {
     await vi.waitFor(() => expect(mocks.micVadNew).toHaveBeenCalledOnce())
     audio().stopCapture()
     const vad = {
+      resetSpeech: vi.fn(),
       start: vi.fn(),
       pause: vi.fn(),
       destroy: vi.fn(async () => {}),
@@ -363,6 +367,7 @@ describe("useLiveModeAudio", () => {
   it("waits for in-flight VAD node setup before destroying it, stopping tracks immediately", async () => {
     const setup = deferred<void>()
     const vad = {
+      resetSpeech: vi.fn(),
       start: vi.fn(),
       pause: vi.fn(),
       destroy: vi.fn(async () => {}),
@@ -453,6 +458,8 @@ describe("useLiveModeAudio", () => {
 
     expect(captureMode).toBe("client_vad")
     expect(getVadOptions().submitUserSpeechOnPause).toBe(true)
+    expect(getVadOptions().maxSpeechPauseMs).toBe(1800)
+    expect(lastMockVad?.resetSpeech).toHaveBeenCalledOnce()
     expect(events).toEqual(["start", "audio", "end"])
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastAudioTracks[0].enabled).toBe(false)
@@ -503,6 +510,7 @@ describe("useLiveModeAudio", () => {
 
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastMockVad?.start).toHaveBeenCalledTimes(1)
+    expect(lastMockVad?.resetSpeech).toHaveBeenCalledOnce()
     expect(lastAudioTracks[0].enabled).toBe(true)
   })
 

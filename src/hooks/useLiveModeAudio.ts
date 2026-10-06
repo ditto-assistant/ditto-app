@@ -274,6 +274,8 @@ export function useLiveModeAudio(
       positiveSpeechThreshold: 0.6,
       negativeSpeechThreshold: 0.45,
       redemptionMs: 600,
+      // Bound uncertain background sound without timing out continuous speech.
+      maxSpeechPauseMs: 1800,
       preSpeechPadMs: LIVE_MODE_VAD_PRE_SPEECH_PAD_MS,
       minSpeechMs: 250,
       submitUserSpeechOnPause: true,
@@ -500,6 +502,8 @@ export function useLiveModeAudio(
     if (newMuted) {
       if (capture?.gate)
         emitVadGateEvents(capture, capture.gate.commitPendingSpeech())
+      // Gate and detector must agree before immediate unmute resumes capture.
+      capture?.vad?.resetSpeech()
       setAmplitude(0)
     }
 
