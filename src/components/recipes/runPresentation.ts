@@ -406,9 +406,9 @@ const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success|true)\.?$/i
  */
 export function outputPreview(output: unknown, max = 140): string {
   const md = outputToMarkdown(output)
-  // The JSON may sit inside a code fence, closed or cut off before its end.
-  const body = md.replace(/^```[^\n]*\n/, "").replace(/\n?```$/, "")
-  if (CUT_OFF_JSON.test(body) || ACKNOWLEDGEMENT.test(body)) return ""
+  // JSON inside a code fence needs no check here: plainText drops a fence,
+  // closed or cut off, and keeps any prose around it.
+  if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
   return plainText(md, max)
 }
 

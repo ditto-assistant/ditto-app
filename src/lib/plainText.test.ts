@@ -15,7 +15,32 @@ describe("plainText", () => {
   it("reads markdown that was already flattened onto one line", () => {
     expect(
       plainText("## Briefing | 5 October - **ChatGPT (OpenAI):** launched Dots")
-    ).toBe("Briefing | 5 October ChatGPT (OpenAI): launched Dots")
+    ).toBe("Briefing | 5 October - ChatGPT (OpenAI): launched Dots")
+  })
+
+  it("leaves ordinary punctuation between words alone", () => {
+    expect(plainText("total - **0.99**")).toBe("total - 0.99")
+  })
+
+  it("drops code fences, closed or cut off, and keeps the words around them", () => {
+    expect(plainText("Done.\n```js\nlet a = 1\n```\nNext")).toBe("Done. Next")
+    expect(plainText('Here it is:\n```json\n{"a":')).toBe("Here it is:")
+  })
+
+  it("reduces a link whose address has parentheses to its text", () => {
+    expect(
+      plainText("See [wiki](https://en.wikipedia.org/wiki/A_(b)) for more")
+    ).toBe("See wiki for more")
+  })
+
+  it("drops quote marks, rules and heading underlines", () => {
+    expect(plainText("### Heading\n---\nBody")).toBe("Heading Body")
+    expect(plainText("Title\n=====\n> quoted words")).toBe("Title quoted words")
+  })
+
+  it("never cuts a character in half", () => {
+    const cut = plainText("😀".repeat(10), 5)
+    expect(cut).toBe("😀😀…")
   })
 
   it("cuts on a word and says it was cut", () => {

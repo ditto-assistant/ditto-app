@@ -537,6 +537,10 @@ describe("JSON text and previews", () => {
     expect(outputPreview('```json\n{"news":{"queries":[{"query":"Chat')).toBe(
       ""
     )
+    // A closed fence does not hide the words after it.
+    expect(
+      outputPreview('```json\n{"n":4}\n```\nAll four providers replied.')
+    ).toBe("All four providers replied.")
   })
 })
 
