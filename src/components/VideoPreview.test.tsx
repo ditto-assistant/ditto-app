@@ -16,8 +16,8 @@ const cameras = [
   { deviceId: "back", label: "Back camera" },
 ]
 
-function harness() {
-  const [cameraOn, setCameraOn] = createSignal(true)
+function harness(initialCameraOn = true) {
+  const [cameraOn, setCameraOn] = createSignal(initialCameraOn)
   const [video, setVideo] = createSignal<HTMLVideoElement | null>(null)
   const [busy, setBusy] = createSignal(false)
   const [available, setAvailable] = createSignal(true)
@@ -47,6 +47,30 @@ function harness() {
 }
 
 describe("live camera preview", () => {
+  it("attaches an already-ready video when the conditional preview mounts", () => {
+    const view = harness(false)
+    const video = document.createElement("video")
+    view.setVideo(video)
+    expect(view.container.querySelector("video")).toBeNull()
+    view.setCameraOn(true)
+    expect(view.container.querySelector("video")).toBe(video)
+  })
+
+  it("reattaches the current video when the preview is hidden and shown again", () => {
+    const view = harness(false)
+    const video = document.createElement("video")
+    view.setVideo(video)
+    view.setCameraOn(true)
+    const originalContainer = video.parentNode
+    view.setCameraOn(false)
+    expect(video.parentNode).toBeNull()
+    view.setCameraOn(true)
+    expect(view.container.querySelector("video")).toBe(video)
+    expect(video.parentNode).not.toBe(originalContainer)
+    view.unmount()
+    expect(video.parentNode).toBeNull()
+  })
+
   it("attaches a video delivered after camera startup, preserves the complete frame, and cleans up replacements", () => {
     const view = harness()
     const first = document.createElement("video")

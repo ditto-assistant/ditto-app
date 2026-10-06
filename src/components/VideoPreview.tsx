@@ -1,5 +1,5 @@
 import { Loader2, SwitchCamera } from "lucide-solid"
-import { createEffect, For, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { type LiveModeCameraDevice } from "@/hooks/useLiveModeCamera"
 import { msg, T, useT } from "@/i18n"
@@ -17,18 +17,21 @@ interface VideoPreviewProps {
 
 export default function VideoPreview(props: VideoPreviewProps) {
   const t = useT()
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let containerRef: HTMLDivElement | undefined
+  // The conditional preview can mount after the stream is already ready.
+  // Ref assignment must retrigger attachment as well as stream replacement.
+  const [container, setContainer] = createSignal<HTMLDivElement>()
 
   createEffect(() => {
     const el = props.getVideoElement()
-    if (!containerRef || !props.cameraOn || !el) return
+    const target = container()
+    const cameraOn = props.cameraOn
+    if (!target || !cameraOn || !el) return
     // Neither crop nor mirror: this is the same complete image sent to Ditto.
     el.className = "block h-full w-full object-contain"
     el.style.transform = "none"
-    containerRef.append(el)
+    target.append(el)
     onCleanup(() => {
-      if (el.parentNode === containerRef) containerRef.removeChild(el)
+      if (el.parentNode === target) target.removeChild(el)
     })
   })
 
@@ -92,7 +95,7 @@ export default function VideoPreview(props: VideoPreviewProps) {
             </Show>
           </div>
           <div
-            ref={containerRef}
+            ref={setContainer}
             class="relative flex h-[min(22vh,10rem)] w-full items-center justify-center bg-black sm:h-[min(25vh,13rem)]"
           >
             <Show when={props.cameraBusy}>
