@@ -21,6 +21,12 @@
 # --remove-pr removes every authorized domain matching this PR's preview
 # channels (<site>--pr<N>-*.web.app). It never touches other PRs' domains and
 # succeeds when none are present.
+#
+# Every live write is guarded against concurrent modification: the read
+# captures the config's ETag and the PATCH sends If-Match, retrying the whole
+# read-modify-write up to 3 times on a conflict (HTTP 412/409). If the endpoint
+# exposes no ETag, or rejects If-Match, the write is refused: a re-read and
+# compare cannot make a full-list PATCH atomic.
 
 set -euo pipefail
 
@@ -28,6 +34,7 @@ APPLY=false
 CONFIG_FILE="scripts/firebase-auth-authorized-domains.json"
 MODE="sync"
 DOMAIN=""
+MAX_RMW_ATTEMPTS=3
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -63,7 +70,7 @@ while [ "$#" -gt 0 ]; do
             shift 2
             ;;
         -h|--help)
-            sed -n '1,23p' "$0"
+            sed -n '1,30p' "$0"
             exit 0
             ;;
         *)
@@ -141,6 +148,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 CURRENT_CONFIG="$TMP_DIR/current-config.json"
 PATCH_BODY="$TMP_DIR/authorized-domains-patch.json"
+ETAG_HEADERS="$TMP_DIR/etag-headers.txt"
 if [ -n "${FIREBASE_ACCESS_TOKEN:-}" ]; then
     # Pre-minted token (CI runners without gcloud; see
     # scripts/firebase-auth-access-token.ts).
@@ -150,15 +158,124 @@ else
 fi
 CONFIG_URL="https://identitytoolkit.googleapis.com/admin/v2/projects/${FIREBASE_PROJECT_ID}/config"
 
-curl -sS \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-    "$CONFIG_URL" > "$CURRENT_CONFIG"
+# GET the live config, saving the body to CURRENT_CONFIG and the response
+# headers to ETAG_HEADERS (used by guarded_patch for If-Match).
+http_get_config() {
+    local status
+    # Explicit: run_with_retry calls this with errexit off, and a failed read
+    # (transport error or non-200) must never stand in for "domain already absent".
+    status=$(curl -sS -D "$ETAG_HEADERS" -o "$CURRENT_CONFIG" -w '%{http_code}' \
+        -H "Authorization: Bearer ${TOKEN}" \
+        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
+        "$CONFIG_URL") || {
+        echo "Firebase Auth config GET failed." >&2
+        exit 1
+    }
+    if [ "$status" != "200" ]; then
+        echo "Firebase Auth config GET failed (HTTP ${status})." >&2
+        cat "$CURRENT_CONFIG" >&2
+        exit 1
+    fi
 
-if jq -e '.error' "$CURRENT_CONFIG" >/dev/null; then
-    jq '.error' "$CURRENT_CONFIG"
-    exit 1
-fi
+    if jq -e '.error' "$CURRENT_CONFIG" >/dev/null; then
+        jq '.error' "$CURRENT_CONFIG"
+        exit 1
+    fi
+}
+
+# The ETag for If-Match: the GET response header when the endpoint returns
+# one, otherwise an "etag" field embedded in the response body. Empty when
+# neither exists.
+config_etag() {
+    local etag=""
+    if [ -s "$ETAG_HEADERS" ]; then
+        etag=$(awk 'tolower($1)=="etag:"{ sub(/\r$/,"", $2); print $2; exit }' "$ETAG_HEADERS")
+    fi
+    if [ -z "$etag" ] && jq -e 'has("etag")' "$CURRENT_CONFIG" >/dev/null 2>&1; then
+        etag=$(jq -r '.etag // empty' "$CURRENT_CONFIG")
+        # If-Match takes a quoted entity-tag; a body field may be bare.
+        case "$etag" in
+            ""|\"*|W/\"*) ;;
+            *) etag="\"${etag}\"" ;;
+        esac
+    fi
+    printf '%s' "$etag"
+}
+
+# One guarded PATCH attempt against the live config with the body in $1.
+# Returns 0 on success, 2 on a detected concurrent modification (caller
+# retries the whole read-modify-write), 1 on any other failure, including a
+# config without an ETag to guard the write with.
+guarded_patch() {
+    local body_file="$1"
+    local etag status before after
+
+    etag=$(config_etag)
+    if [ -n "$etag" ]; then
+        status=$(curl -sS -o "$TMP_DIR/patch-result.json" -w '%{http_code}' \
+            -X PATCH \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
+            -H "Content-Type: application/json" \
+            -H "If-Match: ${etag}" \
+            --data-binary "@${body_file}" \
+            "${CONFIG_URL}?updateMask=authorizedDomains")
+        if [ "$status" = "200" ]; then
+            return 0
+        fi
+        if [ "$status" = "412" ] || [ "$status" = "409" ]; then
+            echo "Concurrent modification detected (HTTP ${status} on If-Match); re-reading config to retry." >&2
+            return 2
+        fi
+        echo "Firebase Auth config PATCH failed (HTTP ${status})." >&2
+        if jq -e '.error != null' "$TMP_DIR/patch-result.json" >/dev/null 2>&1; then
+            jq '.error' "$TMP_DIR/patch-result.json" >&2
+        else
+            cat "$TMP_DIR/patch-result.json" >&2
+        fi
+        return 1
+    fi
+
+    # No ETag: a re-read and compare cannot make the PATCH atomic (another
+    # writer can land between the compare and the write, and this full-list
+    # PATCH would silently drop its domain). The live endpoint returns an ETag;
+    # refuse rather than write unguarded if that ever stops being true.
+    echo "Refusing an unguarded Firebase Auth config PATCH: the config read returned no ETag." >&2
+    return 1
+}
+
+# Run one read-modify-write attempt ($1 = function name); retry the whole
+# attempt on a concurrent-modification signal (exit status 2).
+run_with_retry() {
+    local fn="$1" attempt=1 rc
+    while :; do
+        set +e
+        "$fn"
+        rc=$?
+        set -e
+        if [ "$rc" = "0" ]; then
+            return 0
+        fi
+        if [ "$rc" != "2" ]; then
+            return "$rc"
+        fi
+        attempt=$((attempt + 1))
+        if [ "$attempt" -gt "$MAX_RMW_ATTEMPTS" ]; then
+            echo "Aborting after ${MAX_RMW_ATTEMPTS} attempts: the config kept changing concurrently. Re-run the command to retry." >&2
+            return 1
+        fi
+        echo "Retrying read-modify-write (attempt ${attempt}/${MAX_RMW_ATTEMPTS})..." >&2
+        sleep 2
+        # Re-read config and ETag before the next attempt. Without this the
+        # retry recomputes its patch body and If-Match from the FIRST read:
+        # a real conflict fails identically every time, exhausting the
+        # attempts, and a server that laxly enforces If-Match would land the
+        # stale list — dropping the concurrent writer's domain.
+        http_get_config
+    done
+}
+
+http_get_config
 
 if [ "$MODE" = "list" ]; then
     COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
@@ -168,133 +285,103 @@ if [ "$MODE" = "list" ]; then
 fi
 
 if [ "$MODE" = "remove-pr" ]; then
-    # Match ONLY this PR's preview domains: <site>--pr<N>[-<branch>].web.app.
-    # The literal "-pr<N>" segment followed by "-" or end cannot match another
-    # PR's number, so pr12 never sweeps pr123.
-    HOSTING_SITE="${FIREBASE_HOSTING_SITE:-${FIREBASE_PROJECT_ID}}"
-    MATCH_RE="^${HOSTING_SITE}--pr${DOMAIN}(-[a-z0-9-]+)?\\.web\\.app\$"
+    rmw_remove_pr() {
+        # Match ONLY this PR's preview domains: <site>--pr<N>[-<branch>].web.app.
+        # The literal "-pr<N>" segment followed by "-" or end cannot match another
+        # PR's number, so pr12 never sweeps pr123.
+        HOSTING_SITE="${FIREBASE_HOSTING_SITE:-${FIREBASE_PROJECT_ID}}"
+        MATCH_RE="^${HOSTING_SITE}--pr${DOMAIN}(-[a-z0-9-]+)?\\.web\\.app\$"
 
-    echo "Firebase project: ${FIREBASE_PROJECT_ID}"
-    echo "Mode: --remove-pr ${DOMAIN} (matching ${MATCH_RE})"
+        echo "Firebase project: ${FIREBASE_PROJECT_ID}"
+        echo "Mode: --remove-pr ${DOMAIN} (matching ${MATCH_RE})"
 
-    MATCHED=$(jq -r --arg re "$MATCH_RE" '(.authorizedDomains // []) | map(select(test($re))) | .[]?' \
-        "$CURRENT_CONFIG")
-    MATCHED_COUNT=$(printf '%s' "$MATCHED" | grep -c . || true)
+        MATCHED=$(jq -r --arg re "$MATCH_RE" '(.authorizedDomains // []) | map(select(test($re))) | .[]?' \
+            "$CURRENT_CONFIG")
+        MATCHED_COUNT=$(printf '%s' "$MATCHED" | grep -c . || true)
 
-    CURRENT_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
-    echo "Authorized domain count before: ${CURRENT_COUNT}; matching this PR: ${MATCHED_COUNT}"
+        CURRENT_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
+        echo "Authorized domain count before: ${CURRENT_COUNT}; matching this PR: ${MATCHED_COUNT}"
 
-    if [ "$MATCHED_COUNT" -eq 0 ]; then
-        echo "No preview domains for PR ${DOMAIN} are authorized; no write performed."
+        if [ "$MATCHED_COUNT" -eq 0 ]; then
+            echo "No preview domains for PR ${DOMAIN} are authorized; no write performed."
+            exit 0
+        fi
+
+        printf '%s\n' "$MATCHED" | sed 's/^/  removing: /'
+
+        jq '{ authorizedDomains: ((.authorizedDomains // []) | map(select((test($re) | not)))) }' \
+            --arg re "$MATCH_RE" "$CURRENT_CONFIG" > "$PATCH_BODY"
+
+        NEXT_COUNT=$(jq -r '.authorizedDomains | length' "$PATCH_BODY")
+        echo "Authorized domain count after: ${NEXT_COUNT}"
+
+        guarded_patch "$PATCH_BODY" || return $?
+
+        http_get_config
+
+        REMAINING=$(jq -r --arg re "$MATCH_RE" '(.authorizedDomains // []) | map(select(test($re))) | length' \
+            "$CURRENT_CONFIG")
+        FINAL_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
+        if [ "$REMAINING" != "0" ]; then
+            echo "Verification failed: ${REMAINING} PR ${DOMAIN} domain(s) still authorized (count ${FINAL_COUNT})"
+            exit 1
+        fi
+
+        echo "Firebase Auth authorized domains updated (verified ${FINAL_COUNT} domains, 0 matching PR ${DOMAIN})."
         exit 0
-    fi
-
-    printf '%s\n' "$MATCHED" | sed 's/^/  removing: /'
-
-    jq '{ authorizedDomains: ((.authorizedDomains // []) | map(select((test($re) | not)))) }' \
-        --arg re "$MATCH_RE" "$CURRENT_CONFIG" > "$PATCH_BODY"
-
-    NEXT_COUNT=$(jq -r '.authorizedDomains | length' "$PATCH_BODY")
-    echo "Authorized domain count after: ${NEXT_COUNT}"
-
-    curl -sS \
-        -X PATCH \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        -H "Content-Type: application/json" \
-        --data-binary "@${PATCH_BODY}" \
-        "${CONFIG_URL}?updateMask=authorizedDomains" > "$TMP_DIR/patch-result.json"
-
-    if jq -e '.error' "$TMP_DIR/patch-result.json" >/dev/null; then
-        jq '.error' "$TMP_DIR/patch-result.json"
-        exit 1
-    fi
-
-    curl -sS \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        "$CONFIG_URL" > "$CURRENT_CONFIG"
-
-    if jq -e '.error' "$CURRENT_CONFIG" >/dev/null; then
-        jq '.error' "$CURRENT_CONFIG"
-        exit 1
-    fi
-
-    REMAINING=$(jq -r --arg re "$MATCH_RE" '(.authorizedDomains // []) | map(select(test($re))) | length' \
-        "$CURRENT_CONFIG")
-    FINAL_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
-    if [ "$REMAINING" != "0" ]; then
-        echo "Verification failed: ${REMAINING} PR ${DOMAIN} domain(s) still authorized (count ${FINAL_COUNT})"
-        exit 1
-    fi
-
-    echo "Firebase Auth authorized domains updated (verified ${FINAL_COUNT} domains, 0 matching PR ${DOMAIN})."
-    exit 0
+    }
+    run_with_retry rmw_remove_pr
+    exit $?
 fi
 
 if [ "$MODE" = "add" ] || [ "$MODE" = "remove" ]; then
-    CURRENT_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
-    PRESENT=$(jq -r --arg d "$DOMAIN" '(.authorizedDomains // []) | any(. == $d)' "$CURRENT_CONFIG")
+    rmw_add_remove() {
+        CURRENT_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
+        PRESENT=$(jq -r --arg d "$DOMAIN" '(.authorizedDomains // []) | any(. == $d)' "$CURRENT_CONFIG")
 
-    echo "Firebase project: ${FIREBASE_PROJECT_ID}"
-    echo "Mode: --$MODE ${DOMAIN}"
+        echo "Firebase project: ${FIREBASE_PROJECT_ID}"
+        echo "Mode: --$MODE ${DOMAIN}"
 
-    if [ "$MODE" = "add" ] && [ "$PRESENT" = "true" ]; then
-        echo "Domain already authorized (authorized domain count: ${CURRENT_COUNT}); no write performed."
+        if [ "$MODE" = "add" ] && [ "$PRESENT" = "true" ]; then
+            echo "Domain already authorized (authorized domain count: ${CURRENT_COUNT}); no write performed."
+            exit 0
+        fi
+
+        if [ "$MODE" = "remove" ] && [ "$PRESENT" != "true" ]; then
+            echo "Domain already absent (authorized domain count: ${CURRENT_COUNT}); no write performed."
+            exit 0
+        fi
+
+        if [ "$MODE" = "add" ]; then
+            jq '{ authorizedDomains: ((.authorizedDomains // []) + [$d] | unique) }' \
+                --arg d "$DOMAIN" "$CURRENT_CONFIG" > "$PATCH_BODY"
+        else
+            jq '{ authorizedDomains: ((.authorizedDomains // []) | map(select(. != $d))) }' \
+                --arg d "$DOMAIN" "$CURRENT_CONFIG" > "$PATCH_BODY"
+        fi
+
+        NEXT_COUNT=$(jq -r '.authorizedDomains | length' "$PATCH_BODY")
+        echo "Authorized domain count before: ${CURRENT_COUNT}, after: ${NEXT_COUNT}"
+
+        guarded_patch "$PATCH_BODY" || return $?
+
+        # Verify the change landed with a fresh read rather than trusting the
+        # PATCH response; print what was actually inspected.
+        http_get_config
+
+        VERIFY_PRESENT=$(jq -r --arg d "$DOMAIN" '(.authorizedDomains // []) | any(. == $d)' "$CURRENT_CONFIG")
+        VERIFY_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
+        if { [ "$MODE" = "add" ] && [ "$VERIFY_PRESENT" != "true" ]; } ||
+            { [ "$MODE" = "remove" ] && [ "$VERIFY_PRESENT" = "true" ]; } then
+            echo "Verification failed: after write, domain ${DOMAIN} present=${VERIFY_PRESENT} (count ${VERIFY_COUNT})"
+            exit 1
+        fi
+
+        echo "Firebase Auth authorized domains updated (verified ${VERIFY_COUNT} domains, ${DOMAIN} present=${VERIFY_PRESENT})."
         exit 0
-    fi
-
-    if [ "$MODE" = "remove" ] && [ "$PRESENT" != "true" ]; then
-        echo "Domain already absent (authorized domain count: ${CURRENT_COUNT}); no write performed."
-        exit 0
-    fi
-
-    if [ "$MODE" = "add" ]; then
-        jq '{ authorizedDomains: ((.authorizedDomains // []) + [$d] | unique) }' \
-            --arg d "$DOMAIN" "$CURRENT_CONFIG" > "$PATCH_BODY"
-    else
-        jq '{ authorizedDomains: ((.authorizedDomains // []) | map(select(. != $d))) }' \
-            --arg d "$DOMAIN" "$CURRENT_CONFIG" > "$PATCH_BODY"
-    fi
-
-    NEXT_COUNT=$(jq -r '.authorizedDomains | length' "$PATCH_BODY")
-    echo "Authorized domain count before: ${CURRENT_COUNT}, after: ${NEXT_COUNT}"
-
-    curl -sS \
-        -X PATCH \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        -H "Content-Type: application/json" \
-        --data-binary "@${PATCH_BODY}" \
-        "${CONFIG_URL}?updateMask=authorizedDomains" > "$TMP_DIR/patch-result.json"
-
-    if jq -e '.error' "$TMP_DIR/patch-result.json" >/dev/null; then
-        jq '.error' "$TMP_DIR/patch-result.json"
-        exit 1
-    fi
-
-    # Verify the change landed with a fresh read rather than trusting the
-    # PATCH response; print what was actually inspected.
-    curl -sS \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        "$CONFIG_URL" > "$CURRENT_CONFIG"
-
-    if jq -e '.error' "$CURRENT_CONFIG" >/dev/null; then
-        jq '.error' "$CURRENT_CONFIG"
-        exit 1
-    fi
-
-    VERIFY_PRESENT=$(jq -r --arg d "$DOMAIN" '(.authorizedDomains // []) | any(. == $d)' "$CURRENT_CONFIG")
-    VERIFY_COUNT=$(jq -r '(.authorizedDomains // []) | length' "$CURRENT_CONFIG")
-    if { [ "$MODE" = "add" ] && [ "$VERIFY_PRESENT" != "true" ]; } ||
-        { [ "$MODE" = "remove" ] && [ "$VERIFY_PRESENT" = "true" ]; } then
-        echo "Verification failed: after write, domain ${DOMAIN} present=${VERIFY_PRESENT} (count ${VERIFY_COUNT})"
-        exit 1
-    fi
-
-    echo "Firebase Auth authorized domains updated (verified ${VERIFY_COUNT} domains, ${DOMAIN} present=${VERIFY_PRESENT})."
-    exit 0
+    }
+    run_with_retry rmw_add_remove
+    exit $?
 fi
 
 jq -s \
@@ -332,18 +419,16 @@ if [ "$APPLY" != true ]; then
     exit 0
 fi
 
-curl -sS \
-    -X PATCH \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-    -H "Content-Type: application/json" \
-    --data-binary "@${PATCH_BODY}" \
-    "${CONFIG_URL}?updateMask=authorizedDomains" > "$TMP_DIR/patch-result.json"
-
-if jq -e '.error' "$TMP_DIR/patch-result.json" >/dev/null; then
-    jq '.error' "$TMP_DIR/patch-result.json"
-    exit 1
-fi
+# The merged list is recomputed from each fresh read, so a domain a concurrent
+# preview deploy added is kept rather than overwritten by a stale list.
+rmw_sync() {
+    jq -s \
+        '{ authorizedDomains: (((.[0].authorizedDomains // []) + (.[1].authorizedDomains // [])) | unique) }' \
+        "$CURRENT_CONFIG" \
+        "$CONFIG_FILE" > "$PATCH_BODY"
+    guarded_patch "$PATCH_BODY"
+}
+run_with_retry rmw_sync
 
 echo ""
 echo "Firebase Auth authorized domains updated."
