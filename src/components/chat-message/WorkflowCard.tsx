@@ -22,6 +22,7 @@ import {
   helperText,
   PrimaryAction,
   SecondaryAction,
+  TextAction,
 } from "@/components/workflows/WorkflowActions"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import {
@@ -73,6 +74,15 @@ export const WorkflowCard: Component<{
   applied?: "created" | "updated"
   // The input values the proposal card collected, sent with Run now.
   runInputs?: Record<string, unknown>
+  // One sentence on what an edit made from chat changed.
+  change?: string
+  // The workflow's updatedAt right after that edit. While the workflow still
+  // carries it the card says what was changed and offers Undo; once anything
+  // else has changed the workflow it is an ordinary live card again.
+  appliedAt?: string
+  // Puts the workflow back as it was before the edit. It gets the schedule row
+  // the workflow has now, and resolves false when it could not.
+  onUndo?: (currentAutomationId?: string) => Promise<boolean>
 }> = (props) => {
   const t = useT()
   const recipes = useRecipesList()
@@ -242,31 +252,81 @@ export const WorkflowCard: Component<{
     setEnabled.mutate({ id, enabled: state() === "paused" })
   }
 
+  // Whether the edit this card reports is still the last thing that happened
+  // to the workflow. Until the list has loaded it is taken to be.
+  const editStands = () => {
+    if (!props.appliedAt) return true
+    const now = saved()?.updatedAt
+    return !now || Date.parse(now) === Date.parse(props.appliedAt)
+  }
+  const [undoing, setUndoing] = createSignal(false)
+  const [undone, setUndone] = createSignal(false)
+  const canUndo = () =>
+    !!props.onUndo &&
+    !!props.appliedAt &&
+    !!saved() &&
+    editStands() &&
+    !undone()
+  const undo = async () => {
+    if (!props.onUndo || undoing()) return
+    setUndoing(true)
+    try {
+      if (await props.onUndo(automationId())) setUndone(true)
+    } finally {
+      setUndoing(false)
+    }
+  }
+
   return (
     <div class={cn("my-2", cardBox)}>
       <div class="flex items-start gap-3">
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
-          <p class={helperText}>
+          <p class={cn(helperText, "flex flex-wrap items-center gap-x-3")}>
             <Show
-              when={props.applied}
+              when={props.applied && editStands() && !undone()}
               fallback={
                 <Show
-                  when={props.card.alreadyExists}
-                  fallback={<T>Workflow</T>}
+                  when={undone()}
+                  fallback={
+                    <Show
+                      when={props.card.alreadyExists}
+                      fallback={<T>Workflow</T>}
+                    >
+                      <T>You already have this workflow</T>
+                    </Show>
+                  }
                 >
-                  <T>You already have this workflow</T>
+                  <span role="status">
+                    <T>Change undone</T>
+                  </span>
                 </Show>
               }
             >
               {props.applied === "updated" ? (
                 <T>Workflow updated</T>
               ) : (
-                <T>Workflow created</T>
+                <T>Workflow saved</T>
               )}
+            </Show>
+            <Show when={canUndo()}>
+              <TextAction
+                data-workflow-undo
+                disabled={undoing()}
+                onClick={() => void undo()}
+              >
+                <Show when={undoing()} fallback={<T>Undo</T>}>
+                  <T>Undoing…</T>
+                </Show>
+              </TextAction>
             </Show>
           </p>
           <h3 class={cardTitle}>{name()}</h3>
+          <Show when={props.change && editStands() && !undone()}>
+            <p class="mt-1 text-sm" data-workflow-change>
+              {props.change}
+            </p>
+          </Show>
 
           <Show
             when={!deleted()}

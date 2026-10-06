@@ -5,6 +5,7 @@ import type {
   WorkflowSuggestionEvent,
   WorkflowSuggestionStatus,
 } from "@/api/workflowSuggestions"
+import { isAskUserQuestionTool } from "@/lib/askUserQuestion"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
 
@@ -110,13 +111,53 @@ export function newestOpenSuggestionPairId(
 export function detailsRowSaveSource(
   source: SaveAsWorkflowSource | undefined,
   offer: WorkflowSuggestionOffer | undefined,
-  metadata?: Memory["metadata"]
+  metadata?: Memory["metadata"],
+  output?: Memory["output"]
 ): SaveAsWorkflowSource | undefined {
   if (offer || !source) return undefined
   const quiet = workflowSuggestionFor(source.pairId, metadata)
-  return quiet && quiet.status !== "accepted"
-    ? { ...source, suggested: true }
-    : source
+  if (quiet && quiet.status !== "accepted")
+    return { ...source, suggested: true }
+  // With the turn's parts in hand, a turn that did nothing to repeat ("hi", a
+  // question answered from memory, a turn that made or showed a workflow)
+  // gets no save action. The chat's menu still drafts from the whole chat.
+  if (output && !turnDidRepeatableWork(output)) return undefined
+  return source
+}
+
+// Tools that manage workflows, look up what Ditto can do, or only explain or
+// ask: calling one is not work a workflow would repeat.
+const NOT_REPEATABLE_TOOLS = new Set([
+  "create_workflow",
+  "update_workflow",
+  "run_workflow",
+  "manage_workflow",
+  "show_workflow",
+  "list_workflows",
+  "get_workflow",
+  "list_workflow_runs",
+  "get_workflow_run",
+  "list_workflow_templates",
+  "use_workflow_template",
+  "discover_capabilities",
+  "search_tools",
+  "list_schedules",
+  "ask_user",
+])
+
+/**
+ * Whether a turn did something a workflow could do again: it called at least
+ * one tool that is not about workflows themselves.
+ */
+export function turnDidRepeatableWork(output: Memory["output"]): boolean {
+  return (output ?? []).some((part) => {
+    const name = part.toolCall?.name
+    // A question to the person is recorded under either name, by where the
+    // turn ran: `ask_user` in chat, the harness's own in a coding session.
+    return (
+      !!name && !NOT_REPEATABLE_TOOLS.has(name) && !isAskUserQuestionTool(name)
+    )
+  })
 }
 
 // Offers that have asked on this device, by pair id: once a chip is on

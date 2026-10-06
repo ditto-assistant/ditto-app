@@ -2828,7 +2828,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     detailsRowSaveSource(
       saveAsWorkflow(),
       workflowSuggestion(),
-      props.workflowSuggestions ? props.message.metadata : undefined
+      props.workflowSuggestions ? props.message.metadata : undefined,
+      props.message.output
     )
 
   return (

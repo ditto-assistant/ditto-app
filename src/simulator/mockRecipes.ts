@@ -1,10 +1,11 @@
 import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
+import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
 import { simulatorScenario } from "./simulatorScenario"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
 const SEEDED_USERS_KEY = `${STORAGE_KEY}-seeded-users`
-const timestamp = "2026-09-19T12:00:00.000Z"
+const timestamp = SIMULATOR_RECIPE_SEED_TIME
 const recipes = new Map<string, ReturnType<typeof RecipeSchema.parse>>()
 const seededUsers = new Set<string>()
 let hydrated = false
