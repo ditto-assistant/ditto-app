@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { InputParamSchema, type InputParam } from "@/api/recipes"
+import { type InputParam, InputParamSchema } from "@/api/recipes"
 import { GEN_UI_OTHER_VALUE } from "@/components/chat-message/genUIProtocol"
 import {
   emptyTypedDraft,

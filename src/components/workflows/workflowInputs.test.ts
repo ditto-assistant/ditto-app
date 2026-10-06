@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   blankEditorInput,
   defaultToText,
+  type EditorInput,
   editorInputsToSchema,
   exposeInputs,
   goalPieces,
@@ -10,10 +11,14 @@ import {
   inputLabel,
   inputNameFromLabel,
   inputProblems,
+  inputShape,
   insertToken,
+  optionsToText,
   parseDefault,
   relabelInput,
+  shapeTypeAndKind,
   stepUsesInput,
+  textToOptions,
   toEditorInput,
   unknownInputRefs,
 } from "./workflowInputs"
@@ -419,5 +424,128 @@ describe("review fixes", () => {
     // A label someone chose still may not repeat.
     const typed = [loaded[0], { ...loaded[1], labelEdited: true }]
     expect(inputProblems(typed).map((p) => p.kind)).toEqual(["duplicate"])
+  })
+})
+
+describe("how an input is answered", () => {
+  const saved: InputParam = {
+    name: "tone",
+    label: "Tone",
+    type: "string",
+    kind: "radio",
+    options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+    required: false,
+    default: "warm",
+    description: "",
+  }
+
+  it("shows a saved choice as one of a list, with its choices as people read them", () => {
+    const i = toEditorInput(saved, 1)
+    expect(inputShape(i)).toBe("choice")
+    expect(i.optionsText).toBe("Warm, brief")
+    expect(optionsToText([])).toBe("")
+  })
+
+  it("returns an untouched choice exactly as loaded", () => {
+    expect(editorInputsToSchema([toEditorInput(saved, 1)])[0]).toBe(saved)
+  })
+
+  it("keeps a choice's value when its text is retyped, and adds new ones", () => {
+    expect(textToOptions("warm, Formal, formal,  ", saved.options)).toEqual([
+      { value: "warm", label: "Warm" },
+      { value: "Formal" },
+    ])
+    const i = {
+      ...toEditorInput(saved, 1),
+      optionsText: "Warm, Formal",
+      answerEdited: true,
+    }
+    const out = editorInputsToSchema([i])[0]
+    expect(out.kind).toBe("radio")
+    expect(out.options).toEqual([
+      { value: "warm", label: "Warm" },
+      { value: "Formal" },
+    ])
+    expect(out.default).toBe("warm")
+  })
+
+  it("drops a usual value that is no longer a choice", () => {
+    const i = {
+      ...toEditorInput(saved, 1),
+      optionsText: "Brief",
+      answerEdited: true,
+    }
+    expect(inputProblems([i])).toEqual([
+      { kind: "badDefault", index: 0, label: "Tone", type: "string" },
+    ])
+    expect(editorInputsToSchema([i])[0].default).toBeUndefined()
+  })
+
+  it("writes a new choice, several choices, a date and long text", () => {
+    const make = (
+      label: string,
+      shape: Parameters<typeof shapeTypeAndKind>[0],
+      extra: Partial<EditorInput> = {}
+    ): EditorInput => ({
+      ...blankEditorInput(1),
+      label,
+      name: inputNameFromLabel(label),
+      ...shapeTypeAndKind(shape),
+      answerEdited: true,
+      ...extra,
+    })
+    const [one, many, day, long] = editorInputsToSchema([
+      make("Depth", "choice", {
+        optionsText: "quick, deep",
+        defaultText: "Deep",
+        allowOther: true,
+      }),
+      make("Areas", "choices", {
+        optionsText: "ai, energy",
+        defaultText: "ai, energy",
+      }),
+      make("Day", "date", { defaultText: "2026-10-06" }),
+      make("Notes", "longtext"),
+    ])
+    expect(one).toMatchObject({
+      type: "string",
+      kind: "select",
+      options: [{ value: "quick" }, { value: "deep" }],
+      allowOther: true,
+      default: "deep",
+    })
+    expect(many).toMatchObject({
+      type: "array",
+      kind: "multiselect",
+      default: ["ai", "energy"],
+    })
+    expect(many.allowOther).toBeUndefined()
+    expect(day).toMatchObject({ kind: "date", default: "2026-10-06" })
+    expect(long).toMatchObject({ type: "string", kind: "textarea" })
+    expect(long.options).toBeUndefined()
+  })
+
+  it("turning a choice back into text removes its choices", () => {
+    const i = {
+      ...toEditorInput({ ...saved, allowOther: true }, 1),
+      ...shapeTypeAndKind("text"),
+      answerEdited: true,
+    }
+    const out = editorInputsToSchema([i])[0]
+    expect(out.kind).toBeUndefined()
+    expect(out.options).toBeUndefined()
+    expect(out.allowOther).toBeUndefined()
+  })
+
+  it("flags a list of choices with none, and a date that is not a day", () => {
+    const blank = { ...blankEditorInput(1), label: "Tone", name: "tone" }
+    expect(
+      inputProblems([{ ...blank, ...shapeTypeAndKind("choice") }])
+    ).toEqual([{ kind: "noChoices", index: 0, label: "Tone" }])
+    expect(
+      inputProblems([
+        { ...blank, ...shapeTypeAndKind("date"), defaultText: "soon" },
+      ])
+    ).toEqual([{ kind: "badDefault", index: 0, label: "Tone", type: "string" }])
   })
 })

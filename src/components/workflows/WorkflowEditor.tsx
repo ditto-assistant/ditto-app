@@ -50,9 +50,12 @@ import {
   humanizeInputName,
   inputKind,
   inputProblems,
+  type InputShape,
   insertToken,
   parseDefault,
   relabelInput,
+  shapeHasChoices,
+  shapeTypeAndKind,
   stepUsesInput,
   toEditorInput,
   unknownInputRefs,
@@ -117,7 +120,6 @@ import {
   briefRecipe,
   checkRecipe,
   type InputParam,
-  type InputType,
   type OutlineBlock,
   type RecipeSource,
   type RecipeSynthesis,
@@ -1012,19 +1014,30 @@ export const WorkflowEditor: Component<{
     if (input && input.name && !input.nameFixed)
       setInput(id, { nameFixed: true })
   }
-  const setInputType = (id: number, type: InputType) => {
+  const setInputShape = (id: number, shape: InputShape) => {
     const input = f.inputs.find((x) => x.id === id)
     if (!input) return
-    // A different kind reads the usual value afresh. Yes/no has no text to
-    // fix, so a value that is not yes or no starts over rather than hiding
-    // behind the picker.
+    const { type, kind } = shapeTypeAndKind(shape)
+    // A different kind reads the usual value afresh. Yes/no, a choice and a
+    // date have no text to fix, so a value that does not fit starts over
+    // rather than hiding behind the picker.
     const fits = parseDefault(type, input.defaultText).ok
+    const startsOver =
+      (type === "boolean" && !fits) ||
+      shapeHasChoices(shape) ||
+      shape === "date"
     setInput(id, {
       type,
+      kind,
+      answerEdited: true,
       defaultEdited: true,
-      ...(type === "boolean" && !fits ? { defaultText: "" } : {}),
+      ...(startsOver ? { defaultText: "" } : {}),
     })
   }
+  const setInputOptions = (id: number, optionsText: string) =>
+    setInput(id, { optionsText, answerEdited: true })
+  const setInputAllowOther = (id: number, allowOther: boolean) =>
+    setInput(id, { allowOther, answerEdited: true })
   const setInputDefault = (id: number, defaultText: string) =>
     setInput(id, { defaultText, defaultEdited: true })
   const inputIssues = createMemo(() => inputProblems(f.inputs))
@@ -1234,6 +1247,10 @@ export const WorkflowEditor: Component<{
         ),
         { name: problem.label }
       )
+    if (problem?.kind === "noChoices")
+      return t(msg("Add at least one choice for “{{name}}”."), {
+        name: problem.label,
+      })
     if (problem?.kind === "badDefault")
       return problem.type === "number"
         ? t(msg("The usual value for “{{name}}” needs to be a number."), {
@@ -3140,7 +3157,9 @@ export const WorkflowEditor: Component<{
                 onAdd={addInput}
                 onLabel={renameInput}
                 onLabelDone={fixInputName}
-                onType={setInputType}
+                onShape={setInputShape}
+                onOptions={setInputOptions}
+                onAllowOther={setInputAllowOther}
                 onDefault={setInputDefault}
                 onRequired={(id, required) => setInput(id, { required })}
                 onRemove={removeInput}
