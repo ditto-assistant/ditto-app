@@ -164,7 +164,12 @@ http_get_config() {
     curl -sS -D "$ETAG_HEADERS" \
         -H "Authorization: Bearer ${TOKEN}" \
         -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        "$CONFIG_URL" > "$CURRENT_CONFIG"
+        "$CONFIG_URL" > "$CURRENT_CONFIG" || {
+        # Explicit: run_with_retry calls this with errexit off, and an empty
+        # read must never stand in for "domain already absent".
+        echo "Firebase Auth config GET failed." >&2
+        exit 1
+    }
 
     if jq -e '.error' "$CURRENT_CONFIG" >/dev/null; then
         jq '.error' "$CURRENT_CONFIG"
@@ -182,6 +187,11 @@ config_etag() {
     fi
     if [ -z "$etag" ] && jq -e 'has("etag")' "$CURRENT_CONFIG" >/dev/null 2>&1; then
         etag=$(jq -r '.etag // empty' "$CURRENT_CONFIG")
+        # If-Match takes a quoted entity-tag; a body field may be bare.
+        case "$etag" in
+            ""|\"*|W/\"*) ;;
+            *) etag="\"${etag}\"" ;;
+        esac
     fi
     printf '%s' "$etag"
 }
@@ -212,7 +222,11 @@ guarded_patch() {
             return 2
         fi
         echo "Firebase Auth config PATCH failed (HTTP ${status})." >&2
-        jq '.error' "$TMP_DIR/patch-result.json" >&2 2>/dev/null || cat "$TMP_DIR/patch-result.json" >&2
+        if jq -e '.error != null' "$TMP_DIR/patch-result.json" >/dev/null 2>&1; then
+            jq '.error' "$TMP_DIR/patch-result.json" >&2
+        else
+            cat "$TMP_DIR/patch-result.json" >&2
+        fi
         return 1
     fi
 
