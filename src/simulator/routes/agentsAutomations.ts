@@ -95,6 +95,12 @@ const docsAutomations = (): Automation[] =>
   ].map((row, index) => ({
     ...automationDefaults,
     ...row,
+    // The newest of the runs runsFor() seeds for it, so the row says when it
+    // last ran and how that went.
+    lastRunAt: new Date(
+      Date.parse(simulatorTimestamp) - DAY_MS + 41_000
+    ).toISOString(),
+    lastRunStatus: "completed",
     id: `sim-docs-workflow-${index + 1}`,
   }))
 

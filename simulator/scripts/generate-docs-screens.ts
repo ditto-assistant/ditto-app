@@ -71,13 +71,18 @@ async function openTemplate(page: Page, name: string) {
 
 /** Opens a chat thread by id through the simulator's control object. */
 async function openThread(page: Page, threadId: string) {
+  // Wait for the control object: without it the capture would quietly show
+  // whichever chat was open instead of failing.
+  await page.waitForFunction(() => "__dittoSimulator" in window, undefined, {
+    timeout: 15_000,
+  })
   await page.evaluate((id) => {
     const sim = (
       window as unknown as {
-        __dittoSimulator?: { openThread: (threadId: string) => void }
+        __dittoSimulator: { openThread: (threadId: string) => void }
       }
     ).__dittoSimulator
-    sim?.openThread(id)
+    sim.openThread(id)
   }, threadId)
   await page.waitForTimeout(1500)
 }
@@ -236,10 +241,10 @@ const screens: DocScreenSpec[] = [
       await page.evaluate(() => {
         const sim = (
           window as unknown as {
-            __dittoSimulator?: { setRehearsalScript: (o: string[]) => void }
+            __dittoSimulator: { setRehearsalScript: (o: string[]) => void }
           }
         ).__dittoSimulator
-        sim?.setRehearsalScript(["passed"])
+        sim.setRehearsalScript(["passed"])
       })
       await page.getByRole("button", { name: "Try it" }).last().click()
       await page.getByText(/^Tried it/).waitFor({ timeout: 15_000 })

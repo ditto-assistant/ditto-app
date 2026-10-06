@@ -1419,7 +1419,7 @@
     {
       "id": "agent.workflows",
       "title": "Run a team of agents in parallel",
-      "summary": "For bigger one-off jobs Ditto can dispatch several Ditto Code agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface: it runs once, now. The same parallel coding agents can instead be one step of a saved workflow when the work should be re-runnable or scheduled (see 'Build multi-step workflows'); the agents are identical, only what orchestrates them differs.",
+      "summary": "For bigger one-off jobs Ditto can dispatch several Ditto Code agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface: it runs once, now. The same parallel coding agents can instead be one step of a saved workflow when the work should be re-runnable or scheduled (see 'Build a workflow by describing it'); the agents are identical, only what orchestrates them differs.",
       "category": "code",
       "kind": "agent-tool",
       "exampleQueries": [
