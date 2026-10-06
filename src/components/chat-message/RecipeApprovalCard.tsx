@@ -834,8 +834,8 @@ export const RecipeApprovalCard: Component<{
     if (!prev || !recipeId) return false
     try {
       // `previous` leaves the steps out when the edit changed only the
-      // schedule: the steps to keep are then the card's own. (With neither a
-      // spec nor a schedule to put back there is no Undo: see canUndoEdit.)
+      // schedule: the steps to keep are then the card's own. (With nothing
+      // at all to put back there is no Undo: see canUndoEdit.)
       const earlier = (prev.spec ?? props.proposal.spec) as RecipeWriteSpec
       if (prev.scheduleChanged && !scheduleRestored) {
         const was = prev.schedule
@@ -873,10 +873,10 @@ export const RecipeApprovalCard: Component<{
     }
   }
 
-  // Undo needs something to put back: the earlier steps, or the schedule.
+  // Undo needs something to put back: the earlier steps, plan or schedule.
   const canUndoEdit = () => {
     const prev = previous()
-    return !!prev && (!!prev.spec || !!prev.scheduleChanged)
+    return !!prev && (!!prev.spec || !!prev.plan || !!prev.scheduleChanged)
   }
 
   const appliedCard = createMemo((): WorkflowCardData | null => {
