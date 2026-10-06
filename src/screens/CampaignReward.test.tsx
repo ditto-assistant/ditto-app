@@ -1,0 +1,123 @@
+import type { User } from "firebase/auth"
+import { createSignal } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+const mocks = vi.hoisted(() => ({
+  preview: vi.fn(),
+  redeem: vi.fn(),
+  navigate: vi.fn(),
+  invalidate: vi.fn(),
+  clear: vi.fn(),
+  account: null as (() => User | null) | null,
+}))
+vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+}))
+vi.mock("@/api/campaignRewards", () => ({
+  previewCampaignReward: mocks.preview,
+  redeemCampaignReward: mocks.redeem,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => mocks.account?.(), isLoading: () => false }),
+}))
+vi.mock("@/lib/campaignRewardToken", () => ({
+  readCampaignRewardToken: () => "private-token",
+  clearCampaignRewardToken: mocks.clear,
+}))
+vi.mock("@/components/ActingAccountChooser", () => ({
+  ActingAccountChooser: () => <p>Claiming as selected account</p>,
+}))
+import CampaignReward from "./CampaignReward"
+
+const offer = {
+  id: "reward",
+  campaign: "bitcast",
+  recipientEmail: "creator@example.test",
+  expiresAt: "2026-10-20T12:00:00Z",
+  status: "pending",
+  benefitKind: "plus_month",
+  creditUnits: 10e9,
+}
+const recipient = { uid: "recipient", email: "creator@example.test" } as User
+describe("campaign reward confirmation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.preview.mockResolvedValue({ ok: { reward: offer } })
+    mocks.redeem.mockResolvedValue({
+      ok: {
+        reward: {
+          ...offer,
+          status: "redeemed",
+          benefitUntil: "2026-11-06T12:00:00Z",
+        },
+      },
+    })
+    mocks.account = createSignal<User | null>(recipient)[0]
+  })
+  afterEach(cleanup)
+  it("previews without granting and claims only on explicit confirmation", async () => {
+    render(() => <CampaignReward />)
+    const claim = await screen.findByRole("button", { name: "Claim reward" })
+    expect(mocks.redeem).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/No card, automatic renewal or charge/)
+    ).toBeInTheDocument()
+    fireEvent.click(claim)
+    await screen.findByText("Reward claimed")
+    expect(mocks.redeem).toHaveBeenCalledExactlyOnceWith(
+      "private-token",
+      recipient
+    )
+    expect(mocks.clear).toHaveBeenCalledOnce()
+    expect(
+      screen.getByText(/without charging. Any paid upgrade stays in place/)
+    ).toBeInTheDocument()
+  })
+  it("explains paid-plan credits without offering a downgrade", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: {
+        reward: { ...offer, benefitKind: "usage_credit", creditUnits: 19e9 },
+      },
+    })
+    render(() => <CampaignReward />)
+    await screen.findByText("$19 in usage credits")
+    expect(
+      screen.getByText(
+        /Your paid subscription and included monthly allowance stay unchanged/
+      )
+    ).toBeInTheDocument()
+    expect(mocks.redeem).not.toHaveBeenCalled()
+  })
+  it("pins an in-flight redemption to its original identity and ignores the receipt after account switching", async () => {
+    const [account, setAccount] = createSignal<User | null>(recipient)
+    mocks.account = account
+    let finish!: (value: unknown) => void
+    mocks.redeem.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    setAccount({ uid: "other", email: "other@example.test" } as User)
+    finish({ ok: { reward: { ...offer, status: "redeemed" } } })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Claim reward" })
+      ).not.toBeDisabled()
+    )
+    expect(mocks.redeem).toHaveBeenCalledExactlyOnceWith(
+      "private-token",
+      recipient
+    )
+    expect(screen.queryByText("Reward claimed")).toBeNull()
+    expect(mocks.clear).not.toHaveBeenCalled()
+  })
+})

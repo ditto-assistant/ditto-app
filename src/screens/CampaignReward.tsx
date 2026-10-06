@@ -1,0 +1,243 @@
+import { useNavigate } from "@solidjs/router"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createResource, createSignal, Show } from "solid-js"
+import { Gift } from "lucide-solid"
+import {
+  previewCampaignReward,
+  redeemCampaignReward,
+  type CampaignReward as Reward,
+} from "@/api/campaignRewards"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useAuth } from "@/hooks/useAuth"
+import { T, Var } from "@/i18n"
+import {
+  clearCampaignRewardToken,
+  readCampaignRewardToken,
+} from "@/lib/campaignRewardToken"
+import { getErrorMessage } from "@/types/errors"
+
+export default function CampaignReward() {
+  const { user, isLoading } = useAuth()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const token = readCampaignRewardToken()
+  const [pending, setPending] = createSignal(false)
+  const [switching, setSwitching] = createSignal(false)
+  const [error, setError] = createSignal("")
+  const [claimed, setClaimed] = createSignal<{
+    uid: string
+    reward: Reward
+  } | null>(null)
+  const [preview, { refetch }] = createResource(
+    () => {
+      const account = user()
+      return account && token ? { account, token } : false
+    },
+    async ({ account, token }) => previewCampaignReward(token, account)
+  )
+  const offer = () => {
+    const done = claimed()
+    if (done && done.uid === user()?.uid) return done.reward
+    return preview.loading ? undefined : preview()?.ok?.reward
+  }
+  const failure = () =>
+    error() ||
+    (!preview.loading && preview()?.err ? getErrorMessage(preview()?.err) : "")
+  async function claim() {
+    const account = user()
+    if (!account || !offer() || pending() || switching()) return
+    setPending(true)
+    setError("")
+    try {
+      const result = await redeemCampaignReward(token, account)
+      if (user()?.uid !== account.uid) return
+      if (result.err) {
+        setError(getErrorMessage(result.err))
+        return
+      }
+      setClaimed({ uid: account.uid, reward: result.ok.reward })
+      clearCampaignRewardToken()
+      void queryClient.invalidateQueries()
+    } finally {
+      setPending(false)
+    }
+  }
+  async function refresh() {
+    const account = user()
+    if (!account || pending()) return
+    setError("")
+    try {
+      await account.reload()
+      await account.getIdToken(true)
+      await refetch()
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    }
+  }
+  return (
+    <main class="flex min-h-screen items-center justify-center bg-background p-4">
+      <Card class="w-full max-w-lg">
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2">
+            <Gift class="h-5 w-5" />
+            <T>Your Ditto reward</T>
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-5">
+          <Show
+            when={!isLoading()}
+            fallback={
+              <p>
+                <T>Loading your account…</T>
+              </p>
+            }
+          >
+            <Show
+              when={token}
+              fallback={
+                <p role="alert">
+                  <T>Open the reward link you received to continue.</T>
+                </p>
+              }
+            >
+              <Show
+                when={user()}
+                fallback={
+                  <div class="space-y-4">
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        Sign in with the approved email to review your reward.
+                        No card is required.
+                      </T>
+                    </p>
+                    <div class="flex gap-3">
+                      <Button
+                        onClick={() => navigate("/login?redirect=%2Frewards")}
+                      >
+                        <T>Sign in</T>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => navigate("/signup?redirect=%2Frewards")}
+                      >
+                        <T>Create an account</T>
+                      </Button>
+                    </div>
+                  </div>
+                }
+              >
+                <ActingAccountChooser
+                  id="campaign-reward"
+                  heading={<T>Claiming as</T>}
+                  disabled={pending()}
+                  onBeforeSwitch={() => {
+                    setError("")
+                    setClaimed(null)
+                  }}
+                  onPendingChange={setSwitching}
+                />
+                <Show when={failure()}>
+                  <p role="alert" class="text-sm text-destructive">
+                    {failure()}
+                  </p>
+                  <Button variant="outline" onClick={() => void refresh()}>
+                    <T>Refresh after verifying email</T>
+                  </Button>
+                </Show>
+                <Show when={preview.loading}>
+                  <p>
+                    <T>Checking your reward…</T>
+                  </p>
+                </Show>
+                <Show when={offer()}>
+                  {(reward) => (
+                    <div class="space-y-4">
+                      <Show
+                        when={reward().benefitKind === "plus_month"}
+                        fallback={
+                          <div>
+                            <p class="text-lg font-semibold">
+                              <T>$19 in usage credits</T>
+                            </p>
+                            <p class="mt-2 text-sm text-muted-foreground">
+                              <T>
+                                Your paid subscription and included monthly
+                                allowance stay unchanged.
+                              </T>
+                            </p>
+                          </div>
+                        }
+                      >
+                        <div>
+                          <p class="text-lg font-semibold">
+                            <T>One month of Plus, free</T>
+                          </p>
+                          <p class="mt-2 text-sm text-muted-foreground">
+                            <T>
+                              Includes $10 of usage credits and 50 GB of
+                              storage. The month starts when you claim it.
+                            </T>
+                          </p>
+                          <p class="mt-2 text-sm text-muted-foreground">
+                            <T>
+                              No card, automatic renewal or charge. Purchased
+                              credits remain after the reward ends.
+                            </T>
+                          </p>
+                        </div>
+                      </Show>
+                      <p class="text-sm text-muted-foreground">
+                        <T>
+                          Usage is prepaid. Extra usage and storage require
+                          available credits. Auto-top-up remains a separate
+                          opt-in.
+                        </T>
+                      </p>
+                      <Show
+                        when={reward().status === "redeemed"}
+                        fallback={
+                          <Button
+                            class="w-full"
+                            disabled={pending() || switching()}
+                            onClick={() => void claim()}
+                          >
+                            <T>Claim reward</T>
+                          </Button>
+                        }
+                      >
+                        <p role="status" class="font-medium">
+                          <T>Reward claimed</T>
+                        </p>
+                        <Show when={reward().benefitUntil}>
+                          <p class="text-sm">
+                            <T>
+                              Plus ends{" "}
+                              <Var>
+                                {new Date(
+                                  reward().benefitUntil!
+                                ).toLocaleString()}
+                              </Var>{" "}
+                              without charging. Any paid upgrade stays in place.
+                            </T>
+                          </p>
+                        </Show>
+                        <Button
+                          class="w-full"
+                          onClick={() => navigate("/settings/usage")}
+                        >
+                          <T>View plans and usage</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
+              </Show>
+            </Show>
+          </Show>
+        </CardContent>
+      </Card>
+    </main>
+  )
+}
