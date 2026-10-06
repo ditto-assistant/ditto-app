@@ -838,6 +838,10 @@ function formatTokens(value: number | undefined): string {
 /** Never put an API response body, email, or token into a public PR comment. */
 export function publicProvisionFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? "")
+  if (message.startsWith("backend did not confirm the consent fixture"))
+    return "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+  if (message.startsWith("preview consent state"))
+    return "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
   // The keys are the roster's own (shape-checked) input, so naming them tells
   // the PR author what to fix without exposing anything from the backend.
   for (const [prefix, text, hint] of [

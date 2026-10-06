@@ -899,7 +899,12 @@ async function seed() {
             "/preview-consent-fixture?scope=" +
             encodeURIComponent(scope),
           {
-            headers: { Authorization: "Bearer " + session.idToken },
+            headers: {
+              Authorization: "Bearer " + session.idToken,
+              "X-Email": account.email,
+              "X-Device-ID": DEVICE_ID,
+              "X-Platform": "ci",
+            },
             signal,
           }
         )

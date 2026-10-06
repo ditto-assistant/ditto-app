@@ -285,6 +285,21 @@ describe("sticky comment", () => {
     ).toBe(0)
   })
 
+  it("keeps actionable consent fixture guidance without exposing backend details", () => {
+    expect(
+      publicProvisionFailure(
+        "backend did not confirm the consent fixture: private-token"
+      )
+    ).toBe(
+      "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+    )
+    expect(
+      publicProvisionFailure("preview consent state unavailable: private-token")
+    ).toBe(
+      "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
+    )
+  })
+
   it("redacts response bodies while naming the failed operation and category", () => {
     const raw = "provision failed: 503 secret-token and private backend body"
     const summary = publicProvisionFailure(raw)
