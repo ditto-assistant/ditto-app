@@ -53,6 +53,16 @@ describe("face-value web credit funding", () => {
     await expect(startTokenCheckout(50)).rejects.toBe(error)
     expect(assign).not.toHaveBeenCalled()
   })
+  it("binds org credit checkout to the authorized org endpoint and a human-selected amount", async () => {
+    await startTokenCheckout(37, "company/1")
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "/api/v5/companies/company%2F1/billing/credit-checkout"
+    )
+    expect(fetch.mock.calls[0]?.[2].body.amountCents).toBe(3700)
+    expect(assign).toHaveBeenCalledExactlyOnceWith(
+      "https://checkout.stripe.com/test"
+    )
+  })
   it("prepares billing details without any automatic-payment consent or enablement", async () => {
     await setupCreditFunding("company/1")
     expect(fetch.mock.calls[0]?.[0]).toBe(

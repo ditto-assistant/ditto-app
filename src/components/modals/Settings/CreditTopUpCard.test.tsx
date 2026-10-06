@@ -271,6 +271,18 @@ describe("CreditTopUpCard", () => {
     expect(screen.getByLabelText("Amount")).toHaveValue(25)
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
   })
+  it("uses the org scope for a local credit purchase without displaying the owner's balance", async () => {
+    render(() => <CreditTopUpCard companyId="funded-org" />)
+    expect(screen.queryByText("Current balance")).toBeNull()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+    await waitFor(() =>
+      expect(mocks.startTokenCheckout).toHaveBeenCalledExactlyOnceWith(
+        25,
+        "funded-org"
+      )
+    )
+  })
 
   it("blocks web checkout below the minimum top-up amount", () => {
     render(() => <CreditTopUpCard />)

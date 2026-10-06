@@ -1,0 +1,208 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+import { GenUIBillingControl } from "./GenUIBillingControl"
+
+const mocks = vi.hoisted(() => ({
+  uid: "me",
+  resources: vi.fn(),
+  role: "owner",
+  native: false,
+  readUID: undefined as (() => string) | undefined,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => {
+      const uid = mocks.readUID?.() ?? mocks.uid
+      return uid ? { uid } : undefined
+    },
+  }),
+}))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
+vi.mock("@/api/billingResources", async (original) => ({
+  ...(await original<typeof import("@/api/billingResources")>()),
+  getBillingResources: mocks.resources,
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isSuccess: true,
+    data: { companies: [{ id: "org", role: mocks.role }] },
+  }),
+}))
+vi.mock("@/components/modals/Settings/ResourcePlanCard", () => ({
+  default: (props: { companyId?: string; canManage: boolean }) => (
+    <div
+      data-testid="plans"
+      data-scope={props.companyId ?? "personal"}
+      data-manager={String(props.canManage)}
+    >
+      Account plan comparison
+    </div>
+  ),
+}))
+vi.mock("@/components/modals/Settings/ResourceUsageCard", () => ({
+  default: (props: { companyId?: string }) => (
+    <div data-testid="usage" data-scope={props.companyId ?? "personal"}>
+      Account usage
+    </div>
+  ),
+}))
+vi.mock("@/components/modals/Settings/OrgSpendControlsCard", () => ({
+  default: () => <div>Org caps</div>,
+}))
+vi.mock("@/components/modals/Settings/CreditTopUpCard", () => ({
+  default: (props: { companyId?: string; showBalance: boolean }) => (
+    <div
+      data-testid="credits"
+      data-scope={props.companyId ?? "personal"}
+      data-show-balance={String(props.showBalance)}
+    >
+      Local credit purchase
+    </div>
+  ),
+}))
+vi.mock("@/components/modals/Settings/AutoTopUpCard", () => ({
+  default: () => <div>Local auto-top-up controls</div>,
+}))
+vi.mock("@/components/modals/Settings/NativeRevenueCatBillingCard", () => ({
+  default: () => <div>Existing native subscription controls</div>,
+}))
+
+describe("billing card account authority", () => {
+  beforeEach(() => {
+    mocks.uid = "me"
+    mocks.readUID = undefined
+    mocks.role = "owner"
+    mocks.native = false
+    mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
+  })
+  it("does not request account data or expose payment controls while signed out", () => {
+    mocks.uid = ""
+    render(() => (
+      <GenUIBillingControl control={{ kind: "billing", view: "topup" }} />
+    ))
+    expect(screen.getByText(/Sign in to view current billing/)).toBeTruthy()
+    expect(mocks.resources).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("credits")).toBeNull()
+  })
+  it("refreshes current account state on every opening and leaves financial controls idle", async () => {
+    const first = render(() => (
+      <GenUIBillingControl control={{ kind: "billing", view: "overview" }} />
+    ))
+    expect(await screen.findByTestId("usage")).toHaveAttribute(
+      "data-scope",
+      "personal"
+    )
+    expect(mocks.resources).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(screen.queryByTestId("credits")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Credits and auto-top-up" })
+    )
+    expect(screen.getByTestId("credits")).toHaveAttribute(
+      "data-show-balance",
+      "true"
+    )
+    first.unmount()
+    render(() => (
+      <GenUIBillingControl control={{ kind: "billing", view: "plans" }} />
+    ))
+    expect(await screen.findByTestId("plans")).toBeTruthy()
+    expect(mocks.resources).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole("button", { name: "Refresh billing" }))
+    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(3))
+  })
+  it("keeps a co-owner's org card read-only when someone else funds the wallet", async () => {
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "other-owner" })
+    )
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", view: "topup", companyId: "org" }}
+      />
+    ))
+    expect(await screen.findByText(/Only the billing manager/)).toBeTruthy()
+    expect(mocks.resources).toHaveBeenCalledExactlyOnceWith("org")
+    expect(screen.queryByTestId("credits")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    expect(screen.getByTestId("plans")).toHaveAttribute("data-manager", "false")
+  })
+  it("removes financial controls during an account switch until fresh access is verified", async () => {
+    const [uid, setUID] = createSignal("me")
+    mocks.readUID = uid
+    let resolve: (value: ReturnType<typeof resourcesFixture>) => void = () => {}
+    mocks.resources
+      .mockResolvedValueOnce(resourcesFixture())
+      .mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done
+          })
+      )
+    render(() => (
+      <GenUIBillingControl control={{ kind: "billing", view: "topup" }} />
+    ))
+    expect(await screen.findByTestId("credits")).toBeTruthy()
+    setUID("different-account")
+    expect(screen.queryByTestId("credits")).toBeNull()
+    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
+    resolve(resourcesFixture({ enabled: false }))
+    expect(await screen.findByText(/Only the billing manager/)).toBeTruthy()
+    expect(screen.queryByTestId("credits")).toBeNull()
+  })
+  it("uses the funding owner's org scope without exposing personal balance", async () => {
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
+    )
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", view: "topup", companyId: "org" }}
+      />
+    ))
+    expect(await screen.findByTestId("credits")).toHaveAttribute(
+      "data-scope",
+      "org"
+    )
+    expect(screen.getByTestId("credits")).toHaveAttribute(
+      "data-show-balance",
+      "false"
+    )
+  })
+  it("never presents a payment form after the scoped billing request is denied", async () => {
+    mocks.resources.mockRejectedValue(new Error("Forbidden"))
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", view: "topup", companyId: "org" }}
+      />
+    ))
+    expect(
+      await screen.findByText(/Billing access could not be verified/)
+    ).toBeTruthy()
+    expect(screen.queryByTestId("credits")).toBeNull()
+  })
+  it("preserves native subscription controls instead of presenting Stripe actions", async () => {
+    mocks.native = true
+    render(() => (
+      <GenUIBillingControl control={{ kind: "billing", view: "plans" }} />
+    ))
+    expect(
+      await screen.findByText("Existing native subscription controls")
+    ).toBeTruthy()
+    expect(screen.queryByTestId("plans")).toBeNull()
+  })
+  it("does not offer personal native credit purchases for an org wallet", async () => {
+    mocks.native = true
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
+    )
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", view: "topup", companyId: "org" }}
+      />
+    ))
+    expect(
+      await screen.findByText(/Org credit purchases are available in the web/)
+    ).toBeTruthy()
+    expect(screen.queryByTestId("credits")).toBeNull()
+  })
+})

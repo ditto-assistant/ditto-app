@@ -28,7 +28,8 @@ export function estimateTokenTopUpTokens(usd: number): number {
 
 /** Web funding is quoted by the backend; native products retain RevenueCat. */
 export async function startTokenCheckout(
-  usd: number = DEFAULT_TOKEN_TOPUP_USD
+  usd: number = DEFAULT_TOKEN_TOPUP_USD,
+  companyId?: string
 ): Promise<boolean> {
   if (isNativePlatform())
     throw new Error("Use native credit funding on this platform.")
@@ -39,8 +40,10 @@ export async function startTokenCheckout(
   }
   const normalizedUsd = normalizeTokenTopUpUsd(usd)
   const result = await fetchDittoAPIOrThrow(
-    (userId: string) =>
-      `/api/v5/users/${encodeURIComponent(userId)}/billing/credit-checkout`,
+    companyId
+      ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/credit-checkout`
+      : (userId: string) =>
+          `/api/v5/users/${encodeURIComponent(userId)}/billing/credit-checkout`,
     z.object({ url: z.string().url() }),
     {
       method: "POST",

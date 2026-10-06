@@ -1,0 +1,196 @@
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/solid-query"
+import { type Component, createSignal, onCleanup, Show } from "solid-js"
+import { CompaniesListSchema } from "@/api/companies"
+import AutoTopUpCard from "@/components/modals/Settings/AutoTopUpCard"
+import CreditTopUpCard from "@/components/modals/Settings/CreditTopUpCard"
+import NativeRevenueCatBillingCard from "@/components/modals/Settings/NativeRevenueCatBillingCard"
+import OrgSpendControlsCard from "@/components/modals/Settings/OrgSpendControlsCard"
+import ResourcePlanCard from "@/components/modals/Settings/ResourcePlanCard"
+import ResourceUsageCard from "@/components/modals/Settings/ResourceUsageCard"
+import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { T } from "@/i18n"
+import { isNativePlatform } from "@/lib/platform"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { GenUIBillingControl as BillingControl } from "./genUIProtocol"
+
+const BillingPanel: Component<{ control: BillingControl }> = (props) => {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const billing = useResourceBilling(() => props.control.companyId)
+  const companies = useDittoQuery({
+    queryKey: "companies",
+    url: "/api/v5/companies",
+    schema: CompaniesListSchema,
+    enabled: () => !!props.control.companyId && !!user()?.uid,
+    staleTime: 0,
+  })
+  const [view, setView] = createSignal(props.control.view)
+  const companyRole = () =>
+    companies.isSuccess
+      ? companies.data.companies.find(
+          (company) => company.id === props.control.companyId
+        )?.role
+      : undefined
+  const canManage = () => {
+    if (!billing.query.isSuccess || !billing.snapshot()?.enabled) return false
+    if (!props.control.companyId) return true
+    if (billing.snapshot()?.ownerFunded)
+      return billing.snapshot()?.fundingOwnerUID === user()?.uid
+    return companyRole() === "owner" || companyRole() === "admin"
+  }
+  const canManageOrgFunding = () =>
+    canManage() &&
+    (billing.snapshot()?.ownerFunded || companyRole() === "owner")
+  const allowanceExhausted = () => {
+    const allowance = billing.snapshot()?.flexibleAllowance
+    return (
+      !!allowance &&
+      allowance.granted > 0 &&
+      allowance.used + allowance.reserved >= allowance.granted
+    )
+  }
+  return (
+    <div class="space-y-3" data-billing-control={view()}>
+      <p class="text-sm">
+        <T>
+          Prices, balances and permissions are refreshed from your account.
+          Opening this card does not authorize a payment.
+        </T>
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => setView("overview")}>
+          <T>Usage</T>
+        </Button>
+        <Button variant="outline" onClick={() => setView("plans")}>
+          <T>Compare plans</T>
+        </Button>
+        <Button variant="outline" onClick={() => setView("topup")}>
+          <T>Credits and auto-top-up</T>
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => void queryClient.invalidateQueries()}
+        >
+          <T>Refresh billing</T>
+        </Button>
+      </div>
+      <Show when={billing.query.isPending}>
+        <p role="status">
+          <T>Checking account billing access…</T>
+        </p>
+      </Show>
+      <Show when={billing.query.isError}>
+        <p role="alert">
+          <T>
+            Billing access could not be verified. Financial actions remain
+            unavailable.
+          </T>
+        </p>
+      </Show>
+      <Show when={billing.query.isSuccess && billing.snapshot()}>
+        <Show when={allowanceExhausted()}>
+          <p role="status">
+            <T>
+              Your included allowance is used or reserved. Compare the next
+              plan's total price and resource limits, or authorize wallet
+              spending within your budget. An upgrade may cost more than usage
+              credits alone.
+            </T>
+          </p>
+        </Show>
+        <Show when={view() === "overview"}>
+          <ResourceUsageCard
+            companyId={props.control.companyId}
+            canManage={canManage()}
+          />
+          <Show when={props.control.companyId}>
+            {(companyId) => (
+              <OrgSpendControlsCard
+                companyId={companyId()}
+                canManage={canManageOrgFunding()}
+                onFundingChanged={() => void queryClient.invalidateQueries()}
+              />
+            )}
+          </Show>
+        </Show>
+        <Show when={view() === "plans"}>
+          <Show
+            when={isNativePlatform() && !props.control.companyId}
+            fallback={
+              <ResourcePlanCard
+                companyId={props.control.companyId}
+                canManage={canManage()}
+              />
+            }
+          >
+            <NativeRevenueCatBillingCard embedded />
+          </Show>
+        </Show>
+        <Show when={view() === "topup" && canManage()}>
+          <Show
+            when={!isNativePlatform() || !props.control.companyId}
+            fallback={
+              <p role="status">
+                <T>
+                  Org credit purchases are available in the web billing
+                  controls.
+                </T>
+              </p>
+            }
+          >
+            <CreditTopUpCard
+              showBalance={!props.control.companyId}
+              companyId={props.control.companyId}
+            />
+          </Show>
+          <AutoTopUpCard companyId={props.control.companyId} />
+        </Show>
+        <Show when={view() === "topup" && !canManage()}>
+          <p role="status">
+            <T>
+              Only the billing manager can authorize credit purchases and
+              automatic payments for this scope.
+            </T>
+          </p>
+        </Show>
+      </Show>
+    </div>
+  )
+}
+
+/** A fresh local cache prevents a persisted agent card from quoting old prices. */
+const FreshBillingScope: Component<{ control: BillingControl }> = (props) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  })
+  onCleanup(() => queryClient.clear())
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BillingPanel control={props.control} />
+    </QueryClientProvider>
+  )
+}
+
+export const GenUIBillingControl: Component<{ control: BillingControl }> = (
+  props
+) => {
+  const { user } = useAuth()
+  return (
+    <Show
+      when={user()?.uid}
+      fallback={
+        <p role="status">
+          <T>Sign in to view current billing and authorize payments.</T>
+        </p>
+      }
+    >
+      <FreshBillingScope control={props.control} />
+    </Show>
+  )
+}

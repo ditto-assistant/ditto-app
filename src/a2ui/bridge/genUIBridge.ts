@@ -139,6 +139,20 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
   })
 
   /* --- Setting control -------------------------------------------------- */
+  // The generic catalog preview is read-only for billing. Production renders
+  // the trusted control with GenUIBillingControl, which fetches current state
+  // and owns local consent; it never binds a payment to an A2UI/model event.
+  if (card.billingControl) {
+    data.billingControl = card.billingControl
+    rootChildren.push(
+      push({
+        id: "billingControl",
+        component: "Text",
+        variant: "body",
+        text: "Billing controls refresh account prices and permissions. Payments require local confirmation.",
+      })
+    )
+  }
   if (card.settingControl) {
     const control = card.settingControl
     data.setting = { [control.key]: control.current }

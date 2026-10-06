@@ -9,6 +9,9 @@ import {
 } from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+vi.mock("./GenUIBillingControl", () => ({
+  GenUIBillingControl: () => <button>Local billing consent controls</button>,
+}))
 const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
   info: {
@@ -476,6 +479,57 @@ describe("MessagePartsRenderer activity grouping", () => {
     ).toBeInTheDocument()
     expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
+  })
+
+  it("renders trusted billing controls for ordinary accounts with gen_ui off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "billing-call", name: "manage_billing", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "billing-call",
+          output: JSON.stringify({
+            kind: "billing_control",
+            version: "1",
+            uiId: "billing-call",
+            presentation: "status",
+            state: "complete",
+            eyebrow: "BILLING",
+            title: "Account billing",
+            summary: "Refresh your current account",
+            sections: [
+              {
+                type: "text",
+                title: "Usage",
+                body: "Current account",
+                items: [],
+              },
+            ],
+            actions: [],
+            billingControl: { kind: "billing", view: "overview" },
+          }),
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="billing-off"
+        genUIEnabled={false}
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Local billing consent controls" })
+    ).toBeTruthy()
+    expect(
+      container.querySelector('[data-generative-card-kind="billing_control"]')
+    ).toBeTruthy()
+    expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
   })
 
   it("renders compact gen_ui as a live card in the bubble when the Backroom flag is on", () => {

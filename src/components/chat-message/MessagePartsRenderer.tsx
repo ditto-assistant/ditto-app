@@ -1804,6 +1804,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
 
         const generativeCard = renderGenerativeCard(rawOutput, {
+          originToolName,
           toolCallId: part.toolCallResponse?.id,
           placement: "chat",
           attentionDeckEnabled: props.genUIEnabled === true,

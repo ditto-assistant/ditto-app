@@ -509,7 +509,10 @@ export const NativeCreditTopUpSection: Component<{
   )
 }
 
-const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
+const CreditTopUpCard: Component<{
+  showBalance?: boolean
+  companyId?: string
+}> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
@@ -576,7 +579,11 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
     setIsStartingWebCheckout(true)
     try {
       // false: the simulator opened the demo handoff instead of leaving.
-      if ((await startTokenCheckout(amount)) === false)
+      if (
+        (await (props.companyId
+          ? startTokenCheckout(amount, props.companyId)
+          : startTokenCheckout(amount))) === false
+      )
         setIsStartingWebCheckout(false)
     } catch (error) {
       const code = getErrorCode(error)
@@ -603,7 +610,9 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
     }
     setIsStartingWebCheckout(true)
     try {
-      const result = await setupCreditFunding()
+      const result = await (props.companyId
+        ? setupCreditFunding(props.companyId)
+        : setupCreditFunding())
       setNeedsBillingDetails(false)
       window.location.assign(result.url)
     } catch (error) {
@@ -628,7 +637,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
         <T>Add one-time credits when your Ditto balance runs low.</T>
       }
     >
-      <Show when={props.showBalance !== false}>
+      <Show when={!props.companyId && props.showBalance !== false}>
         <V2SettingsRow
           title={<T>Current balance</T>}
           action={

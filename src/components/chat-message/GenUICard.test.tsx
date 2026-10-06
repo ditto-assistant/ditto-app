@@ -12,6 +12,9 @@ const invokeHost = vi.hoisted(() => ({
   openFile: vi.fn(),
 }))
 vi.mock("./useActionHost", () => ({ useActionHost: () => invokeHost }))
+vi.mock("./GenUIBillingControl", () => ({
+  GenUIBillingControl: () => <div>Trusted account billing controls</div>,
+}))
 
 // Drafts are keyed by uiId and outlive the component on purpose, so they
 // outlive a test too unless the suite says otherwise.
@@ -54,6 +57,21 @@ const reviewCard: GenUICardValue = {
   ],
   inputs: [],
 }
+
+it("renders trusted billing controls and suppresses model-authored generic approval buttons", () => {
+  render(() => (
+    <GenUICard
+      value={{
+        ...reviewCard,
+        billingControl: { kind: "billing", view: "plans" },
+      }}
+    />
+  ))
+  expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+  expect(screen.queryByText("12 slides")).toBeNull()
+  expect(invokeHost.approveTask).not.toHaveBeenCalled()
+})
 
 describe("GenUICard", () => {
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
