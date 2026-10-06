@@ -19,6 +19,12 @@ export const mcpServerMentionToken = (name: string, id: string) => {
   return `@mcp:${namePart}-${idPart}`
 }
 
+// The name keeps a sent message readable; the id's first characters keep two
+// workflows with the same name apart. The backend reads the id from the
+// mention itself, never from this token.
+export const workflowMentionToken = (name: string, id: string) =>
+  `@workflow:${tokenSlug(name) || "workflow"}-${tokenSlug(id).replace(/[._-]/g, "").slice(0, 8)}`
+
 export interface ComposerContextMention {
   mention: PromptContextMention
   displayToken: string

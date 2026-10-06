@@ -123,3 +123,25 @@ describe("RecipeRunProposalCard after starting", () => {
     expect(screen.queryByText(/pgx/)).toBeNull()
   })
 })
+
+describe("RecipeRunProposalCard started from the composer", () => {
+  it("follows the run from the start, with no Run button to press", () => {
+    mocks.mutateAsync.mockReset()
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{
+          ...proposal,
+          status: "started",
+          kgId: "",
+          runId: "run-7",
+          stepSummary: ["1. Draft (agentic)"],
+        }}
+      />
+    ))
+    expect(screen.getByText("Triage")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull()
+    expect(screen.queryByText(/Draft/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Open run" })).toBeTruthy()
+    expect(mocks.mutateAsync).not.toHaveBeenCalled()
+  })
+})
