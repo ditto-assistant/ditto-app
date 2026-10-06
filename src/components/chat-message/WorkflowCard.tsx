@@ -39,8 +39,18 @@ import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
+import type { InputParam } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { inputsToCollect, parseInput } from "./workflowInputs"
+import { GenUIField } from "./GenUIFields"
+import {
+  emptyTypedDraft,
+  isTypedInput,
+  toGenUIInput,
+  typedAnswer,
+  type TypedDraft,
+  typedProblem,
+} from "@/components/workflows/typedInputs"
 
 // The editor is the whole Workflows editor; load it only when Edit is pressed.
 const WorkflowEditDialog = lazy(() => import("./WorkflowEditDialog"))
@@ -168,10 +178,21 @@ export const WorkflowCard: Component<{
     inputsToCollect(saved()?.inputSchema ?? [], props.runInputs)
   )
   const [inputText, setInputText] = createSignal<Record<string, string>>({})
+  // An input that is a choice, a date or long text is asked with the form
+  // field a card asks with, and holds its answer here.
+  const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
+  const draftFor = (p: InputParam): TypedDraft =>
+    drafts()[p.name] ?? emptyTypedDraft
+  const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
+    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
   const runInputs = createMemo(() => {
     const out: Record<string, unknown> = { ...props.runInputs }
     for (const p of toCollect()) {
-      const v = parseInput(p, inputText()[p.name] ?? "")
+      const v = isTypedInput(p)
+        ? typedProblem(p, draftFor(p), true)
+          ? undefined
+          : typedAnswer(p, draftFor(p))
+        : parseInput(p, inputText()[p.name] ?? "")
       if (v !== undefined) out[p.name] = v
     }
     return out
@@ -391,30 +412,48 @@ export const WorkflowCard: Component<{
                 <div class="mt-3 grid gap-2 sm:grid-cols-2">
                   <For each={toCollect()}>
                     {(p) => (
-                      <label class="flex flex-col gap-1 text-xs">
-                        <span class="font-medium text-foreground">
-                          {inputLabel(p)}
-                          <span
-                            class="text-destructive"
-                            aria-label={t(msg("required"))}
-                          >
-                            {" "}
-                            *
+                      <Show
+                        when={!isTypedInput(p)}
+                        fallback={
+                          <div class="sm:col-span-2">
+                            <GenUIField
+                              input={toGenUIInput(p, { required: true })}
+                              values={draftFor(p).values}
+                              otherText={draftFor(p).otherText}
+                              disabled={starting()}
+                              onChange={(values) => setDraft(p, { values })}
+                              onOtherChange={(otherText) =>
+                                setDraft(p, { otherText })
+                              }
+                            />
+                          </div>
+                        }
+                      >
+                        <label class="flex flex-col gap-1 text-xs">
+                          <span class="font-medium text-foreground">
+                            {inputLabel(p)}
+                            <span
+                              class="text-destructive"
+                              aria-label={t(msg("required"))}
+                            >
+                              {" "}
+                              *
+                            </span>
                           </span>
-                        </span>
-                        <input
-                          class="h-8 rounded-md border border-input bg-background px-2 text-sm"
-                          value={inputText()[p.name] ?? ""}
-                          placeholder={p.description || undefined}
-                          disabled={starting()}
-                          onInput={(e) =>
-                            setInputText((prev) => ({
-                              ...prev,
-                              [p.name]: e.currentTarget.value,
-                            }))
-                          }
-                        />
-                      </label>
+                          <input
+                            class="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                            value={inputText()[p.name] ?? ""}
+                            placeholder={p.description || undefined}
+                            disabled={starting()}
+                            onInput={(e) =>
+                              setInputText((prev) => ({
+                                ...prev,
+                                [p.name]: e.currentTarget.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </Show>
                     )}
                   </For>
                 </div>

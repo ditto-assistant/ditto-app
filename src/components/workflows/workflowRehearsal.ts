@@ -12,6 +12,7 @@ import {
 import { msg, type TranslateFn } from "@/i18n"
 import { synthesisToWorkflowDraft, type WorkflowDraft } from "./workflowDraft"
 import { humanizeInputName, parseDefault } from "./workflowInputs"
+import { isTypedInput, typedAnswerFromText } from "./typedInputs"
 
 /**
  * What decides how a draft behaves, as a string: two drafts with the same key
@@ -88,6 +89,12 @@ export function tryInputs(
   const inputs = defaultInputs(params)
   const missing: InputParam[] = []
   for (const p of missingUsualValues(params)) {
+    if (isTypedInput(p)) {
+      const answer = typedAnswerFromText(p, typed[p.name] ?? "")
+      if (answer !== undefined) inputs[p.name] = answer
+      else missing.push(p)
+      continue
+    }
     const parsed = parseDefault(p.type, typed[p.name] ?? "")
     if (parsed.ok && parsed.value !== undefined) inputs[p.name] = parsed.value
     else missing.push(p)

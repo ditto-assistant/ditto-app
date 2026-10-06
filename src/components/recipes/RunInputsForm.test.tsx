@@ -118,4 +118,68 @@ describe("RunInputsForm", () => {
       channel: "#eng",
     })
   })
+
+  it("asks a choice, several choices and a date with their own controls", () => {
+    const onRun = vi.fn()
+    const typed: InputParam[] = [
+      {
+        name: "tone",
+        label: "Tone",
+        type: "string",
+        kind: "select",
+        options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+        required: true,
+        description: "",
+      },
+      {
+        name: "areas",
+        label: "Areas",
+        type: "array",
+        kind: "multiselect",
+        options: [{ value: "ai" }, { value: "energy" }],
+        allowOther: true,
+        required: false,
+        description: "",
+      },
+      {
+        name: "day",
+        label: "Day",
+        type: "string",
+        kind: "date",
+        required: false,
+        default: "2026-10-06",
+        description: "",
+      },
+      { name: "note", type: "string", required: false, description: "" },
+    ]
+    render(() => (
+      <RunInputsForm
+        params={typed}
+        pending={false}
+        onRun={onRun}
+        onCancel={() => {}}
+      />
+    ))
+    const run = screen.getByRole("button", { name: "Run" })
+    // The choice is needed and nothing is picked yet.
+    expect(run).toHaveProperty("disabled", true)
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    expect(run).toHaveProperty("disabled", false)
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "ai" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Something else" }))
+    // "Something else" with nothing typed cannot be sent.
+    expect(run).toHaveProperty("disabled", true)
+    fireEvent.input(screen.getByLabelText("Areas — other"), {
+      target: { value: "shipping" },
+    })
+    expect(run).toHaveProperty("disabled", false)
+
+    fireEvent.click(run)
+    expect(onRun).toHaveBeenCalledWith({
+      tone: "warm",
+      areas: ["ai", "shipping"],
+      day: "2026-10-06",
+    })
+  })
 })

@@ -171,6 +171,30 @@ export const INPUT_TYPES = [
 ] as const
 export type InputType = (typeof INPUT_TYPES)[number]
 
+// How a person answers an input: the app's form-field kinds (GenUIInput), so
+// a workflow's questions and a card's questions are one vocabulary. Absent on
+// an input saved before kinds existed, which keeps the plain field for `type`.
+export const INPUT_KINDS = [
+  "text",
+  "textarea",
+  "number",
+  "select",
+  "radio",
+  "combobox",
+  "multiselect",
+  "boolean",
+  "date",
+] as const
+export type InputKindName = (typeof INPUT_KINDS)[number]
+
+export const InputOptionSchema = z.object({
+  // What steps receive.
+  value: z.string(),
+  // What a person reads; the value when absent.
+  label: z.string().optional(),
+})
+export type InputOption = z.infer<typeof InputOptionSchema>
+
 export const InputParamSchema = z.object({
   // The stable machine key: steps read it as `inputs.<name>` and callers pass
   // values by it. It never changes once the input exists.
@@ -182,6 +206,15 @@ export const InputParamSchema = z.object({
   required: z.boolean().default(false),
   default: z.unknown().optional(),
   description: z.string().default(""),
+  // A kind this build does not know falls back to the plain field.
+  kind: z.enum(INPUT_KINDS).optional().catch(undefined),
+  // The choices of a select, radio, combobox or multiselect.
+  options: z.array(InputOptionSchema).optional(),
+  // An answer that is not one of `options` is accepted.
+  allowOther: z.boolean().optional(),
+  // Inclusive bounds of a number.
+  min: z.number().optional(),
+  max: z.number().optional(),
 })
 export type InputParam = z.infer<typeof InputParamSchema>
 

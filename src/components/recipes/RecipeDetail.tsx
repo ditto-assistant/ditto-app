@@ -43,6 +43,16 @@ import {
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
 import { inputLabel } from "@/components/workflows/workflowInputs"
+import { GenUIField } from "@/components/chat-message/GenUIFields"
+import {
+  emptyTypedDraft,
+  isTypedInput,
+  toGenUIInput,
+  typedAnswer,
+  type TypedDraft,
+  typedDraftFrom,
+  typedProblem,
+} from "@/components/workflows/typedInputs"
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
@@ -499,16 +509,49 @@ export const RunInputsForm: Component<{
     }
   }
 
+  // An input that says how it is answered (a choice, a date, long text) is
+  // asked with the same field a chat card uses, and holds its answer here.
+  const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>(
+    Object.fromEntries(
+      props.params
+        .filter(isTypedInput)
+        .map((p) => [p.name, typedDraftFrom(p, p.default)])
+    )
+  )
+  const draftFor = (p: InputParam): TypedDraft =>
+    drafts()[p.name] ?? emptyTypedDraft
+  const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
+    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+  const needed = (p: InputParam) => p.required && !hasUsualValue(p)
+  const typedError = (p: InputParam): string | undefined => {
+    switch (typedProblem(p, draftFor(p), needed(p))) {
+      case "otherEmpty":
+        return t(msg("Say what the other answer is, or pick a listed one."))
+      case "tooLow":
+        return t(msg("Use {{min}} or more."), { min: p.min ?? 0 })
+      case "tooHigh":
+        return t(msg("Use {{max}} or less."), { max: p.max ?? 0 })
+      default:
+        // Nothing given yet is said once, under the form.
+        return undefined
+    }
+  }
+
   // Values actually sent: anything left blank is omitted so the backend applies
   // the declared default.
   const resolved = createMemo(() => {
     const out: Record<string, unknown> = {}
     for (const p of props.params) {
-      const v = coerce(p, values()[p.name] ?? "")
+      const v = isTypedInput(p)
+        ? typedAnswer(p, draftFor(p))
+        : coerce(p, values()[p.name] ?? "")
       if (v !== undefined && v !== "") out[p.name] = v
     }
     return out
   })
+  const hasFieldErrors = createMemo(() =>
+    props.params.some((p) => isTypedInput(p) && typedError(p) !== undefined)
+  )
 
   // A required param with no value AND no default would be rejected by the
   // backend (SeedInputs enforces required). Catch it here so the user sees which
@@ -523,7 +566,7 @@ export const RunInputsForm: Component<{
   )
 
   const submit = () => {
-    if (missingRequired().length > 0) return
+    if (missingRequired().length > 0 || hasFieldErrors()) return
     props.onRun(resolved())
   }
 
@@ -535,63 +578,78 @@ export const RunInputsForm: Component<{
       <div class="flex flex-col gap-3">
         <For each={props.params}>
           {(p) => (
-            <label class={fieldStack}>
-              <span class={fieldLabel}>
-                {inputLabel(p)}
-                {/* Only an input with nothing to start from asks for one. */}
-                <Show when={p.required && !hasUsualValue(p)}>
-                  <span class="ml-1 font-normal text-muted-foreground">
-                    <T>(needed)</T>
-                  </span>
-                </Show>
-              </span>
-              <Show
-                when={p.type === "boolean"}
-                fallback={
-                  <Input
-                    class="min-h-11 md:min-h-9"
-                    placeholder={
-                      p.type === "object"
-                        ? "JSON"
-                        : p.type === "array"
-                          ? t(msg("Separate with commas"))
-                          : ""
-                    }
-                    value={values()[p.name] ?? ""}
-                    onInput={(e) =>
+            <Show
+              when={!isTypedInput(p)}
+              fallback={
+                <GenUIField
+                  input={toGenUIInput(p, { required: needed(p) })}
+                  values={draftFor(p).values}
+                  otherText={draftFor(p).otherText}
+                  error={typedError(p)}
+                  disabled={props.pending}
+                  onChange={(values) => setDraft(p, { values })}
+                  onOtherChange={(otherText) => setDraft(p, { otherText })}
+                />
+              }
+            >
+              <label class={fieldStack}>
+                <span class={fieldLabel}>
+                  {inputLabel(p)}
+                  {/* Only an input with nothing to start from asks for one. */}
+                  <Show when={p.required && !hasUsualValue(p)}>
+                    <span class="ml-1 font-normal text-muted-foreground">
+                      <T>(needed)</T>
+                    </span>
+                  </Show>
+                </span>
+                <Show
+                  when={p.type === "boolean"}
+                  fallback={
+                    <Input
+                      class="min-h-11 md:min-h-9"
+                      placeholder={
+                        p.type === "object"
+                          ? "JSON"
+                          : p.type === "array"
+                            ? t(msg("Separate with commas"))
+                            : ""
+                      }
+                      value={values()[p.name] ?? ""}
+                      onInput={(e) =>
+                        setValues((v) => ({
+                          ...v,
+                          [p.name]: e.currentTarget.value,
+                        }))
+                      }
+                    />
+                  }
+                >
+                  <select
+                    data-slot="input"
+                    class={fieldControl}
+                    value={values()[p.name] ?? "false"}
+                    onChange={(e) =>
                       setValues((v) => ({
                         ...v,
                         [p.name]: e.currentTarget.value,
                       }))
                     }
-                  />
-                }
-              >
-                <select
-                  data-slot="input"
-                  class={fieldControl}
-                  value={values()[p.name] ?? "false"}
-                  onChange={(e) =>
-                    setValues((v) => ({
-                      ...v,
-                      [p.name]: e.currentTarget.value,
-                    }))
-                  }
-                >
-                  <option class="bg-background text-foreground" value="false">
-                    {t(msg("No"))}
-                  </option>
-                  <option class="bg-background text-foreground" value="true">
-                    {t(msg("Yes"))}
-                  </option>
-                </select>
-              </Show>
-              {/* Label, control, then the helper: the same order as every
+                  >
+                    <option class="bg-background text-foreground" value="false">
+                      {t(msg("No"))}
+                    </option>
+                    <option class="bg-background text-foreground" value="true">
+                      {t(msg("Yes"))}
+                    </option>
+                  </select>
+                </Show>
+                {/* Label, control, then the helper: the same order as every
                   other workflow form. */}
-              <Show when={p.description}>
-                <span class={helperText}>{p.description}</span>
-              </Show>
-            </label>
+                <Show when={p.description}>
+                  <span class={helperText}>{p.description}</span>
+                </Show>
+              </label>
+            </Show>
           )}
         </For>
       </div>
@@ -605,7 +663,9 @@ export const RunInputsForm: Component<{
       <ActionRow class="mt-3">
         <PrimaryAction
           onClick={submit}
-          disabled={props.pending || missingRequired().length > 0}
+          disabled={
+            props.pending || missingRequired().length > 0 || hasFieldErrors()
+          }
         >
           <T>Run</T>
         </PrimaryAction>
