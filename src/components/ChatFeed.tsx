@@ -1099,12 +1099,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // marks it as sent from here. The effect above then saw a remote stream
   // and, with the composer focused, left the feed where it was. When the
   // mark arrives for that same turn, slide the prompt into view after all.
+  // The same holds when the slot goes straight from one turn to the next one
+  // sent from here, without emptying in between: the effect above only acts on
+  // a slot that was empty, so this one also watches the pending id.
   createEffect(
     on(
-      () => !!streamingAssistant()?.localSend,
-      (localSend) => {
-        const pendingId = streamingAssistant()?.pendingMessageId
-        if (!localSend || !pendingId || slidForPendingId === pendingId) return
+      () => {
+        const assistant = streamingAssistant()
+        return assistant?.localSend ? assistant.pendingMessageId : undefined
+      },
+      (pendingId) => {
+        if (!pendingId || slidForPendingId === pendingId) return
         if (activeCodeTask()) return
         slidForPendingId = pendingId
         scrollPendingMessageIntoView(pendingId, undefined, true)
