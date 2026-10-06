@@ -2,8 +2,10 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
-import { SIMULATOR_RECIPE_SEED_TIME } from "./mockRecipes"
-import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import {
+  SIMULATOR_RECIPE_SEED_TIME,
+  SIMULATOR_USER_ID,
+} from "./simulatorConfig"
 import { isNewUserScenario } from "./simulatorScenario"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"

@@ -843,10 +843,12 @@ export const RecipeApprovalCard: Component<{
             name: earlier.name,
           }
           // Its own key, not Apply's: a retry of this Undo whose first
-          // attempt did land must not make a second schedule.
-          if (props.idempotencyKey)
-            restored.idempotencyKey = `${props.idempotencyKey}:undo`
-          else delete restored.idempotencyKey
+          // attempt did land must not make a second schedule. A card with no
+          // key of its own is named by the edit it undoes.
+          const undoOf =
+            props.idempotencyKey ??
+            `${recipeId}:${props.proposal.appliedAt ?? ""}`
+          restored.idempotencyKey = `${undoOf}:undo`
           if (row)
             await updateAutomation.mutateAsync({ id: row, spec: restored })
           else await createAutomation.mutateAsync(restored)
