@@ -226,6 +226,33 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     expect(screen.queryByText(/each run will pause/i)).toBeNull()
   })
 
+  // Seen on production: the box "Let it run these without asking" was ticked
+  // (for sending the email) and the note below still said "its steps need
+  // your approval", because another tool pauses too. The note names it.
+  it("names what still pauses when the ticked box does not cover it", () => {
+    const partly = gatedProposal(cronSchedule)
+    const covered = partly.spec.steps[0].autoApproveTools ?? []
+    expect(covered.length).toBeGreaterThan(0)
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...partly,
+            approvalTools: [...covered, "github__list_pull_requests"],
+          }}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(
+      screen.getByRole("checkbox", { name: /without asking/i })
+    ).toBeChecked()
+    const note = screen.getByTestId("still-pauses")
+    expect(note).toHaveTextContent(/each run will pause for your OK before it/i)
+    expect(note).toHaveTextContent(/github/i)
+    expect(screen.queryByText(/its steps need your approval/i)).toBeNull()
+  })
+
   it("warns only for a reported tool that is not pre-authorized", () => {
     const unapproved = {
       ...gatedProposal(cronSchedule),
