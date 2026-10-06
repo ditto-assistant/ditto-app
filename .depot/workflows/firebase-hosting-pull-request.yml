@@ -122,6 +122,25 @@ jobs:
         with:
           clean: true
           ref: ${{ github.event.pull_request.head.sha }}
+      # A PR head cut before #3218 runs a manage-preview-backend.ts that dials
+      # the public address directly. This file comes from the merge ref, so
+      # point that address at prod-2's tailnet address for every head; the
+      # alias keeps the pinned public-address key as the host-key check
+      # (DITTO-417). Off the tailnet nothing changes.
+      - name: Route the preview host over the tailnet
+        run: |
+          set -euo pipefail
+          for _ in $(seq 5); do
+            if timeout 2 bash -c 'exec 3<>/dev/tcp/100.119.209.6/22' 2>/dev/null; then
+              install -d -m 700 ~/.ssh
+              printf '%s\n' 'Host 88.99.56.60' '  HostName 100.119.209.6' '  HostKeyAlias 88.99.56.60' >> ~/.ssh/config
+              chmod 600 ~/.ssh/config
+              echo "Preview host route: 88.99.56.60 -> 100.119.209.6 (tailnet)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Preview host route: 88.99.56.60 (public; tailnet did not answer)"
       - run: bun install --frozen-lockfile
       - name: Provision selected backend
         id: backend_alias
