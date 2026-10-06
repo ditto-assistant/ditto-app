@@ -9,10 +9,10 @@ const SIMULATOR_REFERRAL_CODE = "mayr-2x7k"
 const rewards = [
   {
     planTier: 101,
-    planName: "Solo",
+    planName: "Plus",
     monthlyPriceCents: 1900,
     dollars: 19,
-    planVersion: "2026_10_flexible_credits_v4",
+    planVersion: "2026_10_actual_usage_v5",
     planKey: "solo",
   },
   {
@@ -20,21 +20,9 @@ const rewards = [
     planName: "Pro",
     monthlyPriceCents: 9700,
     dollars: 97,
-    planVersion: "2026_10_flexible_credits_v4",
+    planVersion: "2026_10_actual_usage_v5",
     planKey: "pro",
   },
-  {
-    planTier: 103,
-    planName: "Business",
-    monthlyPriceCents: 2500,
-    dollars: 25,
-    planVersion: "2026_10_flexible_credits_v4",
-    planKey: "business",
-  },
-  { planTier: 1, planName: "Spark", monthlyPriceCents: 500, dollars: 5 },
-  { planTier: 2, planName: "Strong", monthlyPriceCents: 1000, dollars: 10 },
-  { planTier: 3, planName: "Hero", monthlyPriceCents: 2000, dollars: 20 },
-  { planTier: 4, planName: "Legend", monthlyPriceCents: 10000, dollars: 100 },
 ].map(({ dollars, ...tier }) => {
   // Referee 50% of the monthly price, referrer 75%, split 40/60, Stayed Bonus
   // 25% of the referrer base (backend docs/referrals.md).

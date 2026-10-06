@@ -22,6 +22,8 @@ export function resourceBillingLabel(
       return t(msg("Inference credits"))
     case "active_workflow":
       return t(msg("Active workflows"))
+    case "saved_workflow":
+      return t(msg("Saved workflows"))
     case "company":
       return t(msg("Orgs"))
     case "voice":
@@ -35,7 +37,7 @@ export function resourceBillingLabel(
     case "object_storage":
       return t(msg("Object storage (GB-month)"))
     case "managed_object_bytes":
-      return t(msg("Managed object storage (GB)"))
+      return t(msg("Storage (GB)"))
     case "indexed_memories":
       return t(msg("Retained indexed-memory units"))
     case "space":
@@ -164,11 +166,24 @@ const ResourceUsageCard: Component<{
               </T>
             }
           >
-            <T>
-              One shared credit allowance funds usage across resources. Storage,
-              retained memories and active workflows have separate capacity
-              limits.
-            </T>
+            <Show
+              when={
+                billing.snapshot()?.purchaseType === "free" ||
+                billing.snapshot()?.purchaseType === "deposit"
+              }
+              fallback={
+                <T>
+                  One shared credit allowance funds usage across resources.
+                  Storage, retained memories and workflows have separate
+                  capacity limits.
+                </T>
+              }
+            >
+              <T>
+                Your wallet funds usage. There is no monthly credit reset.
+                Storage and workflows have separate capacity limits.
+              </T>
+            </Show>
           </Show>
         }
       >
@@ -232,7 +247,13 @@ const ResourceUsageCard: Component<{
                     </T>
                   </p>
                 </Show>
-                <Show when={current().periodEnd}>
+                <Show
+                  when={
+                    current().periodEnd &&
+                    current().purchaseType !== "free" &&
+                    current().purchaseType !== "deposit"
+                  }
+                >
                   <p class="text-xs text-muted-foreground">
                     <T>
                       Monthly allowances reset:{" "}
@@ -396,6 +417,80 @@ const ResourceUsageCard: Component<{
                           GB.
                         </T>
                       </p>
+                      <Show
+                        when={
+                          storage().databaseBytes !== undefined &&
+                          storage().objectBytes !== undefined
+                        }
+                      >
+                        <p>
+                          <T>
+                            Database storage:{" "}
+                            <Var>
+                              {(
+                                (storage().databaseBytes ?? 0) / 1_000_000_000
+                              ).toLocaleString(undefined, {
+                                maximumFractionDigits: 3,
+                              })}
+                            </Var>{" "}
+                            GB. Object storage:{" "}
+                            <Var>
+                              {(
+                                (storage().objectBytes ?? 0) / 1_000_000_000
+                              ).toLocaleString(undefined, {
+                                maximumFractionDigits: 3,
+                              })}
+                            </Var>{" "}
+                            GB. Both count toward stored usage.
+                          </T>
+                        </p>
+                      </Show>
+                      <Show
+                        when={
+                          storage().includedRetentionBytes !== undefined &&
+                          storage().softQuotaBytes !== undefined
+                        }
+                      >
+                        <p>
+                          <T>
+                            Included retention:{" "}
+                            <Var>
+                              {(
+                                (storage().includedRetentionBytes ?? 0) /
+                                1_000_000_000
+                              ).toLocaleString()}
+                            </Var>{" "}
+                            GB. Initial storage quota:{" "}
+                            <Var>
+                              {(
+                                (storage().softQuotaBytes ?? 0) / 1_000_000_000
+                              ).toLocaleString()}
+                            </Var>{" "}
+                            GB. Retention above the included amount consumes
+                            credits monthly.
+                          </T>
+                        </p>
+                        <Show
+                          when={
+                            storage().overageCreditUnitsPerGBMonth !== undefined
+                          }
+                        >
+                          <p>
+                            <T>
+                              Retention overage:{" "}
+                              <Var>
+                                {money(
+                                  current(),
+                                  storage().overageCreditUnitsPerGBMonth ?? 0
+                                )}
+                              </Var>{" "}
+                              in usage credits per GB-month. Flex, Plus and Pro
+                              can exceed the initial quota with funded storage,
+                              spending consent and budget.
+                            </T>
+                          </p>
+                        </Show>
+                      </Show>
                       <p>
                         <T>
                           Storage this period:{" "}
@@ -404,7 +499,7 @@ const ResourceUsageCard: Component<{
                               maximumFractionDigits: 6,
                             })}
                           </Var>{" "}
-                          GB-month. Excess above included capacity:{" "}
+                          GB-month. Excess above included retention:{" "}
                           <Var>
                             {storage().excessGBMonths.toLocaleString(
                               undefined,
@@ -538,13 +633,41 @@ const ResourceUsageCard: Component<{
                             </T>
                           }
                         >
-                          <T>
-                            Allow purchased credits to fund usage after the
-                            included allowance is exhausted
-                          </T>
+                          <Show
+                            when={
+                              current().purchaseType === "free" ||
+                              current().purchaseType === "deposit"
+                            }
+                            fallback={
+                              <T>
+                                Allow purchased credits to fund usage after the
+                                included allowance is exhausted
+                              </T>
+                            }
+                          >
+                            <T>
+                              Authorize paid storage retention beyond the
+                              included allowance within this budget (Flex or a
+                              subscription required)
+                            </T>
+                          </Show>
                         </Show>
                       </span>
                     </label>
+                    <Show
+                      when={
+                        current().purchaseType === "free" ||
+                        current().purchaseType === "deposit"
+                      }
+                    >
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          Existing wallet credits fund ordinary usage without
+                          enabling paid storage overage. Auto-top-up is a
+                          separate optional authorization.
+                        </T>
+                      </p>
+                    </Show>
                     <Show
                       when={
                         current().status === "active" &&

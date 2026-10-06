@@ -1,8 +1,10 @@
-import type {
-  BillingPlan,
-  BillingPlans,
-  BillingResources,
+import {
+  type BillingPlan,
+  type BillingPlans,
+  BillingPlansSchema,
+  type BillingResources,
 } from "@/api/billingResources"
+import catalog from "@/simulator/routes/billingCatalog.json"
 import type { ResourceSubscription } from "@/api/resourceSubscriptions"
 
 export function billingPlan(planKey = "solo"): BillingPlan {
@@ -119,6 +121,10 @@ export function flexiblePlansFixture(): BillingPlans {
     })),
   }
 }
+export function paygPlansFixture(): BillingPlans {
+  return BillingPlansSchema.parse({ ...catalog, enabled: true })
+}
+
 export function resourcesFixture(
   overrides: Partial<BillingResources> = {}
 ): BillingResources {

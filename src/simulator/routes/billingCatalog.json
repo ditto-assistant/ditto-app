@@ -1,13 +1,17 @@
 {
   "enabled": false,
+  "schemaVersion": 4,
+  "planVersion": "2026_10_actual_usage_v5",
+  "productType": "ditto_subscription",
   "creditUnitsPerUSD": 1000000000,
-  "billingModel": "flexible_credits",
-  "planVersion": "2026_10_flexible_credits_v4",
+  "decimalGBBytes": 1000000000,
+  "inferenceLandedMarkupBasisPoints": 1500,
+  "minimumWalletPurchaseCents": 2500,
   "plans": [
     {
       "planKey": "free",
-      "planVersion": "2026_10_flexible_credits_v4",
-      "name": "Ditto Free",
+      "planVersion": "2026_10_actual_usage_v5",
+      "name": "Free",
       "monthlyAmountCents": 0,
       "payerScope": "personal",
       "perSeat": false,
@@ -16,7 +20,7 @@
         {
           "resource": "inference",
           "quantityUnit": "credit_unit",
-          "included": 100000000,
+          "included": 0,
           "creditUnitsPerQuantity": 1,
           "rateQuantity": 1
         },
@@ -26,20 +30,6 @@
           "included": 0,
           "creditUnitsPerQuantity": 100000000,
           "rateQuantity": 60
-        },
-        {
-          "resource": "memory_save",
-          "quantityUnit": "standard_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 5000000,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "memory_read",
-          "quantityUnit": "query_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 100000,
-          "rateQuantity": 1
         },
         {
           "resource": "tool_action",
@@ -60,11 +50,6 @@
         {
           "resource": "managed_object_bytes",
           "limit": 1000000000,
-          "perSeat": false
-        },
-        {
-          "resource": "indexed_memories",
-          "limit": 5000,
           "perSeat": false
         },
         {
@@ -106,6 +91,11 @@
           "resource": "active_workflow",
           "limit": 1,
           "perSeat": false
+        },
+        {
+          "resource": "saved_workflow",
+          "limit": 5,
+          "perSeat": false
         }
       ],
       "features": {
@@ -119,12 +109,120 @@
       "billingModel": "flexible_credits",
       "includedSeats": 1,
       "additionalSeatAmountCents": 0,
-      "additionalSeatCreditUnits": 0
+      "additionalSeatCreditUnits": 0,
+      "purchaseType": "free",
+      "includedRetentionBytes": 1000000000
+    },
+    {
+      "planKey": "payg",
+      "planVersion": "2026_10_actual_usage_v5",
+      "name": "Flex",
+      "monthlyAmountCents": 0,
+      "payerScope": "personal",
+      "perSeat": false,
+      "minimumSeats": 1,
+      "resources": [
+        {
+          "resource": "inference",
+          "quantityUnit": "credit_unit",
+          "included": 0,
+          "creditUnitsPerQuantity": 1,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "voice",
+          "quantityUnit": "active_second",
+          "included": 0,
+          "creditUnitsPerQuantity": 100000000,
+          "rateQuantity": 60
+        },
+        {
+          "resource": "tool_action",
+          "quantityUnit": "eligible_execution",
+          "included": 0,
+          "creditUnitsPerQuantity": 500000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "object_storage",
+          "quantityUnit": "decimal_gb_month",
+          "included": 0,
+          "creditUnitsPerQuantity": 20000000,
+          "rateQuantity": 1
+        }
+      ],
+      "capacities": [
+        {
+          "resource": "managed_object_bytes",
+          "limit": 5000000000,
+          "perSeat": false
+        },
+        {
+          "resource": "space",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "published_site",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "inference_endpoint",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "active_code_app",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "app",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "teleport_capsule",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "company",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "active_workflow",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "saved_workflow",
+          "limit": 5,
+          "perSeat": false
+        }
+      ],
+      "features": {
+        "review": true,
+        "customDomains": false,
+        "remoteControl": true,
+        "manualModels": false,
+        "paidChatConnections": true
+      },
+      "traceRetentionDays": 7,
+      "billingModel": "flexible_credits",
+      "includedSeats": 1,
+      "additionalSeatAmountCents": 0,
+      "additionalSeatCreditUnits": 0,
+      "purchaseType": "deposit",
+      "includedRetentionBytes": 1000000000,
+      "depositAmountCents": 500
     },
     {
       "planKey": "solo",
-      "planVersion": "2026_10_flexible_credits_v4",
-      "name": "Ditto Solo",
+      "planVersion": "2026_10_actual_usage_v5",
+      "name": "Plus",
       "monthlyAmountCents": 1900,
       "payerScope": "personal",
       "perSeat": false,
@@ -145,20 +243,6 @@
           "rateQuantity": 60
         },
         {
-          "resource": "memory_save",
-          "quantityUnit": "standard_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 5000000,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "memory_read",
-          "quantityUnit": "query_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 100000,
-          "rateQuantity": 1
-        },
-        {
           "resource": "tool_action",
           "quantityUnit": "eligible_execution",
           "included": 0,
@@ -177,11 +261,6 @@
         {
           "resource": "managed_object_bytes",
           "limit": 50000000000,
-          "perSeat": false
-        },
-        {
-          "resource": "indexed_memories",
-          "limit": 50000,
           "perSeat": false
         },
         {
@@ -221,7 +300,12 @@
         },
         {
           "resource": "active_workflow",
-          "limit": 3,
+          "limit": 5,
+          "perSeat": false
+        },
+        {
+          "resource": "saved_workflow",
+          "limit": 10,
           "perSeat": false
         }
       ],
@@ -236,12 +320,14 @@
       "billingModel": "flexible_credits",
       "includedSeats": 1,
       "additionalSeatAmountCents": 0,
-      "additionalSeatCreditUnits": 0
+      "additionalSeatCreditUnits": 0,
+      "purchaseType": "subscription",
+      "includedRetentionBytes": 50000000000
     },
     {
       "planKey": "pro",
-      "planVersion": "2026_10_flexible_credits_v4",
-      "name": "Ditto Pro",
+      "planVersion": "2026_10_actual_usage_v5",
+      "name": "Pro",
       "monthlyAmountCents": 9700,
       "payerScope": "personal",
       "perSeat": false,
@@ -262,20 +348,6 @@
           "rateQuantity": 60
         },
         {
-          "resource": "memory_save",
-          "quantityUnit": "standard_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 5000000,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "memory_read",
-          "quantityUnit": "query_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 100000,
-          "rateQuantity": 1
-        },
-        {
           "resource": "tool_action",
           "quantityUnit": "eligible_execution",
           "included": 0,
@@ -293,12 +365,7 @@
       "capacities": [
         {
           "resource": "managed_object_bytes",
-          "limit": 250000000000,
-          "perSeat": false
-        },
-        {
-          "resource": "indexed_memories",
-          "limit": 500000,
+          "limit": 1000000000000,
           "perSeat": false
         },
         {
@@ -339,6 +406,11 @@
         {
           "resource": "active_workflow",
           "limit": 25,
+          "perSeat": false
+        },
+        {
+          "resource": "saved_workflow",
+          "limit": 100,
           "perSeat": false
         }
       ],
@@ -353,124 +425,14 @@
       "billingModel": "flexible_credits",
       "includedSeats": 4,
       "additionalSeatAmountCents": 2500,
-      "additionalSeatCreditUnits": 10000000000
-    },
-    {
-      "planKey": "business",
-      "planVersion": "2026_10_flexible_credits_v4",
-      "name": "Ditto Business",
-      "monthlyAmountCents": 2500,
-      "payerScope": "personal",
-      "perSeat": true,
-      "minimumSeats": 1,
-      "resources": [
-        {
-          "resource": "inference",
-          "quantityUnit": "credit_unit",
-          "included": 10000000000,
-          "creditUnitsPerQuantity": 1,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "voice",
-          "quantityUnit": "active_second",
-          "included": 0,
-          "creditUnitsPerQuantity": 100000000,
-          "rateQuantity": 60
-        },
-        {
-          "resource": "memory_save",
-          "quantityUnit": "standard_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 5000000,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "memory_read",
-          "quantityUnit": "query_unit",
-          "included": 0,
-          "creditUnitsPerQuantity": 100000,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "tool_action",
-          "quantityUnit": "eligible_execution",
-          "included": 0,
-          "creditUnitsPerQuantity": 500000,
-          "rateQuantity": 1
-        },
-        {
-          "resource": "object_storage",
-          "quantityUnit": "decimal_gb_month",
-          "included": 0,
-          "creditUnitsPerQuantity": 20000000,
-          "rateQuantity": 1
-        }
-      ],
-      "capacities": [
-        {
-          "resource": "managed_object_bytes",
-          "limit": 50000000000,
-          "perSeat": true
-        },
-        {
-          "resource": "indexed_memories",
-          "limit": 50000,
-          "perSeat": true
-        },
-        {
-          "resource": "space",
-          "limit": 10,
-          "perSeat": false
-        },
-        {
-          "resource": "published_site",
-          "limit": 5,
-          "perSeat": false
-        },
-        {
-          "resource": "inference_endpoint",
-          "limit": 10,
-          "perSeat": false
-        },
-        {
-          "resource": "active_code_app",
-          "limit": 5,
-          "perSeat": false
-        },
-        {
-          "resource": "app",
-          "limit": 5,
-          "perSeat": false
-        },
-        {
-          "resource": "teleport_capsule",
-          "limit": 100,
-          "perSeat": false
-        },
-        {
-          "resource": "company",
-          "limit": 1,
-          "perSeat": false
-        },
-        {
-          "resource": "active_workflow",
-          "limit": 25,
-          "perSeat": false
-        }
-      ],
-      "features": {
-        "review": true,
-        "customDomains": true,
-        "remoteControl": true,
-        "manualModels": true,
-        "paidChatConnections": true
-      },
-      "traceRetentionDays": 90,
-      "billingModel": "flexible_credits",
-      "includedSeats": 1,
-      "additionalSeatAmountCents": 0,
-      "additionalSeatCreditUnits": 0
+      "additionalSeatCreditUnits": 10000000000,
+      "purchaseType": "subscription",
+      "includedRetentionBytes": 1000000000000
     }
-  ]
+  ],
+  "rolloutEnvironment": "RESOURCE_BILLING_ENABLED",
+  "legacyPolicy": "Preserve issued v3/v4 quotes, receipts, balances, subscriptions and grandfathered Business contracts; upgrades are voluntary",
+  "businessPolicy": "Pro owner-funded pooled credits, four included licenses, additional licenses add $10 usage credits for $25 monthly; explicit org and member spend controls",
+  "hostingPolicy": "Saved workflow and enabled heartbeat slots have separate capacities; runtime uses normal usage credits. Storage soft quotas permit funded retention overage.",
+  "billingModel": "flexible_credits"
 }

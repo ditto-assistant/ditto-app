@@ -17,6 +17,12 @@ import {
 import { setupCreditFunding } from "@/api/buyTokens"
 import { type CompanyMember } from "@/api/companies"
 import {
+  getPayg,
+  type PaygQuote,
+  previewPaygDeposit,
+  startPaygCheckout,
+} from "@/api/payg"
+import {
   assignBusinessSeat,
   confirmSpaceAddon,
   confirmSubscriptionChange,
@@ -84,6 +90,9 @@ const WebResourcePlanCard: Component<{
   )
   const [quote, setQuote] = createSignal<SubscriptionChangeQuote>()
   const [consent, setConsent] = createSignal(false)
+  const [paygConsent, setPaygConsent] = createSignal(false)
+  const [paygQuote, setPaygQuote] = createSignal<PaygQuote>()
+  const [paygQuoteExpired, setPaygQuoteExpired] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
   const [fundingUnavailable, setFundingUnavailable] = createSignal(false)
@@ -102,6 +111,9 @@ const WebResourcePlanCard: Component<{
       setMembers([])
       setQuote(undefined)
       setConsent(false)
+      setPaygConsent(false)
+      setPaygQuote(undefined)
+      setPaygQuoteExpired(false)
       setBusy(false)
       setNeedsBillingDetails(false)
       setFundingUnavailable(false)
@@ -156,6 +168,15 @@ const WebResourcePlanCard: Component<{
     catalog()?.plans.find((plan) => plan.planKey === planKey())
   )
   const flexible = () => catalog()?.billingModel === "flexible_credits"
+  const paygPlan = () =>
+    catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
+  const paygQuery = useQuery(() => ({
+    queryKey: ["paygBilling", user()?.uid],
+    queryFn: getPayg,
+    retry: false,
+    staleTime: 15_000,
+    enabled: !!user()?.uid && !props.companyId && !!paygPlan(),
+  }))
   const seatPlan = () =>
     !!target()?.perSeat || (target()?.includedSeats ?? 1) > 1
   createEffect(() => {
@@ -186,6 +207,83 @@ const WebResourcePlanCard: Component<{
     !["free", "canceled", "unavailable", "none"].includes(
       subscription()!.status
     )
+  const noRecurringContract = () => {
+    const current = subscription()
+    return (
+      !!current &&
+      !current.legacy &&
+      (current.status === "none" ||
+        current.status === "incomplete_expired" ||
+        (current.status === "canceled" &&
+          new Date(current.periodEnd).getTime() <= Date.now()))
+    )
+  }
+  const paygActionReady = () =>
+    ready() &&
+    noRecurringContract() &&
+    paygQuery.isSuccess &&
+    paygQuery.data.available &&
+    !paygQuery.data.activated
+  const previewPayg = async () => {
+    if (!paygActionReady()) return
+    const owner = identity
+    setBusy(true)
+    setPaygConsent(false)
+    setPaygQuote(undefined)
+    setPaygQuoteExpired(false)
+    try {
+      const result = await previewPaygDeposit()
+      if (owner === identity) setPaygQuote(result)
+    } catch (error) {
+      if (owner !== identity) return
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (code === "funding_policy_unavailable")
+        setFundingUnavailable(true)
+      else if (code === "subscription_payment_hold")
+        setNeedsPaymentReconciliation(true)
+      else
+        notifyError(error, t, {
+          operation: t(msg("Unable to preview the Flex deposit")),
+          where: "Settings › Billing",
+        })
+    } finally {
+      if (owner === identity) setBusy(false)
+    }
+  }
+  const purchasePayg = async () => {
+    if (!paygActionReady() || !paygConsent() || !paygQuote()) return
+    const authorizedQuote = paygQuote()!
+    if (new Date(authorizedQuote.expiresAt).getTime() <= Date.now()) {
+      setPaygQuote(undefined)
+      setPaygConsent(false)
+      setPaygQuoteExpired(true)
+      return
+    }
+    const owner = identity
+    setBusy(true)
+    try {
+      const session = await startPaygCheckout(authorizedQuote.quoteId)
+      if (owner === identity) window.location.assign(session.url)
+    } catch (error) {
+      if (owner !== identity) return
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (code === "funding_policy_unavailable")
+        setFundingUnavailable(true)
+      else if (code === "subscription_payment_hold")
+        setNeedsPaymentReconciliation(true)
+      else
+        notifyError(error, t, {
+          operation: t(msg("Unable to prepare the Flex deposit")),
+          where: "Settings › Billing",
+        })
+      setPaygQuote(undefined)
+      setPaygConsent(false)
+    } finally {
+      if (owner === identity) setBusy(false)
+    }
+  }
   const change = (): SubscriptionChange | undefined => {
     const next = target()
     const count = seatPlan() ? billedSeatQuantity(seats()) : 1
@@ -422,6 +520,7 @@ const WebResourcePlanCard: Component<{
       )
       return (
         limit &&
+        !(paygPlan() && current.resource === "managed_object_bytes") &&
         limit.limit >= 0 &&
         current.used + current.reserved >
           limit.limit * multiplier(limit.perSeat)
@@ -441,11 +540,22 @@ const WebResourcePlanCard: Component<{
             </T>
           }
         >
-          <T>
-            One flexible credit allowance covers inference, memory, voice and
-            tools. Pro includes an org and four total seats sharing the same
-            allowance.
-          </T>
+          <Show
+            when={paygPlan()}
+            fallback={
+              <T>
+                One flexible credit allowance covers inference, memory, voice
+                and tools. Pro includes an org and four total seats sharing the
+                same allowance.
+              </T>
+            }
+          >
+            <T>
+              Usage spends credits. Subscriptions include a monthly allowance;
+              Flex uses wallet credits from a one-time deposit. Pro includes an
+              org and four total seats sharing the same allowance.
+            </T>
+          </Show>
         </Show>
       }
     >
@@ -473,8 +583,8 @@ const WebResourcePlanCard: Component<{
               <Show when={current().testOnlyEconomics}>
                 <p role="status" class="text-sm">
                   <T>
-                    Stripe test mode. Use test cards for subscription payments.
-                    Some resource usage remains unavailable during testing.
+                    Stripe test mode. Use test cards for billing payments. Some
+                    resource usage remains unavailable during testing.
                   </T>
                 </p>
               </Show>
@@ -489,10 +599,23 @@ const WebResourcePlanCard: Component<{
                 >
                   <T>Current legacy subscription</T>
                 </Show>{" "}
-                · {money(current().price.amountCents)} /{" "}
-                {current().price.interval === "year"
-                  ? t(msg("year"))
-                  : t(msg("month"))}
+                ·{" "}
+                <Show
+                  when={
+                    resources.snapshot()?.purchaseType === "free" ||
+                    resources.snapshot()?.purchaseType === "deposit"
+                  }
+                  fallback={
+                    <>
+                      {money(current().price.amountCents)} /{" "}
+                      {current().price.interval === "year"
+                        ? t(msg("year"))
+                        : t(msg("month"))}
+                    </>
+                  }
+                >
+                  <T>No recurring subscription</T>
+                </Show>
                 <Show
                   when={
                     current().planKey === "business" ||
@@ -557,7 +680,27 @@ const WebResourcePlanCard: Component<{
                           <th scope="col" class="p-2">
                             <span class="block">{plan.name}</span>
                             <span class="block font-normal">
-                              {money(plan.monthlyAmountCents)} / <T>month</T>
+                              <Show
+                                when={plan.purchaseType === "deposit"}
+                                fallback={
+                                  <Show
+                                    when={plan.purchaseType === "free"}
+                                    fallback={
+                                      <>
+                                        {money(plan.monthlyAmountCents)} /{" "}
+                                        <T>month</T>
+                                      </>
+                                    }
+                                  >
+                                    <T>Free</T>
+                                  </Show>
+                                }
+                              >
+                                {plan.depositAmountCents === undefined
+                                  ? "—"
+                                  : money(plan.depositAmountCents)}{" "}
+                                · <T>one-time deposit</T>
+                              </Show>
                               <Show when={plan.perSeat}>
                                 {" "}
                                 / <T>seat</T>
@@ -586,7 +729,9 @@ const WebResourcePlanCard: Component<{
                         <tr class="border-t">
                           <th scope="row" class="p-2 font-normal">
                             {flexible() && key === "inference"
-                              ? t(msg("Flexible usage allowance"))
+                              ? paygPlan()
+                                ? t(msg("Monthly included usage credits"))
+                                : t(msg("Flexible usage allowance"))
                               : resourceBillingLabel(key, t)}
                           </th>
                           <For each={plans().plans}>
@@ -597,13 +742,21 @@ const WebResourcePlanCard: Component<{
                                 )
                               return (
                                 <td class="p-2">
-                                  {resource()
+                                  {resource() &&
+                                  plan.purchaseType !== "free" &&
+                                  plan.purchaseType !== "deposit"
                                     ? allowanceQuantity(
                                         resource()!,
                                         plans().creditUnitsPerUSD
                                       ).toLocaleString()
                                     : "—"}
-                                  <Show when={key === "inference"}>
+                                  <Show
+                                    when={
+                                      key === "inference" &&
+                                      plan.purchaseType !== "free" &&
+                                      plan.purchaseType !== "deposit"
+                                    }
+                                  >
                                     {" "}
                                     <T>USD face value</T>
                                   </Show>
@@ -618,11 +771,31 @@ const WebResourcePlanCard: Component<{
                         </tr>
                       )}
                     </For>
+                    <Show when={paygPlan()}>
+                      <tr class="border-t">
+                        <th scope="row" class="p-2 font-normal">
+                          <T>Included storage retention (GB)</T>
+                        </th>
+                        <For each={plans().plans}>
+                          {(plan) => (
+                            <td class="p-2">
+                              {plan.includedRetentionBytes === undefined
+                                ? "—"
+                                : (
+                                    plan.includedRetentionBytes / 1_000_000_000
+                                  ).toLocaleString()}
+                            </td>
+                          )}
+                        </For>
+                      </tr>
+                    </Show>
                     <For each={capacityKeys()}>
                       {(key) => (
                         <tr class="border-t">
                           <th scope="row" class="p-2 font-normal">
-                            {resourceBillingLabel(key, t)}
+                            {paygPlan() && key === "managed_object_bytes"
+                              ? t(msg("Initial storage quota (GB)"))
+                              : resourceBillingLabel(key, t)}
                           </th>
                           <For each={plans().plans}>
                             {(plan) => {
@@ -713,6 +886,18 @@ const WebResourcePlanCard: Component<{
                   </tbody>
                 </table>
               </div>
+              <Show when={paygPlan()}>
+                <p class="text-sm">
+                  <T>
+                    Storage quotas are starting thresholds. Retention above the
+                    included amount consumes usage credits each month; paid
+                    plans can exceed the quota with funded storage overage,
+                    spending consent and budget. Free starts with $1 in usage
+                    credits, with up to $4 more earned through onboarding. These
+                    credits do not reset monthly.
+                  </T>
+                </p>
+              </Show>
               <p class="text-xs text-muted-foreground">
                 <Show
                   when={flexible()}
@@ -764,11 +949,23 @@ const WebResourcePlanCard: Component<{
                   }
                 >
                   <p role="status" class="text-sm">
-                    <T>
-                      Start Pro or Business from your personal billing, then
-                      authorize this org to use your shared credits. An unbound
-                      org cannot purchase a separate wallet subscription.
-                    </T>
+                    <Show
+                      when={paygPlan()}
+                      fallback={
+                        <T>
+                          Start Pro or Business from your personal billing, then
+                          authorize this org to use your shared credits. An
+                          unbound org cannot purchase a separate wallet
+                          subscription.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Start Pro from your personal billing, then authorize
+                        this org to use your shared credits. An unbound org
+                        cannot purchase a separate wallet subscription.
+                      </T>
+                    </Show>
                   </p>
                 </Show>
                 <Show
@@ -886,6 +1083,138 @@ const WebResourcePlanCard: Component<{
                       remains unchanged.
                     </T>
                   </p>
+                </Show>
+                <Show when={!props.companyId && paygPlan()}>
+                  <section class="space-y-3 border-t pt-3">
+                    <h4 class="font-medium">
+                      <T>Flex</T>
+                    </h4>
+                    <p class="text-sm">
+                      <T>
+                        A one-time deposit of{" "}
+                        <Var>
+                          {paygPlan()?.depositAmountCents === undefined
+                            ? "—"
+                            : money(paygPlan()!.depositAmountCents!)}
+                        </Var>{" "}
+                        activates Flex after payment settles. Usage and storage
+                        consume credits. There is no recurring subscription to
+                        cancel; auto-top-up is optional.
+                      </T>
+                    </p>
+                    <p class="text-sm">
+                      <T>
+                        Flex starts with a 5 GB storage quota. Retention above
+                        the free 1 GB allowance consumes credits each month.
+                        Storage beyond the quota is available with funded
+                        credits and spending consent; the quota does not include
+                        free retention of all 5 GB.
+                      </T>
+                    </p>
+                    <Show when={paygQuery.isError}>
+                      <p role="alert">
+                        <T>Flex payment eligibility could not be verified.</T>
+                      </p>
+                      <Button
+                        variant="outline"
+                        onClick={() => void paygQuery.refetch()}
+                      >
+                        <T>Refresh Flex eligibility</T>
+                      </Button>
+                    </Show>
+                    <Show
+                      when={paygQuery.isSuccess && paygQuery.data.activated}
+                    >
+                      <p role="status">
+                        <T>
+                          Your Flex deposit is settled. Existing credits remain
+                          in your wallet when you choose a subscription.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        noRecurringContract() &&
+                        (!paygQuery.isSuccess || !paygQuery.data.activated) &&
+                        !paygQuery.isError
+                      }
+                    >
+                      <Show
+                        when={paygQuery.isSuccess && !paygQuery.data.available}
+                      >
+                        <p role="status">
+                          <T>Flex payments are being prepared.</T>
+                        </p>
+                      </Show>
+                      <Show when={paygQuoteExpired()}>
+                        <p role="status">
+                          <T>
+                            The Flex quote expired. Preview the deposit again.
+                          </T>
+                        </p>
+                      </Show>
+                      <Button
+                        variant="outline"
+                        onClick={() => void previewPayg()}
+                        disabled={!paygActionReady()}
+                      >
+                        <T>Preview Flex deposit</T>
+                      </Button>
+                      <Show when={paygQuote()}>
+                        {(payment) => (
+                          <>
+                            <p role="status" class="text-sm">
+                              <T>
+                                Deposit:{" "}
+                                <Var>{money(payment().depositAmountCents)}</Var>
+                                . Payment total including tax:{" "}
+                                <Var>{money(payment().grossCents)}</Var>.
+                                Payment fee reserve:{" "}
+                                <Var>{money(payment().feeReserveCents)}</Var>.
+                                Net usage credits:{" "}
+                                <Var>
+                                  {money(
+                                    payment().creditUnits /
+                                      (plans().creditUnitsPerUSD / 100)
+                                  )}
+                                </Var>
+                                . Quote expires{" "}
+                                <Var>{date(payment().expiresAt)}</Var>.
+                              </T>
+                            </p>
+                            <label class="flex items-start gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={paygConsent()}
+                                onChange={(event) =>
+                                  setPaygConsent(event.currentTarget.checked)
+                                }
+                              />
+                              <span>
+                                <T>
+                                  I authorize the quoted one-time Flex payment
+                                  and accept the disclosed fee reserve and net
+                                  usage credits. Auto-top-up remains off unless
+                                  I enable it.
+                                </T>
+                              </span>
+                            </label>
+                            <Button
+                              onClick={() => void purchasePayg()}
+                              disabled={
+                                !ready() ||
+                                !paygConsent() ||
+                                !paygQuery.isSuccess ||
+                                !paygQuery.data.available
+                              }
+                            >
+                              <T>Continue to Flex Checkout</T>
+                            </Button>
+                          </>
+                        )}
+                      </Show>
+                    </Show>
+                  </section>
                 </Show>
                 <form
                   class="space-y-3 border-t pt-3"

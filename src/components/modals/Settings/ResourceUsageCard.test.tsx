@@ -59,6 +59,66 @@ describe("resource spending controls", () => {
       screen.queryByRole("button", { name: "Save usage budget" })
     ).toBeNull()
   })
+  it.each(["free", "deposit"] as const)(
+    "does not invent a monthly allowance for %s access",
+    (purchaseType) => {
+      mocks.snapshot = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType,
+        planKey: purchaseType === "deposit" ? "payg" : "free",
+        flexibleAllowance: undefined,
+      })
+      render(() => <ResourceUsageCard />)
+      expect(screen.getByText(/There is no monthly credit reset/)).toBeTruthy()
+      expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
+      expect(
+        screen.queryByRole("progressbar", { name: "Flexible usage allowance" })
+      ).toBeNull()
+      expect(screen.queryByText("Standard memory saves")).toBeNull()
+      expect(screen.queryByText("Memory retrieval units")).toBeNull()
+    }
+  )
+  it("accounts for database and object bytes together without replacing actual storage charges", () => {
+    mocks.snapshot = resourcesFixture({
+      purchaseType: "deposit",
+      storageUsage: {
+        usedGBMonths: 3,
+        excessGBMonths: 0,
+        chargedCreditUnits: 25000000,
+        usedBytes: 3_000_000_000,
+        reservedBytes: 0,
+        databaseBytes: 1_000_000_000,
+        objectBytes: 2_000_000_000,
+        includedRetentionBytes: 1_000_000_000,
+        softQuotaBytes: 5_000_000_000,
+        overageEnabled: true,
+        overageCreditUnitsPerGBMonth: 20_000_000,
+        reconciled: true,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/Physical storage: 3 GB/)).toBeTruthy()
+    expect(
+      screen.getByText(/Database storage: 1 GB. Object storage: 2 GB/)
+    ).toBeTruthy()
+    expect(screen.getByText(/Charged: \$0.03/)).toBeTruthy()
+    expect(
+      screen.getByText(/Included retention: 1 GB. Initial storage quota: 5 GB/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Retention overage: \$0.02 in usage credits per GB-month/
+      )
+    ).toBeTruthy()
+    expect(
+      screen.getByText(/Flex, Plus and Pro can exceed the initial quota/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Existing wallet credits fund ordinary usage without enabling paid storage/
+      )
+    ).toBeTruthy()
+  })
   it("keeps wallet reservation separate from available balance and usage budgets", () => {
     render(() => <ResourceUsageCard />)
     expect(screen.getByText("$25.00")).toBeTruthy()
@@ -89,7 +149,7 @@ describe("resource spending controls", () => {
     render(() => <ResourceUsageCard />)
     expect(screen.getByText(/Physical storage: 55 GB/)).toBeTruthy()
     expect(
-      screen.getByText(/Excess above included capacity: 5.25 GB-month/)
+      screen.getByText(/Excess above included retention: 5.25 GB-month/)
     ).toBeTruthy()
     expect(screen.getByText(/Charged: \$0.11/)).toBeTruthy()
     expect(

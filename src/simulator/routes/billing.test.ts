@@ -6,6 +6,7 @@ import {
 } from "@/api/billingResources"
 import { ResourceSubscriptionSchema } from "@/api/resourceSubscriptions"
 import { AutoTopUpSchema } from "@/api/autoTopUp"
+import { PaygSchema } from "@/api/payg"
 import { getErrorStatus } from "@/types/errors"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { fetchDittoAPI, simulatorUser } from "../mockFetchDittoAPI"
@@ -25,6 +26,29 @@ beforeEach(() => {
 afterEach(() => {
   expect(networkGuard).not.toHaveBeenCalled()
   vi.unstubAllGlobals()
+})
+
+it("never fabricates a paid PAYG deposit or escapes the simulator for Checkout", async () => {
+  const result = await fetchDittoAPI(
+    "/api/v5/users/demo-user/billing/payg",
+    PaygSchema
+  )
+  expect(result.err).toBeUndefined()
+  expect(result.ok).toMatchObject({
+    activated: false,
+    creditUnits: 0,
+    available: false,
+  })
+  const response = await fetchWithDittoHeaders(
+    "/api/v5/users/demo-user/billing/payg/checkout",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        returnUrl: "https://app.heyditto.ai/settings/usage",
+      }),
+    }
+  )
+  expect(response.status).toBe(503)
 })
 
 describe.each([
@@ -104,22 +128,54 @@ describe("resource billing simulator", () => {
     expect(result.ok?.enabled).toBe(false)
     expect(result.ok?.plans.map((p) => p.planKey)).toEqual([
       "free",
+      "payg",
       "solo",
       "pro",
-      "business",
     ])
     expect(
       result.ok?.plans.map((plan) => [plan.planKey, plan.features.review])
     ).toEqual([
       ["free", false],
+      ["payg", true],
       ["solo", true],
       ["pro", true],
-      ["business", true],
     ])
     expect(
       result.ok?.plans.find((plan) => plan.planKey === "solo")?.features
         .customDomains
     ).toBe(false)
+    expect(result.ok?.planVersion).toBe("2026_10_actual_usage_v5")
+    expect(result.ok?.plans.map((plan) => plan.name)).toEqual([
+      "Free",
+      "Flex",
+      "Plus",
+      "Pro",
+    ])
+    expect(result.ok?.plans.map((plan) => plan.includedRetentionBytes)).toEqual(
+      [1e9, 1e9, 50e9, 1e12]
+    )
+    for (const [index, plan] of (result.ok?.plans ?? []).entries()) {
+      expect(
+        plan.resources.some((resource) =>
+          ["memory_read", "memory_save"].includes(resource.resource)
+        )
+      ).toBe(false)
+      expect(
+        plan.capacities.find(
+          (capacity) => capacity.resource === "managed_object_bytes"
+        )?.limit
+      ).toBe([1e9, 5e9, 50e9, 1e12][index])
+      expect(
+        plan.capacities.find(
+          (capacity) => capacity.resource === "saved_workflow"
+        )?.limit
+      ).toBe([5, 5, 10, 100][index])
+      expect(
+        plan.capacities.find(
+          (capacity) => capacity.resource === "active_workflow"
+        )?.limit
+      ).toBe([1, 1, 5, 25][index])
+    }
   })
   it.each(["", "?companyId=demo-company"])(
     "returns no new resource grants for unavailable scope %s",

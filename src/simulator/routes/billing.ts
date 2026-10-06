@@ -34,19 +34,26 @@ const unavailableSubscription = () => ({
   pendingChange: null,
 })
 
-// Preserve the frozen catalog, and mirror the backend's effective paid-plan
-// Review policy for comparison only. No payment, subscription or grant is simulated.
-const comparisonCatalog = {
-  ...catalog,
-  plans: catalog.plans.map((plan) => ({
-    ...plan,
-    features: {
-      ...plan.features,
-      review: ["solo", "pro", "business"].includes(plan.planKey),
-    },
-  })),
-}
+// Exact approved v5 terms for comparison only. Payments and grants remain disabled.
+const comparisonCatalog = catalog
 export const billingRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/users/:userId/billing/payg", () => ({
+    purchaseType: "deposit",
+    depositAmountCents: 500,
+    activated: false,
+    creditUnits: 0,
+    available: false,
+  })),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/payg/checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/payg/preview",
+    unavailablePayment
+  ),
   route("GET", "/api/v5/companies/:companyId/billing/spend-controls", () => ({
     ownerFunded: false,
     ownerUID: "",
