@@ -1042,6 +1042,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     requestAnimationFrame(tick)
   }
 
+  // The pending id the just-sent prompt was last slid into view for, so the
+  // late-mark effect below never slides the same turn twice.
+  let slidForPendingId: string | undefined
+
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
@@ -1049,6 +1053,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (pendingId, prevPendingId) => {
         if (!pendingId && prevPendingId) {
           setPreserveNewChatSendPosition(false)
+          slidForPendingId = undefined
         }
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
@@ -1078,6 +1083,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // A Ditto Code task's thread follows its runs from the send on
           // (MessagesList followStreamTail): nothing is lifted there.
           if (!activeCodeTask() && slide) {
+            slidForPendingId = pendingId
             scrollPendingMessageIntoView(
               pendingId,
               isRemote ? "auto" : undefined,
@@ -1086,6 +1092,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           }
         }
       }
+    )
+  )
+
+  // The socket can announce a turn before the send's own acknowledgement
+  // marks it as sent from here. The effect above then saw a remote stream
+  // and, with the composer focused, left the feed where it was. When the
+  // mark arrives for that same turn, slide the prompt into view after all.
+  createEffect(
+    on(
+      () => !!streamingAssistant()?.localSend,
+      (localSend) => {
+        const pendingId = streamingAssistant()?.pendingMessageId
+        if (!localSend || !pendingId || slidForPendingId === pendingId) return
+        if (activeCodeTask()) return
+        slidForPendingId = pendingId
+        scrollPendingMessageIntoView(pendingId, undefined, true)
+      },
+      { defer: true }
     )
   )
 
