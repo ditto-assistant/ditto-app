@@ -601,7 +601,7 @@ export const AutomationForm: Component<{
     if (f.triggerType === "once" && !f.runAt)
       return t(msg("A run time is required."))
     if (f.executionMode === "agentic" && !f.goal.trim())
-      return t(msg("A goal is required for agentic automations."))
+      return t(msg("An AI step needs a goal."))
     if (f.executionMode === "script" && !f.script.trim())
       return t(msg("A script is required for script automations."))
     if (f.executionMode === "recipe" && recipeUnavailable())
@@ -911,10 +911,10 @@ export const AutomationForm: Component<{
               }
             >
               <option class={optionClass} value="agentic">
-                <T>Agentic (natural-language goal)</T>
+                <T>AI step (a goal in plain words)</T>
               </option>
               <option class={optionClass} value="script">
-                <T>Script (Code Mode)</T>
+                <T>Code step</T>
               </option>
               <option
                 class={optionClass}
@@ -1044,7 +1044,7 @@ export const AutomationForm: Component<{
         </Show>
         <Show when={f.executionMode === "script"}>
           <Field
-            label={t(msg("Script (Code Mode)"))}
+            label={t(msg("Code"))}
             hint={t(
               msg(
                 "JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.toolName(args), e.g. tools.search_web({ queries: [...] })."

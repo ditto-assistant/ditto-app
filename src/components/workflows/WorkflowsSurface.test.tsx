@@ -12,6 +12,7 @@ import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
+import { toast } from "sonner-solid"
 import { openWorkflowTarget } from "./workflowNavigation"
 
 type Deferred<T> = {
@@ -287,11 +288,14 @@ vi.mock("./WorkflowEditor", () => ({
     revisePrompt?: string
     entry?: string
     seedDraftId?: string
+    starters?: () => unknown
     onCreated?: (recipeId: string) => void
     onDone: () => void
   }) => (
     <>
       <p>Editor: {props.seedName || "New workflow"}</p>
+      {/* The real editor shows these only while a new workflow is blank. */}
+      {props.seedName ? null : (props.starters?.() as never)}
       {/* Stand-ins for the editor's Create and Cancel. */}
       <button type="button" onClick={() => props.onCreated?.("recipe-new")}>
         Editor creates it
@@ -345,12 +349,12 @@ vi.mock("./WorkflowEditor", () => ({
   ),
 }))
 
-// Configure (edit) is the row's explicit action; clicking the row itself opens
+// Edit is the row's explicit action; clicking the row itself opens
 // the workflow's page.
 async function configure(name: RegExp) {
   const open = await screen.findByRole("button", { name })
   const row = open.closest(".workflow-directory-row") as HTMLElement
-  return within(row).getByRole("button", { name: "Configure workflow" })
+  return within(row).getByRole("button", { name: "Edit workflow" })
 }
 
 function renderSurface(client: QueryClient) {
@@ -551,6 +555,50 @@ describe("workflow edit loading", () => {
     ).toMatchObject({ graph: true, nextSteps: [true, null] })
   })
 
+  it("opens a draft from its link even when the list on screen predates it", async () => {
+    // The first list has no such draft (it was made a moment ago); the link
+    // asks for a fresh one instead of giving up.
+    let lists = 0
+    const base = state.fetch.getMockImplementation()
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes") {
+        lists += 1
+        return Promise.resolve(
+          lists === 1
+            ? { recipes: [] }
+            : { recipes: [{ ...recipe, status: "draft" }] }
+        )
+      }
+      return base ? base(url) : Promise.resolve({})
+    })
+    params.reset({ draft: "recipe-edit" })
+    renderSurface(client())
+    await screen.findByText("Editor: Research workflow")
+    expect(lists).toBeGreaterThanOrEqual(2)
+    // The link is used once: it is taken off the address.
+    expect(state.setParams).toHaveBeenCalledWith(
+      { draft: undefined },
+      { replace: true }
+    )
+  })
+
+  it("says so when a draft link points at a workflow a fresh list lacks too", async () => {
+    const said = vi.spyOn(toast, "error").mockImplementation(() => "")
+    params.reset({ draft: "gone" })
+    renderSurface(client())
+    await vi.waitFor(() =>
+      expect(state.setParams).toHaveBeenCalledWith(
+        { draft: undefined },
+        { replace: true }
+      )
+    )
+    expect(screen.queryByText(/^Editor:/)).toBeNull()
+    expect(said).toHaveBeenCalledWith(
+      "That workflow isn't in your list anymore."
+    )
+    said.mockRestore()
+  })
+
   it.each(["New", "Daily project brief"])(
     "ignores a late recipe after opening %s",
     async (destination) => {
@@ -567,8 +615,10 @@ describe("workflow edit loading", () => {
       )
       const expected = destination === "New" ? "New workflow" : destination
       expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
-      // Starting from scratch still offers the templates.
-      expect(screen.getByText("Start from a template")).toBeVisible()
+      // Starting from scratch offers the templates; an edit does not.
+      if (destination === "New")
+        expect(screen.getByText("Start from a template")).toBeVisible()
+      else expect(screen.queryByText("Start from a template")).toBeNull()
       pending.resolve(recipe)
       await pending.promise
       await new Promise((done) => setTimeout(done, 0))
@@ -581,7 +631,7 @@ describe("workflow edit loading", () => {
 afterEach(() => cleanup())
 
 describe("WorkflowsSurface query resets", () => {
-  it("distinguishes configuring a workflow from running it and labels the recorded result", async () => {
+  it("distinguishes editing a workflow from running it and labels the recorded result", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -597,7 +647,7 @@ describe("WorkflowsSurface query resets", () => {
       ],
     })
     expect(await screen.findByText("Last run")).toBeVisible()
-    expect(screen.getByText("Configure")).toBeVisible()
+    expect(screen.getByText("Edit")).toBeVisible()
     expect(screen.getByRole("button", { name: "Run now" })).toHaveTextContent(
       "Run now"
     )

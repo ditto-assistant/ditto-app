@@ -43,6 +43,7 @@ import {
 } from "@/components/workflows/WorkflowActions"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { cn } from "@/lib/utils"
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { RecipeForm } from "./RecipeForm"
 import { RecipeIssues } from "./RecipeIssues"
@@ -288,9 +289,11 @@ export const RecipeDetail: Component<{
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                       <span class={cn("truncate", itemTitle)}>{s.name}</span>
-                      <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
-                        {t(stepKindLabel(s.kind))}
-                      </span>
+                      <Show when={showTechnicalDetails()}>
+                        <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                          {t(stepKindLabel(s.kind))}
+                        </span>
+                      </Show>
                     </div>
                     <Show when={s.condition}>
                       {(c) => (

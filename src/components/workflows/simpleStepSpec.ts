@@ -1,4 +1,9 @@
-import type { RecipeStep, RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
+import type {
+  RecipeStep,
+  RecipeStepSpec,
+  RecipeWriteSpec,
+  StepCondition,
+} from "@/api/recipes"
 
 /**
  * A step's limits, which the simple editor neither shows nor edits: kept as
@@ -42,6 +47,9 @@ export interface SimpleStep {
   outputSchema?: unknown
   suggestNextSteps?: boolean
   onError?: "stop" | "continue"
+  // The step only runs when this holds (a watch tells you only when there is
+  // something to tell). The editor shows it and does not change it.
+  condition?: StepCondition | null
   // The loaded step's limits (see KeptStepLimits). A new step has none and
   // gets the backend's defaults.
   limits?: KeptStepLimits
@@ -71,7 +79,9 @@ export type SimpleSeedStep = Omit<SimpleStep, "goal" | "script"> & {
  * `inputMapping` a step lost the names it reads earlier results by; without
  * `outputSchema`/`suggestNextSteps` an AI step stopped answering in the shape
  * later steps read, or stopped suggesting what to do next; without `limits`
- * its time, tool-call, turn and spending limits went back to the defaults.
+ * its time, tool-call, turn and spending limits went back to the defaults;
+ * without `condition` a step that ran only when there was something to say
+ * ran every time.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
@@ -98,6 +108,7 @@ export function simpleStepsToSpec(
     outputKey: s.outputKey || defaultKey(i),
     inputMapping: s.inputMapping ?? undefined,
     onError: s.onError ?? "stop",
+    condition: s.condition ?? undefined,
     autoApproveTools: s.autoApproveTools,
     allowedTools: s.allowedTools,
     // "" is the backend's "use the default model"; omit rather than send it.

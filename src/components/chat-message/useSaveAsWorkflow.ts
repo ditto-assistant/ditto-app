@@ -70,8 +70,9 @@ export interface SaveAsWorkflow {
   working: Accessor<boolean>
   /**
    * Compile the turn into a workflow draft and hand it over: the Workflows
+   * draft is kept as a draft workflow and a notification links to it. The
    * editor opens on it if the person is still where they asked; if they moved
-   * on, the draft is kept as a draft workflow and a toast offers to open it.
+   * on, a toast offers to open it.
    * Resolves true once the draft is handed over; false when there is none
    * (failure already shown, cancelled, signed out, or already working).
    */
@@ -113,18 +114,24 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
   const operation = () => t(msg("Couldn't draft a workflow from this chat"))
   const where = () => t(msg("Chat › Save as workflow"))
 
-  // The person moved on while it drafted: keep the draft as a draft workflow,
-  // so "Your draft is kept" is true whether or not they open the toast.
+  // Every draft made from a chat is kept as a draft workflow, and the backend
+  // sends a notification that links to it. Drafting takes long enough that
+  // people go back to what they were doing; the notification is the way back
+  // to the draft after the toast is gone, on this device or another.
   const keepDraft = async (
     uid: string,
     pending: PendingWorkflowDraft
   ): Promise<string | undefined> => {
     try {
-      const res = await createRecipe(uid, {
-        ...pending.draft.spec,
-        status: "draft",
-        ...(pending.source ? { source: pending.source } : {}),
-      })
+      const res = await createRecipe(
+        uid,
+        {
+          ...pending.draft.spec,
+          status: "draft",
+          ...(pending.source ? { source: pending.source } : {}),
+        },
+        { notifyDraft: true }
+      )
       if (res.err || !res.ok) return undefined
       void queryClient.invalidateQueries({ queryKey: ["recipes"] })
       return res.ok.id
@@ -133,18 +140,21 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
     }
   }
 
+  // `stayed` is asked after the draft is kept, not before: keeping it is a
+  // request of its own, and someone who leaves during it has moved on.
   const handOver = async (
     uid: string,
     pending: PendingWorkflowDraft,
-    stayed: boolean
+    stayed: () => boolean
   ) => {
-    if (stayed) {
-      openWorkflowTarget({ draft: pending })
-      return
-    }
     const draftId = await keepDraft(uid, pending)
     if (user()?.uid !== uid) return
+    // The editor continues the kept draft instead of starting a second one.
     const target: WorkflowTarget = { draft: { ...pending, draftId } }
+    if (stayed()) {
+      openWorkflowTarget(target)
+      return
+    }
     toast(t(msg("Your workflow draft is ready")), {
       description: draftId
         ? t(msg("Your draft is kept. It won't run until you create it."))
@@ -243,7 +253,7 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
           undefined,
           origin
         ),
-        !disposed && currentPlace() === startedOn
+        () => !disposed && currentPlace() === startedOn
       )
       return true
     } catch (err) {

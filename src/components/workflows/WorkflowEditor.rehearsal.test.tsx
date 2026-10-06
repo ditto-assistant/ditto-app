@@ -609,9 +609,7 @@ describe("a fix Ditto has is an offer", () => {
     // What changes, before anything does.
     expect(
       screen.getByRole("list", { name: "What the fix changes" })
-    ).toHaveTextContent(
-      "Step 1 becomes an AI step: Find and read pricing pages"
-    )
+    ).toHaveTextContent("Step 1 is rewritten: Find and read pricing pages")
     // The draft on screen is untouched, and what is reported is ITS try.
     expect(stepCard(1).textContent).toContain("Gather pricing pages")
     expect(document.querySelector("[data-step-changed]")).toBeNull()

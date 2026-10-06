@@ -1,3 +1,4 @@
+import { showTechnicalDetails } from "./technicalDetails"
 import type { RecipeRehearsal, RehearsalHeld } from "@/api/recipeRehearsals"
 import {
   type InputParam,
@@ -301,7 +302,9 @@ export function repairChanges(
       return name
         ? t(msg("Adds step {{n}}: {{name}}"), { n, name })
         : t(msg("Adds step {{n}}"), { n })
-    if (kindOf(prior) !== kindOf(step)) {
+    // Whether a step is run by AI or by code is a technical detail: without
+    // it asked for, a step that changed kind was simply rewritten.
+    if (showTechnicalDetails() && kindOf(prior) !== kindOf(step)) {
       if (kindOf(step) === "agentic")
         return name
           ? t(msg("Step {{n}} becomes an AI step: {{name}}"), { n, name })

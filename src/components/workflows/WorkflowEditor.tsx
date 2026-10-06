@@ -12,6 +12,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   on,
   onCleanup,
@@ -97,6 +98,10 @@ import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
 import { type OutlineEdit, WorkflowOutline } from "./WorkflowOutline"
 import { blockResult } from "./outlineResults"
+import {
+  setShowTechnicalDetails,
+  showTechnicalDetails,
+} from "./technicalDetails"
 import { useWorkflowOutline } from "./useWorkflowOutline"
 import {
   DRAFT_TIMEOUT_MS,
@@ -264,6 +269,10 @@ export const WorkflowEditor: Component<{
   // The plan a saved workflow's steps were assembled from, when it has one.
   seedPlan?: WorkflowPlan
   seedSchedule?: WorkflowEditorSchedule
+  // Ready-made workflows to start from, shown under "describe it" for as long
+  // as a new workflow is still blank. A function, so they are only built (and
+  // their catalog only fetched) when shown.
+  starters?: () => JSX.Element
   // Open straight into the graph editor, seeded with this spec (a graph template,
   // a branchy synthesis, or an existing multi-step workflow being edited).
   seedAdvancedSpec?: RecipeWriteSpec
@@ -2003,9 +2012,25 @@ export const WorkflowEditor: Component<{
     goalPieces(s.goal, f.inputs).some((p) => "input" in p)
   // What a step's body shows: its goal or code to edit, or (reviewing a
   // draft, or a goal that names an input) a plain version with Edit.
+  // A step Ditto assembled ends with a standing note to the model (the
+  // backend's reasonSuffix: it has no tools and must say when something is
+  // missing). It is not part of what the person asked for, so the plain
+  // reading leaves it off; Edit still shows the goal whole.
+  const goalAsRead = (goal: string) => {
+    const at = goal.indexOf(
+      " Everything you need is in the data gathered above."
+    )
+    return at > 0 ? goal.slice(0, at) : goal
+  }
+  // A step done in code reads as a plain sentence when a draft from a chat is
+  // being reviewed and whenever the person has not asked for the technical
+  // details: its code, and which engine runs a step, are not theirs to
+  // manage. A step told what to do in words stays words they can edit.
+  const technical = showTechnicalDetails
+  const plainSteps = () => fromChat() || !technical()
   const stepEditing = (s: WFStep) => {
     if (s.open) return true
-    if (s.type === "script") return !fromChat() || !s.script.trim()
+    if (s.type === "script") return !plainSteps() || !s.script.trim()
     if (!s.goal.trim()) return true
     return !fromChat() && !goalNamesInput(s)
   }
@@ -2013,7 +2038,7 @@ export const WorkflowEditor: Component<{
   const stepClosable = (s: WFStep) =>
     !!s.open &&
     (s.type === "script"
-      ? fromChat() && !!s.script.trim()
+      ? plainSteps() && !!s.script.trim()
       : !!s.goal.trim() && (fromChat() || goalNamesInput(s)))
   const openStep = (s: WFStep) => {
     setStep(s.id, { open: true })
@@ -2049,6 +2074,30 @@ export const WorkflowEditor: Component<{
     }
     return (
       <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
+        {/* A step that does not always run says so, and says what happens
+            when it does not: it is skipped, or the workflow ends there. What
+            it waits on was set when the workflow was drafted and is kept as
+            it is here; the outline says the condition in words. */}
+        <Show when={step.condition}>
+          {(condition) => (
+            <p class={cn("mb-2", helperText)} data-step-condition>
+              <Show
+                when={condition().otherwise === "stop"}
+                fallback={
+                  <T>
+                    Only runs when its condition is met. Otherwise it is
+                    skipped.
+                  </T>
+                }
+              >
+                <T>
+                  Only runs when its condition is met. Otherwise the workflow
+                  stops here.
+                </T>
+              </Show>
+            </p>
+          )}
+        </Show>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h5
             id={titleId}
@@ -2076,22 +2125,26 @@ export const WorkflowEditor: Component<{
             <Show
               when={stepEditing(step)}
               fallback={
-                <TextAction
-                  id={`wf-step-toggle-${step.id}`}
-                  disclosure={step.type === "script"}
-                  aria-expanded="false"
-                  aria-controls={bodyId}
-                  aria-label={
-                    step.type === "script"
-                      ? t(msg("Show the code for step {{n}}"), { n: n() })
-                      : t(msg("Edit step {{n}}"), { n: n() })
-                  }
-                  onClick={() => openStep(step)}
-                >
-                  <Show when={step.type === "script"} fallback={<T>Edit</T>}>
-                    <T>Show code</T>
-                  </Show>
-                </TextAction>
+                // A step done in code has nothing here to edit in words: its
+                // code is one of the technical details.
+                <Show when={step.type !== "script" || technical()}>
+                  <TextAction
+                    id={`wf-step-toggle-${step.id}`}
+                    disclosure={step.type === "script"}
+                    aria-expanded="false"
+                    aria-controls={bodyId}
+                    aria-label={
+                      step.type === "script"
+                        ? t(msg("Show the code for step {{n}}"), { n: n() })
+                        : t(msg("Edit step {{n}}"), { n: n() })
+                    }
+                    onClick={() => openStep(step)}
+                  >
+                    <Show when={step.type === "script"} fallback={<T>Edit</T>}>
+                      <T>Show code</T>
+                    </Show>
+                  </TextAction>
+                </Show>
               }
             >
               <Show when={stepClosable(step)}>
@@ -2108,41 +2161,43 @@ export const WorkflowEditor: Component<{
                   </Show>
                 </TextAction>
               </Show>
-              {/* AI goal vs code — a two-way toggle, the only choice a step
-                offers. The chosen side is marked, not filled: the filled
-                button on this page is Create. */}
-              <div
-                role="group"
-                aria-label={t(msg("How step {{n}} runs"), { n: n() })}
-                class="inline-flex gap-1"
-              >
-                <button
-                  type="button"
-                  class={segmentClass}
-                  classList={{
-                    "bg-muted text-foreground": step.type === "agentic",
-                    "text-muted-foreground hover:bg-muted/50":
-                      step.type !== "agentic",
-                  }}
-                  aria-pressed={step.type === "agentic"}
-                  onClick={() => setStep(step.id, { type: "agentic" })}
+              {/* AI step vs code step — a two-way toggle, for people who have
+                asked for the technical details. The chosen side is marked,
+                not filled: the filled button on this page is Create. */}
+              <Show when={technical()}>
+                <div
+                  role="group"
+                  aria-label={t(msg("How step {{n}} runs"), { n: n() })}
+                  class="inline-flex gap-1"
                 >
-                  <T>AI goal</T>
-                </button>
-                <button
-                  type="button"
-                  class={segmentClass}
-                  classList={{
-                    "bg-muted text-foreground": step.type === "script",
-                    "text-muted-foreground hover:bg-muted/50":
-                      step.type !== "script",
-                  }}
-                  aria-pressed={step.type === "script"}
-                  onClick={() => setStep(step.id, { type: "script" })}
-                >
-                  <T>Code</T>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    class={segmentClass}
+                    classList={{
+                      "bg-muted text-foreground": step.type === "agentic",
+                      "text-muted-foreground hover:bg-muted/50":
+                        step.type !== "agentic",
+                    }}
+                    aria-pressed={step.type === "agentic"}
+                    onClick={() => setStep(step.id, { type: "agentic" })}
+                  >
+                    <T>AI</T>
+                  </button>
+                  <button
+                    type="button"
+                    class={segmentClass}
+                    classList={{
+                      "bg-muted text-foreground": step.type === "script",
+                      "text-muted-foreground hover:bg-muted/50":
+                        step.type !== "script",
+                    }}
+                    aria-pressed={step.type === "script"}
+                    onClick={() => setStep(step.id, { type: "script" })}
+                  >
+                    <T>Code</T>
+                  </button>
+                </div>
+              </Show>
               <Show when={f.steps.length > 1}>
                 <DeleteAction
                   aria-label={t(msg("Remove step {{n}}"), {
@@ -2164,7 +2219,7 @@ export const WorkflowEditor: Component<{
                   when={step.type === "script"}
                   fallback={
                     <GoalText
-                      text={step.goal}
+                      text={goalAsRead(step.goal)}
                       inputs={f.inputs}
                       earlier={f.steps.slice(0, i()).map((e, k) => ({
                         outputKey: e.outputKey,
@@ -3002,6 +3057,10 @@ export const WorkflowEditor: Component<{
           </div>
         </Show>
 
+        <Show when={bare() && props.starters}>
+          {(starters) => starters()()}
+        </Show>
+
         <Show when={!fromChat()}>
           <label class={fieldStack} classList={{ hidden: bare() }}>
             <span class={fieldLabel}>
@@ -3094,12 +3153,31 @@ export const WorkflowEditor: Component<{
                   </TextAction>
                 </ActionRow>
                 {/* Branches/loops/parallel — the same page, inline, no navigation. */}
-                <ActionRow>
-                  <TextAction onClick={() => goAdvanced()}>
-                    <T>Need branches or loops? Open the graph editor</T>
-                  </TextAction>
-                </ActionRow>
+                <Show when={technical()}>
+                  <ActionRow>
+                    <TextAction onClick={() => goAdvanced()}>
+                      <T>Need branches or loops? Open the graph editor</T>
+                    </TextAction>
+                  </ActionRow>
+                </Show>
               </div>
+              {/* How it is built, for the people who want it: whether each
+                  step is run by AI or by code, the code, and the graph
+                  editor. Remembered on this device. */}
+              <ActionRow>
+                <TextAction
+                  aria-pressed={technical()}
+                  data-testid="workflow-technical-details"
+                  onClick={() => setShowTechnicalDetails(!technical())}
+                >
+                  <Show
+                    when={technical()}
+                    fallback={<T>Show technical details</T>}
+                  >
+                    <T>Hide technical details</T>
+                  </Show>
+                </TextAction>
+              </ActionRow>
             </div>
           </section>
         </div>

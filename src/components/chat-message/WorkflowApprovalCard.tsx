@@ -158,16 +158,16 @@ export const WorkflowApprovalCard: Component<{
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
             <Show
               when={local() === "applied"}
-              fallback={<T>Multi-agent workflow</T>}
+              fallback={<T>Plan to do this in parts</T>}
             >
-              <T>Workflow approved</T>
+              <T>Plan approved</T>
             </Show>
           </div>
           <div class="line-clamp-2 text-xs text-muted-foreground">
             {props.proposal.goal}
           </div>
           <div class="mt-0.5 text-[11px] text-muted-foreground">
-            <T>Agent:</T>{" "}
+            <T>Done by:</T>{" "}
             <span class="font-medium text-foreground">Ditto Code</span>
           </div>
         </div>
@@ -176,7 +176,7 @@ export const WorkflowApprovalCard: Component<{
             class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
             title={t(
               msg(
-                "This workflow was updated after this card. Open Tasks to review the latest plan before approving."
+                "This plan was updated after this card. Open Tasks to review the latest version before approving."
               )
             )}
           >
@@ -203,8 +203,8 @@ export const WorkflowApprovalCard: Component<{
           <div class="text-xs font-medium text-muted-foreground">
             <Plural
               n={subtasks().length}
-              one="1 parallel sub-agent"
-              other="{n} parallel sub-agents"
+              one="1 part"
+              other="{n} parts, worked on at the same time"
             />
           </div>
           <ul class="space-y-1">
@@ -232,7 +232,7 @@ export const WorkflowApprovalCard: Component<{
       <div class="flex items-center justify-between gap-2 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
         <div class="text-sm">
           <span class="text-muted-foreground">
-            <T>Est. cost:</T>
+            <T>Estimated cost:</T>
           </span>{" "}
           <span class="font-medium text-foreground">
             {formatCost(props.proposal.estimatedMillicents)}
@@ -260,13 +260,13 @@ export const WorkflowApprovalCard: Component<{
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            <T>Starting workers...</T>
+            <T>Starting…</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            <T>Workers dispatched</T>
+            <T>Started. Follow it in Tasks.</T>
           </span>
         </Show>
         <Show when={local() === "cancelled"}>

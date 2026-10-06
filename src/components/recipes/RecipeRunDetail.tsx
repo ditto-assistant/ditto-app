@@ -1,3 +1,4 @@
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { modelRoutingSummary } from "@/lib/autoModel"
 import {
   ChevronDown,
@@ -1267,7 +1268,9 @@ const StepRow: Component<{
               const Icon = KindIcon()
               return <Icon size={12} class="shrink-0" />
             })()}
-            <span class="shrink-0">{t(stepKindLabel(s().kind))}</span>
+            <Show when={showTechnicalDetails()}>
+              <span class="shrink-0">{t(stepKindLabel(s().kind))}</span>
+            </Show>
             <Show when={tools().length > 0}>
               <span aria-hidden="true">·</span>
               <span class="truncate">
@@ -1341,7 +1344,11 @@ const StepTechnical: Component<{
     <div class="rounded-lg border border-border p-3 text-xs">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="font-medium text-foreground">{s().name}</span>
-        <span class="text-muted-foreground">{t(stepKindLabel(s().kind))}</span>
+        <Show when={showTechnicalDetails()}>
+          <span class="text-muted-foreground">
+            {t(stepKindLabel(s().kind))}
+          </span>
+        </Show>
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
