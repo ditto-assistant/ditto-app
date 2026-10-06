@@ -1107,7 +1107,18 @@ export const WorkflowEditor: Component<{
     // The plan goes with every save. The backend keeps it only while it still
     // assembles into these steps, so a step changed by hand quietly drops it.
     const p = keptPlan()
-    if (p) spec = { ...spec, plan: p }
+    if (p) {
+      // A draft has no schedule row until it is created, so the plan carries
+      // the repeating schedule chosen here: reopening the draft restores it,
+      // and "Only when I start it" stays chosen too.
+      const unsaved = !isEdit() || continuing()
+      spec = {
+        ...spec,
+        plan: unsaved
+          ? { ...p, cron: f.runMode === "cron" ? f.cronExpr : "" }
+          : p,
+      }
+    }
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
 

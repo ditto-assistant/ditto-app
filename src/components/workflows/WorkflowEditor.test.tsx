@@ -633,9 +633,14 @@ describe("the plan comes first", () => {
       "Every morning, recap my day"
     )
     expect(await screen.findByDisplayValue("Recap the day")).toBeVisible()
-    // The draft autosaves; the plan travels with it, exactly as it came.
+    // The draft autosaves; the plan travels with it, with the schedule
+    // chosen in the editor ("" for "Only when I start it") so reopening the
+    // draft restores that choice.
     await waitFor(() => expect(state.create).toHaveBeenCalled())
-    expect(state.create.mock.calls.at(-1)?.[1].plan).toEqual(plan)
+    expect(state.create.mock.calls.at(-1)?.[1].plan).toEqual({
+      ...plan,
+      cron: "",
+    })
   })
 
   it("sends no plan for steps Ditto wrote without one", async () => {

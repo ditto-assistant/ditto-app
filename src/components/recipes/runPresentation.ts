@@ -389,7 +389,7 @@ function parseJSONText(text: string): unknown {
 }
 
 /** JSON text that did not parse, so it was not laid out: `{"news":{"quer…`. */
-const CUT_OFF_JSON = /^(?:\{\s*"|\[\s*[{["])/
+const CUT_OFF_JSON = /^(?:\{\s*"|\[\s*[{"])/
 
 /** What a step returns when it only did something: nothing to preview. */
 const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success|true)\.?$/i
@@ -402,7 +402,9 @@ const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success|true)\.?$/i
  */
 export function outputPreview(output: unknown, max = 140): string {
   const md = outputToMarkdown(output)
-  if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
+  // The JSON may sit inside a code fence, closed or cut off before its end.
+  const body = md.replace(/^```[^\n]*\n/, "").replace(/\n?```$/, "")
+  if (CUT_OFF_JSON.test(body) || ACKNOWLEDGEMENT.test(body)) return ""
   return plainText(md, max)
 }
 

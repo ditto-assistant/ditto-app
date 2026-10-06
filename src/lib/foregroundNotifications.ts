@@ -103,8 +103,11 @@ export function presentForegroundNotification(
     id: notification.id,
     // A toast is a heads-up, not the result: a workflow alert's body can be
     // a whole markdown document, which belongs on the page the toast opens.
+    // A body that is all markup (a lone code block) has no plain words: its
+    // first characters are shown as they are rather than nothing.
     description: notification.body
-      ? plainText(notification.body, TOAST_BODY_MAX)
+      ? plainText(notification.body, TOAST_BODY_MAX) ||
+        notification.body.trim().slice(0, TOAST_BODY_MAX)
       : notification.body,
     action:
       notification.actionLabel && notification.onAction
