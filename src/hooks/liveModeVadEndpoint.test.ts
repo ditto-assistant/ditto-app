@@ -111,6 +111,37 @@ describe("Live Mode speech endpoint with the installed detector", () => {
     expect(f.processor.speaking).toBe(true)
   })
 
+  it("enables and adjusts the cap through the public runtime setter", async () => {
+    const f = fixture(0)
+    await f.frames(12, 0.9)
+    f.vad.setOptions({ maxSpeechPauseMs: 640 })
+    await f.frames(19, 0.5)
+    expect(f.events).not.toContain("activity_end")
+    await f.frames(1, 0.5)
+    expect(f.events.filter((e) => e === "activity_end")).toHaveLength(1)
+    f.vad.setOptions({ maxSpeechPauseMs: 320 })
+    await f.frames(12, 0.9)
+    await f.frames(10, 0.5)
+    expect(f.events.filter((e) => e === "activity_end")).toHaveLength(2)
+  })
+
+  it("disables the cap through the public runtime setter", async () => {
+    const f = fixture()
+    await f.frames(12, 0.9)
+    f.vad.setOptions({ maxSpeechPauseMs: 0 })
+    await f.frames(200, 0.5)
+    expect(f.events).not.toContain("activity_end")
+    expect(f.processor.speaking).toBe(true)
+  })
+
+  it("preserves the current cap when another runtime option changes", async () => {
+    const f = fixture()
+    f.vad.setOptions({ minSpeechMs: 100 })
+    await f.frames(12, 0.9)
+    await f.frames(60, 0.5)
+    expect(f.events.filter((e) => e === "activity_end")).toHaveLength(1)
+  })
+
   it("retires an in-flight inference when mute resets speech", async () => {
     const f = fixture()
     await f.frames(12, 0.9)
