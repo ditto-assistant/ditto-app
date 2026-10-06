@@ -43,6 +43,7 @@ import {
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
 import { inputLabel } from "@/components/workflows/workflowInputs"
+import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
 import {
   emptyTypedDraft,
@@ -116,6 +117,7 @@ export const RecipeDetail: Component<{
   // run affordance can route parameterized workflows here first.
   const detail = useRecipe(() => props.recipe.id)
   const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
+  const startGuide = useStartGuide()
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
@@ -203,14 +205,29 @@ export const RecipeDetail: Component<{
             <Show
               when={showInputs()}
               fallback={
-                <PrimaryAction
-                  onClick={() =>
-                    inputParams().length > 0 ? setShowInputs(true) : startRun()
+                <Show
+                  when={recipe()?.runsInChat}
+                  fallback={
+                    <PrimaryAction
+                      onClick={() =>
+                        inputParams().length > 0
+                          ? setShowInputs(true)
+                          : startRun()
+                      }
+                      disabled={runNow.isPending}
+                    >
+                      <T>Run now</T>
+                    </PrimaryAction>
                   }
-                  disabled={runNow.isPending}
                 >
-                  <T>Run now</T>
-                </PrimaryAction>
+                  {/* A guide runs as a conversation: there is no run to
+                      start here, so the button opens the chat on it. */}
+                  <PrimaryAction
+                    onClick={() => startGuide(recipe()?.name ?? "")}
+                  >
+                    <T>Start in a chat</T>
+                  </PrimaryAction>
+                </Show>
               }
             >
               <SecondaryAction
