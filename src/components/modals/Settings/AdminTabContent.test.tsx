@@ -220,6 +220,13 @@ beforeEach(() => {
   vi.mocked(useUpdateAdminKey).mockReturnValue(mutation as never)
   vi.mocked(useRevokeAdminKey).mockReturnValue(mutation as never)
   vi.mocked(useCreateApp).mockReturnValue(mutation as never)
+  vi.mocked(useApps).mockImplementation(
+    (companyId) =>
+      useQuery(() => ({
+        queryKey: ["adminApps", companyId(), authState.uid],
+        queryFn: () => Promise.resolve({ apps: [] }),
+      })) as never
+  )
   vi.mocked(useUpdateApp).mockReturnValue(mutation as never)
   vi.mocked(useDeleteApp).mockReturnValue(mutation as never)
   vi.mocked(useEntitlements).mockReturnValue({
@@ -646,8 +653,13 @@ describe("AdminTabContent refresh retention", () => {
       </QueryClientProvider>
     ))
     const editor = await screen.findByRole("button", {
-      name: /Create a company/,
+      name: /Create an org/,
     })
+    expect(screen.getByRole("combobox", { name: "App owner" })).toHaveValue(
+      "personal"
+    )
+    expect(screen.getByRole("textbox", { name: "New app name" })).toBeEnabled()
+    expect(screen.queryByText("Choose a company first")).toBeNull()
     editor.focus()
 
     const reset = client.resetQueries({
@@ -659,17 +671,13 @@ describe("AdminTabContent refresh retention", () => {
         client.getQueryState(["companies", authState.uid])?.fetchStatus
       ).toBe("fetching")
     )
-    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
-      editor
-    )
+    expect(screen.getByRole("button", { name: /Create an org/ })).toBe(editor)
     expect(document.activeElement).toBe(editor)
     expect(screen.queryByText("Loading…")).toBeNull()
 
     resolveCompanies({ companies: [] })
     await reset
-    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
-      editor
-    )
+    expect(screen.getByRole("button", { name: /Create an org/ })).toBe(editor)
   })
 
   it("adopts only the exact warm cache for a new UID", async () => {
@@ -707,7 +715,7 @@ describe("AdminTabContent refresh retention", () => {
         <AdminTabContent />
       </QueryClientProvider>
     ))
-    await screen.findByRole("button", { name: /Create a company/ })
+    await screen.findByRole("button", { name: /Create an org/ })
 
     authState.uid = "other-user"
     invalidate()

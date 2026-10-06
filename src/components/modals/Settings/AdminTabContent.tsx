@@ -1761,7 +1761,12 @@ const AdminTabContent: Component = () => {
   const selectedCompany = createMemo(() => {
     const list = developerCompanies()
     return (
-      list.find((company) => company.id === searchParams.company) ?? list[0]
+      list.find((company) => company.id === searchParams.company) ?? {
+        id: "personal",
+        name: t(msg("Personal")),
+        slug: "",
+        kind: "personal",
+      }
     )
   })
 
@@ -1820,7 +1825,7 @@ const AdminTabContent: Component = () => {
             <>
               <section class="space-y-2">
                 <Label for="developer-company">
-                  <T>Company</T>
+                  <T>App owner</T>
                 </Label>
                 <div class="flex flex-col gap-2 sm:flex-row">
                   <select
@@ -1831,6 +1836,9 @@ const AdminTabContent: Component = () => {
                       setSearchParams({ company: e.currentTarget.value })
                     }
                   >
+                    <option value="personal">
+                      <T>Personal</T>
+                    </option>
                     <For each={developerCompanies()}>
                       {(option) => (
                         <option value={option.id}>
@@ -1844,15 +1852,25 @@ const AdminTabContent: Component = () => {
                   </select>
                   <Button variant="outline" onClick={openCompanies}>
                     <Building2 class="mr-1.5 h-4 w-4" />
-                    <T>Create a company</T>
+                    <T>Create an org</T>
                   </Button>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  <T>
-                    Apps and API keys below belong to @
-                    <Var>{company().slug}</Var>. Manage names, handles, members,
-                    and domains in Companies.
-                  </T>
+                  <Show
+                    when={company().id !== "personal"}
+                    fallback={
+                      <T>
+                        These apps belong to your personal account and use your
+                        plan allowance. An org is optional.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Apps and API keys below belong to @
+                      <Var>{company().slug}</Var>. Manage names, handles,
+                      members, and domains in Orgs.
+                    </T>
+                  </Show>
                 </p>
               </section>
               <MyAppsSection companyId={company().id} />
