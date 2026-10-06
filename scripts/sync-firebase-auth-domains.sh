@@ -25,8 +25,8 @@
 # Every live write is guarded against concurrent modification: the read
 # captures the config's ETag and the PATCH sends If-Match, retrying the whole
 # read-modify-write up to 3 times on a conflict (HTTP 412/409). If the endpoint
-# exposes no ETag (or rejects the header), the write falls back to a
-# re-read-and-compare hash guard with the same retry budget.
+# exposes no ETag, or rejects If-Match, the write is refused: a re-read and
+# compare cannot make a full-list PATCH atomic.
 
 set -euo pipefail
 
@@ -147,7 +147,6 @@ TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 CURRENT_CONFIG="$TMP_DIR/current-config.json"
-PRE_PATCH_CONFIG="$TMP_DIR/pre-patch-config.json"
 PATCH_BODY="$TMP_DIR/authorized-domains-patch.json"
 ETAG_HEADERS="$TMP_DIR/etag-headers.txt"
 if [ -n "${FIREBASE_ACCESS_TOKEN:-}" ]; then
@@ -187,15 +186,10 @@ config_etag() {
     printf '%s' "$etag"
 }
 
-# Portable content fingerprint of the authorizedDomains list (jq -S gives a
-# canonical form so ordering/key spacing cannot change the hash).
-domains_hash() {
-    jq -S '(.authorizedDomains // [])' "$1" | cksum | awk '{print $1}'
-}
-
 # One guarded PATCH attempt against the live config with the body in $1.
 # Returns 0 on success, 2 on a detected concurrent modification (caller
-# retries the whole read-modify-write), 1 on any other failure.
+# retries the whole read-modify-write), 1 on any other failure, including a
+# config without an ETag to guard the write with.
 guarded_patch() {
     local body_file="$1"
     local etag status before after
@@ -217,50 +211,17 @@ guarded_patch() {
             echo "Concurrent modification detected (HTTP ${status} on If-Match); re-reading config to retry." >&2
             return 2
         fi
-        if [ "$status" = "400" ]; then
-            # The endpoint may not accept If-Match; fall through to the
-            # content-hash guard below rather than failing outright.
-            echo "PATCH with If-Match returned HTTP 400; falling back to the content-hash guard." >&2
-        else
-            echo "Firebase Auth config PATCH failed (HTTP ${status})." >&2
-            jq '.error' "$TMP_DIR/patch-result.json" >&2 2>/dev/null || cat "$TMP_DIR/patch-result.json" >&2
-            return 1
-        fi
-    fi
-
-    # No ETag available (or If-Match rejected): re-read immediately before the
-    # write and refuse to continue if the domain list changed under us.
-    before=$(domains_hash "$CURRENT_CONFIG")
-    curl -sS \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        "$CONFIG_URL" > "$PRE_PATCH_CONFIG"
-
-    if jq -e '.error' "$PRE_PATCH_CONFIG" >/dev/null; then
-        jq '.error' "$PRE_PATCH_CONFIG" >&2
-        return 1
-    fi
-
-    after=$(domains_hash "$PRE_PATCH_CONFIG")
-    if [ "$before" != "$after" ]; then
-        echo "Config changed mid-flight (authorizedDomains hash differs between read and write); re-reading to retry." >&2
-        return 2
-    fi
-
-    status=$(curl -sS -o "$TMP_DIR/patch-result.json" -w '%{http_code}' \
-        -X PATCH \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        -H "Content-Type: application/json" \
-        --data-binary "@${body_file}" \
-        "${CONFIG_URL}?updateMask=authorizedDomains")
-
-    if [ "$status" != "200" ]; then
         echo "Firebase Auth config PATCH failed (HTTP ${status})." >&2
         jq '.error' "$TMP_DIR/patch-result.json" >&2 2>/dev/null || cat "$TMP_DIR/patch-result.json" >&2
         return 1
     fi
-    return 0
+
+    # No ETag: a re-read and compare cannot make the PATCH atomic (another
+    # writer can land between the compare and the write, and this full-list
+    # PATCH would silently drop its domain). The live endpoint returns an ETag;
+    # refuse rather than write unguarded if that ever stops being true.
+    echo "Refusing an unguarded Firebase Auth config PATCH: the config read returned no ETag." >&2
+    return 1
 }
 
 # Run one read-modify-write attempt ($1 = function name); retry the whole
@@ -438,18 +399,16 @@ if [ "$APPLY" != true ]; then
     exit 0
 fi
 
-curl -sS \
-    -X PATCH \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-    -H "Content-Type: application/json" \
-    --data-binary "@${PATCH_BODY}" \
-    "${CONFIG_URL}?updateMask=authorizedDomains" > "$TMP_DIR/patch-result.json"
-
-if jq -e '.error' "$TMP_DIR/patch-result.json" >/dev/null; then
-    jq '.error' "$TMP_DIR/patch-result.json"
-    exit 1
-fi
+# The merged list is recomputed from each fresh read, so a domain a concurrent
+# preview deploy added is kept rather than overwritten by a stale list.
+rmw_sync() {
+    jq -s \
+        '{ authorizedDomains: (((.[0].authorizedDomains // []) + (.[1].authorizedDomains // [])) | unique) }' \
+        "$CURRENT_CONFIG" \
+        "$CONFIG_FILE" > "$PATCH_BODY"
+    guarded_patch "$PATCH_BODY"
+}
+run_with_retry rmw_sync
 
 echo ""
 echo "Firebase Auth authorized domains updated."
