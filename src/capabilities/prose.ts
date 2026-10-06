@@ -300,7 +300,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why didn't my workflow run",
     ],
     howTo: [
-      "Open Agents & AI → Workflows (or just ask in chat — Ditto proposes one for you to Apply)",
+      "Open Agents & AI → Workflows (or just describe it in chat — Ditto builds it and you choose whether to save it)",
       "Describe the job; set an optional schedule (cron or one-time), review tools and limits, then create it",
       "Need multiple steps? Click 'Make it multi-step' to build a graph — script steps are free and deterministic, agentic steps reason with a model; thread each step's output downstream and gate steps with run-only-if conditions",
       "Run it now or on its schedule; watch runs, outputs, and any pending approvals on the same page",

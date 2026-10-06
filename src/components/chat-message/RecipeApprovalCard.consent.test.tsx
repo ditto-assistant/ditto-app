@@ -141,7 +141,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
 
     const sent = mocks.mutateAsync.mock.calls[0][0] as {
@@ -159,7 +159,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
       ))
     )
     fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
 
     const sent = mocks.mutateAsync.mock.calls[0][0] as {
@@ -295,7 +295,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
         />
       ))
     )
-    const apply = () => screen.getByRole("button", { name: /create workflow/i })
+    const apply = () => screen.getByRole("button", { name: /save workflow/i })
     expect(screen.queryByRole("status")).toBeNull()
 
     fireEvent.click(screen.getByRole("checkbox"))
@@ -338,7 +338,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
       expect(
         (
           screen.getByRole("button", {
-            name: /create workflow/i,
+            name: /save workflow/i,
           }) as HTMLButtonElement
         ).disabled
       ).toBe(false)
@@ -355,7 +355,7 @@ describe("RecipeApprovalCard after Apply", () => {
     __resetSupersededProposals()
   })
 
-  // "Workflow created" used to be a dead end, then a snapshot of the proposal.
+  // "Workflow saved" used to be a dead end, then a snapshot of the proposal.
   // Once created the card IS the saved workflow: it leads with Open, and runs
   // in place with the run page one click away.
   it("becomes the saved workflow, leading with Open, and runs in place", async () => {
@@ -369,11 +369,11 @@ describe("RecipeApprovalCard after Apply", () => {
         />
       ))
     )
-    fireEvent.click(screen.getByRole("button", { name: /Create workflow/ }))
-    await screen.findByText("Workflow created")
+    fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
+    await screen.findByText("Workflow saved")
     const actions = screen.getAllByRole("button").map((b) => b.textContent)
     expect(actions[0]).toMatch(/^Open/)
-    expect(screen.queryByRole("button", { name: /Create workflow/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Save workflow/ })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
     await vi.waitFor(() =>
