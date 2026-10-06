@@ -344,6 +344,16 @@ describe("selectResultStep", () => {
         false
       )?.id
     ).toBe("pick")
+    // A short script result is an answer, not a confirmation.
+    expect(
+      selectResultStep(
+        [
+          step({ id: "count", kind: "script", output: "42" }),
+          step({ id: "send", output: "done" }),
+        ],
+        false
+      )?.id
+    ).toBe("count")
     // An AI step that ends on "done" is looked past the same way.
     expect(
       selectResultStep(

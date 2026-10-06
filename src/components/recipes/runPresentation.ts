@@ -457,7 +457,8 @@ export function selectResultStep(
       (savedFile || final.kind === "script"))
   // The answer a trailing acknowledgement ("done") came after: the last
   // earlier output that is neither a save record, an acknowledgement, nor a
-  // script's own one-line confirmation ("saved").
+  // script's own confirmation of a save ("saved", "Saved the digest to …").
+  // Any other short script result ("42") is an answer and is kept.
   const saidBefore = () =>
     selectFinalOutput(
       steps
@@ -466,7 +467,10 @@ export function selectResultStep(
           (s) =>
             !isSavedRecord(s.output) &&
             !isAcknowledgement(s.output) &&
-            !(s.kind === "script" && isBrief(outputToMarkdown(s.output)))
+            !(
+              s.kind === "script" &&
+              /^saved\b/i.test(outputToMarkdown(s.output))
+            )
         )
     )
   // An AI step can end on "done" too, with nothing saved.
