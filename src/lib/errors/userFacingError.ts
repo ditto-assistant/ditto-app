@@ -237,6 +237,19 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "provider_base_url_invalid") {
+    return {
+      title: t(msg("Check the provider URL")),
+      message: t(
+        msg(
+          "Enter a public HTTP or HTTPS base URL without credentials, a query, or a fragment. Local and private addresses are not supported."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "handle_required") {
     return {
       title: t(msg("Claim a Ditto handle first")),
