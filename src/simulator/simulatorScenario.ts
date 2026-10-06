@@ -27,6 +27,11 @@
  * workflows found across her chats, one of them in imported ChatGPT chats
  * (see scenarios/workflowRecommendations.ts).
  *
+ * `?scenario=workflows-docs` is Maya's account with a short, realistic set of
+ * workflows in place of the numbered rows the scroll harnesses use. It is the
+ * account the docs screens of the Workflows page are captured from (see
+ * simulator/scripts/generate-docs-screens.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -37,6 +42,7 @@ export type SimulatorScenario =
   | "empty"
   | "workflow-from-chat"
   | "workflow-recommendations"
+  | "workflows-docs"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -44,6 +50,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "empty",
   "workflow-from-chat",
   "workflow-recommendations",
+  "workflows-docs",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
