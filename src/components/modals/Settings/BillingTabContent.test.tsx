@@ -182,6 +182,17 @@ describe("BillingTabContent", () => {
     ).toBeEnabled()
   })
 
+  it("hides the retired checkout and duplicate balance for modern Free accounts", () => {
+    mocks.resourceCatalogEnabled = true
+    render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    expect(screen.queryByText("Balance")).toBeNull()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+  })
+
   it("preserves subscription management when the resource catalog owns plan purchases", () => {
     mocks.resourceCatalogEnabled = true
     mocks.userData = {

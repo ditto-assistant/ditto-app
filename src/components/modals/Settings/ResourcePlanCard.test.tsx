@@ -281,6 +281,33 @@ describe("resource plans and voluntary migrations", () => {
       ).toBeEnabled()
     }
   )
+  it("reviews the Pro base and shared allowance when adding seats without creating another usage charge", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    renderCard()
+    fireEvent.change(await screen.findByLabelText("New plan"), {
+      target: { value: "pro" },
+    })
+    const summary = await screen.findByRole("region", {
+      name: "Pro pricing summary",
+    })
+    expect(within(summary).getByText(/\$97.00/)).toBeTruthy()
+    expect(within(summary).getByText(/\$60.00 of credits/)).toBeTruthy()
+    fireEvent.input(screen.getByLabelText("Total licensed seats"), {
+      target: { value: "6" },
+    })
+    expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
+    expect(within(summary).getByText(/\$80.00 of credits/)).toBeTruthy()
+    expect(within(summary).getByText("1,000 GB")).toBeTruthy()
+    expect(
+      within(summary).getByText(/\$0.02 of credits per GB-month/)
+    ).toBeTruthy()
+    expect(within(summary).getByText("Varies with usage")).toBeTruthy()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])(
     "offers a consented Flex deposit with simulator handoff=%s",
     async (simulator) => {

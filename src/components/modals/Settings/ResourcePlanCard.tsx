@@ -49,6 +49,7 @@ import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import { resourceBillingLabel } from "./ResourceUsageCard"
+import BillingPriceSummary from "./BillingPriceSummary"
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 const date = (value: string) => (value ? new Date(value).toLocaleString() : "")
@@ -888,281 +889,6 @@ const WebResourcePlanCard: Component<{
                   </T>
                 </p>
               </Show>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <caption class="sr-only">
-                    <T>Ditto plan resource comparison</T>
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" class="p-2">
-                        <T>Resource</T>
-                      </th>
-                      <For each={plans().plans}>
-                        {(plan) => (
-                          <th scope="col" class="p-2">
-                            <span class="block">{plan.name}</span>
-                            <span class="block font-normal">
-                              <Show
-                                when={plan.purchaseType === "deposit"}
-                                fallback={
-                                  <Show
-                                    when={plan.purchaseType === "free"}
-                                    fallback={
-                                      <>
-                                        {money(plan.monthlyAmountCents)} /{" "}
-                                        <T>month</T>
-                                      </>
-                                    }
-                                  >
-                                    <T>Free</T>
-                                  </Show>
-                                }
-                              >
-                                {plan.depositAmountCents === undefined
-                                  ? "—"
-                                  : money(plan.depositAmountCents)}{" "}
-                                · <T>one-time deposit</T>
-                              </Show>
-                              <Show when={plan.perSeat}>
-                                {" "}
-                                / <T>seat</T>
-                              </Show>
-                            </span>
-                          </th>
-                        )}
-                      </For>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <Show when={flexible()}>
-                      <tr class="border-t">
-                        <th scope="row" class="p-2 font-normal">
-                          <T>Included seats</T>
-                        </th>
-                        <For each={plans().plans}>
-                          {(plan) => (
-                            <td class="p-2">{plan.includedSeats ?? 1}</td>
-                          )}
-                        </For>
-                      </tr>
-                    </Show>
-                    <For each={rowKeys()}>
-                      {(key) => (
-                        <tr class="border-t">
-                          <th scope="row" class="p-2 font-normal">
-                            {flexible() && key === "inference"
-                              ? paygPlan()
-                                ? t(msg("Monthly included usage credits"))
-                                : t(msg("Flexible usage allowance"))
-                              : resourceBillingLabel(key, t)}
-                          </th>
-                          <For each={plans().plans}>
-                            {(plan) => {
-                              const resource = () =>
-                                plan.resources.find(
-                                  (row) => row.resource === key
-                                )
-                              return (
-                                <td class="p-2">
-                                  {resource() &&
-                                  plan.purchaseType !== "free" &&
-                                  plan.purchaseType !== "deposit"
-                                    ? allowanceQuantity(
-                                        resource()!,
-                                        plans().creditUnitsPerUSD
-                                      ).toLocaleString()
-                                    : "—"}
-                                  <Show
-                                    when={
-                                      key === "inference" &&
-                                      plan.purchaseType !== "free" &&
-                                      plan.purchaseType !== "deposit"
-                                    }
-                                  >
-                                    {" "}
-                                    <T>USD face value</T>
-                                  </Show>
-                                  <Show when={plan.perSeat}>
-                                    {" "}
-                                    / <T>seat</T>
-                                  </Show>
-                                </td>
-                              )
-                            }}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                    <Show when={paygPlan()}>
-                      <tr class="border-t">
-                        <th scope="row" class="p-2 font-normal">
-                          <T>Included storage retention (GB)</T>
-                        </th>
-                        <For each={plans().plans}>
-                          {(plan) => (
-                            <td class="p-2">
-                              {plan.includedRetentionBytes === undefined
-                                ? "—"
-                                : (
-                                    plan.includedRetentionBytes / 1_000_000_000
-                                  ).toLocaleString()}
-                            </td>
-                          )}
-                        </For>
-                      </tr>
-                    </Show>
-                    <For each={capacityKeys()}>
-                      {(key) => (
-                        <tr class="border-t">
-                          <th scope="row" class="p-2 font-normal">
-                            {paygPlan() && key === "managed_object_bytes"
-                              ? t(msg("Initial storage quota (GB)"))
-                              : resourceBillingLabel(key, t)}
-                          </th>
-                          <For each={plans().plans}>
-                            {(plan) => {
-                              const capacity = () =>
-                                plan.capacities.find(
-                                  (row) => row.resource === key
-                                )
-                              return (
-                                <td class="p-2">
-                                  {capacity()
-                                    ? capacityQuantity(
-                                        key,
-                                        capacity()!.limit
-                                      ).toLocaleString()
-                                    : "—"}
-                                  <Show when={capacity()?.perSeat}>
-                                    {" "}
-                                    / <T>seat</T>
-                                  </Show>
-                                  <Show
-                                    when={
-                                      plan.payerScope === "company" &&
-                                      !capacity()?.perSeat
-                                    }
-                                  >
-                                    {" "}
-                                    / <T>organization</T>
-                                  </Show>
-                                </td>
-                              )
-                            }}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                    <For
-                      each={
-                        (flexible()
-                          ? [
-                              "review",
-                              "customDomains",
-                              "remoteControl",
-                              "manualModels",
-                              "paidChatConnections",
-                            ]
-                          : [
-                              "review",
-                              "customDomains",
-                              "remoteControl",
-                            ]) as Array<
-                          | "review"
-                          | "customDomains"
-                          | "remoteControl"
-                          | "manualModels"
-                          | "paidChatConnections"
-                        >
-                      }
-                    >
-                      {(feature) => (
-                        <tr class="border-t">
-                          <th scope="row" class="p-2 font-normal">
-                            {feature === "review"
-                              ? t(
-                                  msg(
-                                    "Review: unlimited connected repositories"
-                                  )
-                                )
-                              : feature === "customDomains"
-                                ? t(msg("Custom domains within resource slots"))
-                                : feature === "remoteControl"
-                                  ? t(msg("Remote control"))
-                                  : feature === "manualModels"
-                                    ? t(msg("Manual model selection"))
-                                    : t(msg("Chat connections"))}
-                          </th>
-                          <For each={plans().plans}>
-                            {(plan) => (
-                              <td class="p-2">
-                                {plan.features[feature]
-                                  ? t(msg("Included"))
-                                  : t(msg("Not included"))}
-                              </td>
-                            )}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                  </tbody>
-                </table>
-              </div>
-              <Show when={paygPlan()}>
-                <p class="text-sm">
-                  <T>
-                    Storage quotas are starting thresholds. Retention above the
-                    included amount consumes usage credits each month; paid
-                    plans can exceed the quota with funded storage overage,
-                    spending consent and budget. Free starts with $1 in usage
-                    credits, with up to $4 more earned through onboarding. These
-                    credits do not reset monthly.
-                  </T>
-                </p>
-              </Show>
-              <p class="text-xs text-muted-foreground">
-                <Show
-                  when={flexible()}
-                  fallback={
-                    <T>
-                      Review consumes funded inference and bounded execution.
-                      Repository connections do not include unlimited runtime.
-                      Standard saves have bounded input and processing; large
-                      memories may consume multiple quoted units. Storage
-                      overage is $0.02 per decimal GB-month.
-                    </T>
-                  }
-                >
-                  <T>
-                    Chat, Review, workflow executions and memory operations use
-                    the shared credit allowance. Underlying embeddings are
-                    included in their parent operation, with one charge. Storage
-                    and indexed-memory capacity remain separate limits.
-                  </T>
-                </Show>
-              </p>
-              <Show when={!flexible()}>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    Additional space slots are $5 each month and do not add
-                    indexed-memory capacity. Additional published-site slots are
-                    planned at $5 each month, subject to hosting availability.
-                    Site slots do not include unlimited hosting, compute or
-                    bandwidth.
-                  </T>
-                </p>
-              </Show>
-              <Show when={!props.companyId}>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    Org work draws from the owner's shared allowance and
-                    credits, subject to org and member spending limits. Paying
-                    for org usage never shares personal Main memories with the
-                    org.
-                  </T>
-                </p>
-              </Show>
               <Show when={manager()}>
                 <Show
                   when={
@@ -1331,6 +1057,11 @@ const WebResourcePlanCard: Component<{
                     <h4 class="font-medium">
                       <T>Flex</T>
                     </h4>
+                    <BillingPriceSummary
+                      plan={paygPlan()!}
+                      seats={1}
+                      creditUnitsPerUSD={plans().creditUnitsPerUSD}
+                    />
                     <p class="text-sm">
                       <T>
                         A one-time deposit of{" "}
@@ -1624,6 +1355,19 @@ const WebResourcePlanCard: Component<{
                       </T>
                     </p>
                   </Show>
+                  <Show
+                    when={
+                      flexible() &&
+                      target() &&
+                      billedSeatQuantity(seats()) !== null
+                    }
+                  >
+                    <BillingPriceSummary
+                      plan={target()!}
+                      seats={billedSeatQuantity(seats())!}
+                      creditUnitsPerUSD={plans().creditUnitsPerUSD}
+                    />
+                  </Show>
                   <Show when={paid()}>
                     <label class="block text-sm">
                       <T>When to change</T>
@@ -1715,6 +1459,281 @@ const WebResourcePlanCard: Component<{
                     </Show>
                   </Button>
                 </form>
+              </Show>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                  <caption class="sr-only">
+                    <T>Ditto plan resource comparison</T>
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" class="p-2">
+                        <T>Resource</T>
+                      </th>
+                      <For each={plans().plans}>
+                        {(plan) => (
+                          <th scope="col" class="p-2">
+                            <span class="block">{plan.name}</span>
+                            <span class="block font-normal">
+                              <Show
+                                when={plan.purchaseType === "deposit"}
+                                fallback={
+                                  <Show
+                                    when={plan.purchaseType === "free"}
+                                    fallback={
+                                      <>
+                                        {money(plan.monthlyAmountCents)} /{" "}
+                                        <T>month</T>
+                                      </>
+                                    }
+                                  >
+                                    <T>Free</T>
+                                  </Show>
+                                }
+                              >
+                                {plan.depositAmountCents === undefined
+                                  ? "—"
+                                  : money(plan.depositAmountCents)}{" "}
+                                · <T>one-time deposit</T>
+                              </Show>
+                              <Show when={plan.perSeat}>
+                                {" "}
+                                / <T>seat</T>
+                              </Show>
+                            </span>
+                          </th>
+                        )}
+                      </For>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <Show when={flexible()}>
+                      <tr class="border-t">
+                        <th scope="row" class="p-2 font-normal">
+                          <T>Included seats</T>
+                        </th>
+                        <For each={plans().plans}>
+                          {(plan) => (
+                            <td class="p-2">{plan.includedSeats ?? 1}</td>
+                          )}
+                        </For>
+                      </tr>
+                    </Show>
+                    <For each={rowKeys()}>
+                      {(key) => (
+                        <tr class="border-t">
+                          <th scope="row" class="p-2 font-normal">
+                            {flexible() && key === "inference"
+                              ? paygPlan()
+                                ? t(msg("Monthly included usage credits"))
+                                : t(msg("Flexible usage allowance"))
+                              : resourceBillingLabel(key, t)}
+                          </th>
+                          <For each={plans().plans}>
+                            {(plan) => {
+                              const resource = () =>
+                                plan.resources.find(
+                                  (row) => row.resource === key
+                                )
+                              return (
+                                <td class="p-2">
+                                  {resource() &&
+                                  plan.purchaseType !== "free" &&
+                                  plan.purchaseType !== "deposit"
+                                    ? allowanceQuantity(
+                                        resource()!,
+                                        plans().creditUnitsPerUSD
+                                      ).toLocaleString()
+                                    : "—"}
+                                  <Show
+                                    when={
+                                      key === "inference" &&
+                                      plan.purchaseType !== "free" &&
+                                      plan.purchaseType !== "deposit"
+                                    }
+                                  >
+                                    {" "}
+                                    <T>USD face value</T>
+                                  </Show>
+                                  <Show when={plan.perSeat}>
+                                    {" "}
+                                    / <T>seat</T>
+                                  </Show>
+                                </td>
+                              )
+                            }}
+                          </For>
+                        </tr>
+                      )}
+                    </For>
+                    <Show when={paygPlan()}>
+                      <tr class="border-t">
+                        <th scope="row" class="p-2 font-normal">
+                          <T>Included storage retention (GB)</T>
+                        </th>
+                        <For each={plans().plans}>
+                          {(plan) => (
+                            <td class="p-2">
+                              {plan.includedRetentionBytes === undefined
+                                ? "—"
+                                : (
+                                    plan.includedRetentionBytes / 1_000_000_000
+                                  ).toLocaleString()}
+                            </td>
+                          )}
+                        </For>
+                      </tr>
+                    </Show>
+                    <For each={capacityKeys()}>
+                      {(key) => (
+                        <tr class="border-t">
+                          <th scope="row" class="p-2 font-normal">
+                            {paygPlan() && key === "managed_object_bytes"
+                              ? t(msg("Initial storage quota (GB)"))
+                              : resourceBillingLabel(key, t)}
+                          </th>
+                          <For each={plans().plans}>
+                            {(plan) => {
+                              const capacity = () =>
+                                plan.capacities.find(
+                                  (row) => row.resource === key
+                                )
+                              return (
+                                <td class="p-2">
+                                  {capacity()
+                                    ? capacityQuantity(
+                                        key,
+                                        capacity()!.limit
+                                      ).toLocaleString()
+                                    : "—"}
+                                  <Show when={capacity()?.perSeat}>
+                                    {" "}
+                                    / <T>seat</T>
+                                  </Show>
+                                  <Show
+                                    when={
+                                      plan.payerScope === "company" &&
+                                      !capacity()?.perSeat
+                                    }
+                                  >
+                                    {" "}
+                                    / <T>organization</T>
+                                  </Show>
+                                </td>
+                              )
+                            }}
+                          </For>
+                        </tr>
+                      )}
+                    </For>
+                    <For
+                      each={
+                        (flexible()
+                          ? [
+                              "review",
+                              "customDomains",
+                              "remoteControl",
+                              "manualModels",
+                              "paidChatConnections",
+                            ]
+                          : [
+                              "review",
+                              "customDomains",
+                              "remoteControl",
+                            ]) as Array<
+                          | "review"
+                          | "customDomains"
+                          | "remoteControl"
+                          | "manualModels"
+                          | "paidChatConnections"
+                        >
+                      }
+                    >
+                      {(feature) => (
+                        <tr class="border-t">
+                          <th scope="row" class="p-2 font-normal">
+                            {feature === "review"
+                              ? t(
+                                  msg(
+                                    "Review: unlimited connected repositories"
+                                  )
+                                )
+                              : feature === "customDomains"
+                                ? t(msg("Custom domains within resource slots"))
+                                : feature === "remoteControl"
+                                  ? t(msg("Remote control"))
+                                  : feature === "manualModels"
+                                    ? t(msg("Manual model selection"))
+                                    : t(msg("Chat connections"))}
+                          </th>
+                          <For each={plans().plans}>
+                            {(plan) => (
+                              <td class="p-2">
+                                {plan.features[feature]
+                                  ? t(msg("Included"))
+                                  : t(msg("Not included"))}
+                              </td>
+                            )}
+                          </For>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+              </div>
+              <Show when={paygPlan()}>
+                <p class="text-sm">
+                  <T>
+                    Storage quotas are starting thresholds. Retention above the
+                    included amount consumes usage credits each month; paid
+                    plans can exceed the quota with funded storage overage,
+                    spending consent and budget. Free starts with $1 in usage
+                    credits, with up to $4 more earned through onboarding. These
+                    credits do not reset monthly.
+                  </T>
+                </p>
+              </Show>
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={flexible()}
+                  fallback={
+                    <T>
+                      Review consumes funded inference and bounded execution.
+                      Repository connections do not include unlimited runtime.
+                      Standard saves have bounded input and processing; large
+                      memories may consume multiple quoted units. Storage
+                      overage is $0.02 per decimal GB-month.
+                    </T>
+                  }
+                >
+                  <T>
+                    Chat, Review, workflow executions and memory operations use
+                    the shared credit allowance. Underlying embeddings are
+                    included in their parent operation, with one charge. Storage
+                    retention and workflow capacity remain separate limits.
+                  </T>
+                </Show>
+              </p>
+              <Show when={!flexible()}>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Additional space slots are $5 each month and do not add
+                    indexed-memory capacity. Additional published-site slots are
+                    planned at $5 each month, subject to hosting availability.
+                    Site slots do not include unlimited hosting, compute or
+                    bandwidth.
+                  </T>
+                </p>
+              </Show>
+              <Show when={!props.companyId}>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Org work draws from the owner's shared allowance and
+                    credits, subject to org and member spending limits. Paying
+                    for org usage never shares personal Main memories with the
+                    org.
+                  </T>
+                </p>
               </Show>
             </>
           )}
