@@ -823,6 +823,7 @@ const WebResourcePlanCard: Component<{
                 ·{" "}
                 <Show
                   when={
+                    current().status === "none" ||
                     resources.snapshot()?.purchaseType === "free" ||
                     resources.snapshot()?.purchaseType === "deposit"
                   }

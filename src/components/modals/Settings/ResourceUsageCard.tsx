@@ -301,8 +301,7 @@ const ResourceUsageCard: Component<{
               fallback={
                 <T>
                   One shared credit allowance funds usage across resources.
-                  Storage, retained memories and workflows have separate
-                  capacity limits.
+                  Storage and workflows have separate capacity limits.
                 </T>
               }
             >
@@ -383,11 +382,11 @@ const ResourceUsageCard: Component<{
                 >
                   <p class="text-xs text-muted-foreground">
                     <T>
-                      Monthly allowances reset:{" "}
+                      This usage allowance period ends:{" "}
                       <Var>
                         {new Date(current().periodEnd).toLocaleString()}
                       </Var>
-                      . Storage and retained memories are concurrent capacities.
+                      . Storage and workflow limits are concurrent capacities.
                     </T>
                   </p>
                 </Show>
