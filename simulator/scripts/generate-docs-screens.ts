@@ -51,6 +51,42 @@ const FIXED_TIME = new Date("2026-07-01T17:00:00Z")
 
 const DESKTOP = { width: 1600, height: 1000 }
 
+/** The Workflows page is captured from an account with realistic workflows. */
+const WORKFLOWS = { scenario: "workflows-docs" }
+
+/** Opens "New workflow" and waits for the ready-made list under it. */
+async function openNewWorkflow(page: Page) {
+  await page.getByRole("button", { name: "New workflow" }).first().click()
+  await page.getByText("Or start from a ready-made one").waitFor()
+  await page.waitForTimeout(400)
+}
+
+/** Opens a ready-made workflow as an outline in the editor. */
+async function openTemplate(page: Page, name: string) {
+  await openNewWorkflow(page)
+  await page.getByText(name, { exact: true }).first().click()
+  await page.getByText("What it does").waitFor()
+  await page.waitForTimeout(400)
+}
+
+/** Opens a chat thread by id through the simulator's control object. */
+async function openThread(page: Page, threadId: string) {
+  // Wait for the control object: without it the capture would quietly show
+  // whichever chat was open instead of failing.
+  await page.waitForFunction(() => "__dittoSimulator" in window, undefined, {
+    timeout: 15_000,
+  })
+  await page.evaluate((id) => {
+    const sim = (
+      window as unknown as {
+        __dittoSimulator: { openThread: (threadId: string) => void }
+      }
+    ).__dittoSimulator
+    sim.openThread(id)
+  }, threadId)
+  await page.waitForTimeout(1500)
+}
+
 const screens: DocScreenSpec[] = [
   {
     name: "chat-home",
@@ -68,7 +104,7 @@ const screens: DocScreenSpec[] = [
     snapshot: "chat",
     viewport: { width: 390, height: 780 },
     prepare: async (page) => {
-      await page.click('[aria-label="Open menu"]')
+      await page.click('[aria-label="Open app menu"]')
       await page.waitForTimeout(700)
     },
   },
@@ -110,7 +146,7 @@ const screens: DocScreenSpec[] = [
     viewport: DESKTOP,
     query: { source: "chatgpt" },
     prepare: async (page) => {
-      const source = page.locator('[aria-label="Passport source vendor"]')
+      const source = page.locator('[aria-label="Import source"]')
       await source.locator('option[value="chatgpt"]').waitFor({
         state: "attached",
       })
@@ -163,6 +199,92 @@ const screens: DocScreenSpec[] = [
     viewport: DESKTOP,
     settleMs: 1500,
   },
+  {
+    name: "workflows-list",
+    title: "The Workflows page in Ditto",
+    desc: "The Workflows page: each workflow with its schedule and last run, and Run now, Pause and Edit beside it. A New workflow button sits above the list.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS,
+    viewport: DESKTOP,
+    settleMs: 1500,
+  },
+  {
+    name: "workflows-new",
+    title: "Starting a new workflow in Ditto",
+    desc: "The New workflow screen: a box to describe the job in your own words with a Draft it button, and ready-made workflows grouped by category below it.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS,
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: openNewWorkflow,
+  },
+  {
+    name: "workflows-outline",
+    title: "A workflow shown as an outline in Ditto",
+    desc: "A ready-made workflow opened in the editor: one sentence saying what it does, then its steps as plain sentences with the parts you can change underlined, and a box to describe a change.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS,
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: (page) => openTemplate(page, "Weekly meal plan"),
+  },
+  {
+    name: "workflows-try",
+    title: "Trying a workflow before saving it in Ditto",
+    desc: "The editor after Try it: a line saying how the try went, what each step came back with, and the outline below with each step's result.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS,
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: async (page) => {
+      await openTemplate(page, "Weekly meal plan")
+      await page.evaluate(() => {
+        const sim = (
+          window as unknown as {
+            __dittoSimulator: { setRehearsalScript: (o: string[]) => void }
+          }
+        ).__dittoSimulator
+        sim.setRehearsalScript(["passed"])
+      })
+      await page.getByRole("button", { name: "Try it" }).last().click()
+      await page.getByText(/^Tried it/).waitFor({ timeout: 15_000 })
+      await page.getByRole("button", { name: /Show what happened/ }).click()
+      await page.getByText("New workflow").first().scrollIntoViewIfNeeded()
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    name: "workflows-run",
+    title: "A workflow run in Ditto",
+    desc: "A finished run: how long it took and who started it, the result at the top, then each step with what it returned.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS,
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: async (page) => {
+      await page.getByText("Review project updates").first().click()
+      await page.getByRole("button", { name: "Run now" }).first().click()
+      await page.getByText(/^Completed in/).waitFor({ timeout: 20_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    name: "workflows-chat-card",
+    title: "A workflow built in chat in Ditto",
+    desc: "A chat where Ditto was asked for a daily news digest: its reply carries the finished workflow on a card, with its steps, its schedule, and Save.",
+    snapshot: "chat",
+    viewport: DESKTOP,
+    prepare: (page) => openThread(page, "sim-workflow-proposal"),
+  },
+  {
+    name: "workflows-save-from-chat",
+    title: "Saving a chat as a workflow in Ditto",
+    desc: "A chat where Ditto finished a longer task: under its answer it offers to save the work as a workflow, with Save as workflow and Not now.",
+    snapshot: "chat",
+    query: { scenario: "workflow-from-chat" },
+    viewport: DESKTOP,
+    prepare: (page) => openThread(page, "sim-workflow-from-chat"),
+  },
 ]
 
 function escapeXml(text: string): string {
@@ -213,7 +335,11 @@ async function capture(page: Page, spec: DocScreenSpec): Promise<string> {
   await page.addStyleTag({
     content:
       "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}" +
-      "html{scrollbar-width:none}::-webkit-scrollbar{display:none}",
+      "html{scrollbar-width:none}::-webkit-scrollbar{display:none}" +
+      // Dev-only helpers the simulator build mounts on <body>: the render
+      // highlighter (a full-viewport shadow host) and the component grabber.
+      // They draw boxes over fields that re-render, which is not the app.
+      'body>div[style*="2147483646"],[class^="solid-grab-"]{display:none!important}',
   })
   await page.evaluate(() => document.fonts.ready)
   await page.waitForTimeout(spec.settleMs ?? 900)
