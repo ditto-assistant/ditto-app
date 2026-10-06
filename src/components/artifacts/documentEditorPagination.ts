@@ -17,6 +17,24 @@ export interface DocumentPageBreak {
   gapHeight: number
 }
 
+export function removePriorPageBreakSpace(
+  points: Omit<DocumentPageBlock, "splitPoints">[],
+  blockPos: number,
+  breaks: DocumentPageBreak[]
+): Omit<DocumentPageBlock, "splitPoints">[] {
+  return points.map((point) => ({
+    ...point,
+    top:
+      point.top -
+      breaks
+        .filter((pageBreak) => pageBreak.pos > blockPos && pageBreak.pos < point.pos)
+        .reduce(
+          (total, pageBreak) => total + pageBreak.fillHeight + pageBreak.gapHeight,
+          0
+        ),
+  }))
+}
+
 interface DocumentPaginationState {
   breaks: DocumentPageBreak[]
   decorations: DecorationSet
@@ -75,7 +93,9 @@ const measureTextLineStarts = (
   zoom: number,
   borderTop: number,
   paddingTop: number,
-  previousSpacerHeight: number
+  previousSpacerHeight: number,
+  blockPos: number,
+  existingBreaks: DocumentPageBreak[]
 ): Omit<DocumentPageBlock, "splitPoints">[] => {
   const doc = block.ownerDocument
   const win = doc.defaultView
@@ -119,7 +139,7 @@ const measureTextLineStarts = (
       height: line.height / Math.max(zoom, 0.01),
     })
   }
-  return points
+  return removePriorPageBreakSpace(points, blockPos, existingBreaks)
 }
 
 const sameBreaks = (a: DocumentPageBreak[], b: DocumentPageBreak[]) =>
@@ -194,7 +214,9 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
         zoom,
         borderTop,
         paddingTop,
-        previousSpacerHeight
+        previousSpacerHeight,
+        pos,
+        existing
       )
     metrics.push(metric)
   }

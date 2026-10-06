@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { calculateDocumentPageBreaks } from "./documentEditorPagination"
+import {
+  calculateDocumentPageBreaks,
+  removePriorPageBreakSpace,
+} from "./documentEditorPagination"
 
 describe("document editor pagination", () => {
   it("moves a block to the next page when it would split across the page edge", () => {
@@ -46,6 +49,37 @@ describe("document editor pagination", () => {
               { pos: 20, top: 900, height: 24 },
               { pos: 30, top: 1580, height: 24 },
             ],
+          },
+        ],
+        800,
+        28
+      )
+    ).toEqual([
+      { pos: 10, fillHeight: 20, gapHeight: 28 },
+      { pos: 30, fillHeight: 20, gapHeight: 28 },
+    ])
+  })
+
+  it("keeps later pages evenly spaced after breaks inside the same block", () => {
+    const measuredLines = removePriorPageBreakSpace(
+      [
+        { pos: 10, top: 780, height: 24 },
+        { pos: 20, top: 948, height: 24 },
+        { pos: 30, top: 1628, height: 24 },
+      ],
+      1,
+      [{ pos: 10, fillHeight: 20, gapHeight: 28 }]
+    )
+
+    expect(measuredLines.map(({ top }) => top)).toEqual([780, 900, 1580])
+    expect(
+      calculateDocumentPageBreaks(
+        [
+          {
+            pos: 1,
+            top: 0,
+            height: 1800,
+            splitPoints: measuredLines,
           },
         ],
         800,
