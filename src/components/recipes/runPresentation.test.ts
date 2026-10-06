@@ -526,6 +526,11 @@ describe("JSON text and previews", () => {
     // A send step's acknowledgement and JSON cut off before it could be read
     // are not previews: the row falls back to what the step is.
     expect(outputPreview("done")).toBe("")
+    // A yes/no answer is a result, not an acknowledgement.
+    expect(outputPreview(true)).toBe("true")
+    expect(outputPreview('{"Everyone" is invited, the report is below.')).toBe(
+      '{"Everyone" is invited, the report is below.'
+    )
     expect(outputPreview('{"news":{"queries":[{"query":"ChatGPT mem')).toBe("")
     expect(outputPreview("[Docs](https://example.com) were updated")).toBe(
       "Docs were updated"

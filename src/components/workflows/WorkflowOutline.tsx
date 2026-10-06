@@ -189,7 +189,8 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   // The backend's words when it has some; otherwise the plain state.
   const resultText = (r: BlockResult) => {
     // A fact can be the first words of a markdown answer.
-    if (r.text) return plainText(r.text, 160)
+    // A result that is all code has no plain words: its start is shown.
+    if (r.text) return plainText(r.text, 160) || r.text.trim().slice(0, 160)
     switch (r.tone) {
       case "held":
         return t(msg("Held back in a try"))

@@ -38,6 +38,18 @@ describe("plainText", () => {
     expect(plainText("Title\n=====\n> quoted words")).toBe("Title quoted words")
   })
 
+  it("keeps a name's underscores and a hash in the middle of a sentence", () => {
+    expect(plainText("Set `my_var_name` to _true_")).toBe(
+      "Set my_var_name to true"
+    )
+    expect(plainText("Passed checks # for build 12")).toBe(
+      "Passed checks # for build 12"
+    )
+    expect(plainText("One each night. ### Shopping list")).toBe(
+      "One each night. Shopping list"
+    )
+  })
+
   it("never cuts a character in half", () => {
     const cut = plainText("😀".repeat(10), 5)
     expect(cut).toBe("😀😀…")
