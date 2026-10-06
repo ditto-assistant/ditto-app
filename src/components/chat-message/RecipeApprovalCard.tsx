@@ -601,6 +601,21 @@ export const RecipeApprovalCard: Component<{
     return gated.some((tool) => !approved.has(tool))
   }
 
+  // What a scheduled run still stops for although "run these without asking"
+  // is ticked: a tool that pauses and is not one the tick covers. Named, so
+  // the note does not contradict the ticked box above it.
+  const stillPauses = createMemo(() => {
+    const gated = props.proposal.approvalTools
+    if (!schedule() || gated == null || !preauthorize()) return []
+    const approved = new Set(proposedAutoApprove())
+    if (approved.size === 0) return []
+    return [
+      ...new Set(
+        gated.filter((tool) => !approved.has(tool)).map((n) => toolAction(n, t))
+      ),
+    ]
+  })
+
   // The spec actually sent on Apply: the proposal as-is, or with every step's
   // pre-authorization stripped when the user declined it.
   const specToApply = (edited?: RecipeWriteSpec): RecipeWriteSpec => {
@@ -1191,13 +1206,27 @@ export const RecipeApprovalCard: Component<{
                 )}
               >
                 <AlertTriangle size={14} class="mt-0.5 shrink-0" />
-                <span>
-                  <T>
-                    This runs on a schedule, and its steps need your approval,
-                    so each run will pause until you review it in Customize →
-                    Workflows.
-                  </T>
-                </span>
+                <Show
+                  when={stillPauses().length > 0}
+                  fallback={
+                    <span>
+                      <T>
+                        This runs on a schedule, and its steps need your
+                        approval, so each run will pause until you review it in
+                        Customize → Workflows.
+                      </T>
+                    </span>
+                  }
+                >
+                  <span data-testid="still-pauses">
+                    {t(
+                      msg(
+                        "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Customize → Workflows."
+                      ),
+                      { actions: stillPauses().join(", ") }
+                    )}
+                  </span>
+                </Show>
               </div>
             </Show>
 
