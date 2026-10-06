@@ -4,10 +4,12 @@ import {
   Fragment,
   DOMParser as ProseMirrorDOMParser,
   type Node as ProseMirrorNode,
+  Slice,
 } from "@tiptap/pm/model"
 import { closeHistory } from "@tiptap/pm/history"
 import { EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
+import { DocumentPagination } from "./documentEditorPagination"
 import StarterKit from "@tiptap/starter-kit"
 import { TextStyleKit } from "@tiptap/extension-text-style"
 import TextAlign from "@tiptap/extension-text-align"
@@ -359,7 +361,17 @@ const tokenHTML = (token: Token): string => {
       flush()
       task = !!item.task
     }
-    const content = lexer(item.text).map(tokenHTML).join("") || "<p><br></p>"
+    // Rich-text clipboard payloads sometimes wrap a nested Markdown list item
+    // in a paragraph. Marked treats that whole run as one HTML block, leaving
+    // the `-` marker as literal text and failing the editor compatibility gate.
+    // Unwrap only list-marker paragraphs in list-item source so the recursive
+    // lexer can recover the actual nested list structure.
+    const itemText = item.text.replace(
+      /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
+      (_match, indent: string, marker: string, body: string) =>
+        `\n\n${indent}${marker} ${body.replace(/<br\s*\/?>/gi, "\n")}`
+    )
+    const content = lexer(itemText).map(tokenHTML).join("") || "<p><br></p>"
     current.push(
       `<li${task ? ` data-type="taskItem" data-checked="${!!item.checked}"` : ""}>${content}</li>`
     )
@@ -450,6 +462,13 @@ const sanitizeDocumentHtml = (html: string): string => {
         )
           throw new DocumentEditorCompatibilityError()
       }
+      const family = element.style.fontFamily
+        .replace(/["']/g, "")
+        .split(",")[0]
+        ?.trim()
+        .toLowerCase()
+      if (family === "ditto brand local")
+        element.style.fontFamily = '"Ditto Brand Local", Arial, sans-serif'
     }
     if (element instanceof HTMLAnchorElement) {
       const href = element.getAttribute("href") ?? ""
@@ -462,7 +481,8 @@ const sanitizeDocumentHtml = (html: string): string => {
 
 /** Convert persisted Markdown to the engine schema without touching stored data. */
 export function documentEditorHTML(markdown: string): string {
-  const root = container(lexer(markdown).map(tokenHTML).join("") || "<p></p>")
+  const normalized = recoverRichClipboardMarkdown(markdown)
+  const root = container(lexer(normalized).map(tokenHTML).join("") || "<p></p>")
   for (const header of root.querySelectorAll(".code-block-header"))
     header.remove()
   for (const caption of root.querySelectorAll("[data-artifact-image-fallback]"))
@@ -528,6 +548,33 @@ export function documentEditorHTML(markdown: string): string {
   }
   if (root.querySelector("mark")) throw new DocumentEditorCompatibilityError()
   return root.innerHTML
+}
+
+const markdownClipboardSyntax =
+  /(?:^|\n)\s{0,3}(?:#{1,6}[ \t]*\S|>\s?|(?:[-+*]|\d+[.)])\s+|(?:```|~~~)|(?:---|\*\*\*|___)\s*$)|!\[[^\]]*\]\([^\n)]+\)|\[[^\]]+\]\([^\n)]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|`[^`\n]+`/m
+
+function hasMarkdownClipboardSyntax(text: string): boolean {
+  return markdownClipboardSyntax.test(text)
+}
+
+/** Recover Markdown that older rich clipboard handling wrapped in HTML blocks. */
+function recoverRichClipboardMarkdown(markdown: string): string {
+  return markdown
+    .replace(
+      /<h1>(#{2,6})[ \t]*([^<]+)<\/h1>/gi,
+      (match, hashes: string, text: string) =>
+        /[`*_~]|&(?:lt|gt);/i.test(text) ? match : `${hashes} ${text}`
+    )
+    .replace(
+      /<p>(#{1,6})[ \t]*([^<]+)<\/p>/gi,
+      (match, hashes: string, text: string) =>
+        /[`*_~]|&(?:lt|gt);/i.test(text) ? match : `${hashes} ${text}`
+    )
+    .replace(
+      /<p>([-+*])\s+\[([^\]]+)\]\(<a\s+href="([^"]+)"[^>]*>[^<]*<\/a>\)([^<]*)<\/p>/gi,
+      (_match, marker: string, label: string, href: string, suffix: string) =>
+        `${marker} [${label}](${href})${suffix}`
+    )
 }
 
 const DocumentMetadata = Extension.create({
@@ -698,7 +745,16 @@ export function hydrateDocumentEditorImages(
   resolver?: ArtifactImageURLResolver,
   loader?: ArtifactImageURLLoader
 ): void {
-  for (const image of editor.view.dom.querySelectorAll<HTMLImageElement>(
+  hydrateDocumentEditorPreviewImages(editor.view.dom, resolver, loader)
+}
+
+/** Read-only assistant previews hydrate images without changing canonical sources. */
+export function hydrateDocumentEditorPreviewImages(
+  root: HTMLElement,
+  resolver?: ArtifactImageURLResolver,
+  loader?: ArtifactImageURLLoader
+): void {
+  for (const image of root.querySelectorAll<HTMLImageElement>(
     "img[data-markdown-src]"
   ))
     hydrateImage(image, resolver, loader)
@@ -906,7 +962,17 @@ function serializeBlock(element: Element): string {
 export function documentEditorMarkdown(editor: Editor): string {
   const original = originalDocuments.get(editor)
   if (original && editor.state.doc.eq(original.doc)) return original.markdown
-  const root = container(editor.getHTML())
+  return serializeDocumentEditorNode(editor.state.doc)
+}
+
+/** Serialize an immutable candidate with the exact same rules as live editing. */
+export function serializeDocumentEditorNode(doc: ProseMirrorNode): string {
+  const root = container("")
+  root.append(
+    DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
+  )
   for (const link of root.querySelectorAll<HTMLElement>(
     "[data-document-ditto]"
   )) {
@@ -1021,6 +1087,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
       TaskItem.configure({ nested: true }),
       DocumentMetadata,
       DocumentSearch,
+      DocumentPagination,
       DittoReference,
       documentImage(options),
     ],
@@ -1034,6 +1101,49 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
       },
       transformPastedHTML: (pasted) =>
         DOMPurify.sanitize(pasted, { USE_PROFILES: { html: true } }),
+      clipboardTextParser: (text, context, _plain, view) => {
+        const plain = inertDocument.createElement("div")
+        text.split(/(?:\r\n?|\n)+/).forEach((block) => {
+          const paragraph = inertDocument.createElement("p")
+          paragraph.textContent = block
+          plain.append(paragraph)
+        })
+        if (!hasMarkdownClipboardSyntax(text))
+          return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+            plain,
+            { context }
+          )
+        const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
+          USE_PROFILES: { html: true },
+        })
+        return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+          container(markdownHTML),
+          { context }
+        )
+      },
+      handlePaste: (view, event, _slice) => {
+        const clipboard = event.clipboardData
+        const text = clipboard?.getData("text/plain") ?? ""
+        if (!text || !hasMarkdownClipboardSyntax(text)) return false
+
+        event.preventDefault()
+        const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
+          USE_PROFILES: { html: true },
+        })
+        const markdownSlice = ProseMirrorDOMParser.fromSchema(
+          view.state.schema
+        ).parseSlice(container(markdownHTML), {
+          context: view.state.selection.$from,
+        })
+        view.dispatch(
+          view.state.tr
+            .replaceSelection(new Slice(markdownSlice.content, 0, 0))
+            .scrollIntoView()
+            .setMeta("paste", true)
+            .setMeta("uiEvent", "paste")
+        )
+        return true
+      },
       handleKeyDown: (view, event) => {
         if (
           !view.composing &&
@@ -1070,6 +1180,22 @@ export function replaceDocumentEditorContent(
   editor: Editor,
   markdown: string
 ): void {
+  const doc = parseDocumentEditorContent(editor, markdown)
+  editor.view.updateState(
+    EditorState.create({
+      schema: editor.schema,
+      doc,
+      plugins: editor.state.plugins,
+    })
+  )
+  originalDocuments.set(editor, { doc, markdown })
+}
+
+/** AI candidates use the same sanitization and compatibility gate as the editor. */
+export function parseDocumentEditorContent(
+  editor: Editor,
+  markdown: string
+): ProseMirrorNode {
   const html = documentEditorHTML(markdown)
   const doc = ProseMirrorDOMParser.fromSchema(editor.schema).parse(
     container(html)
@@ -1080,12 +1206,23 @@ export function replaceDocumentEditorContent(
   )
   if (contentSignature(html) !== contentSignature(output.innerHTML))
     throw new DocumentEditorCompatibilityError()
-  editor.view.updateState(
-    EditorState.create({
-      schema: editor.schema,
-      doc,
-      plugins: editor.state.plugins,
-    })
-  )
-  originalDocuments.set(editor, { doc, markdown })
+  doc.check()
+  doc.descendants((node) => {
+    if (
+      ["paragraph", "heading"].includes(node.type.name) &&
+      node.attrs.lineHeight !== null &&
+      !supportedLineHeight.test(String(node.attrs.lineHeight))
+    )
+      throw new DocumentEditorCompatibilityError(
+        "This line spacing is not supported by the document editor."
+      )
+    if (
+      ["tableCell", "tableHeader"].includes(node.type.name) &&
+      (node.attrs.colspan !== 1 || node.attrs.rowspan !== 1)
+    )
+      throw new DocumentEditorCompatibilityError(
+        "Merged table cells require the source editor."
+      )
+  })
+  return doc
 }

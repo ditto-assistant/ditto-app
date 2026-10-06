@@ -5,6 +5,7 @@ import {
 } from "./MarkdownWysiwygEditor"
 import {
   editorTableHTML,
+  editorFontFamilyCSS,
   moveEditorTableCell,
 } from "./markdownEditorFormatting"
 
@@ -29,6 +30,13 @@ const roundtrip = (root: HTMLElement) => {
 }
 
 describe("document formatting persistence", () => {
+  it("keeps Ditto's font in-app and supplies portable fallbacks to other editors", () => {
+    expect(editorFontFamilyCSS("Ditto Brand Local")).toBe(
+      '"Ditto Brand Local", Arial, sans-serif'
+    )
+    expect(editorFontFamilyCSS("Arial")).toBe("Arial")
+  })
+
   it("normalizes native fonts on a clone and retains nested emphasis", () => {
     const root = host(
       '<p><font face="Georgia" size="5"><strong><u>Launch notes</u></strong></font></p>'

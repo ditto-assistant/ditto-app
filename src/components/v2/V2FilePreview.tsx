@@ -15,14 +15,8 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import {
-  ArrowLeft,
-  Download,
-  ExternalLink,
-  Eye,
-  FileText,
-  Pencil,
-} from "lucide-solid"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { ArrowLeft, Download, ExternalLink, Eye, FileText, Pencil, WandSparkles } from "lucide-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -46,6 +40,18 @@ import {
   uniqueStrings,
 } from "@/components/artifacts/MarkdownWysiwygEditor"
 import DocumentEditor from "@/components/artifacts/DocumentEditor"
+import DocumentAssistantSheet, {
+  type DocumentAssistantReviewVariant,
+} from "@/components/artifacts/DocumentAssistantSheet"
+import type {
+  DocumentAssistantEditorBridge,
+  PreparedDocumentAssistantProposal,
+} from "@/components/artifacts/documentAssistantEditor"
+import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
+import {
+  canAutoApplyDocumentProposal,
+  type DocumentAssistantSubmission,
+} from "@/lib/documentAssistant"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -148,9 +154,24 @@ export default function V2FilePreview(props: {
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
+  const [assistantOpen, setAssistantOpen] = createSignal(false)
+  const [assistantPrompt, setAssistantPrompt] = createSignal("")
+  const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
+  const [assistantBridge, setAssistantBridge] =
+    createSignal<DocumentAssistantEditorBridge>()
+  const [assistantSelection, setAssistantSelection] = createSignal("")
+  const [assistantVariants, setAssistantVariants] = createSignal<
+    DocumentAssistantReviewVariant[]
+  >([])
+  const [assistantVariantId, setAssistantVariantId] = createSignal("")
+  const [assistantReviewError, setAssistantReviewError] = createSignal("")
+  const [assistantApplied, setAssistantApplied] =
+    createSignal<PreparedDocumentAssistantProposal | null>(null)
   const [fullscreen, setFullscreen] = createSignal(false)
   const [renaming, setRenaming] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const [documentOutlineHost, setDocumentOutlineHost] =
+    createSignal<HTMLElement>()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
   const [draftBaseRevision, setDraftBaseRevision] = createSignal<number | null>(
     props.target.artifact?.revision ?? null
@@ -639,6 +660,7 @@ export default function V2FilePreview(props: {
       // A dialog or share sheet on top owns Escape first.
       if (
         shareOpen() ||
+        assistantOpen() ||
         confirmingDelete() ||
         details() !== null ||
         leaveOpen() ||
@@ -751,6 +773,222 @@ export default function V2FilePreview(props: {
     }, DOCUMENT_AUTOSAVE_DELAY_MS)
     onCleanup(() => window.clearTimeout(timer))
   })
+
+  const assistantScopeKey = () =>
+    JSON.stringify([
+      draftScope(),
+      getAPIBaseURL(),
+      viewMode(),
+      isEditing(),
+      canEditContent(),
+    ])
+  const assistantRequestDisabled = () =>
+    !assistantBridge() ||
+    !canEditContent() ||
+    !isEditing() ||
+    viewMode() !== "preview" ||
+    savePending() ||
+    saveConflict() ||
+    !!saveError()
+  const documentAssistant = useDocumentAssistant({
+    scopeKey: assistantScopeKey,
+    captureContext: () => {
+      const user = authUser()
+      const scope = draftScope()
+      const bridge = assistantBridge()
+      const revision = draftBaseRevision()
+      if (!user || !scope || !bridge || !revision || assistantRequestDisabled())
+        return null
+      const snapshot = bridge.getSnapshot()
+      setAssistantSelection(snapshot.selection.text)
+      return {
+        user,
+        scopeKey: assistantScopeKey(),
+        artifactId: scope.artifactId,
+        agentId: scope.agentId,
+        kgID: scope.kgID,
+        revision,
+        title: title(),
+        snapshot,
+      }
+    },
+  })
+  const clearAssistantReview = () => {
+    setAssistantVariants([])
+    setAssistantVariantId("")
+    setAssistantReviewError("")
+    setAssistantReviewNotice("")
+  }
+  createEffect(
+    on(
+      assistantScopeKey,
+      () => {
+        setAssistantOpen(false)
+        clearAssistantReview()
+        setAssistantApplied(null)
+        setAssistantSelection("")
+        setAssistantPrompt("")
+      },
+      { defer: true }
+    )
+  )
+  const openAssistant = () => {
+    const bridge = assistantBridge()
+    if (!bridge || !canEditContent() || !isEditing()) return
+    try {
+      setAssistantSelection(bridge.getSnapshot().selection.text)
+      setAssistantOpen(true)
+    } catch {
+      toast.error(
+        t(msg("The document is still opening. Try again in a moment."))
+      )
+    }
+  }
+  const closeAssistant = () => {
+    documentAssistant.stop()
+    setAssistantOpen(false)
+  }
+  const canApplyAssistant = (submission: DocumentAssistantSubmission) => {
+    if (
+      assistantRequestDisabled() ||
+      submission.context.scopeKey !== assistantScopeKey()
+    )
+      return false
+    if (submission.context.revision !== draftBaseRevision()) return false
+    return (
+      assistantBridge()?.getSnapshot().fingerprint ===
+      submission.context.snapshot.fingerprint
+    )
+  }
+  const applyAssistantVariant = (id: string) => {
+    const submission = documentAssistant.result()
+    const variant = assistantVariants().find((candidate) => candidate.id === id)
+    if (!submission || !variant) return
+    try {
+      if (!canApplyAssistant(submission)) {
+        setAssistantReviewError(
+          t(
+            msg(
+              "The document changed after this proposal. Ask again using the latest version."
+            )
+          )
+        )
+        return
+      }
+      assistantBridge()!.applyPreparedProposal(variant.prepared)
+      setAssistantApplied(variant.prepared)
+      clearAssistantReview()
+      documentAssistant.recordOutcome("applied")
+      documentAssistant.dismissResult()
+      // The editor's onUpdate feeds the existing revision-checked autosave.
+    } catch {
+      setAssistantReviewError(
+        t(
+          msg(
+            "This edit could not preserve the document's formatting. Ask for a smaller change."
+          )
+        )
+      )
+    }
+  }
+  const submitAssistant = async (instruction: string): Promise<boolean> => {
+    if (assistantRequestDisabled() || documentAssistant.busy()) return false
+    const selectedVariantId = assistantVariantId()
+    clearAssistantReview()
+    setAssistantApplied(null)
+    // Finish saving this exact draft before capturing the proposal's revision.
+    // An ordinary autosave must not make a new proposal stale on arrival.
+    if (dirty() && !(await save())) {
+      setAssistantReviewError(
+        t(msg("Save this document before asking for an edit."))
+      )
+      return false
+    }
+    if (!assistantOpen() || assistantRequestDisabled()) return false
+    const submission = await documentAssistant.submit(instruction, {
+      selectedVariantId,
+    })
+    if (!submission || !assistantOpen()) return false
+    if (submission.response.type !== "proposals") return true
+    try {
+      const bridge = assistantBridge()
+      if (!bridge || !canApplyAssistant(submission)) {
+        setAssistantReviewError(
+          t(
+            msg(
+              "The document changed while Ditto was working. Ask again using the latest version."
+            )
+          )
+        )
+        return false
+      }
+      const variants: DocumentAssistantReviewVariant[] = []
+      for (const variant of submission.response.variants) {
+        try {
+          variants.push({
+            ...variant,
+            prepared: bridge.prepareProposal(
+              submission.context.snapshot,
+              variant.operations,
+              {
+                allowFormattingChanges:
+                  /\b(?:font|typeface|bold|italic|underline|align(?:ment)?|heading|line spacing|text colou?r|font size|format(?:ting)?)\b/i.test(
+                    instruction
+                  ),
+              }
+            ),
+          })
+        } catch {
+          // One unsafe candidate must not hide the other usable alternatives.
+        }
+      }
+      if (!variants.length) throw new Error("No compatible document proposal")
+      if (variants.length !== submission.response.variants.length) {
+        setAssistantReviewNotice(
+          t(
+            msg(
+              "Some options could not preserve this document's formatting. The remaining options are shown below."
+            )
+          )
+        )
+      }
+      setAssistantVariants(variants)
+      setAssistantVariantId(variants[0]!.id)
+      if (
+        variants.length === 1 &&
+        canAutoApplyDocumentProposal(submission, variants[0]!.prepared)
+      ) {
+        applyAssistantVariant(variants[0]!.id)
+      }
+      return true
+    } catch {
+      setAssistantReviewError(
+        t(
+          msg(
+            "Ditto couldn't make this change without affecting protected formatting or content. Try a smaller selection or a more specific request."
+          )
+        )
+      )
+      return false
+    }
+  }
+  const assistantCanUndo = () => {
+    draft() // Recheck after ordinary typing or an editor Undo.
+    const proposal = assistantApplied()
+    return !!proposal && !!assistantBridge()?.canUndoPreparedProposal(proposal)
+  }
+  const undoAssistant = () => {
+    const proposal = assistantApplied()
+    if (!proposal || !canEditContent() || !isEditing() || saveConflict()) return
+    if (assistantBridge()?.undoPreparedProposal(proposal)) {
+      setAssistantApplied(null)
+      documentAssistant.recordOutcome("undone")
+    }
+  }
+  const assistantClarification = () => {
+    const response = documentAssistant.result()?.response
+    return response?.type === "clarification" ? response : undefined
+  }
 
   const refetchConflictVersion = async (
     scopeKey: string,
@@ -1065,7 +1303,7 @@ export default function V2FilePreview(props: {
               }}
             />
           </Show>
-          <Show when={status()}>
+          <Show when={displayKind() !== "markdown" && status()}>
             {(label) => (
               <span class="v2-preview-status" role="status" aria-live="polite">
                 {label()}
@@ -1076,6 +1314,18 @@ export default function V2FilePreview(props: {
 
         <div class="v2-preview-actions">
           <Show when={displayKind() === "markdown" && canEditContent()}>
+            <Show when={isEditing() && status()}>
+              {(label) => (
+                <span
+                  class="v2-preview-status is-edit-status"
+                  role="status"
+                  aria-live="polite"
+                  title={label()}
+                >
+                  {label()}
+                </span>
+              )}
+            </Show>
             <button
               type="button"
               class="v2-preview-edit-mode"
@@ -1102,10 +1352,31 @@ export default function V2FilePreview(props: {
               <span>{t(msg("Read-only"))}</span>
             </span>
           </Show>
+          <Show
+            when={
+              displayKind() === "markdown" &&
+              canEditContent() &&
+              isEditing() &&
+              viewMode() === "preview"
+            }
+          >
+            <button
+              type="button"
+              class="v2-preview-action v2-document-assistant-trigger"
+              aria-label={t(msg("Edit with Ditto"))}
+              title={t(msg("Edit with Ditto"))}
+              aria-haspopup="dialog"
+              aria-expanded={assistantOpen()}
+              disabled={!assistantBridge()}
+              onClick={openAssistant}
+            >
+              <WandSparkles size={18} aria-hidden="true" />
+            </button>
+          </Show>
           <Show when={canShowSource()}>
             <button
               type="button"
-              class="v2-preview-action"
+              class="v2-preview-action v2-preview-source-action"
               aria-pressed={viewMode() === "source"}
               aria-label={
                 viewMode() === "source"
@@ -1252,6 +1523,10 @@ export default function V2FilePreview(props: {
           >
             <V2Icon name="more" />
           </button>
+          <Show when={displayKind() === "markdown"}>
+            <span class="v2-document-header-control" ref={setDocumentOutlineHost} />
+          </Show>
+
         </div>
       </header>
       <Show when={actionsOpen()}>
@@ -1548,10 +1823,11 @@ export default function V2FilePreview(props: {
             />
           </Match>
           <Match when={displayKind() === "markdown"}>
-            <V2DocumentWorkspace>
+            <V2DocumentWorkspace controlsHost={documentOutlineHost()}>
               <div class="v2-preview-wysiwyg">
                 <DocumentEditor
                   content={draft()}
+                  onAssistantBridge={setAssistantBridge}
                   setContent={updateDraft}
                   onSave={async () => {
                     await save()
@@ -1587,6 +1863,42 @@ export default function V2FilePreview(props: {
           </Match>
         </Switch>
       </div>
+
+      <Show when={assistantOpen()}>
+        <DocumentAssistantSheet
+          title={title()}
+          instruction={assistantPrompt()}
+          onInstructionChange={setAssistantPrompt}
+          selectionText={assistantSelection()}
+          imageHydrationToken={artifactImageHydrationToken()}
+          resolveArtifactImageURL={resolveArtifactImageURL}
+          loadArtifactImageURL={loadArtifactImageURL}
+          busy={documentAssistant.busy()}
+          error={documentAssistant.error() ?? ""}
+          messages={documentAssistant
+            .messages()
+            .filter((message) => !message.outcome)}
+          clarification={assistantClarification()}
+          variants={assistantVariants()}
+          selectedVariantId={assistantVariantId()}
+          reviewError={assistantReviewError()}
+          reviewNotice={assistantReviewNotice()}
+          applied={!!assistantApplied()}
+          canUndo={assistantCanUndo()}
+          requestDisabled={assistantRequestDisabled()}
+          onSelectVariant={setAssistantVariantId}
+          onSubmit={submitAssistant}
+          onApply={applyAssistantVariant}
+          onDiscard={() => {
+            clearAssistantReview()
+            documentAssistant.recordOutcome("discarded")
+            documentAssistant.dismissResult()
+          }}
+          onUndo={undoAssistant}
+          onStop={documentAssistant.stop}
+          onClose={closeAssistant}
+        />
+      </Show>
 
       <Show when={shareOpen() && artifact()}>
         {(file) => (

@@ -330,6 +330,65 @@ describe("document editor engine", () => {
     expect(editor.getHTML()).toContain("<p>Sibling</p>")
   })
 
+  it("opens legacy rich-text pasted lists in the visual editor without losing nested content", () => {
+    const editor = mount("<p></p>\n\n<p></p>\n\n- <p></p>\n  - <p>asdf<br></p>")
+    expect(editor.state.doc.textContent).toContain("asdf")
+    expect(editor.view.dom.querySelectorAll("ul")).toHaveLength(2)
+    expect(editor.view.dom.textContent).not.toContain("- <p>")
+  })
+
+  it("places pagination widgets between top-level blocks, outside list content", () => {
+    const editor = mount("Intro\n\n- Parent\n  - Child\n\nAfter")
+    const pagination = editor.state.plugins.find((plugin) =>
+      (plugin as unknown as { key: string }).key.startsWith(
+        "documentPagination"
+      )
+    )
+    let listPosition = -1
+    editor.state.doc.forEach((node, position) => {
+      if (node.type.name === "bulletList") listPosition = position
+    })
+    expect(pagination).toBeDefined()
+    expect(listPosition).toBeGreaterThanOrEqual(0)
+    const paginationKey = (pagination as unknown as { key: string }).key
+    editor.view.dispatch(
+      editor.state.tr.setMeta(paginationKey, [
+        { pos: listPosition, fillHeight: 100, gapHeight: 28 },
+      ])
+    )
+    expect(
+      editor.view.dom.querySelector(".v2-doc-page-break")?.parentElement
+    ).toBe(editor.view.dom)
+  })
+
+  it("recovers headings and links from Markdown previously pasted as rich HTML", () => {
+    const editor = mount(
+      '<h1>## PRs ready for review</h1>\n\n<p>### Editor and Library</p>\n\n<p>- [#3118 — Document editor workspace](<a href="https://github.com/ditto-assistant/ditto-app/pull/3118">https://github.com/ditto-assistant/ditto-app/pull/3118</a>)</p>'
+    )
+    expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
+      "PRs ready for review"
+    )
+    expect(editor.view.dom.querySelector("h3")?.textContent).toBe(
+      "Editor and Library"
+    )
+    const link = editor.view.dom.querySelector("li a")
+    expect(link?.textContent).toBe("#3118 — Document editor workspace")
+    expect(link?.getAttribute("href")).toBe(
+      "https://github.com/ditto-assistant/ditto-app/pull/3118"
+    )
+  })
+
+  it("adds portable fallbacks when loading existing Ditto-font HTML", () => {
+    const html = documentEditorHTML(
+      '<p style="font-family: &quot;Ditto Brand Local&quot;">Ditto font</p>'
+    )
+    const root = document.createElement("div")
+    root.innerHTML = html
+    expect(root.querySelector<HTMLElement>("p span")?.style.fontFamily).toBe(
+      '"Ditto Brand Local", Arial, sans-serif'
+    )
+  })
+
   it("preserves checked task lists and nested tasks", () => {
     const editor = mount("- [x] Finished\n  - [ ] Follow up\n- [ ] Next")
     const reopened = roundtrip(editor)
@@ -409,6 +468,93 @@ describe("document editor engine", () => {
     )
     expect(editor.commands.undo()).toBe(true)
     expect(documentEditorMarkdown(editor)).toBe("Before")
+  })
+
+  it("converts plain-text Markdown pasted from the clipboard into rich content", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const markdown = "##Pasted heading\n\n**bold text** and `inline code`"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? markdown : ""),
+      },
+    })
+
+    editor.view.pasteText(markdown, event)
+    expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
+      "Pasted heading"
+    )
+    expect(editor.getHTML()).toContain("<strong>bold text</strong>")
+    expect(editor.getHTML()).toContain("<code>inline code</code>")
+    expect(editor.commands.undo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe("Before")
+  })
+
+  it("prefers clipboard Markdown when the clipboard also contains rich HTML", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const markdown = "##Pasted heading\n\n**bold text** and `inline code`"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) =>
+          type === "text/plain"
+            ? markdown
+            : type === "text/html"
+              ? `<p>${markdown}</p>`
+              : "",
+      },
+    })
+
+    editor.view.pasteHTML(`<p>${markdown}</p>`, event)
+    expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
+      "Pasted heading"
+    )
+    expect(editor.getHTML()).toContain("<strong>bold text</strong>")
+    expect(editor.getHTML()).toContain("<code>inline code</code>")
+  })
+
+  it("adds a visible page gap before a block that would cross the page edge", async () => {
+    const editor = mount("First page\n\nSecond page")
+    const root = editor.view.dom
+    const [first, second] = Array.from(root.children) as HTMLElement[]
+    const rect = (top: number, bottom: number): DOMRect =>
+      ({
+        x: 0,
+        y: top,
+        top,
+        bottom,
+        left: 0,
+        right: 816,
+        width: 816,
+        height: bottom - top,
+        toJSON: () => ({}),
+      }) as DOMRect
+
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(rect(0, 1200))
+    vi.spyOn(first!, "getBoundingClientRect").mockReturnValue(rect(100, 850))
+    vi.spyOn(second!, "getBoundingClientRect").mockImplementation(() => {
+      const spacerHeight = Number.parseFloat(
+        root.querySelector<HTMLElement>("[data-document-page-break]")?.style
+          .height ?? "0"
+      )
+      return rect(850 + spacerHeight, 1070 + spacerHeight)
+    })
+    editor.view.dispatch(editor.state.tr.setMeta("test-page-layout", true))
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    )
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    )
+
+    const breaks = root.querySelectorAll<HTMLElement>(
+      "[data-document-page-break]"
+    )
+    expect(breaks).toHaveLength(1)
+    expect(Number.parseFloat(breaks[0]!.style.height)).toBeGreaterThan(0)
+    expect(breaks[0]!.contentEditable).toBe("false")
   })
 
   it("hydrates artifact images without persisting a signed URL or dirtying content", async () => {
