@@ -544,6 +544,110 @@ describe("LiveModeProvider websocket setup", () => {
     socket.onclose?.({ code } as CloseEvent)
   }
 
+  it("records known transcript fallback once without interrupting audio or displaying server text", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const fallback = {
+      type: "context_fallback",
+      status: "native_context",
+      message: "<script>private provider reason</script>",
+      reason: "private diagnostic",
+    }
+    receiveMessage(socket, fallback)
+    receiveMessage(socket, fallback)
+    expect(live().transcriptMayBeIncomplete()).toBe(true)
+    expect(live().isActive()).toBe(true)
+    expect(live().state()).toBe("listening")
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(live().transcripts()).toEqual([])
+    receiveMessage(socket, { type: "audio", data: "pcm" })
+    expect(mocks.audio.playPCM).toHaveBeenCalledWith("pcm")
+    expect(live().state()).toBe("speaking")
+  })
+
+  it.each([undefined, "managed", "native", 1, {}, null])(
+    "ignores unsupported fallback status %j",
+    async (status) => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      receiveMessage(socket, {
+        type: "context_fallback",
+        status,
+        message: "unsafe copy",
+      })
+      expect(live().transcriptMayBeIncomplete()).toBe(false)
+      expect(live().state()).toBe("listening")
+    }
+  )
+
+  it.each([true, false])(
+    "keeps transcript fallback across reconnect, including restored state=%s",
+    async (restored) => {
+      vi.useFakeTimers()
+      try {
+        const live = renderLiveModeProvider()
+        await live().startLiveMode()
+        const first = openSocket()
+        if (!restored)
+          receiveMessage(first, {
+            type: "context_fallback",
+            status: "native_context",
+          })
+        closeSocket(first, 1006)
+        await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+        const next = webSockets[1]
+        next.readyState = MockWebSocket.OPEN
+        next.onopen?.()
+        receiveMessage(next, {
+          type: "session_started",
+          resumed: true,
+          resumeToken: "next",
+          ...(restored ? { contextMode: "native_context" } : {}),
+        })
+        expect(live().transcriptMayBeIncomplete()).toBe(true)
+        expect(live().state()).toBe("listening")
+        expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("clears the notice for End and fresh calls, ignoring retained old socket events", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const first = openSocket()
+    const lateMessage = first.onmessage!
+    receiveMessage(first, {
+      type: "context_fallback",
+      status: "native_context",
+    })
+    live().stopLiveMode()
+    expect(live().transcriptMayBeIncomplete()).toBe(false)
+    // End waits for acknowledgement with this socket still installed.
+    lateMessage({
+      data: JSON.stringify({
+        type: "context_fallback",
+        status: "native_context",
+      }),
+    } as MessageEvent)
+    expect(live().transcriptMayBeIncomplete()).toBe(false)
+    receiveMessage(first, { type: "session_ended" })
+    await live().startLiveMode()
+    openSocket(1)
+    lateMessage({
+      data: JSON.stringify({
+        type: "context_fallback",
+        status: "native_context",
+      }),
+    } as MessageEvent)
+    expect(live().transcriptMayBeIncomplete()).toBe(false)
+    expect(live().state()).toBe("listening")
+  })
+
   it("adds activity_detection query param for client VAD capture", async () => {
     const liveMode = renderLiveModeProvider()
 

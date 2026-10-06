@@ -179,6 +179,7 @@ interface LiveModeContextValue {
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
   meetingSummary: Accessor<string>
+  transcriptMayBeIncomplete: Accessor<boolean>
   activeToolCall: Accessor<ToolCallInfo | null>
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
@@ -248,6 +249,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
   const [meetingSummary, setMeetingSummary] = createSignal("")
+  const [transcriptMayBeIncomplete, setTranscriptMayBeIncomplete] =
+    createSignal(false)
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
@@ -604,6 +607,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (typeof nextResumeToken === "string" && nextResumeToken !== "") {
           resumeToken = nextResumeToken
         }
+        if (isActive() && data.contextMode === "native_context")
+          setTranscriptMayBeIncomplete(true)
         sessionEstablished = true
         resumeReady = resumeToken !== ""
         flushPendingClientMessages(socket)
@@ -629,6 +634,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
         break
       }
+
+      case "context_fallback":
+        // Only a known machine state controls this notice. Never render the
+        // server message/reason, and ignore late events while awaiting End ack.
+        if (isActive() && data.status === "native_context")
+          setTranscriptMayBeIncomplete(true)
+        break
 
       case "session_resumption_ready": {
         const nextResumeToken = data.resumeToken
@@ -852,6 +864,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       sessionStartedAt = Date.now()
       setTranscripts([])
       setMeetingSummary("")
+      setTranscriptMayBeIncomplete(false)
       setActiveToolCall(null)
       setPendingApproval(null)
       setApprovalResolution(null)
@@ -1107,6 +1120,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     setState("idle")
     setIsActive(false)
+    setTranscriptMayBeIncomplete(false)
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
@@ -1238,6 +1252,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     state,
     transcripts,
     meetingSummary,
+    transcriptMayBeIncomplete,
     activeToolCall,
     pendingApproval,
     approvalResolution,

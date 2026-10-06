@@ -25,6 +25,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
       { role: "user", text: "Please look at this recipe.", timestamp: 1 },
     ],
     meetingSummary: () => "",
+    transcriptMayBeIncomplete: () => false,
     activeToolCall: () => null,
     pendingApproval: () => null,
     approvalResolution: () => null,

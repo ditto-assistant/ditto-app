@@ -111,6 +111,23 @@ function formatMeetingTime(elapsedSeconds: number): string {
   return hours > 0 ? `${hours.toString().padStart(2, "0")}:${clock}` : clock
 }
 
+function TranscriptNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>
+          Your call can continue, but some speech may be missing from the
+          transcript.
+        </T>
+      </p>
+    </Show>
+  )
+}
+
 function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
   const [elapsedSeconds, setElapsedSeconds] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -171,6 +188,7 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
           </div>
         </div>
       </header>
+      <TranscriptNotice show={props.liveMode.transcriptMayBeIncomplete()} />
 
       <main class="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 grid-rows-2 md:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)] md:grid-rows-1">
         <section class="flex min-h-0 flex-col border-b border-border md:border-r md:border-b-0">
@@ -343,6 +361,8 @@ export default function LiveMode() {
             <span class="text-sm text-muted-foreground">{stateLabel()}</span>
           </div>
         </div>
+
+        <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
 
         {/* Paper Ditto reflects the live voice state in the center. */}
         <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">

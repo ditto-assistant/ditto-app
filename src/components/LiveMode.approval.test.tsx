@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   ApprovalResolution,
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => ({
     timestamp: number
   }>,
   meetingSummary: "",
+  transcriptMayBeIncomplete: false,
+  transcriptNoticeAccessor: undefined as (() => boolean) | undefined,
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
   respondToApproval: vi.fn(),
@@ -28,6 +31,8 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     state: () => "listening",
     transcripts: () => mocks.transcripts,
     meetingSummary: () => mocks.meetingSummary,
+    transcriptMayBeIncomplete: () =>
+      mocks.transcriptNoticeAccessor?.() ?? mocks.transcriptMayBeIncomplete,
     activeToolCall: () => null,
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
@@ -56,6 +61,8 @@ describe("LiveMode feedback approval UI", () => {
     mocks.mode = "live"
     mocks.transcripts = []
     mocks.meetingSummary = ""
+    mocks.transcriptMayBeIncomplete = false
+    mocks.transcriptNoticeAccessor = undefined
     mocks.pendingApproval = null
     mocks.approvalResolution = null
     mocks.respondToApproval.mockReset()
@@ -63,6 +70,34 @@ describe("LiveMode feedback approval UI", () => {
   })
 
   afterEach(() => cleanup())
+
+  it.each(["live", "meeting"] as const)(
+    "shows one polite transcript notice in %s without replacing the call controls",
+    (mode) => {
+      mocks.mode = mode
+      const [notice, setNotice] = createSignal(false)
+      mocks.transcriptNoticeAccessor = notice
+      render(() => <LiveMode />)
+      const copy =
+        "Your call can continue, but some speech may be missing from the transcript."
+      expect(screen.queryByText(copy)).toBeNull()
+      setNotice(true)
+      setNotice(true)
+      const notices = screen.getAllByText(copy)
+      expect(notices).toHaveLength(1)
+      expect(notices[0]).toHaveAttribute("role", "status")
+      expect(notices[0]).toHaveAttribute("aria-live", "polite")
+      expect(notices[0]).not.toHaveAttribute("role", "alert")
+      const end = screen.getByRole("button", {
+        name: mode === "live" ? "End live mode" : "End meeting",
+      })
+      expect(end).not.toBeDisabled()
+      fireEvent.click(end)
+      expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+      setNotice(false)
+      expect(screen.queryByText(copy)).toBeNull()
+    }
+  )
 
   it("routes the approval card button through the live approval handler", () => {
     mocks.pendingApproval = {
