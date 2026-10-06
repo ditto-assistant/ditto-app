@@ -39,7 +39,9 @@ import {
   useUpsertUserKeys,
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
+import { validateProviderBaseURLDraft } from "@/lib/provider-url-validation"
 import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
+import { notifyError } from "@/lib/errors/notifyError"
 import { hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -298,6 +300,23 @@ const APIKeysTabContent: Component<{
       .filter((p) => p.required && !(paramsDraft()[p.name] ?? "").trim())
       .map((p) => p.label || p.name)
   })
+  const parameterURLErrors = createMemo(() => {
+    const errors: Record<string, string | null> = {}
+    for (const param of selectedProvider()?.params ?? []) {
+      if (param.name === "base_url")
+        errors[param.name] = validateProviderBaseURLDraft(
+          paramsDraft()[param.name] ?? ""
+        )
+    }
+    return errors
+  })
+  const overrideURLError = createMemo(() =>
+    selectedProvider()?.acceptsBaseUrl
+      ? validateProviderBaseURLDraft(baseUrlDraft())
+      : null
+  )
+  const connectionURLError = () =>
+    overrideURLError() || Object.values(parameterURLErrors()).find(Boolean)
   const connectionExtras = () => {
     const provider = selectedProvider()
     const extras: {
@@ -366,6 +385,11 @@ const APIKeysTabContent: Component<{
     const provider = selectedProvider()
     if (!provider) return
     const key = keyDraft().trim()
+    const urlError = connectionURLError()
+    if (urlError) {
+      toast.error(t(urlError))
+      return
+    }
     if (needsReplacementKey()) {
       toast.error(t(msg("Paste a replacement key to save connection changes.")))
       return
@@ -448,9 +472,10 @@ const APIKeysTabContent: Component<{
       }
       toast.error(t(msg("Paste an API key first")))
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t(msg("Failed to save key"))
-      )
+      notifyError(error, t, {
+        operation: t(msg("Couldn't save the provider key")),
+        where: "Settings / API Keys",
+      })
     }
   }
 
@@ -728,7 +753,8 @@ const APIKeysTabContent: Component<{
                             isBusy() ||
                             !!keyDraftValidationError() ||
                             needsReplacementKey() ||
-                            !!connectionResetError()
+                            !!connectionResetError() ||
+                            !!connectionURLError()
                           }
                         >
                           <Show
@@ -803,6 +829,14 @@ const APIKeysTabContent: Component<{
                               </label>
                               <Input
                                 id={`provider-param-${param.name}`}
+                                aria-invalid={
+                                  !!parameterURLErrors()[param.name]
+                                }
+                                aria-describedby={
+                                  parameterURLErrors()[param.name]
+                                    ? `provider-param-${param.name}-error`
+                                    : undefined
+                                }
                                 type="text"
                                 autocomplete="off"
                                 spellcheck={false}
@@ -816,6 +850,17 @@ const APIKeysTabContent: Component<{
                                   }))
                                 )}
                               />
+                              <Show when={parameterURLErrors()[param.name]}>
+                                {(error) => (
+                                  <p
+                                    id={`provider-param-${param.name}-error`}
+                                    role="alert"
+                                    class="text-xs text-destructive"
+                                  >
+                                    {t(error())}
+                                  </p>
+                                )}
+                              </Show>
                             </div>
                           )}
                         </For>
@@ -826,6 +871,12 @@ const APIKeysTabContent: Component<{
                             </label>
                             <Input
                               id="provider-base-url"
+                              aria-invalid={!!overrideURLError()}
+                              aria-describedby={
+                                overrideURLError()
+                                  ? "provider-base-url-error"
+                                  : undefined
+                              }
                               type="url"
                               autocomplete="off"
                               spellcheck={false}
@@ -836,10 +887,22 @@ const APIKeysTabContent: Component<{
                                 setBaseUrlDraft(event.currentTarget.value)
                               )}
                             />
+                            <Show when={overrideURLError()}>
+                              {(error) => (
+                                <p
+                                  id="provider-base-url-error"
+                                  role="alert"
+                                  class="text-xs text-destructive"
+                                >
+                                  {t(error())}
+                                </p>
+                              )}
+                            </Show>
                             <p class="text-xs text-muted-foreground">
                               <T>
-                                Any host that speaks the OpenAI chat-completions
-                                API, including another Ditto endpoint.
+                                Any public host that speaks the OpenAI
+                                chat-completions API, including another Ditto
+                                endpoint.
                               </T>
                             </p>
                           </div>
