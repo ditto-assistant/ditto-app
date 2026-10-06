@@ -161,15 +161,21 @@ CONFIG_URL="https://identitytoolkit.googleapis.com/admin/v2/projects/${FIREBASE_
 # GET the live config, saving the body to CURRENT_CONFIG and the response
 # headers to ETAG_HEADERS (used by guarded_patch for If-Match).
 http_get_config() {
-    curl -sS -D "$ETAG_HEADERS" \
+    local status
+    # Explicit: run_with_retry calls this with errexit off, and a failed read
+    # (transport error or non-200) must never stand in for "domain already absent".
+    status=$(curl -sS -D "$ETAG_HEADERS" -o "$CURRENT_CONFIG" -w '%{http_code}' \
         -H "Authorization: Bearer ${TOKEN}" \
         -H "X-Goog-User-Project: ${FIREBASE_PROJECT_ID}" \
-        "$CONFIG_URL" > "$CURRENT_CONFIG" || {
-        # Explicit: run_with_retry calls this with errexit off, and an empty
-        # read must never stand in for "domain already absent".
+        "$CONFIG_URL") || {
         echo "Firebase Auth config GET failed." >&2
         exit 1
     }
+    if [ "$status" != "200" ]; then
+        echo "Firebase Auth config GET failed (HTTP ${status})." >&2
+        cat "$CURRENT_CONFIG" >&2
+        exit 1
+    fi
 
     if jq -e '.error' "$CURRENT_CONFIG" >/dev/null; then
         jq '.error' "$CURRENT_CONFIG"
