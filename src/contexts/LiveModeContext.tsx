@@ -17,7 +17,10 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
-import { useLiveModeCamera } from "@/hooks/useLiveModeCamera"
+import {
+  type LiveModeCameraDevice,
+  useLiveModeCamera,
+} from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
@@ -194,6 +197,12 @@ interface LiveModeContextValue {
   isMuted: Accessor<boolean>
   toggleMute: () => void
   cameraOn: Accessor<boolean>
+  cameraBusy: Accessor<boolean>
+  cameraAvailable: Accessor<boolean>
+  cameras: Accessor<LiveModeCameraDevice[]>
+  selectedCameraId: Accessor<string>
+  selectCamera: (deviceId: string) => void
+  flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
 }
@@ -1108,38 +1117,81 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     sendLiveMessage({ type: "text", text })
   }
 
-  function sendImage(base64: string, mimeType: string) {
-    sendLiveMessage({ type: "image", data: base64, mimeType })
+  function cameraAvailable(): boolean {
+    return (
+      isActive() &&
+      mode() === "live" &&
+      (state() === "listening" ||
+        state() === "speaking" ||
+        state() === "tool_calling") &&
+      ws?.readyState === WebSocket.OPEN
+    )
   }
 
-  async function toggleCamera() {
+  // Video is disposable realtime input. Never queue stale frames for reconnect,
+  // and skip encoding/transmission while audio/data already fills the socket.
+  function canSendCameraFrame(): boolean {
+    return cameraAvailable() && !!ws && ws.bufferedAmount < 256 * 1024
+  }
+
+  function sendImage(base64: string, mimeType: string): void {
+    if (canSendCameraFrame())
+      ws?.send(JSON.stringify({ type: "image", data: base64, mimeType }))
+  }
+
+  function reportCameraError(error: unknown): void {
+    const cameraError = classifyCameraError(error, {
+      isNative: isNativePlatform(),
+    })
+    const toastOptions = cameraError.canOpenSettings
+      ? {
+          action: {
+            label: t(msg("Open Settings")),
+            onClick: () => {
+              void openNativeAppSettings()
+            },
+          },
+          duration: 10_000,
+        }
+      : undefined
+    toast.error(cameraError.title, {
+      description: cameraError.message,
+      ...toastOptions,
+    })
+  }
+
+  async function toggleCamera(): Promise<void> {
     if (camera.cameraOn()) {
       camera.stopCamera()
-    } else {
-      try {
-        await camera.startCamera({
-          onFrame: (base64, mimeType) => sendImage(base64, mimeType),
-        })
-      } catch (error) {
-        const cameraError = classifyCameraError(error, {
-          isNative: isNativePlatform(),
-        })
-        const toastOptions = cameraError.canOpenSettings
-          ? {
-              action: {
-                label: t(msg("Open Settings")),
-                onClick: () => {
-                  void openNativeAppSettings()
-                },
-              },
-              duration: 10_000,
-            }
-          : undefined
-        toast.error(cameraError.title, {
-          description: cameraError.message,
-          ...toastOptions,
-        })
-      }
+      return
+    }
+    if (!cameraAvailable()) return
+    try {
+      await camera.startCamera({
+        onFrame: sendImage,
+        canSendFrame: canSendCameraFrame,
+        onError: reportCameraError,
+      })
+    } catch (error) {
+      reportCameraError(error)
+    }
+  }
+
+  async function selectCamera(deviceId: string): Promise<void> {
+    if (!cameraAvailable()) return
+    try {
+      await camera.selectCamera(deviceId)
+    } catch (error) {
+      reportCameraError(error)
+    }
+  }
+
+  async function flipCamera(): Promise<void> {
+    if (!cameraAvailable()) return
+    try {
+      await camera.flipCamera()
+    } catch (error) {
+      reportCameraError(error)
     }
   }
 
@@ -1195,6 +1247,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       audio.toggleMute()
     },
     cameraOn: camera.cameraOn,
+    cameraBusy: camera.cameraBusy,
+    cameraAvailable,
+    cameras: camera.cameras,
+    selectedCameraId: camera.selectedCameraId,
+    selectCamera,
+    flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
   }

@@ -1,0 +1,102 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import VideoPreview from "./VideoPreview"
+
+vi.mock("@/i18n", () => ({
+  T: (props: { children?: unknown }) => props.children,
+  msg: (value: string) => value,
+  useT: () => (value: string) => value,
+}))
+
+afterEach(cleanup)
+
+const cameras = [
+  { deviceId: "front", label: "Front camera" },
+  { deviceId: "back", label: "Back camera" },
+]
+
+function harness() {
+  const [cameraOn, setCameraOn] = createSignal(true)
+  const [video, setVideo] = createSignal<HTMLVideoElement | null>(null)
+  const [busy, setBusy] = createSignal(false)
+  const [available, setAvailable] = createSignal(true)
+  const selectCamera = vi.fn()
+  const flipCamera = vi.fn()
+  const result = render(() => (
+    <VideoPreview
+      cameraOn={cameraOn()}
+      cameraBusy={busy()}
+      cameraAvailable={available()}
+      cameras={cameras}
+      selectedCameraId="front"
+      getVideoElement={video}
+      selectCamera={selectCamera}
+      flipCamera={flipCamera}
+    />
+  ))
+  return {
+    ...result,
+    setCameraOn,
+    setVideo,
+    setBusy,
+    setAvailable,
+    selectCamera,
+    flipCamera,
+  }
+}
+
+describe("live camera preview", () => {
+  it("attaches a video delivered after camera startup, preserves the complete frame, and cleans up replacements", () => {
+    const view = harness()
+    const first = document.createElement("video")
+    view.setVideo(first)
+    expect(view.container.querySelector("video")).toBe(first)
+    expect(first.classList.contains("object-contain")).toBe(true)
+    expect(first.style.transform).toBe("none")
+    expect(screen.getByText("What Ditto sees")).toBeVisible()
+    const second = document.createElement("video")
+    view.setVideo(second)
+    expect(first.parentNode).toBeNull()
+    expect(view.container.querySelector("video")).toBe(second)
+    view.setCameraOn(false)
+    expect(screen.queryByLabelText("Live camera preview")).toBeNull()
+    expect(second.parentNode).toBeNull()
+  })
+
+  it("offers accessible mobile flipping and a labeled desktop camera selector", () => {
+    const view = harness()
+    const flip = screen.getByRole("button", { name: "Flip camera" })
+    expect(flip).toHaveClass("h-11", "w-11")
+    fireEvent.click(flip)
+    expect(view.flipCamera).toHaveBeenCalledOnce()
+    const selector = screen.getByRole("combobox", { name: "Camera" })
+    fireEvent.change(selector, { target: { value: "back" } })
+    expect(view.selectCamera).toHaveBeenCalledExactlyOnceWith("back")
+    view.setBusy(true)
+    expect(screen.getByRole("status")).toHaveTextContent("Starting camera…")
+    expect(flip).toBeDisabled()
+    expect(selector).toBeDisabled()
+    view.setBusy(false)
+    view.setAvailable(false)
+    expect(flip).toBeDisabled()
+    expect(selector).toBeDisabled()
+  })
+
+  it("does not offer camera switching for a single-camera device", () => {
+    render(() => (
+      <VideoPreview
+        cameraOn
+        cameraBusy={false}
+        cameraAvailable
+        cameras={[cameras[0]]}
+        selectedCameraId="front"
+        getVideoElement={() => null}
+        selectCamera={vi.fn()}
+        flipCamera={vi.fn()}
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Flip camera" })).toBeNull()
+    expect(screen.queryByRole("combobox")).toBeNull()
+  })
+})

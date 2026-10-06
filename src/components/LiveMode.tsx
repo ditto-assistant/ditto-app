@@ -345,12 +345,24 @@ export default function LiveMode() {
         </div>
 
         {/* Paper Ditto reflects the live voice state in the center. */}
-        <div class="flex-1 flex items-center justify-center">
+        <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">
           <LiveModeFace
             state={liveMode.state()}
             amplitude={liveMode.speechAmplitude()}
           />
         </div>
+
+        {/* The preview occupies its own row so it cannot cover the transcript or controls. */}
+        <VideoPreview
+          cameraOn={liveMode.cameraOn()}
+          cameraBusy={liveMode.cameraBusy()}
+          cameraAvailable={liveMode.cameraAvailable()}
+          cameras={liveMode.cameras()}
+          selectedCameraId={liveMode.selectedCameraId()}
+          getVideoElement={liveMode.getVideoElement}
+          selectCamera={liveMode.selectCamera}
+          flipCamera={liveMode.flipCamera}
+        />
 
         {/* Transcripts - scrolling at bottom */}
         <div
@@ -546,12 +558,6 @@ export default function LiveMode() {
           </div>
         </Show>
 
-        {/* Video preview */}
-        <VideoPreview
-          cameraOn={liveMode.cameraOn()}
-          getVideoElement={liveMode.getVideoElement}
-        />
-
         {/* Controls */}
         <div class="flex items-center justify-center gap-4 p-6 pb-safe">
           <Button
@@ -585,7 +591,9 @@ export default function LiveMode() {
             variant="ghost"
             size="icon"
             onClick={liveMode.toggleCamera}
-            disabled={liveMode.state() === "resume_unavailable"}
+            disabled={!liveMode.cameraAvailable()}
+            aria-pressed={liveMode.cameraOn()}
+            aria-busy={liveMode.cameraBusy()}
             aria-label={
               liveMode.cameraOn()
                 ? t(msg("Turn off camera"))

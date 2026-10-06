@@ -32,6 +32,17 @@ const mocks = vi.hoisted(() => ({
     isMuted: vi.fn(() => false),
     toggleMute: vi.fn(),
   },
+  camera: {
+    cameraOn: vi.fn(() => false),
+    cameraBusy: vi.fn(() => false),
+    cameras: vi.fn(() => []),
+    selectedCameraId: vi.fn(() => ""),
+    startCamera: vi.fn(async (_opts: unknown) => {}),
+    stopCamera: vi.fn(),
+    selectCamera: vi.fn(async (_deviceId: string) => {}),
+    flipCamera: vi.fn(async () => {}),
+    getVideoElement: vi.fn(() => null),
+  },
   playbackHandlers: undefined as
     | {
         onPlaybackStart?: () => void
@@ -72,12 +83,7 @@ vi.mock("@/hooks/useLiveModeAudio", () => ({
 }))
 
 vi.mock("@/hooks/useLiveModeCamera", () => ({
-  useLiveModeCamera: () => ({
-    cameraOn: vi.fn(() => false),
-    startCamera: vi.fn(async () => {}),
-    stopCamera: vi.fn(),
-    getVideoElement: vi.fn(() => null),
-  }),
+  useLiveModeCamera: () => mocks.camera,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -113,6 +119,7 @@ class MockWebSocket {
   onmessage: ((event: MessageEvent) => void) | null = null
   onerror: (() => void) | null = null
   onclose: ((event: CloseEvent) => void) | null = null
+  bufferedAmount = 0
   send = vi.fn()
   close = vi.fn(() => {
     this.readyState = MockWebSocket.CLOSED
@@ -167,6 +174,12 @@ beforeEach(() => {
     value: true,
   })
 
+  Object.values(mocks.camera).forEach((mock) => mock.mockClear())
+  mocks.camera.cameraOn.mockReturnValue(false)
+  mocks.camera.cameraBusy.mockReturnValue(false)
+  mocks.camera.startCamera.mockResolvedValue(undefined)
+  mocks.camera.selectCamera.mockResolvedValue(undefined)
+  mocks.camera.flipCamera.mockResolvedValue(undefined)
   mocks.getToken.mockReset()
   mocks.getToken.mockResolvedValue("test-token")
   mocks.activeThreadId.mockReset()
@@ -940,5 +953,64 @@ describe("LiveModeProvider websocket setup", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("Live camera connection safety", () => {
+  it("does not request camera permission until a live connection is established", async () => {
+    const live = renderLiveModeProvider()()
+    await live.toggleCamera()
+    expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+    await live.startLiveMode()
+    await live.toggleCamera()
+    expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    await live.toggleCamera()
+    expect(mocks.camera.startCamera).toHaveBeenCalledOnce()
+    live.stopLiveMode()
+    await live.toggleCamera()
+    expect(mocks.camera.startCamera).toHaveBeenCalledOnce()
+  })
+
+  it("drops disposable camera frames during backpressure and after a terminal provider error", async () => {
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    await live.toggleCamera()
+    const options = mocks.camera.startCamera.mock.calls[0][0] as {
+      onFrame: (data: string, mime: string) => void
+      canSendFrame: () => boolean
+    }
+    socket.send.mockClear()
+    options.onFrame("one", "image/jpeg")
+    expect(socket.send).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ type: "image", data: "one", mimeType: "image/jpeg" })
+    )
+    socket.bufferedAmount = 256 * 1024
+    expect(options.canSendFrame()).toBe(false)
+    options.onFrame("drop", "image/jpeg")
+    expect(socket.send).toHaveBeenCalledOnce()
+    socket.bufferedAmount = 0
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "resume_unavailable" }),
+    } as MessageEvent)
+    expect(mocks.camera.stopCamera).toHaveBeenCalled()
+    expect(options.canSendFrame()).toBe(false)
+    options.onFrame("stale", "image/jpeg")
+    await live.selectCamera("back")
+    await live.flipCamera()
+    expect(mocks.camera.selectCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.flipCamera).not.toHaveBeenCalled()
+    expect(socket.send).toHaveBeenCalledOnce()
   })
 })
