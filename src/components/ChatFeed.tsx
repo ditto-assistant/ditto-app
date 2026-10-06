@@ -131,6 +131,7 @@ import {
   expandGestureBuffer,
   getChatStreamReaderSnapshot,
   measureRetainedGestureBuffer,
+  planPendingMessageSlide,
   rememberChatStreamReaderSnapshot,
   restoreReaderScrollAfterLayout,
   scrollChatFeedToBottom,
@@ -1059,7 +1060,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             setPreserveNewChatSendPosition(true)
           }
           setMainSurface("chat")
-          const isRemote = pendingId.startsWith("remote-")
+          // A command-driven send streams under a `remote-<turnID>` id too;
+          // the slot's localSend mark is what tells it from another device.
+          const { isRemote, slide } = planPendingMessageSlide({
+            pendingId,
+            localSend: streamingAssistant()?.localSend,
+            composerFocused: isComposerFocused(),
+          })
           // A LOCAL send is explicit intent to see the new turn, so always
           // slide the just-sent prompt into view — the composer keeps (or
           // regains) focus on every Enter/tap send, and the sticky composer
@@ -1070,7 +1077,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // and the textarea's own keyboard visibility adjustment.
           // A Ditto Code task's thread follows its runs from the send on
           // (MessagesList followStreamTail): nothing is lifted there.
-          if (!activeCodeTask() && (!isRemote || !isComposerFocused())) {
+          if (!activeCodeTask() && slide) {
             scrollPendingMessageIntoView(
               pendingId,
               isRemote ? "auto" : undefined,

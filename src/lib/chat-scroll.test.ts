@@ -7,6 +7,7 @@ import {
   expandGestureBuffer,
   holdChatElementInPlace,
   measureRetainedGestureBuffer,
+  planPendingMessageSlide,
   readChatScrollMetrics,
   rememberChatSurfaceDeparture,
   restoreChatScrollState,
@@ -180,6 +181,39 @@ describe("chat-scroll", () => {
       restoreChatScrollState(snapshot, { container, mode: "anchor-only" })
     ).toBe(false)
     expect(state.scrollTop).toBe(500)
+  })
+
+  it("slides a local command send into view while the composer is focused", () => {
+    // A command-driven send streams under `remote-<turnID>` like any socket
+    // stream; only the slot's localSend mark says this device sent it.
+    expect(
+      planPendingMessageSlide({
+        pendingId: "remote-turn-1",
+        localSend: true,
+        composerFocused: true,
+      })
+    ).toEqual({ isRemote: false, slide: true })
+    expect(
+      planPendingMessageSlide({
+        pendingId: "pending-1",
+        composerFocused: true,
+      })
+    ).toEqual({ isRemote: false, slide: true })
+  })
+
+  it("keeps a typing reader in place when another device's stream starts", () => {
+    expect(
+      planPendingMessageSlide({
+        pendingId: "remote-turn-1",
+        composerFocused: true,
+      })
+    ).toEqual({ isRemote: true, slide: false })
+    expect(
+      planPendingMessageSlide({
+        pendingId: "remote-turn-1",
+        composerFocused: false,
+      })
+    ).toEqual({ isRemote: true, slide: true })
   })
 
   it("does not treat a top reset as a preservable reader position", () => {

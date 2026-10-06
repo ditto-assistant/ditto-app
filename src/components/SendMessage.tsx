@@ -5786,7 +5786,9 @@ export default function SendMessage(props: SendMessageProps) {
               {
                 turnID: result.command.turnID,
               },
-              optimisticInput
+              optimisticInput,
+              // This composer sent the turn: the feed slides it into view.
+              true
             )
           } else {
             toast.success(t(msg("Queued for this agent")))

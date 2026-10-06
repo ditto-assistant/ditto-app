@@ -7633,7 +7633,8 @@ describe("SendMessage", () => {
               "parallel agent turn",
               "",
               { turnID: "turn-command-1" },
-              [{ type: "text", content: "parallel agent turn" }]
+              [{ type: "text", content: "parallel agent turn" }],
+              true
             )
           })
         } finally {
@@ -7971,7 +7972,9 @@ describe("SendMessage", () => {
               type: "image",
               content: "https://example.com/uploaded-image.png",
             },
-          ]
+          ],
+          // Marks the slot as this composer's send so the feed slides to it.
+          true
         )
       })
       expect(mockPrompt).not.toHaveBeenCalled()
