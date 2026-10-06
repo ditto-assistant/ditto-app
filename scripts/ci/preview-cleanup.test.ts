@@ -6,6 +6,7 @@ import {
   cleanupPreview,
   discoverCleanupPRs,
   eligibleCleanupPR,
+  removeDomains,
 } from "./preview-cleanup"
 
 const repo = "ditto-assistant/ditto-app"
@@ -233,4 +234,32 @@ test("daily reconciliation ignores old receipts and legacy heads after Depot cut
     /channel/
   )
   assert.equal(f.calls.filter((c) => c.body).length, 0)
+})
+
+test("Auth domain cleanup runs once per preview site and stops on failure", () => {
+  const sites: (string | undefined)[] = []
+  const spawn = ((
+    _cmd: string,
+    args: string[],
+    options: { env: NodeJS.ProcessEnv }
+  ) => {
+    assert.deepEqual(args, [
+      "scripts/sync-firebase-auth-domains.sh",
+      "--remove-pr",
+      "123",
+    ])
+    assert.equal(options.env.FIREBASE_ACCESS_TOKEN, "token")
+    sites.push(options.env.FIREBASE_HOSTING_SITE)
+    return { status: 0 }
+  }) as unknown as Parameters<typeof removeDomains>[2]
+  removeDomains(123, "token", spawn)
+  assert.deepEqual(sites, ["ditto-app-dev", "ditto-v2"])
+  const failing = ((
+    _cmd: string,
+    _args: string[],
+    options: { env: NodeJS.ProcessEnv }
+  ) => ({
+    status: options.env.FIREBASE_HOSTING_SITE === "ditto-v2" ? 1 : 0,
+  })) as unknown as Parameters<typeof removeDomains>[2]
+  assert.throws(() => removeDomains(123, "token", failing), /ditto-v2/)
 })
