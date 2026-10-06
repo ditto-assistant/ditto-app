@@ -47,6 +47,19 @@ function harness(initialCameraOn = true) {
 }
 
 describe("live camera preview", () => {
+  it("keeps the video attached when the startup overlay disappears", () => {
+    const view = harness()
+    view.setBusy(true)
+    const video = document.createElement("video")
+    view.setVideo(video)
+    expect(view.container.querySelector("video")).toBe(video)
+    view.setBusy(false)
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(view.container.querySelector("video")).toBe(video)
+    view.setBusy(true)
+    expect(view.container.querySelector("video")).toBe(video)
+  })
+
   it("attaches an already-ready video when the conditional preview mounts", () => {
     const view = harness(false)
     const video = document.createElement("video")

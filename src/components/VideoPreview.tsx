@@ -94,10 +94,9 @@ export default function VideoPreview(props: VideoPreviewProps) {
               </label>
             </Show>
           </div>
-          <div
-            ref={setContainer}
-            class="relative flex h-[min(22vh,10rem)] w-full items-center justify-center bg-black sm:h-[min(25vh,13rem)]"
-          >
+          <div class="relative flex h-[min(22vh,10rem)] w-full items-center justify-center bg-black sm:h-[min(25vh,13rem)]">
+            {/* Keep the manually attached video outside the overlay's managed children. */}
+            <div ref={setContainer} class="h-full w-full" />
             <Show when={props.cameraBusy}>
               <div
                 class="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-black/70 px-3 text-xs text-white"
