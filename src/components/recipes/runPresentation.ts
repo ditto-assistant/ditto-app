@@ -388,8 +388,12 @@ function parseJSONText(text: string): unknown {
   }
 }
 
-/** JSON text that did not parse, so it was not laid out: `{"news":{"quer…`. */
-const CUT_OFF_JSON = /^(?:\{\s*"|\[\s*[{"])/
+/**
+ * JSON text that did not parse, so it was not laid out: `{"news":{"quer…`,
+ * `[{"id":…` or `[[{"query":…`. Prose that merely opens with brackets
+ * (`[[Note]] …`) is not JSON: after `[[` only `{`, `[` or `"` counts.
+ */
+const CUT_OFF_JSON = /^(?:\{\s*"|\[\s*(?:[{"]|\[\s*[{["]))/
 
 /** What a step returns when it only did something: nothing to preview. */
 const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success|true)\.?$/i

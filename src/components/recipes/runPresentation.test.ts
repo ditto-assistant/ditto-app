@@ -530,6 +530,7 @@ describe("JSON text and previews", () => {
     expect(outputPreview("[Docs](https://example.com) were updated")).toBe(
       "Docs were updated"
     )
+    expect(outputPreview('[[{"query":"ChatGPT mem')).toBe("")
     expect(outputPreview("[[Note]] The report was updated")).toBe(
       "[[Note]] The report was updated"
     )
