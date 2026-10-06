@@ -158,7 +158,31 @@ function renderLiveModeProvider(): () => ReturnType<typeof useLiveMode> {
   return () => liveMode
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
+}
+
+function mockWakeLock() {
+  const listeners: Array<() => void> = []
+  return {
+    releaseEvent: () => listeners.forEach((listener) => listener()),
+    release: vi.fn(async () => {
+      listeners.forEach((listener) => listener())
+    }),
+    addEventListener: vi.fn((_type: string, listener: () => void) =>
+      listeners.push(listener)
+    ),
+  }
+}
+
 beforeEach(() => {
+  Reflect.deleteProperty(navigator, "wakeLock")
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -215,6 +239,183 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   queryClient.clear()
+})
+
+describe("live startup cancellation", () => {
+  it.each(["consent", "token"])(
+    "does not start audio after End during pending %s",
+    async (stage) => {
+      const consent = deferred<boolean>()
+      const token = deferred<string>()
+      if (stage === "consent")
+        mocks.ensureAIDataConsent.mockReturnValueOnce(consent.promise)
+      else mocks.getToken.mockReturnValueOnce(token.promise)
+      const live = renderLiveModeProvider()
+      const first = live().startLiveMode()
+      await vi.waitFor(() =>
+        expect(
+          stage === "consent" ? mocks.ensureAIDataConsent : mocks.getToken
+        ).toHaveBeenCalledOnce()
+      )
+      live().stopLiveMode()
+      consent.resolve(true)
+      token.resolve("old-token")
+      await first
+      expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+      expect(webSockets).toHaveLength(0)
+      expect(live().isActive()).toBe(false)
+      await live().startLiveMode()
+      expect(webSockets).toHaveLength(1)
+    }
+  )
+
+  it.each(["End", "unmount"])(
+    "releases a late initial wake lock after %s",
+    async (action) => {
+      const pending = deferred<ReturnType<typeof mockWakeLock>>()
+      Object.defineProperty(navigator, "wakeLock", {
+        configurable: true,
+        value: { request: vi.fn(() => pending.promise) },
+      })
+      const live = renderLiveModeProvider()
+      const start = live().startLiveMode()
+      await vi.waitFor(() =>
+        expect(navigator.wakeLock.request).toHaveBeenCalledOnce()
+      )
+      if (action === "End") live().stopLiveMode()
+      else cleanup()
+      const lock = mockWakeLock()
+      pending.resolve(lock)
+      await start
+      expect(lock.release).toHaveBeenCalledOnce()
+      expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+      expect(webSockets).toHaveLength(0)
+    }
+  )
+
+  it("allows a mode switch while permission is pending, ignoring old callbacks/failure", async () => {
+    const pending = deferred<"client_vad">()
+    mocks.audio.startCapture.mockReturnValueOnce(pending.promise)
+    const live = renderLiveModeProvider()
+    const first = live().startLiveMode()
+    await vi.waitFor(() =>
+      expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
+    )
+    const oldHandlers = mocks.audio.startCapture.mock.calls[0][0]
+    live().stopLiveMode()
+    await live().startMeetingMode()
+    expect(live().mode()).toBe("meeting")
+    expect(webSockets).toHaveLength(1)
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.send.mockClear()
+    oldHandlers.onAudioChunk("stale")
+    oldHandlers.onActivityStart()
+    oldHandlers.onActivityEnd()
+    expect(socket.send).not.toHaveBeenCalled()
+    const stops = mocks.audio.stopCapture.mock.calls.length
+    pending.reject(new DOMException("late denied", "NotAllowedError"))
+    await first
+    expect(live().isActive()).toBe(true)
+    expect(live().mode()).toBe("meeting")
+    expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops)
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+
+  it("does not reopen a socket or reinstall listeners after unmount during audio startup", async () => {
+    const pending = deferred<"client_vad">()
+    mocks.audio.startCapture.mockReturnValueOnce(pending.promise)
+    const live = renderLiveModeProvider()
+    const start = live().startLiveMode()
+    await vi.waitFor(() =>
+      expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
+    )
+    const listener = vi.spyOn(window, "addEventListener")
+    cleanup()
+    pending.resolve("client_vad")
+    await start
+    expect(webSockets).toHaveLength(0)
+    expect(listener).not.toHaveBeenCalledWith("online", expect.any(Function))
+    await live().startLiveMode()
+    expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
+    listener.mockRestore()
+  })
+
+  it("keeps a new wake lock when an older request or release finishes late", async () => {
+    const pending = deferred<ReturnType<typeof mockWakeLock>>()
+    const oldLock = mockWakeLock()
+    const newLock = mockWakeLock()
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(newLock)
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    })
+    const live = renderLiveModeProvider()
+    const first = live().startLiveMode()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    live().stopLiveMode()
+    await live().startLiveMode()
+    pending.resolve(oldLock)
+    await first
+    expect(oldLock.release).toHaveBeenCalledOnce()
+    expect(live().isActive()).toBe(true)
+    live().stopLiveMode()
+    expect(newLock.release).toHaveBeenCalledOnce()
+  })
+
+  it("ignores an old lock release event after a newer lock is installed", async () => {
+    const oldLock = mockWakeLock()
+    oldLock.release.mockImplementation(async () => {})
+    const newLock = mockWakeLock()
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(oldLock)
+      .mockResolvedValueOnce(newLock)
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    })
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    live().stopLiveMode()
+    await live().startLiveMode()
+    oldLock.releaseEvent()
+    live().stopLiveMode()
+    expect(newLock.release).toHaveBeenCalledOnce()
+  })
+
+  it("releases a pending visibility wake lock after End without duplicate acquisition", async () => {
+    const firstLock = mockWakeLock()
+    const pending = deferred<ReturnType<typeof mockWakeLock>>()
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(firstLock)
+      .mockReturnValueOnce(pending.promise)
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    })
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    await firstLock.release()
+    document.dispatchEvent(new Event("visibilitychange"))
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(request).toHaveBeenCalledTimes(2)
+    live().stopLiveMode()
+    const lateLock = mockWakeLock()
+    pending.resolve(lateLock)
+    await vi.waitFor(() => expect(lateLock.release).toHaveBeenCalledOnce())
+    expect(live().isActive()).toBe(false)
+  })
 })
 
 describe("shouldPollForLiveSessionSummary", () => {

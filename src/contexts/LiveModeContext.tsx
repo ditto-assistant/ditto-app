@@ -287,7 +287,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let sessionStartedAt = 0
-  let startLiveModeInFlight = false
+  let startupGeneration = 0
+  let activeStartup: number | null = null
+  let providerDisposed = false
+  let wakeLockRequest: object | null = null
   let currentConnection:
     | {
         wsBase: string
@@ -789,108 +792,95 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   async function startSession(nextMode: LiveSessionMode): Promise<void> {
-    if (isActive() || startLiveModeInFlight) return
-    startLiveModeInFlight = true
-
-    let consentGranted: boolean
+    if (providerDisposed || isActive() || activeStartup !== null) return
+    const generation = ++startupGeneration
+    activeStartup = generation
+    const isCurrentStart = () =>
+      !providerDisposed &&
+      startupGeneration === generation &&
+      activeStartup === generation
+    const isCurrentSession = () =>
+      !providerDisposed && startupGeneration === generation && isActive()
     try {
-      consentGranted = await aiDataConsent.ensureAIDataConsent("live_voice")
-    } catch (error) {
-      startLiveModeInFlight = false
-      throw error
-    }
-    if (!consentGranted) {
-      startLiveModeInFlight = false
-      toast.info(
-        t(msg("AI processing permission is required before live voice."))
-      )
-      return
-    }
-
-    let token: string | undefined
-    try {
-      token = await auth.getToken()
-    } catch (error) {
-      startLiveModeInFlight = false
-      throw error
-    }
-    if (!token) {
-      startLiveModeInFlight = false
-      toast.error(
-        nextMode === "meeting"
-          ? t(msg("Please sign in to use meeting mode"))
-          : t(msg("Please sign in to use live mode"))
-      )
-      return
-    }
-
-    // Show tasteful notice for free tier users
-    const user = userQuery.isPending ? undefined : userQuery.data
-    if (user && user.subscriptionStatus === "free") {
-      toast.info(
-        nextMode === "meeting"
-          ? t(msg("Meeting mode will use your subscription balance"))
-          : t(msg("Live mode will use your subscription balance")),
-        {
-          description: t(
-            msg(
-              "You're on the free plan. This session will draw from your available dollar balance."
-            )
-          ),
-          duration: 5000,
-        }
-      )
-    }
-
-    if (import.meta.env.VITE_SIMULATOR) {
-      showSimulatorLiveSession(nextMode)
-      startLiveModeInFlight = false
-      return
-    }
-
-    setMode(nextMode)
-    setState("connecting")
-    setIsActive(true)
-    sessionStartedAt = Date.now()
-    setTranscripts([])
-    setMeetingSummary("")
-    setActiveToolCall(null)
-    setPendingApproval(null)
-    setApprovalResolution(null)
-    resumeToken = ""
-    resumeReady = false
-    sessionEstablished = false
-    reconnectAttempts = 0
-    connectionGeneration += 1
-
-    // Keep screen awake during live mode
-    try {
-      if ("wakeLock" in navigator) {
-        wakeLock = await navigator.wakeLock.request("screen")
-        wakeLock.addEventListener("release", () => {
-          wakeLock = null
-        })
+      const consentGranted =
+        await aiDataConsent.ensureAIDataConsent("live_voice")
+      if (!isCurrentStart()) return
+      if (!consentGranted) {
+        toast.info(
+          t(msg("AI processing permission is required before live voice."))
+        )
+        return
       }
-    } catch {
-      // Wake lock not supported or denied — non-fatal
-    }
 
-    try {
+      const token = await auth.getToken()
+      if (!isCurrentStart()) return
+      if (!token) {
+        toast.error(
+          nextMode === "meeting"
+            ? t(msg("Please sign in to use meeting mode"))
+            : t(msg("Please sign in to use live mode"))
+        )
+        return
+      }
+
+      // Show tasteful notice for free tier users
+      const user = userQuery.isPending ? undefined : userQuery.data
+      if (user && user.subscriptionStatus === "free") {
+        toast.info(
+          nextMode === "meeting"
+            ? t(msg("Meeting mode will use your subscription balance"))
+            : t(msg("Live mode will use your subscription balance")),
+          {
+            description: t(
+              msg(
+                "You're on the free plan. This session will draw from your available dollar balance."
+              )
+            ),
+            duration: 5000,
+          }
+        )
+      }
+
+      if (import.meta.env.VITE_SIMULATOR) {
+        showSimulatorLiveSession(nextMode)
+        return
+      }
+
+      setMode(nextMode)
+      setState("connecting")
+      setIsActive(true)
+      sessionStartedAt = Date.now()
+      setTranscripts([])
+      setMeetingSummary("")
+      setActiveToolCall(null)
+      setPendingApproval(null)
+      setApprovalResolution(null)
+      resumeToken = ""
+      resumeReady = false
+      sessionEstablished = false
+      reconnectAttempts = 0
+      connectionGeneration += 1
+
+      await acquireWakeLock(generation)
+      if (!isCurrentStart()) return
+
       // Start audio capture first to request mic permissions
       let captureMode: "client_vad" | "continuous"
       try {
         captureMode = await audio.startCapture({
           onAudioChunk: (base64) => {
-            sendLiveMessage({ type: "audio", data: base64 })
+            if (isCurrentSession())
+              sendLiveMessage({ type: "audio", data: base64 })
           },
           onActivityStart: () => {
-            sendLiveMessage({ type: "activity_start" })
+            if (isCurrentSession()) sendLiveMessage({ type: "activity_start" })
           },
           onActivityEnd: () => {
-            sendLiveMessage({ type: "activity_end" })
+            if (isCurrentSession()) sendLiveMessage({ type: "activity_end" })
           },
         })
       } catch (error) {
+        if (!isCurrentStart()) return
         const microphoneError = classifyMicrophoneError(error, {
           isNative: isNativePlatform(),
         })
@@ -913,28 +903,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         return
       }
 
+      if (!isCurrentStart()) return
+
       // Build WebSocket URL — include the active thread's session ID so the
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const threadId = activeThreadId() ?? "main"
       currentConnection = { wsBase, threadId, captureMode, mode: nextMode }
       await connectLiveModeWebSocket(false, token)
+      if (!isCurrentStart()) return
 
       // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
       document.addEventListener("visibilitychange", handleVisibilityChange)
       window.addEventListener("online", handleOnline)
       window.addEventListener("offline", handleOffline)
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : nextMode === "meeting"
-            ? t(msg("Failed to start meeting mode"))
-            : t(msg("Failed to start live mode"))
-      toast.error(message)
+      if (!isCurrentStart()) return
+      console.error("[LiveMode] Startup failed", err)
+      toast.error(
+        nextMode === "meeting"
+          ? t(msg("Failed to start meeting mode"))
+          : t(msg("Failed to start live mode"))
+      )
       cleanupSession()
     } finally {
-      startLiveModeInFlight = false
+      if (activeStartup === generation) activeStartup = null
     }
   }
 
@@ -994,23 +987,34 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     socket.close()
   }
 
+  async function acquireWakeLock(generation: number): Promise<void> {
+    if (!("wakeLock" in navigator) || wakeLock || wakeLockRequest) return
+    const request = {}
+    wakeLockRequest = request
+    try {
+      const lock = await navigator.wakeLock.request("screen")
+      if (providerDisposed || startupGeneration !== generation || !isActive()) {
+        await lock.release().catch(() => {})
+        return
+      }
+      wakeLock = lock
+      lock.addEventListener("release", () => {
+        if (wakeLock === lock) wakeLock = null
+      })
+    } catch {
+      // Wake lock not supported or denied — non-fatal.
+    } finally {
+      if (wakeLockRequest === request) wakeLockRequest = null
+    }
+  }
+
   async function handleVisibilityChange() {
     if (document.visibilityState === "visible" && isActive()) {
       if (state() === "reconnecting" && !ws) {
         clearReconnectTimer()
         void connectLiveModeWebSocket(true)
       }
-      // Screen came back on — re-acquire wake lock
-      try {
-        if ("wakeLock" in navigator && !wakeLock) {
-          wakeLock = await navigator.wakeLock.request("screen")
-          wakeLock.addEventListener("release", () => {
-            wakeLock = null
-          })
-        }
-      } catch {
-        // Non-fatal
-      }
+      await acquireWakeLock(startupGeneration)
     }
   }
 
@@ -1040,6 +1044,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    startupGeneration += 1
+    activeStartup = null
+    wakeLockRequest = null
     const sessionDurationMs = sessionStartedAt
       ? Date.now() - sessionStartedAt
       : 0
@@ -1197,6 +1204,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   onCleanup(() => {
+    providerDisposed = true
     cleanupSession()
     clearSummarizing()
   })

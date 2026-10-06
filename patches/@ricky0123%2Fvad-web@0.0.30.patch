@@ -1,0 +1,44 @@
+diff --git a/dist/real-time-vad.js b/dist/real-time-vad.js
+index a985fcdf48f73a9100fa92560dc527a6efdc931d..a1dbbd32d52c2518d650d91939b5f473688b7b04 100644
+--- a/dist/real-time-vad.js
++++ b/dist/real-time-vad.js
+@@ -299,18 +299,29 @@ class MicVAD {
+             this.frameProcessor.pause(this.handleFrameProcessorEvent);
+         };
+         this.destroy = async () => {
++            if (this.initializationState === "destroyed") return;
+             logging_1.log.debug("destroy called");
+             this.initializationState = "destroyed";
+-            const { vadNode } = this.getAudioInstances();
+-            if (vadNode instanceof AudioWorkletNode) {
+-                vadNode.port.postMessage(messages_1.Message.SpeechStop);
+-            }
+-            if (this.listening) {
+-                await this.pause();
+-            }
+-            await this.model.release();
+-            if (this.ownsAudioContext) {
+-                await this._audioContext?.close();
++            this.listening = false;
++            // A model can exist before microphone permission or audio-node setup
++            // completes. Teardown must not require fully initialized instances.
++            try {
++                if (typeof AudioWorkletNode !== "undefined" && this._vadNode instanceof AudioWorkletNode) {
++                    this._vadNode.port.postMessage(messages_1.Message.SpeechStop);
++                }
++                if (this._stream) await this.options.pauseStream(this._stream);
++            } finally {
++                try {
++                    this._mediaStreamAudioSourceNode?.disconnect();
++                    this._vadNode?.disconnect();
++                    this.frameProcessor.pause(this.handleFrameProcessorEvent);
++                } finally {
++                    try {
++                        await this.model.release();
++                    } finally {
++                        if (this.ownsAudioContext) await this._audioContext?.close();
++                    }
++                }
+             }
+         };
+         this.setOptions = (update) => {
