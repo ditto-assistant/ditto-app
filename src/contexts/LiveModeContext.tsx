@@ -10,7 +10,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { classifyCameraError } from "@/lib/cameraErrors"
+import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -1140,9 +1140,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function reportCameraError(error: unknown): void {
-    const cameraError = classifyCameraError(error, {
-      isNative: isNativePlatform(),
-    })
+    const cameraError =
+      error instanceof CameraCaptureError
+        ? error.info
+        : classifyCameraError(error, { isNative: isNativePlatform() })
     const toastOptions = cameraError.canOpenSettings
       ? {
           action: {

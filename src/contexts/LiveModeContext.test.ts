@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { CameraCaptureError } from "@/lib/cameraErrors"
 import {
   LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
   LIVE_MODE_MAX_RECONNECT_DELAY_MS,
@@ -957,6 +958,32 @@ describe("LiveModeProvider websocket setup", () => {
 })
 
 describe("Live camera connection safety", () => {
+  it("explains why an unidentified camera cannot flip while sharing stays on", async () => {
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    mocks.camera.cameraOn.mockReturnValue(true)
+    mocks.camera.flipCamera.mockRejectedValueOnce(
+      new CameraCaptureError({
+        reason: "unknown",
+        title: "Camera Switch Unavailable",
+        message:
+          "This browser can't reliably switch cameras. Camera sharing is still on.",
+        canOpenSettings: false,
+      })
+    )
+    await live.flipCamera()
+    expect(toast.error).toHaveBeenCalledWith("Camera Switch Unavailable", {
+      description: expect.stringContaining("Camera sharing is still on"),
+    })
+    expect(mocks.camera.stopCamera).not.toHaveBeenCalled()
+  })
+
   it("stops a camera or pending permission request even without a connected socket", async () => {
     const live = renderLiveModeProvider()()
     mocks.camera.cameraOn.mockReturnValue(true)
