@@ -1,3 +1,4 @@
+import type { ToolCallResponse } from "@/types/memory"
 import {
   InfiniteData,
   useInfiniteQuery,
@@ -382,7 +383,7 @@ interface ConversationContextType {
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
   addToolCallProgress: (toolCallData: ToolCallProgressData) => void
   addToolCallCompleted: (id: string, name: string) => void
-  addToolResult: (toolResult: { id: string; output: string }) => void
+  addToolResult: (toolResult: ToolCallResponse) => void
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
   setTokenUsage: (usage: TokenUsage) => void
@@ -2565,7 +2566,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const addToolResult = (toolResult: { id: string; output: string }) => {
+  const addToolResult = (toolResult: ToolCallResponse) => {
     if (!toolResult || !toolResult.id) return
 
     mutateActiveStream((state) => {
@@ -2586,10 +2587,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output[i].type === "tool_result_image" &&
             output[i].toolCallResponse?.id === toolResult.id
           ) {
-            output[i].toolCallResponse = {
-              id: toolResult.id,
-              output: toolResult.output,
-            }
+            output[i].toolCallResponse = { ...toolResult }
             break
           }
         }
@@ -2598,10 +2596,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const toolResultContent: ContentV2 = {
           type: "tool_result",
           content: "",
-          toolCallResponse: {
-            id: toolResult.id,
-            output: toolResult.output,
-          },
+          toolCallResponse: { ...toolResult },
         }
         output.push(toolResultContent)
       }
@@ -3238,6 +3233,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!record) return
     const id = typeof record.id === "string" ? record.id : ""
     const output = typeof record.output === "string" ? record.output : ""
+    const response: ToolCallResponse = {
+      id,
+      output,
+      ...(typeof record.originToolName === "string"
+        ? { originToolName: record.originToolName }
+        : {}),
+    }
     if (!id) return
     mutateStream(
       sessionId,
@@ -3248,12 +3250,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             part.toolCallResponse?.id === id && part.type.includes("result")
         )
         if (existing) {
-          existing.toolCallResponse = { id, output }
+          existing.toolCallResponse = response
         } else {
           state.output.push({
             type: "tool_result",
             content: "",
-            toolCallResponse: { id, output },
+            toolCallResponse: response,
           })
         }
         const toolItem = state.output.find(

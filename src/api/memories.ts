@@ -26,6 +26,7 @@ const ToolCallResponseSchema = z
   .object({
     id: z.coerce.string().optional().default(""),
     output: z.string().optional().default(""),
+    originToolName: z.string().optional(),
   })
   .passthrough()
 

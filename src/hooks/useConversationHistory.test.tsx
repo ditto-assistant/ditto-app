@@ -1304,6 +1304,44 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it.each(["local", "remote"])(
+    "preserves code-mode billing provenance in %s streams",
+    (source) => {
+      const get = renderProvider()
+      const result = {
+        id: "code:billing:1",
+        output: '{"kind":"billing_control"}',
+        originToolName: "manage_billing",
+      }
+      if (source === "local") {
+        get().addOptimisticMessage([{ type: "text", content: "Show plans" }])
+        get().addToolResult(result)
+      } else {
+        get().startRemoteStream("main", "Show plans")
+        get().addRemoteToolResult("main", result)
+      }
+      expect(
+        get()
+          .streamingAssistant()!
+          .output.find((part) => part.toolCallResponse?.id === result.id)
+          ?.toolCallResponse
+      ).toEqual(result)
+      if (source === "remote") {
+        const updated = {
+          ...result,
+          output: '{"kind":"billing_control","updated":true}',
+        }
+        get().addRemoteToolResult("main", updated)
+        expect(
+          get()
+            .streamingAssistant()!
+            .output.find((part) => part.toolCallResponse?.id === result.id)
+            ?.toolCallResponse
+        ).toEqual(updated)
+      }
+    }
+  )
+
   it("keeps remote tool argument buffers isolated by session", () => {
     const get = renderProvider()
     get().startRemoteStream("main", "Visible turn")
