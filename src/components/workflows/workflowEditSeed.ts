@@ -138,12 +138,16 @@ export function workflowEditSeed(
   }
   const linear =
     (recipe.edges?.length ?? 0) === 0 &&
-    recipe.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+    recipe.steps.every(
+      (s) => s.kind === "agentic" || s.kind === "script" || s.kind === "ask"
+    )
   if (!linear) return { ...base, advancedSpec: recipeToWriteSpec(recipe) }
   return {
     ...base,
     steps: recipe.steps.map((s) => ({
-      type: s.kind === "script" ? "script" : ("agentic" as const),
+      type:
+        s.kind === "script" || s.kind === "ask" ? s.kind : ("agentic" as const),
+      control: s.kind === "ask" ? s.control : undefined,
       goal: s.goal,
       script: s.script,
       backendId: s.id,

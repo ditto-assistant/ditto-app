@@ -66,6 +66,12 @@ export type NodeKind = (typeof NODE_KINDS)[number]
 // Kind-specific config on a control node (recipe_steps.control). Only the fields
 // relevant to the node's kind are set.
 export const NodeControlSchema = z.object({
+  // ask: the line above the questions, the context key of an earlier step's
+  // result shown beside them, and the questions (declared below the input
+  // schema, so resolved lazily).
+  prompt: z.string().optional(),
+  showKey: z.string().optional(),
+  questions: z.lazy(() => z.array(InputParamSchema)).optional(),
   // fanout
   sourceKey: z.string().optional(),
   subGoal: z.string().optional(),

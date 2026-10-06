@@ -61,6 +61,7 @@ import {
   unknownInputRefs,
 } from "./workflowInputs"
 import { WorkflowInputsSection } from "./WorkflowInputsSection"
+import { QuestionStepCard } from "./QuestionStepCard"
 import {
   ActionRow,
   BackAction,
@@ -1085,7 +1086,11 @@ export const WorkflowEditor: Component<{
   }
 
   const stepFilled = (s: WFStep) =>
-    s.type === "agentic" ? s.goal.trim() !== "" : s.script.trim() !== ""
+    s.type === "ask"
+      ? (s.control?.questions?.length ?? 0) > 0
+      : s.type === "agentic"
+        ? s.goal.trim() !== ""
+        : s.script.trim() !== ""
 
   // Build the persisted step flow from the editor's simple steps. outputKey lets
   // later steps read earlier results; the runner threads them automatically.
@@ -2064,6 +2069,8 @@ export const WorkflowEditor: Component<{
   const technical = showTechnicalDetails
   const plainSteps = () => fromChat() || !technical()
   const stepEditing = (s: WFStep) => {
+    // A question is shown as it will be asked; it has no body to edit here.
+    if (s.type === "ask") return false
     if (s.open) return true
     if (s.type === "script") return !plainSteps() || !s.script.trim()
     if (!s.goal.trim()) return true
@@ -2107,6 +2114,19 @@ export const WorkflowEditor: Component<{
       const current = needsOk()
       return current && current.stepId === step.id ? current : null
     }
+    // A step's type never changes to or from a question, so this card is
+    // chosen once.
+    if (step.type === "ask")
+      return (
+        <QuestionStepCard
+          number={n()}
+          title={title()}
+          titleId={titleId}
+          control={step.control ?? null}
+          showsResult={!!step.control?.showKey}
+          onRemove={f.steps.length > 1 ? () => removeStep(step.id) : undefined}
+        />
+      )
     return (
       <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
         {/* A step that does not always run says so, and says what happens

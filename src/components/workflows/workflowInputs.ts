@@ -536,7 +536,7 @@ export function inputProblems(inputs: EditorInput[]): InputProblem[] {
 
 /** The parts of a step that can read an input. */
 export interface StepRefs {
-  type: "agentic" | "script"
+  type: "agentic" | "script" | "ask"
   goal: string
   script: string
   inputMapping?: unknown
@@ -554,7 +554,8 @@ const bracketRef = (name: string) =>
 const anyDotRef = /(?:^|[^\w$])inputs\.([A-Za-z_$][\w$]*)/g
 const anyBracketRef = /(?:^|[^\w$])inputs\[(["'])([^"'\]]+)\1\]/g
 
-const stepText = (s: StepRefs) => (s.type === "agentic" ? s.goal : s.script)
+const stepText = (s: StepRefs) =>
+  s.type === "agentic" ? s.goal : s.type === "script" ? s.script : ""
 
 const mappingValues = (m: unknown): string[] =>
   m && typeof m === "object" && !Array.isArray(m)

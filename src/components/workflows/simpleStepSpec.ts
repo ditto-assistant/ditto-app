@@ -1,4 +1,5 @@
 import type {
+  NodeControl,
   RecipeStep,
   RecipeStepSpec,
   RecipeWriteSpec,
@@ -30,7 +31,10 @@ export const keptStepLimits = (
  * untouched because it does not expose it.
  */
 export interface SimpleStep {
-  type: "agentic" | "script"
+  // "ask" is a question the workflow stops on. The editor shows it and can
+  // remove it, and carries its form (control) through a save untouched.
+  type: "agentic" | "script" | "ask"
+  control?: NodeControl | null
   goal: string
   script: string
   backendId?: string
@@ -103,6 +107,7 @@ export function simpleStepsToSpec(
     kind: s.type,
     goal: s.type === "agentic" ? s.goal.trim() : undefined,
     script: s.type === "script" ? s.script : undefined,
+    control: s.type === "ask" ? (s.control ?? undefined) : undefined,
     // outputKey is the name later steps read this result by, so keep the
     // step's own; only a genuinely new step gets a positional default.
     outputKey: s.outputKey || defaultKey(i),
