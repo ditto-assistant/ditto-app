@@ -5,12 +5,13 @@ import {
   accountScope,
   backendPreviewScope,
   backroomPreviewScope,
+  confirmedPreviewFixture,
   decodeCommentState,
   defaultOrgSlug,
   deriveAccounts,
   derivePassword,
-  isBackendPreviewScope,
   featuresNotGrantedMessage,
+  isBackendPreviewScope,
   isBackroomPreviewScope,
   missingGrantedFeatures,
   missingRequiredFeatures,
@@ -243,6 +244,9 @@ describe("sticky comment", () => {
           uid: hero.uid,
           planTier: hero.planTier,
           status: "ready" as const,
+          fixtureState: "ready" as const,
+          termsVersion: "1.0",
+          aiConsentVersion: "2026-05-apple-ai-data-sharing",
         },
         {
           handle: free.handle,
@@ -279,6 +283,21 @@ describe("sticky comment", () => {
         expected
       ).size
     ).toBe(0)
+  })
+
+  it("keeps actionable consent fixture guidance without exposing backend details", () => {
+    expect(
+      publicProvisionFailure(
+        "backend did not confirm the consent fixture: private-token"
+      )
+    ).toBe(
+      "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+    )
+    expect(
+      publicProvisionFailure("preview consent state unavailable: private-token")
+    ).toBe(
+      "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
+    )
   })
 
   it("redacts response bodies while naming the failed operation and category", () => {
@@ -450,10 +469,10 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(withRoles).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Status |"
     )
-    expect(withRoles).toContain("| none | admin | ready |")
-    expect(withRoles).toContain("| none | — | ready |")
+    expect(withRoles).toContain("| none | unverified | admin | ready |")
+    expect(withRoles).toContain("| none | unverified | — | ready |")
     expect(withRoles).toContain(
       "Sign in at https://br-146-backroom.heyditto.ai/login"
     )
@@ -470,7 +489,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Backroom |")
   })
@@ -547,11 +566,15 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(withOrg).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Org | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Org | Status |"
     )
-    expect(withOrg).toContain("| --- | --- | --- | --- | --- | --- | --- |")
-    expect(withOrg).toContain("| none | @pr2660-org · owner | ready |")
-    expect(withOrg).toContain("| none | — | ready |")
+    expect(withOrg).toContain(
+      "| --- | --- | --- | --- | --- | --- | --- | --- |"
+    )
+    expect(withOrg).toContain(
+      "| none | unverified | @pr2660-org · owner | ready |"
+    )
+    expect(withOrg).toContain("| none | unverified | — | ready |")
     const both = renderComment({
       ...base,
       outcomes: [
@@ -568,9 +591,11 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(both).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Org | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Status |"
     )
-    expect(both).toContain("| none | admin | @pr2660-org · admin | ready |")
+    expect(both).toContain(
+      "| none | unverified | admin | @pr2660-org · admin | ready |"
+    )
     const without = renderComment({
       ...base,
       outcomes: [
@@ -584,7 +609,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain(" Org |")
   })
@@ -606,6 +631,9 @@ describe("feature flag grants (features)", () => {
     uid: "preview-pr2700-" + handle,
     planTier: "hero" as const,
     status: "ready" as const,
+    fixtureState: "ready" as const,
+    termsVersion: "1.0",
+    aiConsentVersion: "2026-05-apple-ai-data-sharing",
     ...(features ? { features } : {}),
   })
 
@@ -760,13 +788,17 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(withFlags).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Flags | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
     )
-    expect(withFlags).toContain("| --- | --- | --- | --- | --- | --- | --- |")
     expect(withFlags).toContain(
-      "| none | `workflow_from_chat`, `workflow_inline_suggestions` | ready |"
+      "| --- | --- | --- | --- | --- | --- | --- | --- |"
     )
-    expect(withFlags).toContain("| none | — | ready |")
+    expect(withFlags).toContain(
+      "| none | synthetic consent; onboarding complete (Terms 1.0; AI 2026-05-apple-ai-data-sharing) | `workflow_from_chat`, `workflow_inline_suggestions` | ready |"
+    )
+    expect(withFlags).toContain(
+      "| none | synthetic consent; onboarding complete (Terms 1.0; AI 2026-05-apple-ai-data-sharing) | — | ready |"
+    )
     expect(decodeCommentState(withFlags)?.outcomes?.[0].features).toEqual([
       "workflow_from_chat",
       "workflow_inline_suggestions",
@@ -783,14 +815,14 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(after).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Org | Flags | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
     )
     expect(after).toContain(
       "| admin | @pr2700-org · owner | `gen_ui` | ready |"
     )
     const without = renderComment({ ...base, outcomes: [ready("plain")] })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Flags")
   })
@@ -826,5 +858,40 @@ describe("feature flag grants (features)", () => {
     expect(reused(undefined, ["a_flag"])).toBe(0)
     expect(reused(["a_flag"], undefined)).toBe(0)
     expect(reused(["a_flag"], ["b_flag"])).toBe(0)
+  })
+})
+
+describe("preview consent fixtures", () => {
+  it("preserves explicit fresh onboarding and defaults routine personas to ready", () => {
+    const roster = parseRoster({
+      accounts: [
+        { handle: "routine" },
+        { handle: "new", fixtureState: "fresh" },
+      ],
+    })
+    expect(roster.accounts[0].fixtureState ?? "ready").toBe("ready")
+    expect(roster.accounts[1].fixtureState).toBe("fresh")
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "bad", fixtureState: "accepted" }] })
+    ).toThrow(/fixtureState/)
+  })
+  it("rejects ignored fixture fields, outdated AI policy, and unsafe version text", () => {
+    const current = {
+      fixtureState: "ready",
+      termsVersion: "1.2",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    expect(confirmedPreviewFixture(current, "ready")).toBe(true)
+    expect(confirmedPreviewFixture(current, "fresh")).toBe(false)
+    expect(confirmedPreviewFixture({}, "ready")).toBe(false)
+    expect(
+      confirmedPreviewFixture({ ...current, aiConsentVersion: "old" }, "ready")
+    ).toBe(false)
+    expect(
+      confirmedPreviewFixture(
+        { ...current, termsVersion: "x|\nsecret" },
+        "ready"
+      )
+    ).toBe(false)
   })
 })

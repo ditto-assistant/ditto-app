@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 
 /** Reserved non-deliverable domain; the backend refuses it on production. */
 export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
@@ -173,6 +174,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
   balanceTokens?: number
@@ -289,6 +291,15 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (
+      rec.fixtureState !== undefined &&
+      rec.fixtureState !== "ready" &&
+      rec.fixtureState !== "fresh"
+    ) {
+      fail(handle + ".fixtureState must be ready or fresh")
+    }
+    if (rec.fixtureState !== undefined)
+      spec.fixtureState = rec.fixtureState as "ready" | "fresh"
     if (rec.balanceTokens !== undefined) {
       if (
         !Number.isSafeInteger(rec.balanceTokens) ||
@@ -489,7 +500,25 @@ export async function loadRoster(
   if (override) return { roster: override, source: "pr-body" }
   if (lookup.apiURL && !isBackroomPreviewScope(lookup.scope)) {
     const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
-    if (served) return { roster: served, source: "backroom" }
+    if (served) {
+      // Staff's routine personas remain intact; reserve an explicit fresh
+      // onboarding fixture when the maintained roster has room for one.
+      if (
+        served.accounts.length &&
+        served.accounts.length < PREVIEW_ACCOUNTS_MAX &&
+        !served.accounts.some((account) => account.fixtureState === "fresh") &&
+        !served.accounts.some(
+          (account) => account.handle === "onboarding-fresh"
+        )
+      ) {
+        served.accounts.push({
+          handle: "onboarding-fresh",
+          planTier: "free",
+          fixtureState: "fresh",
+        })
+      }
+      return { roster: served, source: "backroom" }
+    }
   }
   return { roster: parseRoster(lookup.defaultRoster()), source: "repo" }
 }
@@ -632,6 +661,9 @@ export function deriveAccounts(
 }
 
 export interface ProvisionOutcome {
+  fixtureState?: "ready" | "fresh"
+  termsVersion?: string
+  aiConsentVersion?: string
   handle: string
   email: string
   uid: string
@@ -648,6 +680,21 @@ export interface ProvisionOutcome {
   /** Feature flags the preview backend confirmed it turned on, if any were requested. */
   features?: string[]
   error?: string
+}
+
+/** A prior backend that ignores the fixture must never be advertised as ready. */
+export function confirmedPreviewFixture(
+  input: unknown,
+  expected: "ready" | "fresh"
+): boolean {
+  if (typeof input !== "object" || input === null) return false
+  const result = input as Record<string, unknown>
+  return (
+    result.fixtureState === expected &&
+    result.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
+    typeof result.termsVersion === "string" &&
+    /^[a-zA-Z0-9_.-]{1,80}$/.test(result.termsVersion)
+  )
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
@@ -678,6 +725,9 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
     typeof outcome.uid === "string" &&
     ["free", "spark", "strong", "hero", "legend"].includes(outcome.planTier) &&
     ["ready", "failed", "unsupported"].includes(outcome.status) &&
+    (outcome.fixtureState === undefined ||
+      ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
+        confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
     (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
     (outcome.memoriesInserted === undefined ||
       nonnegativeInteger(outcome.memoriesInserted)) &&
@@ -761,6 +811,10 @@ export function reusablePreviewOutcomes(
           outcome.email === account.email &&
           outcome.uid === account.uid &&
           outcome.planTier === account.planTier &&
+          outcome.fixtureState === (account.fixtureState ?? "ready") &&
+          outcome.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
+          typeof outcome.termsVersion === "string" &&
+          outcome.termsVersion.length > 0 &&
           // A roster that gained or lost a flag must be provisioned again even
           // on the same backend build.
           sameFeatures(outcome.features, account.features)
@@ -784,6 +838,10 @@ function formatTokens(value: number | undefined): string {
 /** Never put an API response body, email, or token into a public PR comment. */
 export function publicProvisionFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? "")
+  if (message.startsWith("backend did not confirm the consent fixture"))
+    return "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+  if (message.startsWith("preview consent state"))
+    return "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
   // The keys are the roster's own (shape-checked) input, so naming them tells
   // the PR author what to fix without exposing anything from the backend.
   for (const [prefix, text, hint] of [
@@ -950,6 +1008,16 @@ export function renderComment(input: CommentInput): string {
       formatTokens(o.balance) +
       " | " +
       memories +
+      " | " +
+      (o.fixtureState === "ready"
+        ? "synthetic consent; onboarding complete (Terms " +
+          (o.termsVersion ?? "?") +
+          "; AI " +
+          (o.aiConsentVersion ?? "?") +
+          ")"
+        : o.fixtureState === "fresh"
+          ? "fresh; consent and onboarding required"
+          : "unverified") +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       (org
         ? " | " +
@@ -1014,12 +1082,12 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Plan | Balance | Memories |" +
+    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
       (flags ? " Flags |" : "") +
       " Status |",
-    "| --- | --- | --- | --- | --- |" +
+    "| --- | --- | --- | --- | --- | --- |" +
       (backroom ? " --- |" : "") +
       (org ? " --- |" : "") +
       (flags ? " --- |" : "") +

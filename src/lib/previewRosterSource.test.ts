@@ -131,7 +131,10 @@ describe("loadRoster and cleanup uids", () => {
   it("prefers the served roster, then a PR-body override, then the file", async () => {
     const served = await loadRoster(lookup())
     expect(served.source).toBe("backroom")
-    expect(served.roster.accounts.map((a) => a.handle)).toEqual(["legend"])
+    expect(served.roster.accounts.map((a) => a.handle)).toEqual([
+      "legend",
+      "onboarding-fresh",
+    ])
     const override = await loadRoster(
       lookup({
         prBody: '<!-- preview-accounts {"accounts":[{"handle":"qa"}]} -->',
@@ -162,7 +165,10 @@ describe("loadRoster and cleanup uids", () => {
   it("derives the uids of the roster the mint would have used", async () => {
     const cleanup = await rosterCleanupUIDs(lookup(), secret)
     expect(cleanup.source).toBe("backroom")
-    expect(cleanup.uids).toEqual(["preview-be2548-legend"])
+    expect(cleanup.uids).toEqual([
+      "preview-be2548-legend",
+      "preview-be2548-onboarding-fresh",
+    ])
   })
 
   it("reports an unresolvable roster instead of throwing", async () => {
