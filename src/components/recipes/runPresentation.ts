@@ -7,6 +7,7 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { msg, type TranslateFn } from "@/i18n"
+import { plainText } from "@/lib/plainText"
 
 /**
  * Pure presentation helpers for the workflow run view. The run payload is an
@@ -388,22 +389,28 @@ function parseJSONText(text: string): unknown {
 }
 
 /**
- * A step's output in one short line of plain words, for the run page's step
- * list: the full data waits behind "Show data". Empty when there is none.
+ * JSON text that did not parse, so it was not laid out: `{"news":{"quer…`,
+ * `[{"id":…` or `[[{"query":…`. Prose that merely opens with brackets
+ * (`[[Note]] …`) is not JSON: after `[[` only `{`, `[` or `"` counts, and
+ * an object must open with a quoted key and its colon.
+ */
+const CUT_OFF_JSON = /^(?:\{\s*"(?:\\.|[^"\\])*"\s*:|\[\s*(?:[{"]|\[\s*[{["]))/
+
+/** What a step returns when it only did something: nothing to preview. */
+const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success)\.?$/i
+
+/**
+ * A step's output in one short line of plain words, for a list of steps: the
+ * full data waits behind "Show data". Empty when there is nothing worth a
+ * line: no output, a bare acknowledgement ("done"), or JSON that was cut off
+ * before it could be read.
  */
 export function outputPreview(output: unknown, max = 140): string {
-  const plain = outputToMarkdown(output)
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, "")
-    .replace(/[*_`~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (plain.length <= max) return plain
-  const cut = plain.slice(0, max)
-  const space = cut.lastIndexOf(" ")
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
+  const md = outputToMarkdown(output)
+  // JSON inside a code fence needs no check here: plainText drops a fence,
+  // closed or cut off, and keeps any prose around it.
+  if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
+  return plainText(md, max)
 }
 
 const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""

@@ -523,6 +523,29 @@ describe("JSON text and previews", () => {
     expect(long.length).toBeLessThanOrEqual(41)
     expect(long.endsWith("…")).toBe(true)
     expect(outputPreview(null)).toBe("")
+    // A send step's acknowledgement and JSON cut off before it could be read
+    // are not previews: the row falls back to what the step is.
+    expect(outputPreview("done")).toBe("")
+    // A yes/no answer is a result, not an acknowledgement.
+    expect(outputPreview(true)).toBe("true")
+    expect(outputPreview('{"Everyone" is invited, the report is below.')).toBe(
+      '{"Everyone" is invited, the report is below.'
+    )
+    expect(outputPreview('{"news":{"queries":[{"query":"ChatGPT mem')).toBe("")
+    expect(outputPreview("[Docs](https://example.com) were updated")).toBe(
+      "Docs were updated"
+    )
+    expect(outputPreview('[[{"query":"ChatGPT mem')).toBe("")
+    expect(outputPreview("[[Note]] The report was updated")).toBe(
+      "[[Note]] The report was updated"
+    )
+    expect(outputPreview('```json\n{"news":{"queries":[{"query":"Chat')).toBe(
+      ""
+    )
+    // A closed fence does not hide the words after it.
+    expect(
+      outputPreview('```json\n{"n":4}\n```\nAll four providers replied.')
+    ).toBe("All four providers replied.")
   })
 })
 

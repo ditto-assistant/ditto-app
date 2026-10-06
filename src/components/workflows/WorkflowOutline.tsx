@@ -20,6 +20,7 @@ import type {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT, Var } from "@/i18n"
+import { plainText } from "@/lib/plainText"
 import { cn } from "@/lib/utils"
 import type { BlockResult } from "./outlineResults"
 import {
@@ -187,7 +188,9 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   const result = () => props.resultFor?.(props.block)
   // The backend's words when it has some; otherwise the plain state.
   const resultText = (r: BlockResult) => {
-    if (r.text) return r.text
+    // A fact can be the first words of a markdown answer.
+    // A result that is all code has no plain words: its start is shown.
+    if (r.text) return plainText(r.text, 160) || r.text.trim().slice(0, 160)
     switch (r.tone) {
       case "held":
         return t(msg("Held back in a try"))

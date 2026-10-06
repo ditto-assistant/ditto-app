@@ -138,18 +138,17 @@ afterEach(() => {
 })
 
 describe("WorkflowSuggestionChip", () => {
-  it("asks without promising a step count, with one primary and quiet options", () => {
+  it("asks without promising a step count, with one primary and outlined options", () => {
     renderChip()
     expect(
       screen.getByText("Want to do this again later? Save it as a workflow.")
     ).toBeInTheDocument()
     expect(screen.queryByText(/14/)).not.toBeInTheDocument()
-    // Save is the one filled action; the others are quiet (no fill, no
-    // border).
+    // Save is the one filled action; the others are outlined buttons.
     expect(button(/Save as workflow/)).toHaveClass("bg-primary")
     for (const name of [/Not now/, /Don't suggest this/]) {
       expect(button(name)).not.toHaveClass("bg-primary")
-      expect(button(name)).not.toHaveClass("border")
+      expect(button(name)).toHaveClass("border")
     }
     // Every action is a 44px target.
     for (const name of [/Save as workflow/, /Not now/, /Don't suggest this/]) {
