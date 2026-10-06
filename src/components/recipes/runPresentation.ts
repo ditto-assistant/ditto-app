@@ -7,6 +7,7 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { msg, type TranslateFn } from "@/i18n"
+import { plainText } from "@/lib/plainText"
 
 /**
  * Pure presentation helpers for the workflow run view. The run payload is an
@@ -387,23 +388,22 @@ function parseJSONText(text: string): unknown {
   }
 }
 
+/** JSON text that did not parse, so it was not laid out: `{"news":{"quer…`. */
+const CUT_OFF_JSON = /^(?:\{\s*"|\[\s*[{["])/
+
+/** What a step returns when it only did something: nothing to preview. */
+const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success|true)\.?$/i
+
 /**
- * A step's output in one short line of plain words, for the run page's step
- * list: the full data waits behind "Show data". Empty when there is none.
+ * A step's output in one short line of plain words, for a list of steps: the
+ * full data waits behind "Show data". Empty when there is nothing worth a
+ * line: no output, a bare acknowledgement ("done"), or JSON that was cut off
+ * before it could be read.
  */
 export function outputPreview(output: unknown, max = 140): string {
-  const plain = outputToMarkdown(output)
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, "")
-    .replace(/[*_`~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (plain.length <= max) return plain
-  const cut = plain.slice(0, max)
-  const space = cut.lastIndexOf(" ")
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
+  const md = outputToMarkdown(output)
+  if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
+  return plainText(md, max)
 }
 
 const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""

@@ -11,7 +11,7 @@ import {
 } from "./WorkflowActions"
 
 describe("workflow actions", () => {
-  it("has one filled style, one quiet style and one link style", () => {
+  it("has one filled style, one outlined style and one small style, all buttons", () => {
     render(() => (
       <ActionRow data-testid="row">
         <PrimaryAction>Create workflow</PrimaryAction>
@@ -23,15 +23,16 @@ describe("workflow actions", () => {
     const secondary = screen.getByRole("button", { name: "Cancel" })
     const link = screen.getByRole("button", { name: "Edit" })
     expect(primary).toHaveClass("bg-primary")
-    // Quiet: no fill and no border.
+    // Outlined: a border and no fill.
     expect(secondary).not.toHaveClass("bg-primary")
-    expect(secondary).not.toHaveClass("border")
+    expect(secondary).toHaveClass("border")
     // Card actions share a height (44px on a phone) and a 14px label that
     // survives the shell's font reset.
     for (const button of [primary, secondary])
       expect(button).toHaveClass("min-h-11", "md:min-h-8", "text-sm!")
-    // A text action is a 14px underlined link whose line never grows.
-    expect(link).toHaveClass("underline", "text-sm!", "min-h-0!")
+    // A text action is a small soft-filled button, never an underlined link.
+    expect(link).toHaveClass("bg-secondary", "h-7", "text-sm!")
+    expect(link).not.toHaveClass("underline")
     expect(link).toHaveAttribute("type", "button")
     // Primary, then secondary, then text actions.
     expect(

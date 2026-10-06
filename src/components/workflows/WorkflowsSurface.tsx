@@ -44,9 +44,10 @@ import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
 import {
   fmtCost,
+  fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
-import { formatCron } from "@/components/automations/cronFormat"
+import { cronError, formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
@@ -484,6 +485,18 @@ const WorkflowsSurface: Component = () => {
     if (!el || el.userId !== authUser()?.uid || !editRecipeQ.isSuccess) return
     const r = editRecipeQ.data
     if (!r || r.id !== el.recipeId) return
+    // A draft has no schedule of its own yet: the one its request asked for
+    // is in the plan it was built from, so reopening the draft keeps it.
+    const planCron = r.plan?.cron
+    const schedule: EditorSchedule | undefined =
+      r.status === "draft" &&
+      !el.automationId &&
+      el.schedule?.runMode === "manual" &&
+      typeof planCron === "string" &&
+      planCron !== "" &&
+      !cronError(planCron)
+        ? { runMode: "cron", cronExpr: planCron }
+        : el.schedule
     const linear =
       (r.edges?.length ?? 0) === 0 &&
       r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
@@ -493,7 +506,7 @@ const WorkflowsSurface: Component = () => {
       setEditorSeed({
         name: el.name,
         advancedSpec: recipeToWriteSpec(r),
-        schedule: el.schedule,
+        schedule,
         revisePrompt: el.revisePrompt,
         existing: {
           automationId: el.automationId,
@@ -528,7 +541,7 @@ const WorkflowsSurface: Component = () => {
       description: r.description,
       plan: r.plan ?? undefined,
       inputs: r.inputSchema,
-      schedule: el.schedule,
+      schedule,
       revisePrompt: el.revisePrompt,
       existing: {
         automationId: el.automationId,
@@ -1376,7 +1389,7 @@ const NeedsApprovalChip: Component<{ count: number }> = (props) => (
 function validRunDate(value: string | null): string {
   if (!value) return ""
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? "" : fmtShortDateTime(value)
 }
 
 // "Last run · Completed · date", or, when it finished with nothing to show,
@@ -1477,10 +1490,7 @@ const AutomationRow: Component<{
                 <Show when={a().nextRunAt && a().enabled}>
                   <T>
                     {" "}
-                    · next{" "}
-                    <Var>
-                      {new Date(a().nextRunAt as string).toLocaleString()}
-                    </Var>
+                    · next <Var>{fmtShortDateTime(a().nextRunAt)}</Var>
                   </T>
                 </Show>
               </p>

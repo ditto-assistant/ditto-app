@@ -16,8 +16,10 @@ import { cn } from "@/lib/utils"
  *
  * Actions, in the order they sit in a row:
  * 1. Primary: filled, one per card or view (`PrimaryAction`).
- * 2. Secondary: quiet, no border (`SecondaryAction`).
- * 3. Tertiary and inline: an underlined text link (`TextAction`).
+ * 2. Secondary: outlined (`SecondaryAction`).
+ * 3. Tertiary and inline: a small soft-filled button (`TextAction`).
+ * Every action looks like a button. Nothing a person can press is styled as
+ * a line of text.
  * Deleting is never filled: a trash icon, alone in a dense row or beside its
  * label (`DeleteAction`).
  *
@@ -32,6 +34,13 @@ import { cn } from "@/lib/utils"
 
 /** Card and page actions: 32px tall, 44px on a phone, 14px label. */
 const ACTION_SIZE = "min-h-11 min-w-11 text-sm! md:min-h-8 md:min-w-8"
+
+/**
+ * The outline variant's border follows the input colour, which in the dark
+ * themes is the card colour and disappears. Workflow buttons use the border
+ * colour so the outline is there in every theme.
+ */
+const OUTLINE = "border-border dark:border-border"
 
 type ButtonProps = ComponentProps<"button"> & { class?: string }
 
@@ -49,30 +58,31 @@ export const PrimaryAction: Component<ButtonProps & { quiet?: boolean }> = (
   return (
     <Button
       size="sm"
-      variant={local.quiet ? "ghost" : "default"}
+      variant={local.quiet ? "outline" : "default"}
       {...rest}
-      class={cn(ACTION_SIZE, local.class)}
+      class={cn(ACTION_SIZE, local.quiet && OUTLINE, local.class)}
     />
   )
 }
 
-/** Every other button in an action row: quiet, same height and type. */
+/** Every other button in an action row: outlined, same height and type. */
 export const SecondaryAction: Component<ButtonProps> = (props) => {
   const [local, rest] = splitProps(props, ["class"])
   return (
     <Button
       size="sm"
-      variant="ghost"
+      variant="outline"
       {...rest}
-      class={cn(ACTION_SIZE, local.class)}
+      class={cn(ACTION_SIZE, OUTLINE, local.class)}
     />
   )
 }
 
 /** The secondary look, for a host that isn't a `Button` (a menu trigger). */
 export const secondaryActionClass = cn(
-  buttonVariants({ variant: "ghost", size: "sm" }),
-  ACTION_SIZE
+  buttonVariants({ variant: "outline", size: "sm" }),
+  ACTION_SIZE,
+  OUTLINE
 )
 
 // On the icon and label, not the button: the shell's `color: inherit` on
@@ -102,17 +112,18 @@ export const DeleteAction: Component<ButtonProps> = (props) => {
 }
 
 /**
- * Text link style, shared by `TextAction` and by labels that sit inside a
- * larger button (a run step's "Show data").
+ * The small-button look, shared by `TextAction` and by labels that sit inside
+ * a larger button (a run step's "Show data"): 28px tall, soft fill, 14px
+ * label.
  */
 export const textActionLook =
-  "text-sm! leading-5 text-foreground! underline decoration-[color-mix(in_oklch,currentColor_35%,transparent)] underline-offset-[3px]"
+  "inline-flex h-7 items-center gap-1 rounded-md bg-secondary px-2.5 text-sm! leading-5 font-medium text-secondary-foreground! whitespace-nowrap"
 
 /**
- * A tertiary or inline action (Edit, Show code, Undo, Try again): a 14px
- * underlined link wherever it appears. Its line never grows; the 44px hit
- * area is an overlay. `disclosure` adds the chevron of something that opens
- * in place (pair it with `aria-expanded`).
+ * A tertiary or inline action (Edit, Show code, Undo, Try again): a small
+ * soft-filled button wherever it appears. It is 28px tall; the 44px hit area
+ * is an overlay. `disclosure` adds the chevron of something that opens in
+ * place (pair it with `aria-expanded`).
  */
 export const TextAction: Component<
   ButtonProps & { disclosure?: boolean; open?: boolean }
@@ -129,7 +140,7 @@ export const TextAction: Component<
       {...rest}
       class={cn(
         textActionLook,
-        "relative inline-flex min-h-0! min-w-0! items-center gap-0.5 rounded-sm text-left transition-colors after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:decoration-current focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:text-muted-foreground! disabled:no-underline motion-reduce:transition-none",
+        "relative min-h-0! min-w-0! shrink-0 align-middle transition-colors after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] hover:bg-accent hover:text-accent-foreground! focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none",
         local.class
       )}
     >

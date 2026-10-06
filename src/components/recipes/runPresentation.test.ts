@@ -523,6 +523,13 @@ describe("JSON text and previews", () => {
     expect(long.length).toBeLessThanOrEqual(41)
     expect(long.endsWith("…")).toBe(true)
     expect(outputPreview(null)).toBe("")
+    // A send step's acknowledgement and JSON cut off before it could be read
+    // are not previews: the row falls back to what the step is.
+    expect(outputPreview("done")).toBe("")
+    expect(outputPreview('{"news":{"queries":[{"query":"ChatGPT mem')).toBe("")
+    expect(outputPreview("[Docs](https://example.com) were updated")).toBe(
+      "Docs were updated"
+    )
   })
 })
 
