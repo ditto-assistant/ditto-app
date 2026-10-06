@@ -331,6 +331,83 @@ describe("live camera lifecycle", () => {
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
+  it("uses the opposite facing mode before cycling identified but unlabeled rear lenses", async () => {
+    media.enumerateDevices.mockResolvedValue([
+      { kind: "videoinput", deviceId: "back", label: "" },
+      { kind: "videoinput", deviceId: "back-wide", label: "" },
+      { kind: "videoinput", deviceId: "front", label: "" },
+    ])
+    media.getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) => {
+        const facing = (constraints.video as MediaTrackConstraints)
+          .facingMode as { exact?: string }
+        const isFront = facing.exact === "user"
+        const source = cameraStream(isFront ? "front" : "back")
+        source.track.getSettings.mockReturnValue({
+          deviceId: source.track.deviceId,
+          facingMode: isFront ? "user" : "environment",
+        })
+        sources.push(source)
+        return source.stream
+      }
+    )
+    await hook.startCamera(opts())
+    expect(hook.selectedCameraId()).toBe("back")
+    await hook.flipCamera()
+    expect(hook.selectedCameraId()).toBe("front")
+    expect(media.getUserMedia).toHaveBeenLastCalledWith({
+      audio: false,
+      video: {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: { exact: "user" },
+      },
+    })
+    await hook.flipCamera()
+    expect(hook.selectedCameraId()).toBe("back")
+    expect(media.getUserMedia).toHaveBeenLastCalledWith({
+      audio: false,
+      video: {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: { exact: "environment" },
+      },
+    })
+    expect(sources.map((source) => source.track.deviceId)).toEqual([
+      "back",
+      "front",
+      "back",
+    ])
+    expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    expect(sources[1].track.stop).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onFrame).toHaveBeenCalledOnce()
+  })
+
+  it("keeps an identified camera sharing when its known facing cannot be switched reliably", async () => {
+    media.enumerateDevices.mockResolvedValue([
+      { kind: "videoinput", deviceId: "back", label: "" },
+      { kind: "videoinput", deviceId: "back-wide", label: "" },
+      { kind: "videoinput", deviceId: "front", label: "" },
+    ])
+    media.getSupportedConstraints.mockReturnValue({ facingMode: false })
+    const back = cameraStream("back")
+    back.track.getSettings.mockReturnValue({
+      deviceId: "back",
+      facingMode: "environment",
+    })
+    media.getUserMedia.mockResolvedValueOnce(back.stream)
+    await hook.startCamera(opts())
+    expect(hook.selectedCameraId()).toBe("back")
+    await expect(hook.flipCamera()).rejects.toMatchObject({
+      info: { title: "Camera Switch Unavailable" },
+    })
+    expect(media.getUserMedia).toHaveBeenCalledOnce()
+    expect(back.track.stop).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onFrame).toHaveBeenCalledOnce()
+  })
+
   it("identifies a camera by a unique track label when deviceId is missing", async () => {
     const front = cameraStream("")
     front.track.label = "Front camera"

@@ -391,8 +391,6 @@ export function useLiveModeCamera() {
           : undefined
     if (opposite && opposite.deviceId !== selectedCameraId())
       return selectCamera(opposite.deviceId)
-    if (index >= 0)
-      return selectCamera(devices[(index + 1) % devices.length].deviceId)
     const oppositeFacing =
       facing === "environment" || rear.test(currentLabel)
         ? "user"
@@ -407,6 +405,10 @@ export function useLiveModeCamera() {
         ...defaultConstraints(),
         facingMode: { exact: oppositeFacing },
       })
+    // Enumeration order can put another rear lens next to the active rear
+    // camera. Cycle only when there is no known front/back direction to honor.
+    if (index >= 0 && !oppositeFacing)
+      return selectCamera(devices[(index + 1) % devices.length].deviceId)
     // Choosing devices[0] when the active device is unknown can reopen the
     // same camera and misleadingly appear to have flipped successfully.
     return Promise.reject(
