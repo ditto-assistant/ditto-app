@@ -399,6 +399,10 @@ const CUT_OFF_JSON = /^(?:\{\s*"(?:\\.|[^"\\])*"\s*:|\[\s*(?:[{"]|\[\s*[{["]))/
 /** What a step returns when it only did something: nothing to preview. */
 const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success)\.?$/i
 
+/** An output that only says an action happened ("done", "sent"). */
+export const isAcknowledgement = (output: unknown): boolean =>
+  ACKNOWLEDGEMENT.test(outputToMarkdown(output))
+
 /**
  * A step's output in one short line of plain words, for a list of steps: the
  * full data waits behind "Show data". Empty when there is nothing worth a
@@ -461,6 +465,17 @@ export function selectResultStep(
     selectFinalOutput(earlier.filter((s) => s.kind === "agentic")) ??
     (savedFile ? selectFinalOutput(earlier) : null)
   if (substance) return substance
+  // A final step that only says "done" (it sent the result somewhere) is not
+  // the result, however short the answer before it was: lead with that
+  // answer rather than the acknowledgement.
+  if (isAcknowledgement(final.output)) {
+    const said = selectFinalOutput(
+      steps
+        .slice(0, steps.indexOf(final))
+        .filter((s) => !isSavedRecord(s.output) && !isAcknowledgement(s.output))
+    )
+    if (said) return said
+  }
   // A bare save record says nothing the file card doesn't.
   return isSavedRecord(final.output) ? null : final
 }

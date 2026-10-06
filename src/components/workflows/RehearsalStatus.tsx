@@ -481,7 +481,12 @@ const TriedStep: Component<{ step: RehearsalStep }> = (props) => {
   const preview = () =>
     outputPreview(props.step.outputPreview, 200) ||
     props.step.facts
-      .map((f) => plainText(f.key ? `${f.key}: ${f.text}` : f.text, 80))
+      // A fact can itself be the first words of raw JSON, or a bare "done":
+      // those say nothing, so they are dropped like the preview above.
+      .map((f) => {
+        const text = outputPreview(f.text, 80)
+        return text && f.key ? `${plainText(f.key, 40)}: ${text}` : text
+      })
       .filter(Boolean)
       .join(" · ")
   return (
