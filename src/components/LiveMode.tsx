@@ -591,7 +591,7 @@ export default function LiveMode() {
             variant="ghost"
             size="icon"
             onClick={liveMode.toggleCamera}
-            disabled={!liveMode.cameraAvailable()}
+            disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
             aria-pressed={liveMode.cameraOn()}
             aria-busy={liveMode.cameraBusy()}
             aria-label={

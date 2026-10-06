@@ -957,6 +957,16 @@ describe("LiveModeProvider websocket setup", () => {
 })
 
 describe("Live camera connection safety", () => {
+  it("stops a camera or pending permission request even without a connected socket", async () => {
+    const live = renderLiveModeProvider()()
+    mocks.camera.cameraOn.mockReturnValue(true)
+    mocks.camera.cameraBusy.mockReturnValue(true)
+    expect(live.cameraAvailable()).toBe(false)
+    await live.toggleCamera()
+    expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
+    expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+  })
+
   it("does not request camera permission until a live connection is established", async () => {
     const live = renderLiveModeProvider()()
     await live.toggleCamera()

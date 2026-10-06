@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type LiveModeFaceState } from "./LiveModeFace"
 
@@ -7,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   available: true,
   cameraOn: false,
   cameraBusy: false,
+  stateAccessor: undefined as (() => LiveModeFaceState) | undefined,
+  availableAccessor: undefined as (() => boolean) | undefined,
+  cameraOnAccessor: undefined as (() => boolean) | undefined,
   toggleCamera: vi.fn(),
   stopLiveMode: vi.fn(),
 }))
@@ -16,7 +20,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
     isActive: () => true,
     mode: () => "live",
-    state: () => mocks.state,
+    state: () => mocks.stateAccessor?.() ?? mocks.state,
     transcripts: () => [
       { role: "user", text: "Please look at this recipe.", timestamp: 1 },
     ],
@@ -28,9 +32,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     speechAmplitude: () => 0,
     isMuted: () => false,
     toggleMute: vi.fn(),
-    cameraOn: () => mocks.cameraOn,
+    cameraOn: () => mocks.cameraOnAccessor?.() ?? mocks.cameraOn,
     cameraBusy: () => mocks.cameraBusy,
-    cameraAvailable: () => mocks.available,
+    cameraAvailable: () => mocks.availableAccessor?.() ?? mocks.available,
     cameras: () => [],
     selectedCameraId: () => "",
     selectCamera: vi.fn(),
@@ -48,7 +52,10 @@ beforeEach(() => {
   mocks.available = true
   mocks.cameraOn = false
   mocks.cameraBusy = false
-  mocks.toggleCamera.mockClear()
+  mocks.stateAccessor = undefined
+  mocks.availableAccessor = undefined
+  mocks.cameraOnAccessor = undefined
+  mocks.toggleCamera.mockReset()
   mocks.stopLiveMode.mockClear()
 })
 
@@ -80,6 +87,43 @@ describe("Live Mode camera controls", () => {
       ).not.toBeDisabled()
     }
   )
+
+  it("allows turning off an active camera after the call starts reconnecting", () => {
+    const [state, setState] = createSignal<LiveModeFaceState>("listening")
+    const [available, setAvailable] = createSignal(true)
+    const [cameraOn, setCameraOn] = createSignal(true)
+    mocks.stateAccessor = state
+    mocks.availableAccessor = available
+    mocks.cameraOnAccessor = cameraOn
+    mocks.toggleCamera.mockImplementation(() => setCameraOn(false))
+    render(() => <LiveMode />)
+    setState("reconnecting")
+    setAvailable(false)
+    expect(screen.getByText("Sharing paused while reconnecting")).toBeVisible()
+    const off = screen.getByRole("button", { name: "Turn off camera" })
+    expect(off).not.toBeDisabled()
+    fireEvent.click(off)
+    expect(mocks.toggleCamera).toHaveBeenCalledOnce()
+    expect(
+      screen.queryByRole("region", { name: "Live camera preview" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Turn on camera" })
+    ).toBeDisabled()
+  })
+
+  it("keeps pending permission startup cancellable when the connection becomes unavailable", () => {
+    mocks.state = "reconnecting"
+    mocks.available = false
+    mocks.cameraOn = true
+    mocks.cameraBusy = true
+    render(() => <LiveMode />)
+    const cancel = screen.getByRole("button", { name: "Turn off camera" })
+    expect(cancel).toHaveAttribute("aria-busy", "true")
+    expect(cancel).not.toBeDisabled()
+    fireEvent.click(cancel)
+    expect(mocks.toggleCamera).toHaveBeenCalledOnce()
+  })
 
   it("keeps the camera preview in its own row above readable transcripts and controls", () => {
     mocks.cameraOn = true
