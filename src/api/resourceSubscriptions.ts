@@ -5,7 +5,12 @@ export const ResourceSubscriptionSchema = z.object({
   available: z.boolean(),
   testOnlyEconomics: z.boolean().optional().default(false),
   planVersion: z.string(),
-  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
+  // No-contract and legacy responses used an empty string before the server
+  // omitted this optional field. Normalize only that known representation.
+  billingModel: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["resource_buckets", "flexible_credits"]).optional()
+  ),
   includedSeats: z.number().int().nonnegative().optional(),
   fundingOwnerUID: z.string().optional(),
   planKey: z.string(),
