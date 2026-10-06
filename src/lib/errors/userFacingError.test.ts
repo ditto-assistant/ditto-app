@@ -28,6 +28,21 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("offers retry when the provider URL lookup is temporarily unavailable", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 503,
+        code: "provider_base_url_lookup_unavailable",
+        message: RAW,
+      })
+    )
+    expect(ue.action).toBe("retry")
+    expect(ue.message).toContain("Try saving again")
+    expect(ue.message).not.toContain("billing_ledger")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+  })
+
   it("explains provider URL rejection without exposing backend detail", () => {
     const ue = toUserFacingError(
       new DittoBackendError({

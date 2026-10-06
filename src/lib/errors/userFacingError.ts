@@ -237,6 +237,19 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "provider_base_url_lookup_unavailable") {
+    return {
+      title: t(msg("Couldn't check the provider URL")),
+      message: t(
+        msg(
+          "The provider URL could not be checked right now. Try saving again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (code === "provider_base_url_invalid") {
     return {
       title: t(msg("Check the provider URL")),
