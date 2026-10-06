@@ -17,24 +17,6 @@ export interface DocumentPageBreak {
   gapHeight: number
 }
 
-export function removePriorPageBreakSpace(
-  points: Omit<DocumentPageBlock, "splitPoints">[],
-  blockPos: number,
-  breaks: DocumentPageBreak[]
-): Omit<DocumentPageBlock, "splitPoints">[] {
-  return points.map((point) => ({
-    ...point,
-    top:
-      point.top -
-      breaks
-        .filter((pageBreak) => pageBreak.pos > blockPos && pageBreak.pos < point.pos)
-        .reduce(
-          (total, pageBreak) => total + pageBreak.fillHeight + pageBreak.gapHeight,
-          0
-        ),
-  }))
-}
-
 interface DocumentPaginationState {
   breaks: DocumentPageBreak[]
   decorations: DecorationSet
@@ -48,10 +30,18 @@ const pageGap = 28
 /** Keep each block intact when it fits on a page; move it when it would split. */
 export function calculateDocumentPageBreaks(
   blocks: DocumentPageBlock[],
-  pageContentHeight: number,
-  gapHeight = pageGap
+  pageHeight: number,
+  gapHeight = pageGap,
+  pageContentHeight = pageHeight,
+  existingBreaks: DocumentPageBreak[] = []
 ): DocumentPageBreak[] {
-  if (!Number.isFinite(pageContentHeight) || pageContentHeight <= 0) return []
+  if (
+    !Number.isFinite(pageHeight) ||
+    pageHeight <= 0 ||
+    !Number.isFinite(pageContentHeight) ||
+    pageContentHeight <= 0
+  )
+    return []
 
   const breaks: DocumentPageBreak[] = []
   for (const block of blocks) {
@@ -67,17 +57,27 @@ export function calculateDocumentPageBreaks(
       )
         continue
 
-      const top = Math.max(0, candidate.top)
-      const offset = top % pageContentHeight
+      const previousMeasuredSpace = existingBreaks
+        .filter((item) => item.pos <= candidate.pos)
+        .reduce((total, item) => total + item.fillHeight + item.gapHeight, 0)
+      const previousPlannedSpace = breaks
+        .filter((item) => item.pos < candidate.pos)
+        .reduce((total, item) => total + item.fillHeight + item.gapHeight, 0)
+      const top = Math.max(
+        0,
+        candidate.top - previousMeasuredSpace + previousPlannedSpace
+      )
+      const pageStride = pageHeight + gapHeight
+      const offset = top % pageStride
       const remaining = pageContentHeight - offset
-      // Even when a block or line starts exactly at a page boundary, add the
-      // visible inter-page gap. Without it, adjacent pages merge into one sheet.
+      // The measurement already includes existing widgets. Subtract those and
+      // reapply the planned widgets so recalculation stays stable after edits.
       if (top > 1 && offset <= 1) {
         breaks.push({ pos: candidate.pos, fillHeight: 0, gapHeight })
       } else if (offset > 1 && candidate.height > remaining + 1) {
         breaks.push({
           pos: candidate.pos,
-          fillHeight: remaining,
+          fillHeight: Math.max(0, pageHeight - offset),
           gapHeight,
         })
       }
@@ -92,10 +92,7 @@ const measureTextLineStarts = (
   rootRect: DOMRect,
   zoom: number,
   borderTop: number,
-  paddingTop: number,
-  previousSpacerHeight: number,
-  blockPos: number,
-  existingBreaks: DocumentPageBreak[]
+  paddingTop: number
 ): Omit<DocumentPageBlock, "splitPoints">[] => {
   const doc = block.ownerDocument
   const win = doc.defaultView
@@ -134,12 +131,11 @@ const measureTextLineStarts = (
       top:
         (line.top - rootRect.top) / Math.max(zoom, 0.01) -
         borderTop -
-        paddingTop -
-        previousSpacerHeight,
+        paddingTop,
       height: line.height / Math.max(zoom, 0.01),
     })
   }
-  return removePriorPageBreakSpace(points, blockPos, existingBreaks)
+  return points
 }
 
 const sameBreaks = (a: DocumentPageBreak[], b: DocumentPageBreak[]) =>
@@ -174,6 +170,8 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
   const paddingTop = Number.parseFloat(style.paddingTop) || 0
   const paddingBottom = Number.parseFloat(style.paddingBottom) || 0
   const pageHeight = (width * 22) / 17
+  root.style.setProperty("--doc-page-height", `${pageHeight}px`)
+  root.style.setProperty("--doc-page-gap", `${pageGap}px`)
   const contentHeight =
     pageHeight - borderTop - borderBottom - paddingTop - paddingBottom
   if (contentHeight <= 0) return []
@@ -193,14 +191,8 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
     const pos = documentBlockPositions[index]
     if (pos === undefined) continue
     const rect = block.getBoundingClientRect()
-    const previousSpacerHeight = existing
-      .filter((item) => item.pos <= pos)
-      .reduce((total, item) => total + item.fillHeight + item.gapHeight, 0)
     const top =
-      (rect.top - rootRect.top) / Math.max(zoom, 0.01) -
-      borderTop -
-      paddingTop -
-      previousSpacerHeight
+      (rect.top - rootRect.top) / Math.max(zoom, 0.01) - borderTop - paddingTop
     const metric: DocumentPageBlock = {
       pos,
       top,
@@ -213,14 +205,17 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
         rootRect,
         zoom,
         borderTop,
-        paddingTop,
-        previousSpacerHeight,
-        pos,
-        existing
+        paddingTop
       )
     metrics.push(metric)
   }
-  return calculateDocumentPageBreaks(metrics, contentHeight)
+  return calculateDocumentPageBreaks(
+    metrics,
+    pageHeight,
+    pageGap,
+    contentHeight,
+    existing
+  )
 }
 
 const createDecorations = (
@@ -239,11 +234,6 @@ const createDecorations = (
           spacer.setAttribute("aria-hidden", "true")
           spacer.contentEditable = "false"
           spacer.style.height = `${pageBreak.fillHeight + pageBreak.gapHeight}px`
-          spacer.style.setProperty(
-            "--doc-page-fill",
-            `${pageBreak.fillHeight}px`
-          )
-          spacer.style.setProperty("--doc-page-gap", `${pageBreak.gapHeight}px`)
           return spacer
         },
         {

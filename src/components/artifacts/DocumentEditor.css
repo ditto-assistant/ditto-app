@@ -232,14 +232,24 @@ html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
   width: min(816px, 100%);
   max-width: 816px;
   --doc-page-pad-x: clamp(32px, 8cqi, 96px);
-  /* A short desktop document starts at portrait proportions and grows with text. */
-  aspect-ratio: 17 / 22;
-  min-height: 0;
+  /* The editor itself owns the full multi-page scroll height. */
+  aspect-ratio: auto;
+  height: max-content;
+  min-height: var(--doc-page-height, 1056px);
   margin: 0 auto;
   border: 1px solid var(--doc-rule);
   border-radius: 0;
   padding: 76px var(--doc-page-pad-x) 88px;
-  background: var(--doc-paper);
+  background-color: var(--v2-raised);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--doc-paper) 0,
+    var(--doc-paper) calc(var(--doc-page-height) - 1px),
+    var(--doc-rule) calc(var(--doc-page-height) - 1px),
+    var(--doc-rule) var(--doc-page-height),
+    var(--v2-raised) var(--doc-page-height)
+      calc(var(--doc-page-height) + var(--doc-page-gap))
+  );
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   color: var(--doc-text);
   font-family: var(--font-brand, Arial, sans-serif);
@@ -256,24 +266,7 @@ html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
   position: relative;
   width: calc(100% + var(--doc-page-pad-x) + var(--doc-page-pad-x));
   margin-left: calc(0px - var(--doc-page-pad-x));
-  background: linear-gradient(
-    to bottom,
-    transparent 0 var(--doc-page-fill),
-    var(--v2-raised) var(--doc-page-fill)
-      calc(var(--doc-page-fill) + var(--doc-page-gap)),
-    transparent calc(var(--doc-page-fill) + var(--doc-page-gap)) 100%
-  );
   pointer-events: none;
-}
-.v2-doc-page-break::before {
-  position: absolute;
-  top: calc(var(--doc-page-fill) - 1px);
-  right: 0;
-  left: 0;
-  height: 1px;
-  background: var(--doc-rule);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
-  content: "";
 }
 .v2-doc-page li {
   position: relative;
@@ -550,14 +543,17 @@ html .v2-file-preview .v2-doc-page th {
     padding: 0;
     scrollbar-gutter: auto;
     background: var(--doc-paper);
+    background-image: none;
   }
   html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
     width: 100%;
-    aspect-ratio: 17 / 22;
-    min-height: 0;
+    aspect-ratio: auto;
+    min-height: var(--doc-page-height, calc(100vw * 22 / 17));
     --doc-page-pad-x: 20px;
     border: 0;
     padding: 24px 20px 48px;
+    background-color: var(--doc-paper);
+    background-image: none;
     box-shadow: none;
   }
   .v2-doc-status button {
