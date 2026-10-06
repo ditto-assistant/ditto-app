@@ -38,6 +38,10 @@ const unavailableSubscription = () => ({
 // Exact approved v5 terms for comparison only. Payments and grants remain disabled.
 const comparisonCatalog = catalog
 export const billingRoutes: SimulatorRoute[] = [
+  // Campaign fulfillment uses real recipient identities and audited receipts.
+  // Keep both calls inside the simulator and deny grants like other mutations.
+  route("POST", "/api/v5/campaign-rewards/preview", unavailablePayment),
+  route("POST", "/api/v5/campaign-rewards/redeem", unavailablePayment),
   route("GET", "/api/v5/users/:userId/billing/payg", () => ({
     purchaseType: "deposit",
     depositAmountCents: 500,

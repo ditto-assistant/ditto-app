@@ -244,6 +244,8 @@ describe("resource billing simulator", () => {
     }
   )
   it.each([
+    ["POST", "/api/v5/campaign-rewards/preview"],
+    ["POST", "/api/v5/campaign-rewards/redeem"],
     ["PATCH", "/api/v5/billing/resources/settings"],
     ["PUT", "/api/v5/companies/demo-company/billing/subscription/seats/member"],
     ...["users/demo-user", "companies/demo-company"].flatMap((scope) =>
