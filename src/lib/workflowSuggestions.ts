@@ -125,8 +125,8 @@ export function detailsRowSaveSource(
   return source
 }
 
-// Tools that manage workflows or only explain or ask: calling one is not work
-// a workflow would repeat.
+// Tools that manage workflows, look up what Ditto can do, or only explain or
+// ask: calling one is not work a workflow would repeat.
 const NOT_REPEATABLE_TOOLS = new Set([
   "create_workflow",
   "update_workflow",
@@ -140,6 +140,8 @@ const NOT_REPEATABLE_TOOLS = new Set([
   "list_workflow_templates",
   "use_workflow_template",
   "discover_capabilities",
+  "search_tools",
+  "list_schedules",
   "ask_user",
 ])
 

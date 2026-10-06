@@ -833,6 +833,9 @@ export const RecipeApprovalCard: Component<{
     const recipeId = targetRecipeId()
     if (!prev || !recipeId) return false
     try {
+      // `previous` leaves the steps out when the edit changed only the
+      // schedule: the steps to keep are then the card's own. (With neither a
+      // spec nor a schedule to put back there is no Undo: see canUndoEdit.)
       const earlier = (prev.spec ?? props.proposal.spec) as RecipeWriteSpec
       if (prev.scheduleChanged && !scheduleRestored) {
         const was = prev.schedule
@@ -847,7 +850,7 @@ export const RecipeApprovalCard: Component<{
           // key of its own is named by the edit it undoes.
           const undoOf =
             props.idempotencyKey ??
-            `${recipeId}:${props.proposal.appliedAt ?? ""}`
+            `${recipeId}:${props.proposal.appliedAt ?? outlineHeadingId}`
           restored.idempotencyKey = `${undoOf}:undo`
           if (row)
             await updateAutomation.mutateAsync({ id: row, spec: restored })
@@ -868,6 +871,12 @@ export const RecipeApprovalCard: Component<{
       // The mutation hooks have already said what went wrong.
       return false
     }
+  }
+
+  // Undo needs something to put back: the earlier steps, or the schedule.
+  const canUndoEdit = () => {
+    const prev = previous()
+    return !!prev && (!!prev.spec || !!prev.scheduleChanged)
   }
 
   const appliedCard = createMemo((): WorkflowCardData | null => {
@@ -1327,7 +1336,7 @@ export const RecipeApprovalCard: Component<{
                 : undefined
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
-            onUndo={previous() ? onUndo : undefined}
+            onUndo={canUndoEdit() ? onUndo : undefined}
           />
         )}
       </Show>

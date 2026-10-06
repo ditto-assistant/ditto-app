@@ -290,8 +290,14 @@ describe("the Details-row save action follows the work a turn did", () => {
     )
   })
 
-  it("is not offered on a turn that only made or showed a workflow", () => {
-    for (const name of ["create_workflow", "show_workflow", "update_workflow"])
+  it("is not offered on a turn that only made, showed or looked things up", () => {
+    for (const name of [
+      "create_workflow",
+      "show_workflow",
+      "update_workflow",
+      "search_tools",
+      "list_schedules",
+    ])
       expect(
         detailsRowSaveSource(source, undefined, undefined, [call(name), text])
       ).toBe(undefined)

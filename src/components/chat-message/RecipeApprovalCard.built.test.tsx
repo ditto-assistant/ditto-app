@@ -397,6 +397,19 @@ describe("an edit made from chat", () => {
     })
   })
 
+  it("offers no Undo when the card has nothing to put back", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={edited({ previous: {} })}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(screen.getByText("Workflow updated")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
   it("offers no Undo once the workflow has changed again", () => {
     mocks.recipes = [
       {
