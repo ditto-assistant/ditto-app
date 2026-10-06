@@ -627,7 +627,7 @@ describe("LiveModeProvider websocket setup", () => {
     })
     live().stopLiveMode()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
-    // End waits for acknowledgement with this socket still installed.
+    // End waits for acknowledgement through this socket’s isolated handler.
     lateMessage({
       data: JSON.stringify({
         type: "context_fallback",
@@ -646,6 +646,106 @@ describe("LiveModeProvider websocket setup", () => {
     } as MessageEvent)
     expect(live().transcriptMayBeIncomplete()).toBe(false)
     expect(live().state()).toBe("listening")
+  })
+
+  it("opens a fresh call immediately after End and ignores all retired socket messages", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const previous = openSocket()
+    const lateOriginalHandler = previous.onmessage!
+    live().stopLiveMode()
+    expect(previous.close).not.toHaveBeenCalled()
+    await live().startLiveMode()
+    expect(webSockets).toHaveLength(2)
+    const current = openSocket(1)
+    const lateEvents = [
+      {
+        type: "session_started",
+        resumed: true,
+        resumeToken: "stale-token",
+        contextMode: "native_context",
+      },
+      { type: "audio", data: "stale-audio" },
+      { type: "transcript", role: "assistant", text: "stale transcript" },
+      { type: "context_fallback", status: "native_context" },
+      { type: "error", message: "balance depleted" },
+      {
+        type: "user_approval_request",
+        id: "stale",
+        name: "file_feedback_for_team",
+        args: {},
+      },
+    ]
+    for (const event of lateEvents) {
+      receiveMessage(previous, event)
+      lateOriginalHandler({ data: JSON.stringify(event) } as MessageEvent)
+    }
+    expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+    expect(live().transcripts()).toEqual([])
+    expect(live().pendingApproval()).toBeNull()
+    expect(live().transcriptMayBeIncomplete()).toBe(false)
+    expect(live().state()).toBe("listening")
+    expect(toast.error).not.toHaveBeenCalled()
+    live().sendText("fresh input")
+    expect(current.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "text", text: "fresh input" })
+    )
+    expect(previous.send).toHaveBeenCalledTimes(1)
+    const stops = mocks.audio.stopCapture.mock.calls.length
+    receiveMessage(previous, { type: "session_ended" })
+    expect(previous.close).toHaveBeenCalledOnce()
+    expect(current.close).not.toHaveBeenCalled()
+    expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops)
+    expect(live().isActive()).toBe(true)
+  })
+
+  it("times out retired sockets independently without closing the current call", async () => {
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      live().stopLiveMode()
+      await live().startLiveMode()
+      const current = openSocket(1)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(first.close).toHaveBeenCalledOnce()
+      expect(current.close).not.toHaveBeenCalled()
+      expect(live().isActive()).toBe(true)
+      expect(live().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("closes every pending finalization socket on provider unmount", async () => {
+    const live = renderLiveModeProvider()
+    for (let index = 0; index < 3; index++) {
+      await live().startLiveMode()
+      openSocket(index)
+      live().stopLiveMode()
+    }
+    expect(webSockets).toHaveLength(3)
+    webSockets.forEach((socket) => expect(socket.close).not.toHaveBeenCalled())
+    cleanup()
+    webSockets.forEach((socket) => {
+      expect(socket.close).toHaveBeenCalledOnce()
+      expect(socket.onmessage).toBeNull()
+    })
+  })
+
+  it("retires a closed ending socket without affecting a newly started call", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const first = openSocket()
+    live().stopLiveMode()
+    await live().startLiveMode()
+    const current = openSocket(1)
+    closeSocket(first, 1000)
+    expect(first.onmessage).toBeNull()
+    expect(live().isActive()).toBe(true)
+    expect(live().state()).toBe("listening")
+    expect(current.close).not.toHaveBeenCalled()
   })
 
   it("adds activity_detection query param for client VAD capture", async () => {

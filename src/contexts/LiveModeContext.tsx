@@ -319,7 +319,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
-  let stopAckTimer: ReturnType<typeof setTimeout> | null = null
+  const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
 
   // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
   // realtime backend, so a session shows a scripted transcript instead of
@@ -962,16 +962,46 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     track(mode() === "meeting" ? "Meeting Mode Ended" : "Live Mode Ended")
     cleanupSession({ preserveSocket: waitForServer })
     if (waitForServer) {
-      stopAckTimer = setTimeout(() => {
-        if (ws !== endingSocket) return
-        endingSocket.onopen = null
-        endingSocket.onmessage = null
-        endingSocket.onerror = null
-        endingSocket.onclose = null
-        endingSocket.close()
-        ws = null
-      }, LIVE_MODE_STOP_ACK_TIMEOUT_MS)
+      // Let the previous call finish independently. Its acknowledgement must
+      // never occupy the socket or run live handlers for a fresh call.
+      ws = null
+      endingSockets.set(
+        endingSocket,
+        setTimeout(
+          () => closeEndingSocket(endingSocket),
+          LIVE_MODE_STOP_ACK_TIMEOUT_MS
+        )
+      )
+      endingSocket.onopen = null
+      endingSocket.onerror = null
+      endingSocket.onclose = () => closeEndingSocket(endingSocket)
+      endingSocket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data as string) as { type?: unknown }
+          if (message?.type !== "session_ended") return
+          closeEndingSocket(endingSocket)
+          invalidateConversationHistory()
+        } catch {
+          // Only the final acknowledgement matters for this retired socket.
+        }
+      }
     }
+  }
+
+  function closeEndingSocket(socket: WebSocket): void {
+    const timer = endingSockets.get(socket)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    endingSockets.delete(socket)
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+    if (
+      socket.readyState === WebSocket.OPEN ||
+      socket.readyState === WebSocket.CONNECTING
+    )
+      socket.close()
   }
 
   async function restartLiveMode(): Promise<void> {
@@ -1099,11 +1129,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       wakeLock = null
     }
 
-    if (!options.preserveSocket && stopAckTimer) {
-      clearTimeout(stopAckTimer)
-      stopAckTimer = null
-    }
-
     if (ws && !options.preserveSocket) {
       ws.onopen = null
       ws.onmessage = null
@@ -1220,6 +1245,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   onCleanup(() => {
     providerDisposed = true
     cleanupSession()
+    for (const socket of endingSockets.keys()) closeEndingSocket(socket)
     clearSummarizing()
   })
 
