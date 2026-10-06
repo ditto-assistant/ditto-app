@@ -87,13 +87,36 @@ describe("campaign reward confirmation", () => {
       },
     })
     render(() => <CampaignReward />)
-    await screen.findByText("$19 in usage credits")
+    await screen.findByText("$19.00 in usage credits")
     expect(
       screen.getByText(
         /Your paid subscription and included monthly allowance stay unchanged/
       )
     ).toBeInTheDocument()
     expect(mocks.redeem).not.toHaveBeenCalled()
+  })
+  it("displays the actual usage-credit receipt amount", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: {
+        reward: { ...offer, benefitKind: "usage_credit", creditUnits: 5e9 },
+      },
+    })
+    render(() => <CampaignReward />)
+    await screen.findByText("$5.00 in usage credits")
+    expect(screen.queryByText("$19.00 in usage credits")).toBeNull()
+  })
+  it("shows rejected claims and retains the token for retry", async () => {
+    mocks.redeem.mockRejectedValueOnce(new Error("Please sign in again"))
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    await screen.findByRole("alert")
+    expect(screen.getByRole("alert")).toHaveTextContent("Please sign in again")
+    expect(
+      screen.getByRole("button", { name: "Claim reward" })
+    ).not.toBeDisabled()
+    expect(mocks.clear).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
+    await screen.findByText("Reward claimed")
   })
   it("pins an in-flight redemption to its original identity and ignores the receipt after account switching", async () => {
     const [account, setAccount] = createSignal<User | null>(recipient)

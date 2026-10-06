@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { T, Var } from "@/i18n"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import {
   clearCampaignRewardToken,
   readCampaignRewardToken,
@@ -60,6 +61,8 @@ export default function CampaignReward() {
       setClaimed({ uid: account.uid, reward: result.ok.reward })
       clearCampaignRewardToken()
       void queryClient.invalidateQueries()
+    } catch (cause) {
+      if (user()?.uid === account.uid) setError(getErrorMessage(cause))
     } finally {
       setPending(false)
     }
@@ -159,7 +162,12 @@ export default function CampaignReward() {
                         fallback={
                           <div>
                             <p class="text-lg font-semibold">
-                              <T>$19 in usage credits</T>
+                              <T>
+                                <Var>
+                                  {formatDollarBalance(reward().creditUnits)}
+                                </Var>{" "}
+                                in usage credits
+                              </T>
                             </p>
                             <p class="mt-2 text-sm text-muted-foreground">
                               <T>
