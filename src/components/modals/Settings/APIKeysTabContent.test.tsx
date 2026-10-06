@@ -303,6 +303,61 @@ describe("APIKeysTabContent", () => {
     expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
   })
 
+  it.each(["template", "override"])(
+    "rejects unsafe %s URLs inline before any save",
+    async (mode) => {
+      mocks.providers[0].id = "custom_openai"
+      mocks.providers[0].acceptsBaseUrl = mode === "override"
+      mocks.providers[0].params =
+        mode === "template"
+          ? [
+              {
+                name: "base_url",
+                label: "Base URL",
+                placeholder: "",
+                required: true,
+              },
+            ]
+          : []
+      render(() => <APIKeysTabContent />)
+      const url = await screen.findByLabelText("Base URL")
+      fireEvent.input(screen.getByPlaceholderText("Paste API key"), {
+        target: { value: "synthetic-key" },
+      })
+      const save = screen.getByRole("button", { name: "Save" })
+      for (const value of [
+        "localhost:3400",
+        "http://localhost:3400",
+        "http://127.0.0.1/v1",
+        "https://10.0.0.1/v1",
+        "http://169.254.169.254",
+        "http://[::1]/v1",
+      ]) {
+        fireEvent.input(url, { target: { value } })
+        expect(url).toHaveAttribute("aria-invalid", "true")
+        expect(save).toBeDisabled()
+        expect(screen.getByRole("alert")).toBeInTheDocument()
+        fireEvent.click(save)
+        expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
+        expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
+      }
+      fireEvent.input(url, { target: { value: "https://api.example.com/v1" } })
+      expect(url).not.toHaveAttribute("aria-invalid", "true")
+      expect(save).toBeEnabled()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      fireEvent.click(save)
+      await waitFor(() =>
+        expect(mocks.upsertMutateAsync).toHaveBeenCalledWith([
+          expect.objectContaining(
+            mode === "template"
+              ? { templateParams: { base_url: "https://api.example.com/v1" } }
+              : { baseUrlOverride: "https://api.example.com/v1" }
+          ),
+        ])
+      )
+    }
+  )
+
   it("does not report success when clearing a stored URL is unsupported", async () => {
     mocks.providers[0].acceptsBaseUrl = true
     mocks.keys = [
