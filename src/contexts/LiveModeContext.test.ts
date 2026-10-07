@@ -1310,6 +1310,10 @@ describe("LiveModeProvider websocket setup", () => {
     expect(muted).toBe(true)
     live().toggleMute()
     expect(muted).toBe(true)
+    expect(toast.info).toHaveBeenCalledWith(
+      "Reconnecting — you can unmute once the call recovers."
+    )
+    vi.mocked(toast.info).mockClear()
     handlers.onAudioChunk("old tail")
     recovery(socket, "input_required")
     expect(live().recoveryNeedsUnmute()).toBe(true)
@@ -1329,6 +1333,7 @@ describe("LiveModeProvider websocket setup", () => {
     live().toggleMute()
     handlers.onAudioChunk("fresh continuous input")
     expect(muted).toBe(false)
+    expect(toast.info).not.toHaveBeenCalled()
     expect(live().recoveryNeedsUnmute()).toBe(false)
     expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
       { type: "text", text: "New typed question" },

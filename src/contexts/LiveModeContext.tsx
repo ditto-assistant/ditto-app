@@ -1575,7 +1575,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         recoveryAwaitingSpeech &&
         audio.isMuted()
       ) {
-        if (providerRecoveryStatus === "reconnecting") return
+        if (providerRecoveryStatus === "reconnecting") {
+          toast.info(
+            t(msg("Reconnecting — you can unmute once the call recovers."))
+          )
+          return
+        }
         // This explicit gesture arms capture only. It is never an utterance or
         // a transcription completion, and must precede any new PCM.
         sendLiveMessage({
