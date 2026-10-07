@@ -116,6 +116,41 @@ export const automationSchedule = (a: Automation): EditorSchedule =>
     : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
 
 /**
+ * A saved workflow's steps as the simple editor takes them, or undefined when
+ * its flow branches (edges or control steps) and needs the graph editor. A
+ * question (an ask step) is one of the simple editor's steps. The one place
+ * that decides this, so the Workflows page and the in-chat card open the same
+ * workflow in the same editor.
+ */
+export function simpleSeedSteps(recipe: Recipe): SimpleSeedStep[] | undefined {
+  const linear =
+    (recipe.edges?.length ?? 0) === 0 &&
+    recipe.steps.every(
+      (s) => s.kind === "agentic" || s.kind === "script" || s.kind === "ask"
+    )
+  if (!linear) return undefined
+  return recipe.steps.map((s) => ({
+    type:
+      s.kind === "script" || s.kind === "ask" ? s.kind : ("agentic" as const),
+    control: s.kind === "ask" ? s.control : undefined,
+    goal: s.goal,
+    script: s.script,
+    backendId: s.id,
+    name: s.name,
+    autoApproveTools: s.autoApproveTools,
+    allowedTools: s.allowedTools,
+    model: s.model,
+    outputKey: s.outputKey,
+    inputMapping: s.inputMapping,
+    outputSchema: s.outputSchema,
+    suggestNextSteps: s.suggestNextSteps,
+    onError: s.onError,
+    condition: s.condition,
+    limits: keptStepLimits(s),
+  }))
+}
+
+/**
  * The editor seed for a saved multi-step workflow and the schedule that
  * triggers it, if it has one. A flow that branches (edges or control steps)
  * seeds the graph editor; a straight list of steps seeds the simple one, and
@@ -136,33 +171,11 @@ export function workflowEditSeed(
       keepAutomation: automation && automationToSpec(automation),
     },
   }
-  const linear =
-    (recipe.edges?.length ?? 0) === 0 &&
-    recipe.steps.every(
-      (s) => s.kind === "agentic" || s.kind === "script" || s.kind === "ask"
-    )
-  if (!linear) return { ...base, advancedSpec: recipeToWriteSpec(recipe) }
+  const steps = simpleSeedSteps(recipe)
+  if (!steps) return { ...base, advancedSpec: recipeToWriteSpec(recipe) }
   return {
     ...base,
-    steps: recipe.steps.map((s) => ({
-      type:
-        s.kind === "script" || s.kind === "ask" ? s.kind : ("agentic" as const),
-      control: s.kind === "ask" ? s.control : undefined,
-      goal: s.goal,
-      script: s.script,
-      backendId: s.id,
-      name: s.name,
-      autoApproveTools: s.autoApproveTools,
-      allowedTools: s.allowedTools,
-      model: s.model,
-      outputKey: s.outputKey,
-      inputMapping: s.inputMapping,
-      outputSchema: s.outputSchema,
-      suggestNextSteps: s.suggestNextSteps,
-      onError: s.onError,
-      condition: s.condition,
-      limits: keptStepLimits(s),
-    })),
+    steps,
     description: recipe.description,
     inputs: recipe.inputSchema,
   }

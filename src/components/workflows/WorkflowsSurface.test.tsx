@@ -504,6 +504,42 @@ describe("workflow edit loading", () => {
     })
   })
 
+  // A question is one of the plain editor's steps: the Workflows page opens
+  // it there, as the in-chat card does, not in the graph editor.
+  it("opens a workflow that asks a question in the simple editor", async () => {
+    state.showRecipes = true
+    const at = { createdAt: "2026-09-19", updatedAt: "2026-09-19" }
+    state.recipeDetail.mockResolvedValue({
+      ...recipe,
+      steps: [
+        {
+          id: "step-1",
+          recipeId: "recipe-edit",
+          position: 0,
+          name: "Pick a tone",
+          kind: "ask",
+          control: { prompt: "Which tone?", questions: [{ name: "tone" }] },
+          ...at,
+        },
+        {
+          id: "step-2",
+          recipeId: "recipe-edit",
+          position: 1,
+          name: "Write",
+          kind: "agentic",
+          goal: "Write it in that tone",
+          ...at,
+        },
+      ],
+    })
+    renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    ).toMatchObject({ steps: 2, graph: false })
+  })
+
   it("hands either editor a step's suggested next steps as the workflow has them", async () => {
     state.showRecipes = true
     const step = (id: string, over: Record<string, unknown>) => ({

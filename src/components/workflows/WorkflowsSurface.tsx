@@ -73,12 +73,13 @@ import {
   automationToSpec,
   type EditorSchedule,
   recipeToWriteSpec,
+  simpleSeedSteps,
 } from "./workflowEditSeed"
 import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
 } from "./workflowNavigation"
-import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
+import type { SimpleSeedStep } from "./simpleStepSpec"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 import { SuggestedWorkflows } from "./SuggestedWorkflows"
 import {
@@ -497,11 +498,9 @@ const WorkflowsSurface: Component = () => {
       !cronError(planCron)
         ? { runMode: "cron", cronExpr: planCron }
         : el.schedule
-    const linear =
-      (r.edges?.length ?? 0) === 0 &&
-      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+    const steps = simpleSeedSteps(r)
     setEditLoad(null)
-    if (!linear) {
+    if (!steps) {
       // Branches/loops → open the editor straight into its inline graph editor.
       setEditorSeed({
         name: el.name,
@@ -521,23 +520,7 @@ const WorkflowsSurface: Component = () => {
     }
     setEditorSeed({
       name: el.name,
-      steps: r.steps.map((s) => ({
-        type: s.kind === "script" ? "script" : ("agentic" as const),
-        goal: s.goal,
-        script: s.script,
-        backendId: s.id,
-        name: s.name,
-        autoApproveTools: s.autoApproveTools,
-        allowedTools: s.allowedTools,
-        model: s.model,
-        outputKey: s.outputKey,
-        inputMapping: s.inputMapping,
-        outputSchema: s.outputSchema,
-        suggestNextSteps: s.suggestNextSteps,
-        onError: s.onError,
-        condition: s.condition,
-        limits: keptStepLimits(s),
-      })),
+      steps,
       description: r.description,
       plan: r.plan ?? undefined,
       inputs: r.inputSchema,
