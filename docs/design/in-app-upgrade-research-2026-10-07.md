@@ -75,3 +75,5 @@ Every entry was read through the public web reader, including its substantive te
 - Mobbin Figma / ChatGPT / Notion captures: visual product evidence only, not original causal research.
 
 Final review: recommendations are linked to specific mechanisms and observed code. Retail findings are explicitly adapted, historical captures do not establish today's pricing, and Stripe's reported results are not extrapolated to Ditto. The persistent-choice design follows the user's latest direction while keeping prepaid billing and opt-in top-up intact.
+
+October 7 follow-up: use a click/tap and keyboard-accessible storage-pricing popover for short contextual information. The full comparison and longer policy explanations belong on https://heyditto.ai/pricing. Keep material price, cadence, allowances, extra-seat cost, prepaid spending, opt-in top-up and the deposit fee reserve/net-credit quote visible before payment. Functional purchase/configuration/spend-control forms can stay collapsed on demand. The compact review no longer exposes the full policy paragraphs; full transaction reviews keep their disclosures. Track this decision and mobile popover QA on DITTO-537.

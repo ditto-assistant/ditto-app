@@ -1,5 +1,6 @@
-import { render, screen } from "@solidjs/testing-library"
-import { describe, expect, it } from "vitest"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { describe, expect, it, vi } from "vitest"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import BillingPriceSummary from "./BillingPriceSummary"
 import { paygPlansFixture } from "./resourceBilling.test.fixtures"
 
@@ -22,7 +23,7 @@ describe("billing price disclosures", () => {
       screen.getByRole("region", { name: "Pro pricing summary" })
     ).toHaveTextContent("$147.00 / month")
   })
-  it("keeps price and prepaid policy visible while secondary billing details start closed", () => {
+  it("keeps price and prepaid policy visible with tap-accessible storage information", async () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.planKey === "pro"
     )!
@@ -38,15 +39,71 @@ describe("billing price disclosures", () => {
     expect(region).toHaveTextContent("$147.00 / month")
     expect(region).toHaveTextContent("$80.00 of credits each month")
     expect(screen.getByText(/Additional usage varies/)).toBeVisible()
-    const details = screen
-      .getByText("Billing details and storage rates")
-      .closest("details")!
-    expect(details.open).toBe(false)
-    expect(details).toHaveTextContent(/Storage above included retention/)
+    const trigger = screen.getByRole("button", { name: "Storage pricing" })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    fireEvent.click(trigger)
+    const info = await screen.findByRole("dialog", { name: "Storage pricing" })
+    expect(info).toHaveTextContent(/Storage above included retention/)
+    expect(
+      screen.getByRole("link", { name: "Full pricing and billing terms" })
+    ).toHaveAttribute("href", "https://heyditto.ai/pricing")
+    expect(info).not.toHaveTextContent(
+      /Stripe shows tax|Taxes do not add credits/
+    )
+    fireEvent.keyDown(info, { key: "Escape" })
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    )
   })
   it.each([false, true])(
+    "owns Escape before the Settings shortcut (autofocus %s)",
+    async (autofocus) => {
+      const closeSettings = vi.fn()
+      const plan = paygPlansFixture().plans.find(
+        (plan) => plan.planKey === "pro"
+      )!
+      function SettingsHost() {
+        createHotkey(
+          "Escape",
+          (event) => {
+            if (event.defaultPrevented) return
+            event.preventDefault()
+            closeSettings()
+          },
+          { ignoreInputs: false, preventDefault: false, stopPropagation: false }
+        )
+        return (
+          <BillingPriceSummary
+            compact
+            plan={plan}
+            seats={4}
+            creditUnitsPerUSD={1_000_000_000}
+          />
+        )
+      }
+      render(() => <SettingsHost />)
+      const trigger = screen.getByRole("button", { name: "Storage pricing" })
+      trigger.focus()
+      fireEvent.click(trigger)
+      const target = autofocus
+        ? await screen.findByRole("link", {
+            name: "Full pricing and billing terms",
+          })
+        : trigger
+      fireEvent.keyDown(target, { key: "Escape" })
+      await waitFor(() =>
+        expect(trigger).toHaveAttribute("aria-expanded", "false")
+      )
+      expect(closeSettings).not.toHaveBeenCalled()
+      await waitFor(() => expect(trigger).toHaveFocus())
+      fireEvent.keyDown(trigger, { key: "Escape" })
+      expect(closeSettings).toHaveBeenCalledOnce()
+    }
+  )
+  it.each([false, true])(
     "uses catalog storage limits for deposit pricing (compact %s)",
-    (compact) => {
+    async (compact) => {
       const plan = paygPlansFixture().plans.find(
         (plan) => plan.purchaseType === "deposit"
       )!
@@ -63,15 +120,19 @@ describe("billing price disclosures", () => {
           creditUnitsPerUSD={1_000_000_000}
         />
       ))
-      const region = screen.getByRole("region", {
-        name: "Future deposit pricing summary",
-      })
+      if (compact)
+        fireEvent.click(screen.getByRole("button", { name: "Storage pricing" }))
+      const region = compact
+        ? await screen.findByRole("dialog", { name: "Storage pricing" })
+        : screen.getByRole("region", {
+            name: "Future deposit pricing summary",
+          })
       expect(region).toHaveTextContent("8 GB storage quota")
       expect(region).toHaveTextContent("3 GB of included retention")
       expect(region).not.toHaveTextContent("Flex has a 5 GB")
     }
   )
-  it("does not invent a storage quota when the catalog omits it", () => {
+  it("does not invent a storage quota when the catalog omits it", async () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.purchaseType === "deposit"
     )!
@@ -84,7 +145,10 @@ describe("billing price disclosures", () => {
         creditUnitsPerUSD={1_000_000_000}
       />
     ))
-    expect(screen.queryByText(/GB storage quota/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Storage pricing" }))
+    const info = await screen.findByRole("dialog", { name: "Storage pricing" })
+    expect(info).toHaveTextContent("1 GB of included retention")
+    expect(info).not.toHaveTextContent(/quota/)
   })
   it("excludes non-credit inference quantities from the dollar-denominated review", () => {
     const plan = paygPlansFixture().plans.find(

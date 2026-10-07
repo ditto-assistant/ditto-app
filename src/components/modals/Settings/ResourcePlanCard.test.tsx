@@ -672,9 +672,15 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
     expect(within(summary).getByText(/\$80.00 of credits/)).toBeTruthy()
     expect(summary).toHaveTextContent("1,000 GB")
+    fireEvent.click(
+      within(summary).getByRole("button", { name: "Storage pricing" })
+    )
     expect(
-      within(summary).getByText(/\$0.02 of credits per GB-month/)
-    ).toBeTruthy()
+      await screen.findByRole("dialog", { name: "Storage pricing" })
+    ).toHaveTextContent("$0.02 of credits per GB-month")
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Storage pricing" }), {
+      key: "Escape",
+    })
     expect(within(summary).getByText(/Additional usage varies/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
@@ -716,8 +722,15 @@ describe("resource plans and voluntary migrations", () => {
       expect(
         screen.getByRole("region", { name: "Flex pricing summary" })
       ).toHaveTextContent("$5.00 one time")
-      expect(screen.getByText(/GB of included retention/)).toHaveTextContent(
-        "1 GB of included retention. Additional retention uses credits"
+      fireEvent.click(screen.getByRole("button", { name: "Storage pricing" }))
+      expect(
+        await screen.findByText(/GB of included retention/)
+      ).toHaveTextContent(
+        "1 GB of included retention. Additional retention requires funded credits"
+      )
+      fireEvent.keyDown(
+        screen.getByRole("dialog", { name: "Storage pricing" }),
+        { key: "Escape" }
       )
       expect(screen.queryByRole("table")).toBeNull()
       expect(

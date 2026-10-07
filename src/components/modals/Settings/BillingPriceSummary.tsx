@@ -1,7 +1,13 @@
-import { type Component, Show } from "solid-js"
+import { type Component, createSignal, Show } from "solid-js"
 import { type BillingPlan } from "@/api/billingResources"
-import { Dynamic } from "solid-js/web"
-import { T, Var } from "@/i18n"
+import { Info } from "lucide-solid"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { msg, T, useT, Var } from "@/i18n"
 
 const money = (value: number) => `$${value.toFixed(2)}`
 
@@ -12,6 +18,15 @@ const BillingPriceSummary: Component<{
   seats: number
   creditUnitsPerUSD: number
 }> = (props) => {
+  const t = useT()
+  const [infoOpen, setInfoOpen] = createSignal(false)
+  const infoKeyDown = (event: KeyboardEvent) => {
+    if (infoOpen() && event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      setInfoOpen(false)
+    }
+  }
   const extraSeats = () =>
     Math.max(0, props.seats - (props.plan.includedSeats ?? 1))
   const monthlyCents = () =>
@@ -49,6 +64,37 @@ const BillingPriceSummary: Component<{
           props.creditUnitsPerUSD
       : undefined
   }
+  const storageInfo = () => (
+    <>
+      <Show when={props.plan.purchaseType === "deposit"}>
+        <p>
+          <Show when={storageQuota() !== undefined}>
+            <T>
+              <Var>{(storageQuota()! / 1_000_000_000).toLocaleString()}</Var> GB
+              storage quota.
+            </T>{" "}
+          </Show>
+          <T>
+            <Var>
+              {(
+                (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
+              ).toLocaleString()}
+            </Var>{" "}
+            GB of included retention. Additional retention requires funded
+            credits and spending consent.
+          </T>
+        </p>
+      </Show>
+      <Show when={storageRate() !== undefined}>
+        <p>
+          <T>
+            Storage above included retention: <Var>{money(storageRate()!)}</Var>{" "}
+            of credits per GB-month, based on storage size and time.
+          </T>
+        </p>
+      </Show>
+    </>
+  )
   return (
     <section
       aria-label={`${props.plan.name} pricing summary`}
@@ -190,82 +236,75 @@ const BillingPriceSummary: Component<{
           </T>
         </p>
       </Show>
-      <Dynamic component={props.compact ? "details" : "div"}>
-        <Show when={props.compact}>
-          <summary class="min-h-11 cursor-pointer py-3 text-sm underline underline-offset-4">
-            <T>Billing details and storage rates</T>
-          </summary>
-        </Show>
-        <div
-          class={
-            props.compact
-              ? "space-y-2 pb-3 text-xs text-muted-foreground"
-              : "space-y-2 border-t bg-background/50 px-4 py-3 text-xs text-muted-foreground"
-          }
-        >
-          <p>
-            <T>
-              Usage consumes credits at the quoted resource rate. Overages
-              require funded credits and spending consent.
-            </T>
-          </p>
-          <Show when={props.plan.purchaseType === "deposit"}>
-            <p>
-              <Show when={storageQuota() !== undefined}>
-                <T>
-                  <Var>
-                    {(storageQuota()! / 1_000_000_000).toLocaleString()}
-                  </Var>{" "}
-                  GB storage quota.
-                </T>{" "}
-              </Show>
-              <T>
-                <Var>
-                  {(
-                    (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
-                  ).toLocaleString()}
-                </Var>{" "}
-                GB of included retention. Additional retention uses credits;
-                storage beyond the quota requires funded credits and spending
-                consent.
-              </T>
-            </p>
-          </Show>
-          <Show when={storageRate() !== undefined}>
+      <Show
+        when={props.compact}
+        fallback={
+          <div class="space-y-2 border-t bg-background/50 px-4 py-3 text-xs text-muted-foreground">
             <p>
               <T>
-                Storage above included retention:{" "}
-                <Var>{money(storageRate()!)}</Var> of credits per GB-month,
-                based on storage size and time.
+                Usage consumes credits at the quoted resource rate. Overages
+                require funded credits and spending consent.
               </T>
             </p>
-          </Show>
-          <Show
-            when={props.plan.purchaseType === "deposit"}
-            fallback={
+            {storageInfo()}
+            <Show
+              when={props.plan.purchaseType === "deposit"}
+              fallback={
+                <p>
+                  <T>
+                    Stripe shows tax and any proration before payment. Taxes do
+                    not add credits.
+                  </T>
+                </p>
+              }
+            >
               <p>
                 <T>
-                  Stripe shows tax and any proration before payment. Taxes do
-                  not add credits.
+                  Review the payment fee reserve, net credits and tax in the
+                  deposit quote before paying.
                 </T>
               </p>
-            }
-          >
+            </Show>
             <p>
               <T>
-                Review the payment fee reserve, net credits and tax in the
-                deposit quote before paying.
+                Buy credits manually or opt in to auto-top-up. This purchase
+                does not enable auto-top-up.
               </T>
             </p>
-          </Show>
-          <p>
-            <T>
-              Buy credits manually or opt in to auto-top-up. This purchase does
-              not enable auto-top-up.
-            </T>
-          </p>
-        </div>
-      </Dynamic>
+          </div>
+        }
+      >
+        <Popover
+          placement="bottom-start"
+          open={infoOpen()}
+          onOpenChange={setInfoOpen}
+        >
+          <PopoverTrigger
+            onKeyDown={infoKeyDown}
+            class="inline-flex min-h-11 items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Info class="size-4 shrink-0" aria-hidden="true" />
+            <T>Storage pricing</T>
+          </PopoverTrigger>
+          <PopoverPortal>
+            <PopoverContent
+              aria-label={t(msg("Storage pricing"))}
+              onKeyDown={infoKeyDown}
+              class="max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto text-sm"
+            >
+              {storageInfo()}
+              <a
+                class="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                href="https://heyditto.ai/pricing"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <T>Full pricing and billing terms</T>
+              </a>
+            </PopoverContent>
+          </PopoverPortal>
+        </Popover>
+      </Show>
     </section>
   )
 }
