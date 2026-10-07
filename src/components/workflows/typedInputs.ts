@@ -106,8 +106,8 @@ const OTHERS_JOIN = ", "
 export function liveTypedDraft(p: InputParam, draft: TypedDraft): TypedDraft {
   if (!hasChoices(p)) return draft
   const listed = new Set((p.options ?? []).map((o) => o.value))
-  const values = draft.values.filter(
-    (v) => v === GEN_UI_OTHER_VALUE || listed.has(v)
+  const values = draft.values.filter((v) =>
+    v === GEN_UI_OTHER_VALUE ? p.allowOther === true : listed.has(v)
   )
   return values.length === draft.values.length ? draft : { ...draft, values }
 }
@@ -137,7 +137,14 @@ export function typedAnswer(p: InputParam, draft: TypedDraft): unknown {
   const picked = [
     ...new Set(
       draft.values.flatMap((v) =>
-        v === GEN_UI_OTHER_VALUE ? others : listed && !listed.has(v) ? [] : [v]
+        v === GEN_UI_OTHER_VALUE
+          ? // Another answer the input no longer takes is not one either.
+            listed && !p.allowOther
+            ? []
+            : others
+          : listed && !listed.has(v)
+            ? []
+            : [v]
       )
     ),
   ]
