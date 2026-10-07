@@ -1,31 +1,40 @@
-import { useAskDitto } from "@/components/recipes/NextSteps"
+import { toast } from "sonner-solid"
 import {
   type ComposeSubmitReceipt,
   useOptionalComposeContext,
 } from "@/contexts/ComposeContext"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
+import { msg, useT } from "@/i18n"
 
 /**
  * Starts a guide (a workflow that runs as a conversation) from outside a
  * chat: opens the chat and sends the request to start it. A guide has no run
- * to start; the conversation is the run. When the composer already holds a
- * draft or Ditto is mid-reply, the request is left in the composer for the
- * person to send instead.
+ * to start; the conversation is the run.
+ *
+ * An unsent message in the composer is the person's: it is left exactly as it
+ * is, and they are told to send or clear it first. While Ditto is mid-reply
+ * the request waits in the composer for them to send.
  */
 export function useStartGuide(): (name: string) => void {
   const compose = useOptionalComposeContext()
-  const ask = useAskDitto({ inChat: false })
+  const t = useT()
   return (name) => {
+    if (!compose) return
     const prompt = startGuidePrompt(name)
-    const idle =
-      !!compose && !compose.message().trim() && !compose.isWaitingForResponse()
-    if (!compose || !idle) {
-      ask(prompt)
+    requestMainAgent()
+    if (compose.message().trim()) {
+      compose.focusMainInput()
+      toast.info(
+        t(msg("Send or clear your unsent message, then start the guide again."))
+      )
       return
     }
-    requestMainAgent()
     compose.setMessage(prompt)
-    void sendWhenReady(compose.handleSubmit)
+    if (compose.isWaitingForResponse()) {
+      compose.focusMainInput()
+      return
+    }
+    void sendWhenReady(compose.handleSubmit, () => compose.message() === prompt)
   }
 }
 
@@ -36,12 +45,16 @@ const COMPOSER_READY_EVERY_MS = 100
 /**
  * Sends once the chat's composer exists. Opening the chat from another
  * surface mounts it a moment later, and until then a submit is refused as
- * unavailable. If it never comes up, the request stays in the composer.
+ * unavailable. If it never comes up, the request stays in the composer. A
+ * submit sends whatever the composer holds, so once the person has changed
+ * the request (`stillOurs` is false) it is theirs to send.
  */
 async function sendWhenReady(
-  submit: () => Promise<ComposeSubmitReceipt>
+  submit: () => Promise<ComposeSubmitReceipt>,
+  stillOurs: () => boolean
 ): Promise<void> {
   for (let i = 0; i < COMPOSER_READY_TRIES; i++) {
+    if (!stillOurs()) return
     const receipt = await submit()
     if (receipt.status !== "unavailable") return
     await new Promise((resolve) => setTimeout(resolve, COMPOSER_READY_EVERY_MS))
