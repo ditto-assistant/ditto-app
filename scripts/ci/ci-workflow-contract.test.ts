@@ -56,6 +56,7 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
     "friend-search-layout",
     "simulator-scroll",
     "simulator-stability",
+    "simulator-ios-keyboard",
     "ui-stability-contracts",
   ]
   for (const [name, config] of [
@@ -73,6 +74,17 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       config.jobs.changes.outputs?.browser,
       "${{ steps.changed.outputs.browser }}",
       `${name}: browser scope output`
+    )
+    assert.equal(
+      config.jobs.changes.outputs?.keyboard,
+      "${{ steps.changed.outputs.keyboard }}",
+      `${name}: keyboard scope output`
+    )
+    assert.ok(
+      config.jobs.changes.steps.some((step) =>
+        step.run?.includes("bash scripts/ci/keyboard-change-scope.sh")
+      ),
+      `${name}: keyboard scope is computed`
     )
     // An explicit status function suppresses Actions' implicit success() guard:
     // !cancelled() is false for user/supersession cancellation, but remains true
@@ -92,13 +104,15 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
         job.if,
         jobName === "android-native"
           ? "${{ needs.changes.outputs.native == 'true' }}"
-          : [
-                "simulator-scroll",
-                "simulator-stability",
-                "ui-stability-contracts",
-              ].includes(jobName)
-            ? "${{ needs.changes.outputs.browser == 'true' }}"
-            : "${{ needs.changes.outputs.js == 'true' }}",
+          : jobName === "simulator-ios-keyboard"
+            ? "${{ needs.changes.outputs.keyboard == 'true' }}"
+            : [
+                  "simulator-scroll",
+                  "simulator-stability",
+                  "ui-stability-contracts",
+                ].includes(jobName)
+              ? "${{ needs.changes.outputs.browser == 'true' }}"
+              : "${{ needs.changes.outputs.js == 'true' }}",
         `${name}: ${jobName}`
       )
       const checkout = job.steps.find((step) =>
@@ -115,18 +129,39 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       ["production"],
       name
     )
-    const stabilitySteps = config.jobs["simulator-stability"].steps
+    // The stability harness drives WebKit too (appearance and safe-area
+    // probes), so both jobs install it.
+    for (const jobName of ["simulator-stability", "simulator-ios-keyboard"])
+      assert.ok(
+        config.jobs[jobName].steps.some((step) =>
+          step.run?.includes("playwright install --with-deps webkit")
+        ),
+        `${name}: WebKit is available in ${jobName}`
+      )
+    const runsKeyboard = (jobName: string) =>
+      config.jobs[jobName].steps.some(
+        (step) => step.run === "bun run test:simulator-ios-keyboard:ci"
+      )
     assert.ok(
-      stabilitySteps.some((step) =>
-        step.run?.includes("playwright install --with-deps webkit")
-      ),
-      `${name}: WebKit is available for native iOS regressions`
+      runsKeyboard("simulator-ios-keyboard"),
+      `${name}: the keyboard job runs iOS keyboard coverage`
     )
     assert.ok(
-      stabilitySteps.some(
-        (step) => step.run === "bun run test:simulator-ios-keyboard:ci"
-      ),
-      `${name}: required stability job runs iOS keyboard coverage`
+      !runsKeyboard("simulator-stability"),
+      `${name}: stability no longer pays for iOS keyboard coverage`
+    )
+    const gate = config.jobs["app-required"].steps.find(
+      (step) => step.env?.KEYBOARD_CHANGED
+    )
+    assert.equal(
+      gate?.env?.KEYBOARD_CHANGED,
+      "${{ needs.changes.outputs.keyboard }}",
+      name
+    )
+    assert.equal(
+      gate?.env?.KEYBOARD,
+      "${{ needs.simulator-ios-keyboard.result }}",
+      name
     )
   }
   const config = parseWorkflow(workflow)
@@ -277,4 +312,49 @@ test("native platform, composer, and runner changes select automatic coverage", 
     "native=false"
   )
   assert.equal(classify([]), "native=true", "Empty diff fails closed")
+})
+
+test("keyboard, composer, viewport and native changes select the iOS keyboard suite", () => {
+  const classify = (files: string[]) => {
+    const result = spawnSync("bash", ["scripts/ci/keyboard-change-scope.sh"], {
+      input: files.join("\n") + "\n",
+      encoding: "utf8",
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
+  for (const file of [
+    "src/lib/iosKeyboardState.ts",
+    "src/lib/nativeKeyboardMotion.ts",
+    "src/lib/platform.ts",
+    "src/components/SendMessage.tsx",
+    "src/components/v2/V2Chat.tsx",
+    "src/components/v2/V2FilePreview.tsx",
+    "src/components/v2/v2.css",
+    "src/styles/layouts/chat.css",
+    "src/App.tsx",
+    "index.html",
+    "vite.config.ts",
+    "ios/App/App/KeyboardOpeningAnimator.swift",
+    "android/app/src/main/java/ai/omniaura/ditto/MainActivity.java",
+    "package.json",
+    "bun.lock",
+    "scripts/tests/run-simulator-ios-keyboard-ci.sh",
+    "scripts/tests/simulator-ios-keyboard-motion.ts",
+    "scripts/tests/simulator-native-keyboard-opening.ts",
+    "scripts/tests/simulator-file-preview-safe-area.ts",
+    "scripts/tests/start-simulator-preview.ts",
+    "scripts/ci/keyboard-change-scope.sh",
+    ".depot/workflows/ci.yml",
+    ".github/workflows/ci.yml",
+  ]) {
+    assert.equal(classify([file]), "keyboard=true", file)
+    assert.equal(classify(["docs/readme.md", file]), "keyboard=true", file)
+  }
+  assert.equal(
+    classify(["docs/readme.md", "src/api/services.ts"]),
+    "keyboard=false"
+  )
+  assert.equal(classify(["src/components/v2/V2Sidebar.tsx"]), "keyboard=false")
+  assert.equal(classify([]), "keyboard=true", "Empty diff fails closed")
 })
