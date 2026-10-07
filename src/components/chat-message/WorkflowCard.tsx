@@ -185,6 +185,21 @@ export const WorkflowCard: Component<{
     drafts()[p.name] ?? emptyTypedDraft
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
     setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+  // Why a field's answer cannot be used, said under it: Run stays off until
+  // it is fixed, and a disabled button explains nothing. Nothing given yet is
+  // not said; the field already shows it is required.
+  const typedError = (p: InputParam): string | undefined => {
+    switch (typedProblem(p, draftFor(p), true)) {
+      case "otherEmpty":
+        return t(msg("Say what the other answer is, or pick a listed one."))
+      case "tooLow":
+        return t(msg("Use {{min}} or more."), { min: p.min ?? 0 })
+      case "tooHigh":
+        return t(msg("Use {{max}} or less."), { max: p.max ?? 0 })
+      default:
+        return undefined
+    }
+  }
   const runInputs = createMemo(() => {
     const out: Record<string, unknown> = { ...props.runInputs }
     for (const p of toCollect()) {
@@ -420,6 +435,7 @@ export const WorkflowCard: Component<{
                               input={toGenUIInput(p, { required: true })}
                               values={draftFor(p).values}
                               otherText={draftFor(p).otherText}
+                              error={typedError(p)}
                               disabled={starting()}
                               onChange={(values) => setDraft(p, { values })}
                               onOtherChange={(otherText) =>

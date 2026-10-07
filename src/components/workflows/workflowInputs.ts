@@ -157,32 +157,50 @@ export function optionsToText(options: InputOption[] = []): string {
 }
 
 /**
- * The editor's text as choices. One the workflow already had (matched by what
- * it shows or by its value, in any case) keeps its value, so steps that
- * compare against it still match; a new one is its own value.
+ * The editor's text as choices. One the workflow already had keeps its value,
+ * so steps that compare against it still match; a new one is its own value.
+ * A saved choice is matched by its exact value first, then by exactly what it
+ * shows, and only then in any case, so two saved choices that differ only by
+ * case ("AI" and "ai") both survive.
  */
 export function textToOptions(
   text: string,
   before: InputOption[] = []
 ): InputOption[] {
+  const shown = (o: InputOption) => o.label?.trim() || o.value
   const out: InputOption[] = []
-  const seen = new Set<string>()
   for (const raw of text.split(/[,\n]/)) {
     const word = raw.trim()
     if (!word) continue
     const key = word.toLocaleLowerCase()
-    const was = before.find(
-      (o) =>
-        (o.label?.trim() || o.value).toLocaleLowerCase() === key ||
-        o.value.toLocaleLowerCase() === key
-    )
+    const was =
+      before.find((o) => o.value === word) ??
+      before.find((o) => shown(o) === word) ??
+      before.find(
+        (o) =>
+          shown(o).toLocaleLowerCase() === key ||
+          o.value.toLocaleLowerCase() === key
+      )
     const option: InputOption = was ?? { value: word }
-    const valueKey = option.value.toLocaleLowerCase()
-    if (seen.has(valueKey)) continue
-    seen.add(valueKey)
+    if (out.some((o) => o.value === option.value)) continue
+    // A newly typed choice that repeats one in another case is the same one.
+    if (!was && out.some((o) => o.value.toLocaleLowerCase() === key)) continue
     out.push(option)
   }
   return out
+}
+
+/**
+ * The choices an input in the editor has. Text nobody changed is the choices
+ * as they were loaded: reading it back would split a saved choice that has a
+ * comma in it into two.
+ */
+function editorOptions(
+  i: Pick<EditorInput, "optionsText" | "original">
+): InputOption[] {
+  const before = i.original?.options
+  if (before && i.optionsText === optionsToText(before)) return before
+  return textToOptions(i.optionsText, before)
 }
 
 /**
@@ -205,7 +223,7 @@ function parseAnswerDefault(
       ? { ok: true, value: s }
       : { ok: false }
   if (!shapeHasChoices(shape)) return parseDefault(i.type, text)
-  const options = textToOptions(i.optionsText, i.original?.options)
+  const options = editorOptions(i)
   const pick = (word: string): string | undefined => {
     const key = word.trim().toLocaleLowerCase()
     const hit = options.find(
@@ -223,7 +241,8 @@ function parseAnswerDefault(
     .split(",")
     .filter((w) => w.trim())
     .map(pick)
-  return picked.every((v) => v !== undefined)
+  // Only separators is not a usual value: an empty list would count as one.
+  return picked.length > 0 && picked.every((v) => v !== undefined)
     ? { ok: true, value: picked }
     : { ok: false }
 }
@@ -464,7 +483,7 @@ export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
       if (i.kind) out.kind = i.kind
       else delete out.kind
       if (shapeHasChoices(shape)) {
-        out.options = textToOptions(i.optionsText, o?.options)
+        out.options = editorOptions(i)
         if (i.allowOther) out.allowOther = true
         else delete out.allowOther
       } else {
@@ -512,10 +531,7 @@ export function inputProblems(inputs: EditorInput[]): InputProblem[] {
       out.push({ kind: "duplicate", index, label: i.label.trim() })
     if (i.name) seenNames.add(i.name)
     if (labelKey) seenLabels.set(labelKey, derived && seenDerived !== false)
-    if (
-      shapeHasChoices(inputShape(i)) &&
-      textToOptions(i.optionsText, i.original?.options).length === 0
-    )
+    if (shapeHasChoices(inputShape(i)) && editorOptions(i).length === 0)
       out.push({
         kind: "noChoices",
         index,
