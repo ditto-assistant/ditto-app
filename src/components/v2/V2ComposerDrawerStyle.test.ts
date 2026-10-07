@@ -92,6 +92,25 @@ describe("V2 composer auto-grow", () => {
     expect(mobileComposerRule).toMatch(/min-height: 48px;/)
     expect(mobileComposerRule).not.toMatch(/(^|;)\s*height:/)
   })
+
+  // The @ mention popover is absolutely positioned above the row
+  // (`bottom-full`), so clipping the row hides the whole picker.
+  it("does not clip the mention popover above the mobile composer row", () => {
+    const mobileComposerRule = styles.match(
+      /\.v2-mobile-command-region \.composer-message-box-row \{([^}]*)\}/
+    )?.[1]
+
+    expect(mobileComposerRule).toMatch(/overflow: visible;/)
+    expect(mobileComposerRule).toMatch(
+      /border-radius: calc\(var\(--v2-composer-control\) \/ 2\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-command-region\s+\.composer-message-box-row:has\(\[data-repo-mention-popover\]\) \{\s*z-index: 3;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-command-region\s+\.composer-message-box-row\s+\.composer-mention-overlay \{\s*border-radius: inherit;/
+    )
+  })
 })
 
 describe("V2 rich composer mentions", () => {
