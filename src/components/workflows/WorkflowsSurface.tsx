@@ -517,6 +517,7 @@ const WorkflowsSurface: Component = () => {
       // Branches/loops → open the editor straight into its inline graph editor.
       setEditorSeed({
         name: el.name,
+        runsInChat: r.runsInChat === true,
         advancedSpec: recipeToWriteSpec(r),
         schedule,
         revisePrompt: el.revisePrompt,
@@ -533,6 +534,9 @@ const WorkflowsSurface: Component = () => {
     }
     setEditorSeed({
       name: el.name,
+      // A guide stays a guide: the editor saves this flag every time, so a
+      // seed without it would turn the guide into an ordinary workflow.
+      runsInChat: r.runsInChat === true,
       steps,
       description: r.description,
       plan: r.plan ?? undefined,
