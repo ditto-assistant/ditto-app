@@ -1522,9 +1522,11 @@ export const WorkflowEditor: Component<{
   // now stands: "Try it" is then the main action and Create the quiet one.
   // Once this draft has been tried, or the workflow exists, Create leads.
   // A try can be started: nothing is running, and the workflow as it stands
-  // has not been tried.
+  // has not been tried. A guide has nothing to try: it is a conversation,
+  // not steps that run on their own.
   const tryOffered = () =>
     tryAvailable() &&
+    !inChat() &&
     !createdId() &&
     !validationError() &&
     (rehearsal.phase() === "idle" ||

@@ -32,13 +32,15 @@ describe("a workflow picked in the composer", () => {
   })
 
   it("shows as a chip named after the workflow in a sent message", () => {
-    const token = workflowMentionToken("Weekly review", id)
+    const token = workflowMentionToken("Weekly review, with questions", id)
     const match = [...`${token} go`.matchAll(serializedContextMentionPattern)]
     expect(match).toHaveLength(1)
     expect(match[0][2]).toBe("workflow")
     const display = resolveContextMentionDisplay("workflow", match[0][3])
-    expect(display.label).toBe("Weekly Review")
-    expect(display.accessibleLabel).toBe("Workflow: Weekly Review")
+    expect(display.label).toBe("Weekly review with questions")
+    expect(display.accessibleLabel).toBe(
+      "Workflow: Weekly review with questions"
+    )
   })
 
   it("is offered to an unrestricted agent only", () => {

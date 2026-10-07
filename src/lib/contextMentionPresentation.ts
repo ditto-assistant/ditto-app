@@ -96,6 +96,21 @@ export const humanizeContextMention = (value: string) =>
     .map((part) => part[0]?.toUpperCase() + part.slice(1))
     .join(" ")
 
+/**
+ * A workflow's name read back from its mention token. Workflows are named as
+ * sentences ("Weekly review, with a few questions"), so only the first word
+ * is capitalised: title case made a sent message name a workflow the person
+ * never wrote.
+ */
+export const workflowMentionLabel = (id: string) => {
+  const words = id
+    .replace(/-[a-z0-9]{8}$/i, "")
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .join(" ")
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 export const resolveContextMentionDisplay = (
   kind: ContextMentionKind,
   id: string,
@@ -136,7 +151,7 @@ export const resolveContextMentionDisplay = (
   }
 
   if (kind === "workflow") {
-    const displayLabel = label || humanizeContextMention(id)
+    const displayLabel = label || workflowMentionLabel(id)
     return {
       kind,
       id,
