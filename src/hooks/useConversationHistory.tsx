@@ -278,6 +278,9 @@ interface SessionStreamState {
   // message streams under its own ids; this is the queue row's turn id, so the
   // row's durable completion still finds the slot.
   queueTurnID?: string
+  // This device's composer started the turn through a chat command, so the
+  // feed treats the `remote-*` slot as a local send (see ChatFeed's slide-up).
+  localSend?: boolean
   finalizedPairID?: string
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
@@ -303,6 +306,8 @@ export interface StreamingAssistant {
   streamingArgs: Accessor<Map<string, string>>
   /** Provenance of a remote turn (a Router-recorded turn's inference context). */
   sourceContext?: string
+  /** A `remote-*` slot this device's own command send started. */
+  localSend?: boolean
 }
 
 export interface RemoteStreamIdentity {
@@ -439,6 +444,8 @@ interface ConversationContextType {
    * Begin live rendering a REMOTE (socket-driven) stream on the given session.
    * The optional optimistic input supplies the complete local user bubble while
    * stream.start content remains the fallback for remote/replayed turns.
+   * `localSend` marks the slot as started by this device's composer; later
+   * stream.start frames for the same turn keep the mark.
    */
   /** Record the exact queue row the server has started, before its Router stream arrives. */
   markCommandMessageRunning: (
@@ -451,7 +458,8 @@ interface ConversationContextType {
     content: string,
     graphID?: string,
     identity?: RemoteStreamIdentity,
-    optimisticInput?: PromptV2Content[]
+    optimisticInput?: PromptV2Content[],
+    localSend?: boolean
   ) => void
   /** Append a streamed DELTA token to a session's remote streaming slot. */
   appendRemoteStream: (
@@ -978,6 +986,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return {
       pendingMessageId: slot.pendingMessageId,
       sourceContext: slot.sourceContext,
+      localSend: slot.localSend,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
@@ -2906,7 +2915,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     content: string,
     graphID = activeConversationGraphID(),
     identity: RemoteStreamIdentity = {},
-    optimisticInput?: PromptV2Content[]
+    optimisticInput?: PromptV2Content[],
+    localSend = false
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const existing = streamingStore.bySession[key]
@@ -2993,6 +3003,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       remoteTurnID:
         identity.turnID || (existingRemote ? existing.remoteTurnID : ""),
       queueTurnID: answeredQueueTurnID || undefined,
+      localSend: localSend || (existingRemote && !!existing.localSend),
       finalizedPairID: existingRemote ? existing.finalizedPairID : undefined,
       output: existingRemote ? existing.output : [],
       pendingModerationText: existingRemote

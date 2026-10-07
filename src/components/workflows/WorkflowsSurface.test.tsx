@@ -246,9 +246,12 @@ vi.mock("@/components/automations/AutomationRunDetail", () => ({
 }))
 vi.mock("@/components/automations/automationsShared", () => ({
   fmtCost: (value: number) => String(value),
+  fmtShortDateTime: (value?: string | null) =>
+    value ? new Date(value).toLocaleString() : "—",
   StatusBadge: () => null,
 }))
 vi.mock("@/components/automations/cronFormat", () => ({
+  cronError: () => null,
   formatCron: () => "Every day at 9:00 AM",
 }))
 vi.mock("@/components/recipes/RecipeDetail", () => ({
@@ -580,6 +583,26 @@ describe("workflow edit loading", () => {
       { draft: undefined },
       { replace: true }
     )
+  })
+
+  it("reopens a draft with the schedule its request asked for", async () => {
+    // A draft has no schedule row yet; the plan it was built from holds the
+    // schedule, and the editor is seeded with it instead of "when I start it".
+    const base = state.fetch.getMockImplementation()
+    const draft = { ...recipe, status: "draft", plan: { cron: "0 9 * * 1" } }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [draft] })
+      if (url === "/api/v2/users/workflow-user/recipes/recipe-edit")
+        return Promise.resolve(draft)
+      return base ? base(url) : Promise.resolve({})
+    })
+    params.reset({ draft: "recipe-edit" })
+    renderSurface(client())
+    await screen.findByText("Editor: Research workflow")
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    ).toMatchObject({ schedule: { runMode: "cron", cronExpr: "0 9 * * 1" } })
   })
 
   it("says so when a draft link points at a workflow a fresh list lacks too", async () => {

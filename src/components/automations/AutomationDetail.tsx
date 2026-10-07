@@ -19,7 +19,12 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
-import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import {
+  fmtCost,
+  fmtDateTime,
+  fmtShortDateTime,
+  StatusBadge,
+} from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
@@ -79,12 +84,16 @@ export const AutomationDetail: Component<{
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
-        x.enabled ? fmtDateTime(x.nextRunAt) : t(msg("paused")),
+        x.enabled ? fmtShortDateTime(x.nextRunAt) : t(msg("paused")),
       ],
       [
         t(msg("Last run")),
         x.lastRunAt
-          ? `${fmtDateTime(x.lastRunAt)} (${x.lastRunStatus || "—"})`
+          ? // A workflow's schedule row carries no status of its own: the
+            // run history below says how each run went.
+            x.lastRunStatus
+            ? `${fmtShortDateTime(x.lastRunAt)} (${x.lastRunStatus})`
+            : fmtShortDateTime(x.lastRunAt)
           : t(msg("never")),
       ],
       [
@@ -350,7 +359,12 @@ export const AutomationDetail: Component<{
                       <StatusBadge status={r.status} />
                       <span class="truncate text-xs text-muted-foreground">
                         {t(triggerLabel(r.trigger))} ·{" "}
-                        {fmtDateTime(r.createdAt)}
+                        <time
+                          dateTime={r.createdAt}
+                          title={fmtDateTime(r.createdAt)}
+                        >
+                          {fmtShortDateTime(r.createdAt)}
+                        </time>
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">

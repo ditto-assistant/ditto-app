@@ -220,6 +220,20 @@ export const shouldPreserveChatScroll = (
   !snapshot.wasAtTop &&
   snapshot.maxScroll > 300
 
+/**
+ * Whether a newly streaming turn slides its prompt into view. A `remote-*`
+ * slot is another device's (or a background) stream unless this device's own
+ * command send started it; only that foreign stream leaves a typing reader be.
+ */
+export const planPendingMessageSlide = (input: {
+  pendingId: string
+  localSend?: boolean
+  composerFocused: boolean
+}): { isRemote: boolean; slide: boolean } => {
+  const isRemote = input.pendingId.startsWith("remote-") && !input.localSend
+  return { isRemote, slide: !isRemote || !input.composerFocused }
+}
+
 export const getChatStreamReaderSnapshot = (): ChatScrollSnapshot | null =>
   typeof window === "undefined"
     ? null

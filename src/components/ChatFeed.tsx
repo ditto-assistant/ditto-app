@@ -131,6 +131,7 @@ import {
   expandGestureBuffer,
   getChatStreamReaderSnapshot,
   measureRetainedGestureBuffer,
+  planPendingMessageSlide,
   rememberChatStreamReaderSnapshot,
   restoreReaderScrollAfterLayout,
   scrollChatFeedToBottom,
@@ -1041,6 +1042,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     requestAnimationFrame(tick)
   }
 
+  // The pending id the just-sent prompt was last slid into view for, so the
+  // late-mark effect below never slides the same turn twice.
+  let slidForPendingId: string | undefined
+
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
@@ -1048,6 +1053,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (pendingId, prevPendingId) => {
         if (!pendingId && prevPendingId) {
           setPreserveNewChatSendPosition(false)
+          slidForPendingId = undefined
         }
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
@@ -1059,7 +1065,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             setPreserveNewChatSendPosition(true)
           }
           setMainSurface("chat")
-          const isRemote = pendingId.startsWith("remote-")
+          // A command-driven send streams under a `remote-<turnID>` id too;
+          // the slot's localSend mark is what tells it from another device.
+          const { isRemote, slide } = planPendingMessageSlide({
+            pendingId,
+            localSend: streamingAssistant()?.localSend,
+            composerFocused: isComposerFocused(),
+          })
           // A LOCAL send is explicit intent to see the new turn, so always
           // slide the just-sent prompt into view — the composer keeps (or
           // regains) focus on every Enter/tap send, and the sticky composer
@@ -1070,7 +1082,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // and the textarea's own keyboard visibility adjustment.
           // A Ditto Code task's thread follows its runs from the send on
           // (MessagesList followStreamTail): nothing is lifted there.
-          if (!activeCodeTask() && (!isRemote || !isComposerFocused())) {
+          if (!activeCodeTask() && slide) {
+            slidForPendingId = pendingId
             scrollPendingMessageIntoView(
               pendingId,
               isRemote ? "auto" : undefined,
@@ -1079,6 +1092,29 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           }
         }
       }
+    )
+  )
+
+  // The socket can announce a turn before the send's own acknowledgement
+  // marks it as sent from here. The effect above then saw a remote stream
+  // and, with the composer focused, left the feed where it was. When the
+  // mark arrives for that same turn, slide the prompt into view after all.
+  // The same holds when the slot goes straight from one turn to the next one
+  // sent from here, without emptying in between: the effect above only acts on
+  // a slot that was empty, so this one also watches the pending id.
+  createEffect(
+    on(
+      () => {
+        const assistant = streamingAssistant()
+        return assistant?.localSend ? assistant.pendingMessageId : undefined
+      },
+      (pendingId) => {
+        if (!pendingId || slidForPendingId === pendingId) return
+        if (activeCodeTask()) return
+        slidForPendingId = pendingId
+        scrollPendingMessageIntoView(pendingId, undefined, true)
+      },
+      { defer: true }
     )
   )
 
@@ -2828,7 +2864,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     detailsRowSaveSource(
       saveAsWorkflow(),
       workflowSuggestion(),
-      props.workflowSuggestions ? props.message.metadata : undefined
+      props.workflowSuggestions ? props.message.metadata : undefined,
+      props.message.output
     )
 
   return (

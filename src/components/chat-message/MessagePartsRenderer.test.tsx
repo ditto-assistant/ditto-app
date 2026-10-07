@@ -844,7 +844,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     {
       name: "recipe",
       toolName: "create_recipe",
-      buttonName: /create workflow/i,
+      buttonName: /save workflow/i,
       cardTitle: "Email summary",
       proposal: {
         kind: "recipe_proposal",

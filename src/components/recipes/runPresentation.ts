@@ -7,6 +7,7 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { msg, type TranslateFn } from "@/i18n"
+import { plainText } from "@/lib/plainText"
 
 /**
  * Pure presentation helpers for the workflow run view. The run payload is an
@@ -388,22 +389,32 @@ function parseJSONText(text: string): unknown {
 }
 
 /**
- * A step's output in one short line of plain words, for the run page's step
- * list: the full data waits behind "Show data". Empty when there is none.
+ * JSON text that did not parse, so it was not laid out: `{"news":{"quer…`,
+ * `[{"id":…` or `[[{"query":…`. Prose that merely opens with brackets
+ * (`[[Note]] …`) is not JSON: after `[[` only `{`, `[` or `"` counts, and
+ * an object must open with a quoted key and its colon.
+ */
+const CUT_OFF_JSON = /^(?:\{\s*"(?:\\.|[^"\\])*"\s*:|\[\s*(?:[{"]|\[\s*[{["]))/
+
+/** What a step returns when it only did something: nothing to preview. */
+const ACKNOWLEDGEMENT = /^(?:done|ok|okay|sent|success)\.?$/i
+
+/** An output that only says an action happened ("done", "sent"). */
+export const isAcknowledgement = (output: unknown): boolean =>
+  ACKNOWLEDGEMENT.test(outputToMarkdown(output))
+
+/**
+ * A step's output in one short line of plain words, for a list of steps: the
+ * full data waits behind "Show data". Empty when there is nothing worth a
+ * line: no output, a bare acknowledgement ("done"), or JSON that was cut off
+ * before it could be read.
  */
 export function outputPreview(output: unknown, max = 140): string {
-  const plain = outputToMarkdown(output)
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, "")
-    .replace(/[*_`~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (plain.length <= max) return plain
-  const cut = plain.slice(0, max)
-  const space = cut.lastIndexOf(" ")
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
+  const md = outputToMarkdown(output)
+  // JSON inside a code fence needs no check here: plainText drops a fence,
+  // closed or cut off, and keeps any prose around it.
+  if (CUT_OFF_JSON.test(md) || ACKNOWLEDGEMENT.test(md)) return ""
+  return plainText(md, max)
 }
 
 const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""
@@ -444,7 +455,28 @@ export function selectResultStep(
     isSavedRecord(final.output) ||
     (isBrief(outputToMarkdown(final.output)) &&
       (savedFile || final.kind === "script"))
-  if (!confirmsSave) return final
+  // The answer a trailing acknowledgement ("done") came after: the last
+  // earlier output that is neither a save record, an acknowledgement, nor a
+  // script's own confirmation of a save ("saved", "Saved the digest to …").
+  // Any other short script result ("42") is an answer and is kept.
+  const saidBefore = () =>
+    selectFinalOutput(
+      steps
+        .slice(0, steps.indexOf(final))
+        .filter(
+          (s) =>
+            !isSavedRecord(s.output) &&
+            !isAcknowledgement(s.output) &&
+            !(
+              s.kind === "script" &&
+              /^saved\b/i.test(outputToMarkdown(s.output))
+            )
+        )
+    )
+  // An AI step can end on "done" too, with nothing saved.
+  if (!confirmsSave) {
+    return (isAcknowledgement(final.output) && saidBefore()) || final
+  }
   const earlier = steps
     .slice(0, steps.indexOf(final))
     .filter(
@@ -454,6 +486,13 @@ export function selectResultStep(
     selectFinalOutput(earlier.filter((s) => s.kind === "agentic")) ??
     (savedFile ? selectFinalOutput(earlier) : null)
   if (substance) return substance
+  // A final step that only says "done" (it sent the result somewhere) is not
+  // the result, however short the answer before it was: lead with that
+  // answer rather than the acknowledgement.
+  if (isAcknowledgement(final.output)) {
+    const said = saidBefore()
+    if (said) return said
+  }
   // A bare save record says nothing the file card doesn't.
   return isSavedRecord(final.output) ? null : final
 }

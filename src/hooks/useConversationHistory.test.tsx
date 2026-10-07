@@ -900,6 +900,34 @@ describe("remote stream ingestion", () => {
     ).toBe(sourceContext)
   })
 
+  it("marks only a slot this device's command send started as a local send", () => {
+    const get = renderProvider()
+    const identity = { turnID: "turn-local-command" }
+    const input = [{ type: "text" as const, content: "Sent from here" }]
+
+    get().startRemoteStream("main", "Sent from here", "", identity, input, true)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(
+      "remote-turn-local-command"
+    )
+    expect(get().streamingAssistant()!.localSend).toBe(true)
+
+    // The socket's stream.start echo for the same turn carries no mark and
+    // must not turn the local send back into a remote stream.
+    get().startRemoteStream("main", "Sent from here", "", identity, input)
+    expect(get().streamingAssistant()!.localSend).toBe(true)
+
+    // A different turn that only the socket announced (another device, a
+    // background resume) replaces the slot and is not a local send.
+    get().startRemoteStream("main", "Sent elsewhere", "", {
+      turnID: "turn-other-device",
+    })
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(
+      "remote-turn-other-device"
+    )
+    expect(get().streamingAssistant()!.localSend).toBe(false)
+    get().clearRemoteStream("main")
+  })
+
   it("keeps three interleaved turns isolated and ignores late older frames", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

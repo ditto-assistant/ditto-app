@@ -11,11 +11,19 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
+  onMount,
   Show,
 } from "solid-js"
 import { z } from "zod"
-import { PERSONAL_MAIN_RECIPE_KG_ID, type RecipeWriteSpec } from "@/api/recipes"
+import {
+  OutlineBlockSchema,
+  PERSONAL_MAIN_RECIPE_KG_ID,
+  type RecipeWriteSpec,
+  type WorkflowPlan,
+  WorkflowPlanSchema,
+} from "@/api/recipes"
 import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 import {
   TemplateEnhancementSchema,
@@ -25,6 +33,7 @@ import type { InputParam } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
 import {
   ActionRow,
   cardBox,
@@ -35,6 +44,7 @@ import {
   insetBox,
   PrimaryAction,
   SecondaryAction,
+  sectionHeading,
 } from "@/components/workflows/WorkflowActions"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
 import { inputToText, parseInput } from "./workflowInputs"
@@ -73,6 +83,7 @@ import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { queryClient } from "@/lib/queryClient"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
@@ -86,6 +97,8 @@ export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
  * row that triggers it — the same reconciliation the Workflows editor performs,
  * so an in-chat scheduled workflow is indistinguishable from a hand-built one.
  */
+const OutlineSchema = z.array(OutlineBlockSchema)
+
 const ProposalScheduleSchema = z.object({
   runMode: z.enum(["cron", "once"]),
   cronExpr: z.string().optional(),
@@ -149,6 +162,28 @@ export const RecipeApprovalProposalSchema = z.object({
   missing: z.array(TemplateRequirementSchema).nullish(),
   // Optional connections the template uses when present (Slack delivery…).
   enhancements: z.array(TemplateEnhancementSchema).nullish(),
+  // The built workflow as the sentences a person reads, the same ones the
+  // Workflows page shows. Shown in place of the step list when present.
+  outline: OutlineSchema.nullish().catch(undefined),
+  // The plan the steps were assembled from, sent back with the save so the
+  // workflow opens on its outline afterwards.
+  plan: WorkflowPlanSchema.nullish().catch(undefined),
+  // One sentence on what an edit changed.
+  changeSummary: z.string().nullish(),
+  // An edit asked for in chat is saved by the backend before the card is
+  // drawn. `previous` is the workflow as it was, for Undo, and `appliedAt` the
+  // workflow's updatedAt right after the edit: Undo is offered only while the
+  // workflow still carries it, so it never rolls back a later change.
+  previous: z
+    .object({
+      spec: RecipeWriteSpecSchema.nullish(),
+      plan: WorkflowPlanSchema.nullish().catch(undefined),
+      schedule: ProposalScheduleSchema.nullish(),
+      scheduleChanged: z.boolean().optional(),
+    })
+    .nullish()
+    .catch(undefined),
+  appliedAt: z.string().nullish(),
 })
 
 export type RecipeApprovalProposal = z.infer<
@@ -566,10 +601,29 @@ export const RecipeApprovalCard: Component<{
     return gated.some((tool) => !approved.has(tool))
   }
 
+  // What a scheduled run still stops for although "run these without asking"
+  // is ticked: a tool that pauses and is not one the tick covers. Named, so
+  // the note does not contradict the ticked box above it.
+  const stillPauses = createMemo(() => {
+    const gated = props.proposal.approvalTools
+    if (!schedule() || gated == null || !preauthorize()) return []
+    const approved = new Set(proposedAutoApprove())
+    if (approved.size === 0) return []
+    return [
+      ...new Set(
+        gated.filter((tool) => !approved.has(tool)).map((n) => toolAction(n, t))
+      ),
+    ]
+  })
+
   // The spec actually sent on Apply: the proposal as-is, or with every step's
   // pre-authorization stripped when the user declined it.
   const specToApply = (edited?: RecipeWriteSpec): RecipeWriteSpec => {
-    const base = edited ?? (spec() as RecipeWriteSpec)
+    // The plan goes with the save, as it does from the Workflows editor. The
+    // backend keeps it only while it still assembles into these steps.
+    const plan = props.proposal.plan as WorkflowPlan | null | undefined
+    const drafted = edited ?? (spec() as RecipeWriteSpec)
+    const base = plan ? { ...drafted, plan } : drafted
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -761,6 +815,85 @@ export const RecipeApprovalCard: Component<{
   // and shows the saved workflow instead, read live, so a card scrolled back
   // to (or reloaded from history) says whether it is active, paused or
   // deleted, and leads with Open. The proposal's steps are on its page.
+  // The workflow as sentences, when the backend sent them. They say what the
+  // proposal's own steps do, so once those are edited on the card the step
+  // list is the true reading again.
+  const outline = createMemo(() =>
+    liveOffer()?.ready ? [] : (props.proposal.outline ?? [])
+  )
+  const outlineHeadingId = createUniqueId()
+
+  // An edit the backend already saved (see `previous`). The lists this card
+  // reads were fetched before it, so they are read again.
+  const previous = () => props.proposal.previous ?? null
+  onMount(() => {
+    if (!previous()) return
+    void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    void queryClient.invalidateQueries({
+      queryKey: ["recipe", targetRecipeId()],
+    })
+    void queryClient.invalidateQueries({ queryKey: ["automations"] })
+  })
+  // Undo puts back the schedule (when the edit changed it) and the steps,
+  // through the same writes an edit makes. `current` is the schedule row the
+  // workflow has now, from the live card.
+  //
+  // The schedule goes first. Writing the steps is what moves the workflow's
+  // updatedAt, and with it takes Undo off the card, so it is the last thing
+  // done: if either write fails, Undo is still there to finish the job, and
+  // the schedule, once back, is not written a second time.
+  let scheduleRestored = false
+  const onUndo = async (currentAutomationId?: string): Promise<boolean> => {
+    const prev = previous()
+    const recipeId = targetRecipeId()
+    if (!prev || !recipeId) return false
+    try {
+      // `previous` leaves the steps out when the edit changed only the
+      // schedule: the steps to keep are then the card's own. (With nothing
+      // at all to put back there is no Undo: see canUndoEdit.)
+      const earlier = (prev.spec ?? props.proposal.spec) as RecipeWriteSpec
+      if (prev.scheduleChanged && !scheduleRestored) {
+        const was = prev.schedule
+        const row = currentAutomationId?.trim() || ""
+        if (was) {
+          const restored: AutomationWriteSpec = {
+            ...scheduleSpec(recipeId, was),
+            name: earlier.name,
+          }
+          // Its own key, not Apply's: a retry of this Undo whose first
+          // attempt did land must not make a second schedule. A card with no
+          // key of its own is named by the edit it undoes.
+          const undoOf =
+            props.idempotencyKey ??
+            `${recipeId}:${props.proposal.appliedAt ?? outlineHeadingId}`
+          restored.idempotencyKey = `${undoOf}:undo`
+          if (row)
+            await updateAutomation.mutateAsync({ id: row, spec: restored })
+          else await createAutomation.mutateAsync(restored)
+        } else if (row) {
+          await deleteAutomation.mutateAsync(row)
+        }
+        scheduleRestored = true
+      }
+      await updateMutation.mutateAsync({
+        id: recipeId,
+        spec: prev.plan
+          ? { ...earlier, plan: prev.plan as WorkflowPlan }
+          : earlier,
+      })
+      return true
+    } catch {
+      // The mutation hooks have already said what went wrong.
+      return false
+    }
+  }
+
+  // Undo needs something to put back: the earlier steps, plan or schedule.
+  const canUndoEdit = () => {
+    const prev = previous()
+    return !!prev && (!!prev.spec || !!prev.plan || !!prev.scheduleChanged)
+  }
+
   const appliedCard = createMemo((): WorkflowCardData | null => {
     if (state() !== "applied") return null
     const saved = savedWorkflow()
@@ -803,8 +936,10 @@ export const RecipeApprovalCard: Component<{
               <p class="text-sm text-muted-foreground">{spec().description}</p>
             </Show>
             <p class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-              <Plural n={steps().length} one="1 step" other="{n} steps" />
-              <span aria-hidden="true">·</span>
+              <Show when={outline().length === 0}>
+                <Plural n={steps().length} one="1 step" other="{n} steps" />
+                <span aria-hidden="true">·</span>
+              </Show>
               <Show when={scheduleKind()}>
                 {(kind) => (
                   <span class="inline-flex items-center gap-1 rounded-full border border-border px-1.5 py-px font-medium text-foreground">
@@ -825,6 +960,12 @@ export const RecipeApprovalCard: Component<{
               </Show>
               <span>{scheduleLine()}</span>
             </p>
+
+            <Show when={isUpdate() && props.proposal.changeSummary}>
+              <p class="mt-2 text-sm" data-workflow-change>
+                {props.proposal.changeSummary}
+              </p>
+            </Show>
 
             {/* What the template still needs, connected right here — no trip
                 to Settings. Create waits until it's in. */}
@@ -907,7 +1048,23 @@ export const RecipeApprovalCard: Component<{
             {/* Graph proposals render the flow itself, read-only: the user can
                 see the branches/loops before committing, and clicking Edit
                 below opens the same graph in the full editor. */}
-            <Show when={isGraph()}>
+            {/* The built workflow, read the way the Workflows page shows it:
+                one sentence per thing it does. Repeats and conditions nest,
+                so it stands in for the diagram and the step list alike. */}
+            <Show when={outline().length > 0}>
+              <section class="mt-3" aria-labelledby={outlineHeadingId}>
+                <h4 id={outlineHeadingId} class={sectionHeading}>
+                  <T>What it does</T>
+                </h4>
+                <WorkflowOutline
+                  class="mt-2"
+                  blocks={outline()}
+                  aria-labelledby={outlineHeadingId}
+                />
+              </section>
+            </Show>
+
+            <Show when={isGraph() && outline().length === 0}>
               <div
                 class={cn("mt-3 overflow-x-auto", insetBox)}
                 role="img"
@@ -932,7 +1089,7 @@ export const RecipeApprovalCard: Component<{
 
             {/* A straight line reads best as a numbered list; a branching flow
                 is already fully drawn above, so it gets no second outline. */}
-            <Show when={!isGraph()}>
+            <Show when={!isGraph() && outline().length === 0}>
               <ol class="mt-3 flex flex-col gap-2">
                 <For each={steps()}>
                   {(s, i) => (
@@ -1049,13 +1206,27 @@ export const RecipeApprovalCard: Component<{
                 )}
               >
                 <AlertTriangle size={14} class="mt-0.5 shrink-0" />
-                <span>
-                  <T>
-                    This runs on a schedule, and its steps need your approval,
-                    so each run will pause until you review it in Customize →
-                    Workflows.
-                  </T>
-                </span>
+                <Show
+                  when={stillPauses().length > 0}
+                  fallback={
+                    <span>
+                      <T>
+                        This runs on a schedule, and its steps need your
+                        approval, so each run will pause until you review it in
+                        Customize → Workflows.
+                      </T>
+                    </span>
+                  }
+                >
+                  <span data-testid="still-pauses">
+                    {t(
+                      msg(
+                        "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Customize → Workflows."
+                      ),
+                      { actions: stillPauses().join(", ") }
+                    )}
+                  </span>
+                </Show>
               </div>
             </Show>
 
@@ -1095,12 +1266,14 @@ export const RecipeApprovalCard: Component<{
                         isUpdate() ? (
                           <T>Workflow updated</T>
                         ) : (
-                          <T>Workflow created</T>
+                          <T>Workflow saved</T>
                         )
                       ) : state() === "superseded" ? (
                         <T>Replaced by a newer version below</T>
-                      ) : (
+                      ) : isUpdate() ? (
                         <T>Dismissed</T>
+                      ) : (
+                        <T>Not saved</T>
                       )}
                     </span>
                     {/* The next step: open its page, or run it now and watch. */}
@@ -1140,7 +1313,7 @@ export const RecipeApprovalCard: Component<{
                         {isUpdate() ? (
                           <T>Update workflow</T>
                         ) : (
-                          <T>Create workflow</T>
+                          <T>Save workflow</T>
                         )}
                       </>
                     }
@@ -1149,7 +1322,7 @@ export const RecipeApprovalCard: Component<{
                       size={14}
                       class="animate-spin motion-reduce:animate-none"
                     />{" "}
-                    {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
+                    {isUpdate() ? <T>Updating…</T> : <T>Saving…</T>}
                   </Show>
                 </PrimaryAction>
                 <SecondaryAction
@@ -1162,7 +1335,7 @@ export const RecipeApprovalCard: Component<{
                   onClick={onDismiss}
                   disabled={state() === "applying"}
                 >
-                  <T>Not now</T>
+                  {isUpdate() ? <T>Not now</T> : <T>Don't save</T>}
                 </SecondaryAction>
               </Show>
             </ActionRow>
@@ -1186,6 +1359,13 @@ export const RecipeApprovalCard: Component<{
             card={card()}
             applied={isUpdate() ? "updated" : "created"}
             runInputs={inputs().length > 0 ? inputValues() : undefined}
+            change={
+              isUpdate()
+                ? (props.proposal.changeSummary ?? undefined)
+                : undefined
+            }
+            appliedAt={props.proposal.appliedAt ?? undefined}
+            onUndo={canUndoEdit() ? onUndo : undefined}
           />
         )}
       </Show>

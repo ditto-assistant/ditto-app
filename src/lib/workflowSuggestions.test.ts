@@ -12,6 +12,7 @@ import {
   newestOpenSuggestionPairId,
   releaseWorkflowSuggestionSeen,
   saveAsWorkflowSourceFor,
+  turnDidRepeatableWork,
   workflowSuggestionFor,
   workflowSuggestionOffer,
 } from "./workflowSuggestions"
@@ -270,5 +271,56 @@ describe("an answer survives a quick reload", () => {
       fresh.workflowSuggestionFor("pair-8", { workflowSuggestion: open })
         ?.status
     ).toBe("open")
+  })
+})
+
+describe("the Details-row save action follows the work a turn did", () => {
+  const source = { sessionId: "s1", pairId: "pair-1" }
+  const call = (name: string) => ({
+    type: "tool_call" as const,
+    content: "",
+    toolCall: { id: `call-${name}`, name, args: "{}" },
+  })
+  const text = { type: "text" as const, content: "Hi Nick!" }
+
+  it("is not offered on a turn that did nothing to repeat", () => {
+    expect(turnDidRepeatableWork([text])).toBe(false)
+    expect(detailsRowSaveSource(source, undefined, undefined, [text])).toBe(
+      undefined
+    )
+  })
+
+  it("is not offered on a turn that only made, showed or looked things up", () => {
+    for (const name of [
+      "create_workflow",
+      "show_workflow",
+      "update_workflow",
+      "search_tools",
+      "list_schedules",
+    ])
+      expect(
+        detailsRowSaveSource(source, undefined, undefined, [call(name), text])
+      ).toBe(undefined)
+  })
+
+  it("is not offered on a turn that only asked a question, under either name", () => {
+    for (const name of ["ask_user", "AskUserQuestion"])
+      expect(turnDidRepeatableWork([call(name), text])).toBe(false)
+  })
+
+  it("is offered on a turn that called a tool worth repeating", () => {
+    const output = [call("search_web"), call("show_workflow"), text]
+    expect(turnDidRepeatableWork(output)).toBe(true)
+    expect(detailsRowSaveSource(source, undefined, undefined, output)).toEqual(
+      source
+    )
+  })
+
+  it("keeps a quiet offer's save action whatever the turn did", () => {
+    expect(
+      detailsRowSaveSource(source, undefined, { workflowSuggestion: open }, [
+        text,
+      ])
+    ).toEqual({ ...source, suggested: true })
   })
 })

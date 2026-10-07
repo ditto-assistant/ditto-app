@@ -14,7 +14,9 @@ import type { InputType } from "@/api/recipes"
 import { Input } from "@/components/ui/input"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { msg, T, useT } from "@/i18n"
+import { plainText } from "@/lib/plainText"
 import { cn } from "@/lib/utils"
+import { outputPreview } from "../recipes/runPresentation"
 import {
   ActionRow,
   fieldControl,
@@ -474,6 +476,19 @@ const TriedStep: Component<{ step: RehearsalStep }> = (props) => {
         ? t(msg("Skipped"))
         : t(msg("Done"))
   const why = () => props.step.failureReason?.trim() || props.step.error
+  // What the step came back with, in plain words: its answer when it reads
+  // as one, else what was counted in it. Never the raw JSON or markdown.
+  const preview = () =>
+    outputPreview(props.step.outputPreview, 200) ||
+    props.step.facts
+      // A fact can itself be the first words of raw JSON, or a bare "done":
+      // those say nothing, so they are dropped like the preview above.
+      .map((f) => {
+        const text = outputPreview(f.text, 80)
+        return text && f.key ? `${plainText(f.key, 40)}: ${text}` : text
+      })
+      .filter(Boolean)
+      .join(" · ")
   return (
     <li class="flex flex-col gap-0.5">
       <span class="flex items-center gap-1.5 font-medium text-foreground">
@@ -499,16 +514,12 @@ const TriedStep: Component<{ step: RehearsalStep }> = (props) => {
       <Show when={why()}>
         <span class={`break-words ${warningText}`}>{why()}</span>
       </Show>
-      <Show when={!why() && props.step.outputPreview}>
+      <Show when={!why() && preview()}>
         <span class="line-clamp-2 break-words text-muted-foreground">
-          {props.step.outputPreview}
+          {preview()}
         </span>
       </Show>
-      <Show
-        when={
-          !why() && !props.step.outputPreview && props.step.status !== "failed"
-        }
-      >
+      <Show when={!why() && !preview() && props.step.status !== "failed"}>
         <span class="text-muted-foreground">
           {props.step.status === "skipped" ? (
             <T>Skipped</T>

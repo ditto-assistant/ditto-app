@@ -584,6 +584,43 @@ describe("CustomScrollToBottom", () => {
     expect(topReadings.at(-1)).toBe(true)
   })
 
+  // Seen on production: Jump to latest during a reply that had not started
+  // writing landed on a blank feed, the viewport sitting inside the buffer.
+  it("jumps to the latest message, not into the empty buffer below it", async () => {
+    const state = { scrollTop: 200, scrollHeight: 2000, clientHeight: 600 }
+    let activate: (() => void) | undefined
+    const { container } = render(() => (
+      <CustomScrollToBottom
+        scrollViewClassName="messages-scroll-view"
+        externalScrollControl
+        isStreaming
+        onScrollControlChange={(control) => {
+          activate = control?.activate
+        }}
+      >
+        <div class="messages-list">Chat</div>
+      </CustomScrollToBottom>
+    ))
+    const scrollView = container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )!
+    const list = scrollView.firstElementChild as HTMLElement
+    setScrollGeometry(scrollView, state)
+    const scrollTo = vi.fn()
+    scrollView.scrollTo = scrollTo as unknown as typeof scrollView.scrollTo
+
+    list.style.setProperty("--gesture-buffer", "600px")
+    activate?.()
+    // 2000 tall, 600 of it buffer: the last message ends at 1400, so it sits
+    // at the bottom of a 600px viewport when scrollTop is 800.
+    expect(scrollTo.mock.calls.at(-1)?.[0]).toMatchObject({ top: 800 })
+
+    // No buffer (nothing streaming): the end of the scroller, as before.
+    list.style.setProperty("--gesture-buffer", "0px")
+    activate?.()
+    expect(scrollTo.mock.calls.at(-1)?.[0]).toMatchObject({ top: 1400 })
+  })
+
   it("offers Jump to latest only while something below is more than the empty gesture buffer", async () => {
     const state = { scrollTop: 1000, scrollHeight: 2000, clientHeight: 600 }
     let visible: boolean | undefined

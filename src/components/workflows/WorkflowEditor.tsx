@@ -1095,6 +1095,15 @@ export const WorkflowEditor: Component<{
   // The recipe spec to persist: the graph editor's live spec when advanced (with
   // the name WorkflowEditor owns), else the simple step flow. Null while the
   // embedded editor is mounting and hasn't reported its handle yet.
+  // The schedule a draft's plan carries: the one chosen here, "" for "Only
+  // when I start it". A schedule that cannot run (still being typed) is not
+  // stored: the plan keeps the last one that could.
+  const draftCron = (p: WorkflowPlan): string => {
+    if (f.runMode !== "cron") return ""
+    if (!cronError(f.cronExpr)) return f.cronExpr
+    return typeof p.cron === "string" ? p.cron : ""
+  }
+
   const recipeSpec = (): RecipeWriteSpec | null => {
     let spec: RecipeWriteSpec
     if (advanced()) {
@@ -1107,7 +1116,16 @@ export const WorkflowEditor: Component<{
     // The plan goes with every save. The backend keeps it only while it still
     // assembles into these steps, so a step changed by hand quietly drops it.
     const p = keptPlan()
-    if (p) spec = { ...spec, plan: p }
+    if (p) {
+      // A draft has no schedule row until it is created, so the plan carries
+      // the repeating schedule chosen here: reopening the draft restores it,
+      // and "Only when I start it" stays chosen too.
+      const unsaved = !isEdit() || continuing()
+      spec = {
+        ...spec,
+        plan: unsaved ? { ...p, cron: draftCron(p) } : p,
+      }
+    }
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
 

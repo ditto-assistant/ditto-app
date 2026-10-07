@@ -21,6 +21,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   fmtCost,
   fmtDateTime,
+  fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { GoalText } from "@/components/workflows/GoalText"
@@ -396,7 +397,12 @@ export const RecipeDetail: Component<{
                         </Show>
                         <span class="truncate text-xs text-muted-foreground">
                           {t(triggerLabel(r.trigger))} ·{" "}
-                          {fmtDateTime(r.startedAt || r.createdAt)}
+                          <time
+                            dateTime={r.startedAt || r.createdAt}
+                            title={fmtDateTime(r.startedAt || r.createdAt)}
+                          >
+                            {fmtShortDateTime(r.startedAt || r.createdAt)}
+                          </time>
                         </span>
                       </div>
                       <p class={cn("mt-1", helperText)}>
