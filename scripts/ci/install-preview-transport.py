@@ -7,13 +7,16 @@ from pathlib import Path
 import shutil
 import socket
 
-HOSTS = ('100.95.18.117', '65.109.79.83')
+TAILNET_HOST = '100.95.18.117'
+# Public IPs are legacy CLI aliases to rewrite, never connection fallbacks.
+HOSTS = (TAILNET_HOST, '65.109.79.83')
 LEGACY_HOSTS = ('100.119.209.6', '88.99.56.60')
 HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL82tQakuFFMBj/l6ZYf3e+U/1SdBlvCOD828g7GsF12'
 
 
 def install(directory, executable, address):
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    directory.chmod(0o700)
     known = directory / 'known_hosts'
     known.write_text(address + ' ' + HOST_KEY + '\n')
     # The executable and keys come from the trusted workflow's base ref,
@@ -44,10 +47,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    address = HOSTS[0]
+    address = TAILNET_HOST
     try:
-        with socket.create_connection((HOSTS[0], 22), timeout=3):
-            address = HOSTS[0]
+        with socket.create_connection((TAILNET_HOST, 22), timeout=3):
+            address = TAILNET_HOST
     except OSError as error:
         raise RuntimeError("Preview SSH requires the omniaura Tailscale network; public SSH is closed") from error
     executable = shutil.which('ssh')
