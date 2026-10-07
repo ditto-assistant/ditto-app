@@ -5537,6 +5537,64 @@ async function runV2NewTaskTouchTargets(page: Page) {
   }
 }
 
+/** Layout scenarios require explicit Pro access; unavailable access must stay closed. */
+async function withProModelAccess<T>(
+  page: Page,
+  run: () => Promise<T>
+): Promise<T> {
+  await page.evaluate(async () => {
+    window.__dittoSimulator!.setEndpointOverride(
+      /^\/api\/v5\/billing\/resources(?:\?|$)/,
+      {
+        method: "GET",
+        status: 200,
+        body: {
+          enabled: true,
+          status: "active",
+          billingModel: "flexible_credits",
+          creditUnitsPerUSD: 1_000_000_000,
+          payerScope: "personal",
+          payerId: "demo-user",
+          planVersion: "2026_10_actual_usage_v5",
+          planKey: "pro",
+          planName: "Pro layout fixture",
+          paidSeats: 4,
+          periodStart: "",
+          periodEnd: "",
+          resources: [],
+          capacities: [],
+          wallet: {
+            balance: 0,
+            reserved: 0,
+            available: 0,
+            debt: 0,
+            overageEnabled: false,
+            spendingBudgetCreditUnits: 0,
+          },
+          features: {
+            review: false,
+            customDomains: false,
+            remoteControl: false,
+            manualModels: true,
+            paidChatConnections: false,
+          },
+        },
+      }
+    )
+    await window.__dittoSimulator!.refetchUsage()
+  })
+  try {
+    return await run()
+  } finally {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  }
+}
+
 /** A catalog reset must retain the independently-scrolling Models list. */
 async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
@@ -7971,13 +8029,19 @@ async function main() {
     },
     {
       id: "settings-models-reset-preserves-nested-scroll",
-      run: () => runSettingsModelsResetPreservesScroll(page),
+      run: () =>
+        withProModelAccess(page, () =>
+          runSettingsModelsResetPreservesScroll(page)
+        ),
     },
     {
       id: "v2-mobile-models-filters-preserve-list-height",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
+      run: () =>
+        withProModelAccess(mobilePage, () =>
+          runMobileModelsFiltersPreserveListHeight(mobilePage)
+        ),
     },
     {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",

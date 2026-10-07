@@ -809,6 +809,7 @@ export function installSimulatorControls(
     },
     refetchUsage: async () => {
       const prefixes = new Set([
+        "billingResources",
         "keyStorageProviders",
         "keyStorage",
         "companies",
