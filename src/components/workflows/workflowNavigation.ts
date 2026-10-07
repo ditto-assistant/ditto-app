@@ -1,19 +1,34 @@
 import { createSignal } from "solid-js"
 import { requestAI } from "@/hooks/useHomeScreen"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import type { PendingWorkflowDraft } from "./workflowDraft"
 
 /**
  * A place inside the Workflows page that a surface outside it wants opened: a
- * workflow's page, or one of its runs.
+ * workflow's page, one of its runs, or the editor on a drafted workflow.
  *
  * `recipeId` + `runId` opens a multi-step run (RecipeRunDetail needs both, see
  * WorkflowsSurface.openRecipeRun); `automationId` + `runId` opens a scheduled
  * workflow's run, which follows through to the multi-step run it dispatched.
+ * `draft` opens the editor on a new, unsaved workflow ("Save as workflow" in
+ * chat); the other fields are ignored then. `recommendationId` opens the list
+ * with that suggested workflow brought into view (the chat home's starter).
+ * `fixRecipeId` opens that workflow's editor asking what should change,
+ * prefilled for a run that found nothing ("Fix it").
  */
 export interface WorkflowTarget {
   recipeId?: string
   automationId?: string
   runId?: string
+  draft?: PendingWorkflowDraft
+  // A draft workflow already kept, to open in the editor (the link in a
+  // "draft ready" notification).
+  draftRecipeId?: string
+  recommendationId?: string
+  // The suggested workflow was reached from the chat home's starter prompt,
+  // so a draft made from it now records that as where it started.
+  fromStarter?: boolean
+  fixRecipeId?: string
 }
 
 // Parked in a signal rather than written to the URL, mirroring requestThread:
@@ -41,4 +56,18 @@ export function consumeWorkflowTarget(): WorkflowTarget | null {
   const target = pendingTarget()
   if (target) setPendingTarget(null)
   return target
+}
+
+/**
+ * The draft a "workflow draft ready" link points at
+ * (/ai/workflows?draft=<id>, see the backend's workflowDraftHref), when the
+ * link is to this app; undefined for any other link.
+ */
+export function workflowDraftFromHref(target: URL): string | undefined {
+  if (
+    target.origin !== window.location.origin ||
+    target.pathname !== "/ai/workflows"
+  )
+    return undefined
+  return target.searchParams.get("draft") || undefined
 }

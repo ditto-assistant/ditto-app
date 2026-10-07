@@ -1,5 +1,6 @@
 import "./V2Code.css"
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -27,11 +28,17 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useProjects } from "@/hooks/useProjects"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  activeCodeThreadId,
+  codeThreadJobId,
+  rememberCodeThread,
+} from "@/lib/codeThreads"
 import { msg, T, useT } from "@/i18n"
 import {
   type CodeWorkspace,
   codeTaskPrefs,
-  selectCodeTask,
+  openCodeTask,
   selectedCodeTask,
   startCodeTask,
   updateCodeTaskPrefs,
@@ -43,6 +50,7 @@ import {
   type CodeTaskView,
   groupCodeTasksByRepo,
   isActiveCodeTask,
+  latestRunPerTask,
   moveRepoInOrder,
   NO_REPO_KEY,
   repoRefFromUrl,
@@ -109,6 +117,7 @@ export function V2CodeSidebarPanel(props: {
   const graph = useActiveGraphState()
   const list = useCodeTaskList()
   const projects = useProjects()
+  const surfaces = useSurfaceCoordinator()
   const [editingProject, setEditingProject] = createSignal<string | null>(null)
   const uid = () => user()?.uid ?? ""
   const prefs = () => codeTaskPrefs(uid())
@@ -118,6 +127,8 @@ export function V2CodeSidebarPanel(props: {
   const tick = setInterval(() => setNow(Date.now()), 60_000)
   onCleanup(() => clearInterval(tick))
 
+  // One row per task: a Router task's follow-up runs share its thread.
+  const tasks = createMemo(() => latestRunPerTask(list.jobs()))
   // Pinned repositories show even with no tasks; prefer a task's spelling of
   // the repo so the label keeps its casing.
   const pinnedRefs = createMemo(() =>
@@ -129,7 +140,7 @@ export function V2CodeSidebarPanel(props: {
     })
   )
   const groups = createMemo(() =>
-    groupCodeTasksByRepo(list.jobs(), {
+    groupCodeTasksByRepo(tasks(), {
       sort: prefs().sort,
       pinned: prefs().pinned,
       order: prefs().order,
@@ -141,12 +152,22 @@ export function V2CodeSidebarPanel(props: {
   // repositories); the organize menu says so.
   const groupNoun = () =>
     projects.available() ? t(msg("By project")) : t(msg("By repository"))
-  const flat = createMemo(() => sortCodeTasks(list.jobs()))
-  const selectedId = () => selectedCodeTask(uid(), graph().kgID)
+  const flat = createMemo(() => sortCodeTasks(tasks()))
+  // A Router task is open as its chat thread; highlight it from there.
+  const selectedId = () =>
+    codeThreadJobId(activeCodeThreadId()) ??
+    selectedCodeTask(uid(), graph().kgID)
+  // Teach the shell which threads are code tasks, so a thread opened from
+  // anywhere (a link, a reload) is framed as Code.
+  createEffect(() => {
+    for (const job of list.jobs()) {
+      if (job.threadId) rememberCodeThread(job.threadId, job.id, job.createdAt)
+    }
+  })
   const scope = () => ({ uid: uid(), kgID: graph().kgID })
 
   const open = (job: AgentJob) => {
-    selectCodeTask({ uid: uid(), kgID: graph().kgID, jobId: job.id })
+    openCodeTask(job, { uid: uid(), kgID: graph().kgID }, surfaces)
     props.onNavigate?.()
   }
   const newTask = (target: string | CodeWorkspace | null = null) => {

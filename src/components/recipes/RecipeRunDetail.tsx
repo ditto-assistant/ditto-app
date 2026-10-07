@@ -1,10 +1,9 @@
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
+import { modelRoutingSummary } from "@/lib/autoModel"
 import {
-  ArrowLeft,
-  Check,
-  CheckCheck,
   ChevronDown,
-  ChevronRight,
   Circle,
+  CircleAlert,
   CircleCheck,
   CirclePause,
   CircleSlash,
@@ -17,7 +16,6 @@ import {
   LoaderCircle,
   Sparkles,
   Workflow,
-  X,
 } from "lucide-solid"
 import {
   Component,
@@ -32,25 +30,50 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import type {
-  RecipeProposedAction,
-  RecipeRun,
-  RecipeRunEvent,
-  RecipeStepRun,
+import {
+  foundNothing,
+  type OutlineBlock,
+  PERSONAL_MAIN_RECIPE_KG_ID,
+  type RecipeProposedAction,
+  type RecipeRun,
+  type RecipeRunEvent,
+  type RecipeStepRun,
 } from "@/api/recipes"
+import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import {
+  blockResult,
+  outlineForRun,
+  runAsTried,
+} from "@/components/workflows/outlineResults"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "./NextSteps"
-import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   useRecipe,
   useRecipeRunDetail,
+  useRecipeRuns,
   useResolveRecipeAction,
+  useRunRecipeNow,
 } from "@/hooks/useRecipes"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import {
+  ActionRow,
+  BackAction,
+  cardBox,
+  cardTitle,
+  helperText,
+  itemTitle,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  TextAction,
+  textActionLook,
+  viewStack,
+  viewTitle,
+} from "@/components/workflows/WorkflowActions"
 import {
   fmtCost,
   fmtDateTime,
@@ -65,12 +88,19 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   elapsedMs,
+  emptyRunTone,
   findNextSteps,
   findSavedFiles,
+  firstRunCheckSummary,
   formatDuration,
   hasBranching,
   humanize,
+  isFirstCompletedRun,
+  outputPreview,
   outputToMarkdown,
+  runAgainFixes,
+  runFailure,
+  runInputs,
   runProgress,
   selectResultStep,
   stepKindLabel,
@@ -92,8 +122,8 @@ import {
  * - parked actions the user can Apply (runs the tool now and resumes the run)
  *   or Reject — kept prominent, directly under the header;
  * - on completion: the final output rendered as markdown, plus any file the run
- *   saved; on failure: a readable message, a next step, and the raw error
- *   behind Details.
+ *   saved; on failure: where it stopped and why in plain words, what to do
+ *   about it, and the technical error behind "Show error details".
  */
 export const RecipeRunDetail: Component<{
   runId: string
@@ -104,6 +134,12 @@ export const RecipeRunDetail: Component<{
   // a one-step workflow's trigger run dispatches this run as "scheduled" even
   // when the user pressed Run now.
   trigger?: RecipeRun["trigger"]
+  // "Fix it" on a run that finished but found nothing (or whose first-run
+  // check found something missing): open the workflow's editor asking what
+  // should change, with `ask` already filled in when given.
+  onFix?: (recipeId: string, ask?: string) => void
+  // Open another run of this workflow: where "Run again" lands.
+  onOpenRun?: (runId: string) => void
 }> = (props) => {
   const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
@@ -114,12 +150,39 @@ export const RecipeRunDetail: Component<{
     detail.isSuccess ? detail.data?.recipeId : undefined
   )
   const recipeData = () => (recipe.isSuccess ? recipe.data : undefined)
+  // The workflow's other runs, only to tell a first run from a later one: an
+  // empty first run reads as a fault, an empty later one as a quiet week.
+  const history = useRecipeRuns(() =>
+    detail.isSuccess ? detail.data?.recipeId : undefined
+  )
+  const firstRun = () => {
+    const r = run()
+    if (!r) return undefined
+    return isFirstCompletedRun(
+      r,
+      history.isSuccess ? history.data?.runs : undefined
+    )
+  }
+  const emptyTone = () => {
+    const r = run()
+    return r && foundNothing(r) ? emptyRunTone(r, firstRun()) : undefined
+  }
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
   const run = () => (detail.isPending ? undefined : detail.data)
   const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  // The workflow as an outline, when it kept its plan, and what each block
+  // came back with in this run.
+  // Only while the workflow is still the one this run ran (see
+  // outlineForRun).
+  const runOutline = () => outlineForRun(recipeData(), run(), steps())
+  const outlineResult = createMemo(() => {
+    const names = (recipeData()?.steps ?? []).map((s) => s.name)
+    const tried = runAsTried(steps())
+    return (block: OutlineBlock) => blockResult(block, tried, names)
+  })
   // The run timeline. The backend records each model turn, tool call and parked
   // action against the step that produced it; recipe events carry stepRunId,
   // which the automation timeline has no equivalent for.
@@ -170,16 +233,54 @@ export const RecipeRunDetail: Component<{
   const savedFiles = createMemo(() =>
     findSavedFiles(steps(), actions(), events())
   )
-  const finalStep = createMemo(() =>
-    status() === "completed"
+  // A run that found nothing has no result to mark, whatever its last step
+  // happened to return.
+  const finalStep = createMemo(() => {
+    const r = run()
+    return r && r.status === "completed" && !foundNothing(r)
       ? selectResultStep(steps(), savedFiles().length > 0)
       : null
-  )
-  const failedStep = createMemo(() =>
-    steps().find((s) => s.status === "failed")
-  )
-  const failureDetail = () =>
-    run()?.errorMessage || failedStep()?.errorMessage || ""
+  })
+  // Why a failed run failed, in plain words when the backend has them, and
+  // the step it stopped at as the editor numbers it.
+  const failure = createMemo(() => {
+    const r = run()
+    return r && r.status === "failed"
+      ? runFailure(r, steps(), recipeData())
+      : undefined
+  })
+  // What to ask the editor for when the first-run check fell short; without
+  // one the editor falls back to its own wording.
+  const fixAsk = (r: RecipeRun): string | undefined => {
+    const check = r.firstRunCheck
+    return check && check.verdict !== "passed"
+      ? t(
+          msg(
+            "The first run fell short: {{summary}} Fix the workflow so it does all of it."
+          ),
+          { summary: firstRunCheckSummary(check, t) }
+        )
+      : undefined
+  }
+  const fix = (r: RecipeRun) => {
+    const ask = fixAsk(r)
+    if (ask) props.onFix?.(r.recipeId, ask)
+    else props.onFix?.(r.recipeId)
+  }
+  // Running it again, with the inputs this run had, when that is the remedy.
+  const rerun = useRunRecipeNow()
+  const runAgain = () => {
+    const r = run()
+    if (!r || rerun.isPending) return
+    rerun.mutate(
+      {
+        id: r.recipeId,
+        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        inputs: runInputs(r),
+      },
+      { onSuccess: (next) => props.onOpenRun?.(next.id) }
+    )
+  }
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many
   // times, for loops), which failed, and which edges the executor followed.
@@ -234,15 +335,11 @@ export const RecipeRunDetail: Component<{
     pending().filter((p) => p.toolName === a.toolName).length
 
   return (
-    <div class="flex flex-col gap-5">
+    <div class={viewStack}>
       <Show when={props.onBack}>
-        <button
-          type="button"
-          class="flex min-h-9 w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          onClick={() => props.onBack?.()}
-        >
-          <ArrowLeft size={14} /> <T>Back to workflow</T>
-        </button>
+        <BackAction onClick={() => props.onBack?.()}>
+          <T>Back to workflow</T>
+        </BackAction>
       </Show>
 
       <Show
@@ -258,25 +355,21 @@ export const RecipeRunDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <div class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               <span>
                 <T>Couldn't load this run.</T>
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => detail.refetch()}
-              >
+              <SecondaryAction onClick={() => detail.refetch()}>
                 <T>Retry</T>
-              </Button>
+              </SecondaryAction>
             </div>
           </Show>
         }
       >
         {(r) => (
           <>
-            <header class="flex flex-col gap-1.5">
-              <h2 class="text-xl font-semibold tracking-tight text-foreground">
+            <header class="flex flex-col gap-1">
+              <h2 class={viewTitle}>
                 <Show
                   when={recipeData()?.name}
                   fallback={
@@ -292,7 +385,11 @@ export const RecipeRunDetail: Component<{
                 </Show>
               </h2>
               <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                <RunStatusLine run={r()} elapsed={runElapsed()} />
+                <RunStatusLine
+                  run={r()}
+                  elapsed={runElapsed()}
+                  quietEmpty={emptyTone() === "quiet"}
+                />
                 <span
                   class="hidden text-muted-foreground sm:inline"
                   aria-hidden="true"
@@ -321,11 +418,11 @@ export const RecipeRunDetail: Component<{
             <Show when={pending().length > 0}>
               <section
                 aria-labelledby="run-approval-heading"
-                class="rounded-2xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
+                class="rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
               >
                 <h3
                   id="run-approval-heading"
-                  class="flex items-center gap-2 text-base font-semibold"
+                  class={cn("flex items-center gap-2", cardTitle)}
                 >
                   <CirclePause size={18} class="text-[var(--status-warning)]" />
                   <T>Waiting for your approval</T>
@@ -337,34 +434,31 @@ export const RecipeRunDetail: Component<{
                     this step use that tool without asking again.
                   </T>
                 </p>
-                <div class="mt-3 flex flex-col gap-2">
+                <div class="mt-3 flex flex-col gap-3">
                   <For each={pending()}>
                     {(a) => (
-                      <div class="rounded-xl border border-border bg-background p-3">
-                        <p class="text-sm font-medium" title={a.toolName}>
+                      <div class="rounded-lg border border-border bg-background p-3">
+                        <p class={itemTitle} title={a.toolName}>
                           {toolLabel(a.toolName, t)}
                         </p>
                         <Show when={a.summary}>
-                          <p class="mt-0.5 break-words text-sm text-muted-foreground">
+                          <p class="mt-1 break-words text-sm text-muted-foreground">
                             {a.summary}
                           </p>
                         </Show>
-                        <div class="mt-3 flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
+                        <ActionRow class="mt-3">
+                          <PrimaryAction
                             onClick={() => act(a, true)}
                             disabled={resolvingId() === a.id}
                           >
-                            <Check size={14} /> <T>Apply</T>
-                          </Button>
+                            <T>Apply</T>
+                          </PrimaryAction>
                           {/* Approve, and stop asking: pre-authorizes this tool
                               on the step and clears its other parked calls.
                               Every approval being one-off is why a scheduled
                               workflow asked again on every run and nobody kept
                               answering. */}
-                          <Button
-                            size="sm"
-                            variant="outline"
+                          <SecondaryAction
                             onClick={() => act(a, true, true)}
                             disabled={resolvingId() === a.id}
                             title={t(
@@ -374,7 +468,6 @@ export const RecipeRunDetail: Component<{
                               { tool: toolLabel(a.toolName, t) }
                             )}
                           >
-                            <CheckCheck size={14} />{" "}
                             <Show
                               when={sameTool(a) > 1}
                               fallback={<T>Always allow</T>}
@@ -383,16 +476,14 @@ export const RecipeRunDetail: Component<{
                                 Always allow (<Var>{String(sameTool(a))}</Var>)
                               </T>
                             </Show>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
+                          </SecondaryAction>
+                          <SecondaryAction
                             onClick={() => act(a, false)}
                             disabled={resolvingId() === a.id}
                           >
-                            <X size={14} /> <T>Reject</T>
-                          </Button>
-                        </div>
+                            <T>Reject</T>
+                          </SecondaryAction>
+                        </ActionRow>
                       </div>
                     )}
                   </For>
@@ -417,26 +508,128 @@ export const RecipeRunDetail: Component<{
             </Show>
 
             <Show when={r().status === "awaiting_child"}>
-              <div class="flex items-center gap-2 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
+              <div
+                class={cn(
+                  "flex items-center gap-2 text-sm text-muted-foreground",
+                  cardBox
+                )}
+              >
                 <Hourglass size={16} />
                 <T>Waiting for a sub-workflow to finish.</T>
               </div>
             </Show>
 
-            {/* The result, first. */}
-            <Show when={r().status === "completed"}>
-              <section aria-labelledby="run-result-heading">
-                <h3
-                  id="run-result-heading"
-                  class="mb-2 text-sm font-medium text-muted-foreground"
+            {/* What the first-run check found: on a chat workflow's first
+                completed run only. */}
+            <Show when={r().firstRunCheck}>
+              {(check) => (
+                <p
+                  class="flex items-start gap-2 text-sm"
+                  data-first-run-check={check().verdict}
                 >
+                  <Show
+                    when={check().verdict === "passed"}
+                    fallback={
+                      <CircleAlert
+                        size={16}
+                        class="mt-0.5 shrink-0 text-[var(--status-warning)]"
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    <CircleCheck
+                      size={16}
+                      class="mt-0.5 shrink-0 text-[var(--status-positive)]"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                  <span class="min-w-0">
+                    <span class="break-words">
+                      {t(msg("First run check: {{summary}}"), {
+                        summary: firstRunCheckSummary(check(), t),
+                      })}
+                    </span>
+                    {/* An empty run has its own Fix it just below. */}
+                    <Show
+                      when={
+                        check().verdict !== "passed" &&
+                        props.onFix &&
+                        !foundNothing(r())
+                      }
+                    >
+                      {" "}
+                      <TextAction class="ml-1" onClick={() => fix(r())}>
+                        <T>Fix it</T>
+                      </TextAction>
+                    </Show>
+                  </span>
+                </p>
+              )}
+            </Show>
+
+            {/* Finished with nothing to show. A first run (or one whose check
+                failed) says so plainly with the way to fix it; a later run
+                doesn't assume anything is wrong. */}
+            <Show when={emptyTone()}>
+              {(tone) => (
+                <section
+                  aria-label={
+                    tone() === "quiet"
+                      ? t(msg("Finished. Nothing new this time."))
+                      : t(msg("Finished, but found nothing"))
+                  }
+                  data-run-outcome="empty"
+                  data-run-empty-tone={tone()}
+                  class={cardBox}
+                >
+                  <p class="text-sm text-muted-foreground">
+                    <Show
+                      when={tone() === "fault"}
+                      fallback={
+                        <T>
+                          It ran to the end and there was nothing new to show.
+                          If you expected results, Ditto can change the
+                          workflow.
+                        </T>
+                      }
+                    >
+                      <T>
+                        It ran to the end without anything to show. Ditto can
+                        change the workflow so it finds results.
+                      </T>
+                    </Show>
+                  </p>
+                  <Show when={props.onFix}>
+                    <ActionRow class="mt-3">
+                      <Show
+                        when={tone() === "fault"}
+                        fallback={
+                          <TextAction onClick={() => fix(r())}>
+                            <T>Fix it</T>
+                          </TextAction>
+                        }
+                      >
+                        <PrimaryAction onClick={() => fix(r())}>
+                          <T>Fix it</T>
+                        </PrimaryAction>
+                      </Show>
+                    </ActionRow>
+                  </Show>
+                </section>
+              )}
+            </Show>
+
+            {/* The result, first. */}
+            <Show when={r().status === "completed" && !foundNothing(r())}>
+              <section aria-labelledby="run-result-heading">
+                <h3 id="run-result-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Result</T>
                 </h3>
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>
                 <Show when={finalStep() || savedFiles().length === 0}>
-                  <div class="rounded-2xl border border-border bg-card p-4 sm:p-5">
+                  <div class={cardBox}>
                     <Show
                       when={finalStep()}
                       fallback={
@@ -446,7 +639,7 @@ export const RecipeRunDetail: Component<{
                       }
                     >
                       {(fs) => (
-                        <div class="text-[15px] leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
+                        <div class="text-base leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
                           <MarkdownRenderer>
                             {outputToMarkdown(fs().output)}
                           </MarkdownRenderer>
@@ -461,74 +654,140 @@ export const RecipeRunDetail: Component<{
 
             <Show when={r().status !== "completed" && savedFiles().length > 0}>
               <section aria-labelledby="run-files-heading">
-                <h3
-                  id="run-files-heading"
-                  class="mb-2 text-sm font-medium text-muted-foreground"
-                >
+                <h3 id="run-files-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Saved files</T>
                 </h3>
                 <SavedFilesList files={savedFiles()} />
               </section>
             </Show>
 
-            <Show when={r().status === "failed"}>
-              <section
-                aria-labelledby="run-failure-heading"
-                class="rounded-2xl border border-destructive/40 bg-destructive/5 p-4"
-              >
-                <h3
-                  id="run-failure-heading"
-                  class="flex items-center gap-2 text-base font-semibold"
+            <Show when={failure()}>
+              {(f) => (
+                <section
+                  aria-labelledby="run-failure-heading"
+                  data-run-failure={f().code || "other"}
+                  class="rounded-xl border border-destructive/40 bg-destructive/5 p-4"
                 >
-                  <CircleX size={18} class="text-destructive" />
-                  <Show
-                    when={failedStep()}
-                    fallback={<T>This run didn't finish.</T>}
+                  <h3
+                    id="run-failure-heading"
+                    class={cn("flex items-start gap-2", cardTitle)}
                   >
-                    {(fs) => (
-                      <T>
-                        This run stopped at “<Var>{fs().name}</Var>”.
-                      </T>
-                    )}
+                    <CircleX
+                      size={18}
+                      class="mt-0.5 shrink-0 text-destructive"
+                      aria-hidden="true"
+                    />
+                    <span class="min-w-0 break-words">
+                      <Show
+                        when={f().step}
+                        fallback={<T>This run didn't finish.</T>}
+                      >
+                        {(at) =>
+                          t(
+                            msg("This run stopped at step {{n}}: “{{name}}”."),
+                            { n: at().number, name: at().name }
+                          )
+                        }
+                      </Show>
+                    </span>
+                  </h3>
+                  {/* The backend's plain reason says what happened and what to
+                      do. Without one, point at the workflow. */}
+                  <p
+                    class="mt-1 break-words text-sm text-muted-foreground"
+                    data-run-failure-reason
+                  >
+                    <Show
+                      when={f().reason}
+                      fallback={
+                        <T>
+                          Check that step's instructions and tools in the
+                          workflow, then run it again. The error details say
+                          exactly what went wrong.
+                        </T>
+                      }
+                    >
+                      {f().reason}
+                    </Show>
+                  </p>
+                  <Show
+                    when={runAgainFixes(f())}
+                    fallback={
+                      <Show when={props.onBack}>
+                        <ActionRow class="mt-3">
+                          <PrimaryAction onClick={() => props.onBack?.()}>
+                            <T>Open workflow</T>
+                          </PrimaryAction>
+                        </ActionRow>
+                      </Show>
+                    }
+                  >
+                    <ActionRow class="mt-3">
+                      <PrimaryAction
+                        onClick={runAgain}
+                        disabled={rerun.isPending}
+                      >
+                        <T>Run again</T>
+                      </PrimaryAction>
+                      <Show when={props.onBack}>
+                        <SecondaryAction onClick={() => props.onBack?.()}>
+                          <T>Open workflow</T>
+                        </SecondaryAction>
+                      </Show>
+                    </ActionRow>
                   </Show>
-                </h3>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  <T>
-                    Check that step's instructions and tools in the workflow,
-                    then run it again. The error details say exactly what went
-                    wrong.
-                  </T>
-                </p>
-                <div class="mt-3 flex flex-wrap items-center gap-2">
-                  <Show when={props.onBack}>
-                    <Button size="sm" onClick={() => props.onBack?.()}>
-                      <T>Open workflow</T>
-                    </Button>
+                  <Show when={f().detail}>
+                    <Disclosure
+                      show={t(msg("Show error details"))}
+                      hide={t(msg("Hide error details"))}
+                      class="mt-3"
+                    >
+                      <pre class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs text-muted-foreground">
+                        {f().detail}
+                      </pre>
+                    </Disclosure>
                   </Show>
-                </div>
-                <Show when={failureDetail()}>
-                  <Disclosure label={t(msg("Error details"))} class="mt-3">
-                    <pre class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-2.5 font-mono text-xs text-muted-foreground">
-                      {failureDetail()}
-                    </pre>
-                  </Disclosure>
-                </Show>
-              </section>
+                </section>
+              )}
             </Show>
 
             <Show when={r().status === "cancelled"}>
-              <div class="flex items-center gap-2 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
+              <div
+                class={cn(
+                  "flex items-center gap-2 text-sm text-muted-foreground",
+                  cardBox
+                )}
+              >
                 <CircleSlash size={16} />
                 <T>This run was cancelled before it finished.</T>
               </div>
             </Show>
 
+            {/* What the workflow does, sentence by sentence, with what each
+                part came back with in this run. Only a workflow that kept its
+                plan has an outline to show here. */}
+            <Show when={runOutline()}>
+              {(blocks) => (
+                <section aria-labelledby="run-outline-heading">
+                  <h3
+                    id="run-outline-heading"
+                    class={cn(sectionHeading, "mb-3")}
+                  >
+                    <T>What it did</T>
+                  </h3>
+                  <WorkflowOutline
+                    blocks={blocks()}
+                    aria-labelledby="run-outline-heading"
+                    resultFor={outlineResult()}
+                    real
+                  />
+                </section>
+              )}
+            </Show>
+
             {/* Steps: what ran, how long each took, what each produced. */}
             <section aria-labelledby="run-steps-heading">
-              <h3
-                id="run-steps-heading"
-                class="mb-2 text-sm font-medium text-muted-foreground"
-              >
+              <h3 id="run-steps-heading" class={cn(sectionHeading, "mb-3")}>
                 <T>Steps</T>
               </h3>
               <Show
@@ -539,7 +798,7 @@ export const RecipeRunDetail: Component<{
                   </p>
                 }
               >
-                <ol class="flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
+                <ol class="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
                   <For each={steps()}>
                     {(sr) => (
                       <StepRow
@@ -569,10 +828,7 @@ export const RecipeRunDetail: Component<{
                 up. Only for graphs that branch; below the result, compact. */}
             <Show when={canvasNodes().length > 0}>
               <section aria-labelledby="run-flow-heading">
-                <h3
-                  id="run-flow-heading"
-                  class="mb-2 text-sm font-medium text-muted-foreground"
-                >
+                <h3 id="run-flow-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Flow</T>
                 </h3>
                 <RecipeCanvas
@@ -588,7 +844,8 @@ export const RecipeRunDetail: Component<{
             {/* Everything technical: usage, raw timestamps, per-step activity,
                 the run timeline and resolved actions. */}
             <Disclosure
-              label={t(msg("Details"))}
+              show={t(msg("Show details"))}
+              hide={t(msg("Hide details"))}
               class="border-t border-border pt-3"
             >
               <div class="flex flex-col gap-4">
@@ -639,7 +896,7 @@ export const RecipeRunDetail: Component<{
 
                 <Show when={steps().length > 0}>
                   <div class="flex flex-col gap-2">
-                    <h4 class="text-xs font-medium text-muted-foreground">
+                    <h4 class={sectionHeading}>
                       <T>Step usage</T>
                     </h4>
                     <For each={steps()}>
@@ -655,7 +912,7 @@ export const RecipeRunDetail: Component<{
 
                 <Show when={runLevelEvents().length > 0}>
                   <div class="flex flex-col gap-1.5">
-                    <h4 class="text-xs font-medium text-muted-foreground">
+                    <h4 class={sectionHeading}>
                       <T>Run timeline</T>
                     </h4>
                     <ul class="flex flex-col gap-1.5">
@@ -668,7 +925,7 @@ export const RecipeRunDetail: Component<{
 
                 <Show when={resolved().length > 0}>
                   <div class="flex flex-col gap-1">
-                    <h4 class="text-xs font-medium text-muted-foreground">
+                    <h4 class={sectionHeading}>
                       <T>Resolved actions</T>
                     </h4>
                     <For each={resolved()}>
@@ -705,9 +962,12 @@ function fmtShortDateTime(iso: string): string {
 }
 
 /** The headline status: an icon plus words, never color alone. */
-const RunStatusLine: Component<{ run: RecipeRun; elapsed: number | null }> = (
-  props
-) => {
+const RunStatusLine: Component<{
+  run: RecipeRun
+  elapsed: number | null
+  // An empty run that isn't a fault: a later run with nothing new.
+  quietEmpty?: boolean
+}> = (props) => {
   const dur = () => (props.elapsed == null ? "" : formatDuration(props.elapsed))
   return (
     <span class="inline-flex items-center gap-1.5 font-medium" role="status">
@@ -732,6 +992,14 @@ const RunStatusLine: Component<{ run: RecipeRun; elapsed: number | null }> = (
             class="text-muted-foreground motion-safe:animate-spin"
           />
           <T>Starting…</T>
+        </Match>
+        <Match when={foundNothing(props.run) && props.quietEmpty}>
+          <CircleCheck size={16} class="text-muted-foreground" />
+          <T>Finished. Nothing new this time.</T>
+        </Match>
+        <Match when={foundNothing(props.run)}>
+          <CircleAlert size={16} class="text-[var(--status-warning)]" />
+          <T>Finished, but found nothing</T>
         </Match>
         <Match when={props.run.status === "completed"}>
           <CircleCheck size={16} class="text-[var(--status-positive)]" />
@@ -779,10 +1047,7 @@ const RunProgressCard: Component<{
       i < props.completed ? "done" : i === props.index - 1 ? "now" : "todo"
     )
   return (
-    <section
-      class="rounded-2xl border border-border bg-card p-4"
-      aria-live="polite"
-    >
+    <section class={cardBox} aria-live="polite">
       <div class="flex items-center gap-3">
         <span class="relative flex size-3 shrink-0" aria-hidden="true">
           <span class="absolute inline-flex size-full rounded-full bg-foreground/40 motion-safe:animate-ping" />
@@ -851,7 +1116,10 @@ const SavedFilesList: Component<{
             <li>
               <button
                 type="button"
-                class="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                class={cn(
+                  "flex min-h-12 w-full items-center gap-3 text-left text-sm! transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  cardBox
+                )}
                 onClick={() => viewArtifact(f.id)}
               >
                 <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -869,9 +1137,8 @@ const SavedFilesList: Component<{
                     </span>
                   </Show>
                 </span>
-                <span class="flex shrink-0 items-center gap-1 text-sm font-medium text-foreground/80">
+                <span class={cn(textActionLook, "shrink-0")}>
                   <T>Open</T>
-                  <ChevronRight size={14} />
                 </span>
               </button>
             </li>
@@ -938,6 +1205,9 @@ const StepRow: Component<{
   const [open, setOpen] = createSignal(false)
   const bodyId = createUniqueId()
   const markdown = createMemo(() => outputToMarkdown(s().output))
+  // One plain line of what the step produced; the data itself waits behind
+  // "Show data" (the run's result is shown above, in full).
+  const preview = createMemo(() => outputPreview(s().output))
   const tools = createMemo(() => stepToolNames(props.events))
   const KindIcon = () => KIND_ICON[s().kind] ?? Sparkles
   const duration = () => {
@@ -952,14 +1222,24 @@ const StepRow: Component<{
     return formatDuration(ms)
   }
   // Skipped steps carry the run-only-if explanation, which is readable prose.
-  const note = () => (s().status === "skipped" ? s().errorMessage : "")
-  const expandable = () => !!markdown() || !!note()
+  // A failed step says why only in the backend's plain sentence; its raw
+  // error stays under the run's details.
+  const note = () =>
+    s().status === "skipped"
+      ? s().errorMessage
+      : s().status === "failed"
+        ? (s().failureReason ?? "")
+        : ""
+  // Only data opens; a skipped step's reason is short enough to read in the
+  // row itself.
+  const expandable = () => !!markdown()
+  const line = () => preview() || note()
   return (
     <li class="border-t border-border first:border-t-0">
       <button
         type="button"
         class={cn(
-          "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left",
+          "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm!",
           expandable() ? "hover:bg-muted/40" : "cursor-default"
         )}
         aria-expanded={expandable() ? open() : undefined}
@@ -971,13 +1251,26 @@ const StepRow: Component<{
           <span class="sr-only">{t(STEP_STATUS_WORD[s().status])}</span>
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-sm font-medium">{s().name}</span>
-          <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span class={cn("block truncate", itemTitle)}>{s().name}</span>
+          <Show when={line() && !open()}>
+            <span
+              class={cn("mt-1 block truncate", helperText)}
+              data-step-preview
+            >
+              {line()}
+            </span>
+          </Show>
+          <span
+            class={cn("mt-1 flex min-w-0 items-center gap-1.5", helperText)}
+            classList={{ hidden: !!line() && !open() }}
+          >
             {(() => {
               const Icon = KindIcon()
               return <Icon size={12} class="shrink-0" />
             })()}
-            <span class="shrink-0">{t(stepKindLabel(s().kind))}</span>
+            <Show when={showTechnicalDetails()}>
+              <span class="shrink-0">{t(stepKindLabel(s().kind))}</span>
+            </Show>
             <Show when={tools().length > 0}>
               <span aria-hidden="true">·</span>
               <span class="truncate">
@@ -990,7 +1283,7 @@ const StepRow: Component<{
         </span>
         <span class="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
           <Show when={props.isResult}>
-            <span class="hidden rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground/80 sm:inline">
+            <span class="hidden rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/80 sm:inline">
               <T>Result</T>
             </span>
           </Show>
@@ -1006,23 +1299,29 @@ const StepRow: Component<{
           </Show>
           {duration()}
           <Show when={expandable()}>
-            <ChevronDown
-              size={16}
-              class={cn(
-                "transition-transform motion-reduce:transition-none",
-                open() && "rotate-180"
-              )}
-            />
+            {/* The whole row is the button; this is its text-action label. */}
+            <span
+              class={cn(textActionLook, "inline-flex items-center gap-0.5")}
+            >
+              <Show when={open()} fallback={<T>Show data</T>}>
+                <T>Hide data</T>
+              </Show>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                class={cn(
+                  "transition-transform motion-reduce:transition-none",
+                  open() && "rotate-180"
+                )}
+              />
+            </span>
           </Show>
         </span>
       </button>
       <Show when={open()}>
         <div id={bodyId} class="px-4 pb-4 sm:pl-[3.25rem]">
-          <Show when={note()}>
-            <p class="mb-2 text-sm text-muted-foreground">{note()}</p>
-          </Show>
           <Show when={markdown()}>
-            <div class="max-h-96 overflow-auto rounded-xl border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
+            <div class="max-h-96 overflow-auto rounded-lg border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
               <MarkdownRenderer>{markdown()}</MarkdownRenderer>
             </div>
           </Show>
@@ -1040,11 +1339,16 @@ const StepTechnical: Component<{
   const t = useT()
   const s = () => props.step
   const [showEvents, setShowEvents] = createSignal(false)
+  const [showRaw, setShowRaw] = createSignal(false)
   return (
-    <div class="rounded-lg border border-border p-2.5 text-xs">
+    <div class="rounded-lg border border-border p-3 text-xs">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="font-medium text-foreground">{s().name}</span>
-        <span class="text-muted-foreground">{t(stepKindLabel(s().kind))}</span>
+        <Show when={showTechnicalDetails()}>
+          <span class="text-muted-foreground">
+            {t(stepKindLabel(s().kind))}
+          </span>
+        </Show>
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
@@ -1073,29 +1377,45 @@ const StepTechnical: Component<{
         </pre>
       </Show>
       <Show when={s().output != null && typeof s().output !== "string"}>
-        <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-background/60 p-2 font-mono">
-          {JSON.stringify(s().output, null, 2)}
-        </pre>
+        <ActionRow>
+          <TextAction
+            disclosure
+            open={showRaw()}
+            aria-expanded={showRaw()}
+            onClick={() => setShowRaw((v) => !v)}
+          >
+            <Show when={showRaw()} fallback={<T>Show raw data</T>}>
+              <T>Hide raw data</T>
+            </Show>
+          </TextAction>
+        </ActionRow>
+        <Show when={showRaw()}>
+          <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background/60 p-3 font-mono">
+            {JSON.stringify(s().output, null, 2)}
+          </pre>
+        </Show>
       </Show>
       <Show when={props.events.length > 0}>
-        <button
-          type="button"
-          class="mt-1 text-[11px] font-medium text-foreground/80 hover:underline"
-          aria-expanded={showEvents()}
-          onClick={() => setShowEvents((v) => !v)}
-        >
-          {showEvents() ? (
-            <T>
-              Hide activity (<Var>{String(props.events.length)}</Var>)
-            </T>
-          ) : (
-            <T>
-              Show activity (<Var>{String(props.events.length)}</Var>)
-            </T>
-          )}
-        </button>
+        <ActionRow>
+          <TextAction
+            disclosure
+            open={showEvents()}
+            aria-expanded={showEvents()}
+            onClick={() => setShowEvents((v) => !v)}
+          >
+            {showEvents() ? (
+              <T>
+                Hide activity (<Var>{String(props.events.length)}</Var>)
+              </T>
+            ) : (
+              <T>
+                Show activity (<Var>{String(props.events.length)}</Var>)
+              </T>
+            )}
+          </TextAction>
+        </ActionRow>
         <Show when={showEvents()}>
-          <ul class="mt-1 flex flex-col gap-1.5 rounded border border-border bg-background/60 p-1.5">
+          <ul class="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3">
             <For each={props.events}>{(e) => <RunEventRow event={e} />}</For>
           </ul>
         </Show>
@@ -1111,9 +1431,16 @@ const StepTechnical: Component<{
  */
 const RunEventRow: Component<{ event: RecipeRunEvent }> = (props) => {
   const e = () => props.event
+  const t = useT()
   const payload = () => {
     const p = e().payload
     if (p == null) return ""
+    // A step on Auto records which model it was given, and why, before its
+    // first turn. Say it in words rather than as raw JSON.
+    if (e().type === "model_routing") {
+      const summary = modelRoutingSummary(p, t)
+      if (summary) return summary
+    }
     const s = JSON.stringify(p)
     return s === "{}" ? "" : s
   }
@@ -1141,9 +1468,10 @@ const RunEventRow: Component<{ event: RecipeRunEvent }> = (props) => {
   )
 }
 
-/** A native-feeling disclosure: a full-width toggle and its panel. */
+/** A disclosure: its text action ("Show details") and the panel it opens. */
 const Disclosure: Component<{
-  label: string
+  show: string
+  hide: string
   class?: string
   children: JSX.Element
 }> = (props) => {
@@ -1151,22 +1479,17 @@ const Disclosure: Component<{
   const panelId = createUniqueId()
   return (
     <div class={props.class}>
-      <button
-        type="button"
-        class="flex min-h-9 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-        aria-expanded={open()}
-        aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronDown
-          size={16}
-          class={cn(
-            "transition-transform motion-reduce:transition-none",
-            !open() && "-rotate-90"
-          )}
-        />
-        {props.label}
-      </button>
+      <ActionRow>
+        <TextAction
+          disclosure
+          open={open()}
+          aria-expanded={open()}
+          aria-controls={panelId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open() ? props.hide : props.show}
+        </TextAction>
+      </ActionRow>
       <Show when={open()}>
         <div id={panelId} class="mt-2">
           {props.children}
@@ -1177,7 +1500,7 @@ const Disclosure: Component<{
 }
 
 const Metric: Component<{ label: string; value: string }> = (props) => (
-  <div class="rounded-lg border border-border p-2">
+  <div class="rounded-lg border border-border p-3">
     <div class="text-xs text-muted-foreground">{props.label}</div>
     <div class="font-medium tabular-nums">{props.value}</div>
   </div>

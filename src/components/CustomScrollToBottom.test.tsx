@@ -583,4 +583,89 @@ describe("CustomScrollToBottom", () => {
     await Promise.resolve()
     expect(topReadings.at(-1)).toBe(true)
   })
+
+  // Seen on production: Jump to latest during a reply that had not started
+  // writing landed on a blank feed, the viewport sitting inside the buffer.
+  it("jumps to the latest message, not into the empty buffer below it", async () => {
+    const state = { scrollTop: 200, scrollHeight: 2000, clientHeight: 600 }
+    let activate: (() => void) | undefined
+    const { container } = render(() => (
+      <CustomScrollToBottom
+        scrollViewClassName="messages-scroll-view"
+        externalScrollControl
+        isStreaming
+        onScrollControlChange={(control) => {
+          activate = control?.activate
+        }}
+      >
+        <div class="messages-list">Chat</div>
+      </CustomScrollToBottom>
+    ))
+    const scrollView = container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )!
+    const list = scrollView.firstElementChild as HTMLElement
+    setScrollGeometry(scrollView, state)
+    const scrollTo = vi.fn()
+    scrollView.scrollTo = scrollTo as unknown as typeof scrollView.scrollTo
+
+    list.style.setProperty("--gesture-buffer", "600px")
+    activate?.()
+    // 2000 tall, 600 of it buffer: the last message ends at 1400, so it sits
+    // at the bottom of a 600px viewport when scrollTop is 800.
+    expect(scrollTo.mock.calls.at(-1)?.[0]).toMatchObject({ top: 800 })
+
+    // No buffer (nothing streaming): the end of the scroller, as before.
+    list.style.setProperty("--gesture-buffer", "0px")
+    activate?.()
+    expect(scrollTo.mock.calls.at(-1)?.[0]).toMatchObject({ top: 1400 })
+  })
+
+  it("offers Jump to latest only while something below is more than the empty gesture buffer", async () => {
+    const state = { scrollTop: 1000, scrollHeight: 2000, clientHeight: 600 }
+    let visible: boolean | undefined
+    const { container } = render(() => (
+      <CustomScrollToBottom
+        scrollViewClassName="messages-scroll-view"
+        externalScrollControl
+        onScrollControlChange={(control) => {
+          visible = control?.visible
+        }}
+      >
+        <div class="messages-list">Chat</div>
+      </CustomScrollToBottom>
+    ))
+    const scrollView = container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )!
+    const list = scrollView.firstElementChild as HTMLElement
+    setScrollGeometry(scrollView, state)
+
+    // 400px below the viewport, all of it the streaming buffer: the last
+    // message (and the chip under it) is in view.
+    list.style.setProperty("--gesture-buffer", "400px")
+    scrollView.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+    expect(visible).toBe(false)
+
+    // Reading higher up: the last message is below the viewport.
+    state.scrollTop = 500
+    scrollView.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+    expect(visible).toBe(true)
+
+    // Space below that shrinks away under the reader (the list's padding
+    // collapsing) scrolls nothing, so only the list's border box says so.
+    list.style.setProperty("--gesture-buffer", "0px")
+    state.scrollTop = 1000
+    scrollView.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+    expect(visible).toBe(true)
+    state.scrollHeight = 1600
+    const bufferObserver = resizeObservers.at(-1)!
+    expect(bufferObserver.targets).toContain(list)
+    bufferObserver.notify()
+    flushRaf()
+    expect(visible).toBe(false)
+  })
 })

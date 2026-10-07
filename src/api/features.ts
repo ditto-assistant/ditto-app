@@ -36,6 +36,31 @@ export const FLAG_GEN_UI = "gen_ui"
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
 export const FLAG_REFERRALS = "referrals"
+// Ditto Code launches read `repoUrls` / `contextMentions` (no prompt fallback
+// needed), and this caller's code tasks run on Ditto Router as chat threads.
+export const FLAG_CODE_TASK_REPO_URLS = "code_task_repo_urls"
+export const FLAG_CODE_ROUTER_TASKS = "code_router_tasks"
+// A code task's thread takes follow-ups through the chat queue (they run on
+// the task's VM); until then the app holds replies there.
+export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
+
+// Gates chat placement: a message sent from Home goes into the existing chat it
+// most plausibly continues, or Main chat. It changes where a message lands, so
+// the frontend fails closed while flags are unresolved.
+export const FLAG_CHAT_PLACEMENT = "chat_placement"
+
+// Conversation → workflow (DITTO-121). Each ships off; the app shows nothing
+// of a part whose flag is off, and fails closed while flags are unresolved.
+// - workflow_from_chat: "Save as workflow" on a turn and "Make a workflow from
+//   this chat" in a chat's menu.
+//   Trying a workflow once before saving it ("Try it") is not behind a flag.
+// - workflow_inline_suggestions: the end-of-turn "save this as a workflow?"
+//   chip.
+// - workflow_recommendations: "Suggested for you" on the Workflows page, the
+//   nav count and the empty-chat starter.
+export const FLAG_WORKFLOW_FROM_CHAT = "workflow_from_chat"
+export const FLAG_WORKFLOW_INLINE_SUGGESTIONS = "workflow_inline_suggestions"
+export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

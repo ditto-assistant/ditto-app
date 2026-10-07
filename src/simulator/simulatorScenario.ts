@@ -19,13 +19,39 @@
  * the scenario for first-run onboarding, and the one the team most often
  * forgets to test because every real account we use has data.
  *
+ * `?scenario=workflow-from-chat` is Maya's account plus a thread whose last
+ * turn is a long multi-step task with an open "save this as a workflow?"
+ * offer, opened on launch (see scenarios/workflowFromChat.ts).
+ *
+ * `?scenario=workflow-recommendations` is Maya's account plus two suggested
+ * workflows found across her chats, one of them in imported ChatGPT chats
+ * (see scenarios/workflowRecommendations.ts).
+ *
+ * `?scenario=workflows-docs` is Maya's account with a short, realistic set of
+ * workflows in place of the numbered rows the scroll harnesses use. It is the
+ * account the docs screens of the Workflows page are captured from (see
+ * simulator/scripts/generate-docs-screens.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
 
-export type SimulatorScenario = "default" | "new-user" | "empty"
+export type SimulatorScenario =
+  | "default"
+  | "new-user"
+  | "empty"
+  | "workflow-from-chat"
+  | "workflow-recommendations"
+  | "workflows-docs"
 
-const SCENARIOS: readonly SimulatorScenario[] = ["default", "new-user", "empty"]
+const SCENARIOS: readonly SimulatorScenario[] = [
+  "default",
+  "new-user",
+  "empty",
+  "workflow-from-chat",
+  "workflow-recommendations",
+  "workflows-docs",
+]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
   !!value && (SCENARIOS as readonly string[]).includes(value)

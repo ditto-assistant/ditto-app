@@ -1,13 +1,15 @@
 import { stepDescription } from "@/components/recipes/stepDescription"
-import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
+import { ChevronRight } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { emptyRunTone, isFirstCompletedRun } from "./runPresentation"
 import {
+  foundNothing,
   type InputParam,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type StepCondition,
 } from "@/api/recipes"
-import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   useDeleteRecipe,
   usePreauthorizeRecipeStep,
@@ -19,8 +21,30 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   fmtCost,
   fmtDateTime,
+  fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { GoalText } from "@/components/workflows/GoalText"
+import {
+  ActionRow,
+  BackAction,
+  cardBox,
+  DeleteAction,
+  fieldControl,
+  fieldLabel,
+  fieldStack,
+  helperText,
+  itemTitle,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  sectionStack,
+  viewStack,
+  viewTitle,
+} from "@/components/workflows/WorkflowActions"
+import { inputLabel } from "@/components/workflows/workflowInputs"
+import { cn } from "@/lib/utils"
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { RecipeForm } from "./RecipeForm"
 import { RecipeIssues } from "./RecipeIssues"
@@ -138,24 +162,24 @@ export const RecipeDetail: Component<{
         <RecipeForm recipe={editSnapshot() ?? recipe()} onDone={stopEdit} />
       }
     >
-      <div class="flex flex-col gap-4">
-        <button
-          type="button"
-          class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          onClick={props.onBack}
-        >
-          <ArrowLeft size={14} /> <T>Back to workflows</T>
-        </button>
+      <div class={viewStack}>
+        <BackAction onClick={props.onBack}>
+          <T>Back to workflows</T>
+        </BackAction>
 
-        <div class="flex items-start justify-between gap-3">
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <h3 class="truncate text-lg font-semibold">{props.recipe.name}</h3>
+            <h3 class={cn(viewTitle, "line-clamp-2 break-words")}>
+              {props.recipe.name}
+            </h3>
             <Show when={props.recipe.description}>
-              <p class="text-sm text-muted-foreground">
+              <p class="mt-1 text-sm text-muted-foreground">
                 {props.recipe.description}
               </p>
             </Show>
-            <p class="mt-0.5 text-xs text-muted-foreground">
+            <p class={cn("mt-1", helperText)}>
               <Plural
                 n={(recipe().steps ?? []).length}
                 one="{n} step"
@@ -163,29 +187,39 @@ export const RecipeDetail: Component<{
               />
             </p>
           </div>
-          <div class="flex shrink-0 gap-1">
-            <Button
-              size="sm"
-              onClick={() =>
-                inputParams().length > 0 ? setShowInputs((v) => !v) : startRun()
+          {/* Run now is the page's one filled button. While its inputs
+              are being asked for, the form's Run is, so this one goes quiet. */}
+          <ActionRow class="shrink-0">
+            <Show
+              when={showInputs()}
+              fallback={
+                <PrimaryAction
+                  onClick={() =>
+                    inputParams().length > 0 ? setShowInputs(true) : startRun()
+                  }
+                  disabled={runNow.isPending}
+                >
+                  <T>Run now</T>
+                </PrimaryAction>
               }
-              disabled={runNow.isPending}
             >
-              <Play size={15} /> <T>Run now</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
+              <SecondaryAction
+                aria-expanded="true"
+                onClick={() => setShowInputs(false)}
+                disabled={runNow.isPending}
+              >
+                <T>Run now</T>
+              </SecondaryAction>
+            </Show>
+            <SecondaryAction
               // Disabled until the full recipe has loaded — editing a partial
               // list row (no steps/edges) and saving would wipe the graph.
               disabled={!detail.isSuccess}
               onClick={startEdit}
             >
-              <Pencil size={14} /> <T>Edit</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
+              <T>Edit</T>
+            </SecondaryAction>
+            <DeleteAction
               title={t(msg("Delete"))}
               aria-label={t(msg("Delete workflow"))}
               onClick={() => {
@@ -198,10 +232,8 @@ export const RecipeDetail: Component<{
                 )
                   del.mutate(props.recipe.id, { onSuccess: props.onDeleted })
               }}
-            >
-              <Trash2 size={15} class="text-destructive" />
-            </Button>
-          </div>
+            />
+          </ActionRow>
         </div>
 
         {/* What is certain to fail, and the one click that fixes it. */}
@@ -231,8 +263,8 @@ export const RecipeDetail: Component<{
             simple vertical spine). One step has no flow to draw; the Steps list
             below already shows it. */}
         <Show when={branches()}>
-          <section>
-            <h4 class="mb-1 text-sm font-medium">
+          <section class={sectionStack}>
+            <h4 class={sectionHeading}>
               <T>Flow</T>
             </h4>
             <RecipeCanvas
@@ -244,33 +276,44 @@ export const RecipeDetail: Component<{
         </Show>
 
         {/* Steps overview */}
-        <section>
-          <h4 class="mb-1 text-sm font-medium">
+        <section class={sectionStack}>
+          <h4 class={sectionHeading}>
             <T>Steps</T>
           </h4>
-          <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <For each={recipe().steps ?? []}>
               {(s, i) => (
-                <div class="flex items-start gap-2 rounded-md border border-border p-2.5">
+                <div class={cn("flex items-start gap-2", cardBox)}>
                   <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
                     {i() + 1}
                   </span>
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
-                      <span class="truncate text-sm font-medium">{s.name}</span>
-                      <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                        {t(stepKindLabel(s.kind))}
-                      </span>
+                      <span class={cn("truncate", itemTitle)}>{s.name}</span>
+                      <Show when={showTechnicalDetails()}>
+                        <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                          {t(stepKindLabel(s.kind))}
+                        </span>
+                      </Show>
                     </div>
                     <Show when={s.condition}>
                       {(c) => (
-                        <p class="mt-0.5 text-xs text-amber-600 dark:text-amber-400">
+                        <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">
                           {conditionSummary(c(), t)}
                         </p>
                       )}
                     </Show>
-                    <p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                      {stepDescription(s, t)}
+                    <p class={cn("mt-1 line-clamp-2", helperText)}>
+                      <Show
+                        when={s.kind === "agentic"}
+                        fallback={stepDescription(s, t)}
+                      >
+                        <GoalText
+                          text={stepDescription(s, t)}
+                          inputs={inputParams()}
+                          earlier={(recipe().steps ?? []).slice(0, i())}
+                        />
+                      </Show>
                     </p>
                   </div>
                 </div>
@@ -280,8 +323,8 @@ export const RecipeDetail: Component<{
         </section>
 
         {/* Run history */}
-        <section>
-          <h4 class="mb-1 text-sm font-medium">
+        <section class={sectionStack}>
+          <h4 class={sectionHeading}>
             <T>Run history</T>
           </h4>
           {/* isPending must be checked BEFORE reading runs.data: a cold or
@@ -296,7 +339,7 @@ export const RecipeDetail: Component<{
                   <Show
                     when={runs.isPending}
                     fallback={
-                      <p class="text-xs text-muted-foreground">
+                      <p class={helperText}>
                         <T>
                           No runs yet. Click “Run now”, or ask Ditto in chat to
                           run this workflow.
@@ -304,7 +347,7 @@ export const RecipeDetail: Component<{
                       </p>
                     }
                   >
-                    <p class="text-xs text-muted-foreground">
+                    <p class={helperText}>
                       <T>Loading runs…</T>
                     </p>
                   </Show>
@@ -316,23 +359,53 @@ export const RecipeDetail: Component<{
               </Show>
             }
           >
-            <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <For each={runsList()}>
                 {(r) => (
                   <button
                     type="button"
-                    class="flex items-center justify-between gap-2 rounded-md border border-border p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/30"
+                    class={cn(
+                      "flex items-center justify-between gap-2 text-left transition-colors hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      cardBox
+                    )}
                     onClick={() => props.onSelectRun(r.id)}
                   >
                     <div class="min-w-0">
                       <div class="flex items-center gap-2">
-                        <StatusBadge status={r.status} />
+                        <Show
+                          when={foundNothing(r)}
+                          fallback={<StatusBadge status={r.status} />}
+                        >
+                          <span
+                            class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                            data-run-outcome="empty"
+                          >
+                            {/* A later run with nothing to show is not a
+                                fault: only the first reads as one. */}
+                            <Show
+                              when={
+                                emptyRunTone(
+                                  r,
+                                  isFirstCompletedRun(r, runsList())
+                                ) === "fault"
+                              }
+                              fallback={<T>Nothing new</T>}
+                            >
+                              <T>Found nothing</T>
+                            </Show>
+                          </span>
+                        </Show>
                         <span class="truncate text-xs text-muted-foreground">
                           {t(triggerLabel(r.trigger))} ·{" "}
-                          {fmtDateTime(r.startedAt || r.createdAt)}
+                          <time
+                            dateTime={r.startedAt || r.createdAt}
+                            title={fmtDateTime(r.startedAt || r.createdAt)}
+                          >
+                            {fmtShortDateTime(r.startedAt || r.createdAt)}
+                          </time>
                         </span>
                       </div>
-                      <p class="mt-0.5 text-xs text-muted-foreground">
+                      <p class={cn("mt-1", helperText)}>
                         {fmtCost(r.costMillicents)} ·{" "}
                         <T>
                           <Var>
@@ -354,29 +427,68 @@ export const RecipeDetail: Component<{
   )
 }
 
+/** An input the workflow has a usual value for. */
+function hasUsualValue(p: InputParam): boolean {
+  return p.default !== undefined && p.default !== null && p.default !== ""
+}
+
+/** A usual value as the field shows it: plain words, lists as "a, b". */
+function usualText(p: InputParam): string {
+  const v = p.default
+  if (Array.isArray(v) && v.every((x) => typeof x !== "object" || x === null))
+    return v.map(String).join(", ")
+  if (typeof v === "object" && v !== null) return JSON.stringify(v)
+  return String(v)
+}
+
 /**
  * RunInputsForm renders a typed form from the recipe's declared input_schema so a
- * manual run fills the same contract a scheduled/chat trigger does. Values are
- * coerced to the declared type before being sent.
+ * manual run fills the same contract a scheduled/chat trigger does. Each field
+ * shows the input's label; values are keyed by its name and coerced to the
+ * declared type before being sent.
  */
-const RunInputsForm: Component<{
+export const RunInputsForm: Component<{
   params: InputParam[]
   pending: boolean
   onRun: (inputs: Record<string, unknown>) => void
   onCancel: () => void
 }> = (props) => {
   const t = useT()
-  const [values, setValues] = createSignal<Record<string, string>>({})
+  // Each field starts at its usual value, so a run as usual is one click.
+  const [values, setValues] = createSignal<Record<string, string>>(
+    Object.fromEntries(
+      props.params
+        .filter((p) => hasUsualValue(p))
+        .map((p) => [p.name, usualText(p)])
+    )
+  )
 
   const coerce = (p: InputParam, raw: string): unknown => {
-    if (raw === "" && p.default !== undefined) return p.default
+    // Left blank or left as shown: the usual value itself, not the text the
+    // field showed it as (a list item with a comma would split in two).
+    if (hasUsualValue(p) && (raw.trim() === "" || raw === usualText(p)))
+      return p.default
     switch (p.type) {
       case "number":
         return raw === "" ? undefined : Number(raw)
       case "boolean":
         return raw === "true"
-      case "object":
       case "array":
+        // Left blank: nothing given, so a required list still counts as
+        // missing and an optional one leaves the backend's default alone.
+        if (raw.trim() === "") return undefined
+        // A list of plain words reads as "a, b, c"; JSON still works.
+        if (!raw.trim().startsWith("["))
+          return raw
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean)
+        try {
+          return JSON.parse(raw)
+        } catch {
+          return raw
+        }
+      case "object":
         try {
           return raw ? JSON.parse(raw) : undefined
         } catch {
@@ -405,11 +517,9 @@ const RunInputsForm: Component<{
     props.params
       .filter(
         (p) =>
-          p.required &&
-          p.default === undefined &&
-          resolved()[p.name] === undefined
+          p.required && !hasUsualValue(p) && resolved()[p.name] === undefined
       )
-      .map((p) => p.name)
+      .map((p) => inputLabel(p))
   )
 
   const submit = () => {
@@ -418,36 +528,33 @@ const RunInputsForm: Component<{
   }
 
   return (
-    <section class="rounded-md border border-border bg-muted/20 p-3">
-      <h4 class="mb-2 text-sm font-medium">
+    <section class={cardBox}>
+      <h4 class={cn(sectionHeading, "mb-3")}>
         <T>Inputs</T>
       </h4>
-      <div class="flex flex-col gap-2">
+      <div class="flex flex-col gap-3">
         <For each={props.params}>
           {(p) => (
-            <label class="flex flex-col gap-1 text-xs">
-              <span class="font-medium">
-                {p.name}
-                <span class="ml-1 text-muted-foreground">
-                  ({p.type}
-                  {p.required ? <T>, required</T> : ""})
-                </span>
+            <label class={fieldStack}>
+              <span class={fieldLabel}>
+                {inputLabel(p)}
+                {/* Only an input with nothing to start from asks for one. */}
+                <Show when={p.required && !hasUsualValue(p)}>
+                  <span class="ml-1 font-normal text-muted-foreground">
+                    <T>(needed)</T>
+                  </span>
+                </Show>
               </span>
-              <Show when={p.description}>
-                <span class="text-muted-foreground">{p.description}</span>
-              </Show>
               <Show
                 when={p.type === "boolean"}
                 fallback={
-                  <input
-                    class="rounded border border-border bg-background px-2 py-1"
+                  <Input
+                    class="min-h-11 md:min-h-9"
                     placeholder={
-                      p.default !== undefined
-                        ? t(msg("default: {{value}}"), {
-                            value: JSON.stringify(p.default),
-                          })
-                        : p.type === "object" || p.type === "array"
-                          ? "JSON"
+                      p.type === "object"
+                        ? "JSON"
+                        : p.type === "array"
+                          ? t(msg("Separate with commas"))
                           : ""
                     }
                     value={values()[p.name] ?? ""}
@@ -461,7 +568,8 @@ const RunInputsForm: Component<{
                 }
               >
                 <select
-                  class="rounded border border-border bg-background px-2 py-1"
+                  data-slot="input"
+                  class={fieldControl}
                   value={values()[p.name] ?? "false"}
                   onChange={(e) =>
                     setValues((v) => ({
@@ -470,33 +578,41 @@ const RunInputsForm: Component<{
                     }))
                   }
                 >
-                  <option value="false">false</option>
-                  <option value="true">true</option>
+                  <option class="bg-background text-foreground" value="false">
+                    {t(msg("No"))}
+                  </option>
+                  <option class="bg-background text-foreground" value="true">
+                    {t(msg("Yes"))}
+                  </option>
                 </select>
+              </Show>
+              {/* Label, control, then the helper: the same order as every
+                  other workflow form. */}
+              <Show when={p.description}>
+                <span class={helperText}>{p.description}</span>
               </Show>
             </label>
           )}
         </For>
       </div>
       <Show when={missingRequired().length > 0}>
-        <p class="mt-2 text-xs text-muted-foreground" role="status">
+        <p class={cn("mt-3", helperText)} role="status">
           <T>
             Fill in <Var>{missingRequired().join(", ")}</Var> to run.
           </T>
         </p>
       </Show>
-      <div class="mt-3 flex gap-2">
-        <Button
-          size="sm"
+      <ActionRow class="mt-3">
+        <PrimaryAction
           onClick={submit}
           disabled={props.pending || missingRequired().length > 0}
         >
-          <Play size={14} /> <T>Run</T>
-        </Button>
-        <Button size="sm" variant="outline" onClick={props.onCancel}>
+          <T>Run</T>
+        </PrimaryAction>
+        <SecondaryAction onClick={props.onCancel}>
           <T>Cancel</T>
-        </Button>
-      </div>
+        </SecondaryAction>
+      </ActionRow>
     </section>
   )
 }

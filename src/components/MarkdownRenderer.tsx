@@ -23,6 +23,8 @@ import {
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
+import { useMemoryShare } from "@/hooks/useMemoryShare"
+import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import "./MarkdownRenderer.css"
 
@@ -526,6 +528,40 @@ function MarkdownFileMention(props: {
   return <ArtifactMentionPreview id={props.id} thumbnailOnly />
 }
 
+/** Relabel rendered memory references in place; renders nothing itself. */
+function MarkdownMemoryMention(props: {
+  shareId: string
+  container: () => HTMLDivElement | undefined
+  html: string
+}) {
+  const t = useT()
+  const share = useMemoryShare(() => props.shareId)
+  createEffect(() => {
+    // Reapply after a streamed markdown parse replaces the generated links.
+    void props.html
+    const data = share.isSuccess ? share.data : undefined
+    const unavailable = share.isError || data === null
+    const title = data?.title
+    if (!unavailable && !title) return
+    const label = unavailable ? t(msg("Unavailable memory")) : title!
+    const accessible = unavailable
+      ? label
+      : t(msg("Memory link: {{title}}"), { title: label })
+    props
+      .container()
+      ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
+      .forEach((link) => {
+        if (link.dataset.memoryShareId !== props.shareId) return
+        const text = link.querySelector("[data-ditto-link-label]")
+        if (text) text.textContent = label
+        link.setAttribute("aria-label", accessible)
+        link.title = accessible
+        link.toggleAttribute("data-memory-unavailable", unavailable)
+      })
+  })
+  return null
+}
+
 // marked v18 removed its cleanUrl step, so hrefs reach the renderer verbatim —
 // without a scheme check, `[open](javascript:...)` becomes a live link (and the
 // same for data:, vbscript:, and any other script-capable scheme). Allowlist
@@ -610,7 +646,7 @@ marked.use({
       text: string
     }) {
       const contextMention = href.match(
-        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact)\/(.+)$/
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory)\/(.+)$/
       )
       if (contextMention) {
         const kind = contextMention[1] as ContextMentionKind
@@ -627,6 +663,14 @@ marked.use({
         const label = escapeHtml(display.label)
         const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
+        // A memory reference: MarkdownMemoryMention relabels it with the
+        // linked turn's title once the share is read.
+        // A memory id that is not a share id cannot be a link; render it as
+        // a plain mention rather than letting the generic branch link it.
+        if (kind === "memory" && !isShareId(id))
+          return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
+        if (kind === "memory" && display.href)
+          return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
         if (display.href) {
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
@@ -764,6 +808,21 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   })
 
   let contentElement: HTMLDivElement | undefined
+  const memoryMentionIds = createMemo(() => {
+    const html = htmlContent()
+    if (!html.includes("data-memory-share-id=")) return []
+    const template = document.createElement("template")
+    template.innerHTML = html
+    return [
+      ...new Set(
+        Array.from(
+          template.content.querySelectorAll<HTMLElement>(
+            "[data-memory-share-id]"
+          )
+        ).map((node) => node.dataset.memoryShareId!)
+      ),
+    ]
+  })
   const fileMentionIds = createMemo(() => {
     const html = htmlContent()
     if (!html.includes("data-context-file-id=")) return []
@@ -910,6 +969,15 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         innerHTML={htmlContent()}
         onClick={handleClick}
       />
+      <For each={memoryMentionIds()}>
+        {(shareId) => (
+          <MarkdownMemoryMention
+            shareId={shareId}
+            container={() => contentElement}
+            html={htmlContent()}
+          />
+        )}
+      </For>
       <Show when={fileMentionIds().length > 0}>
         <div class="flex flex-wrap gap-2" aria-label="Attached images">
           <For each={fileMentionIds()}>

@@ -1,6 +1,7 @@
 import { toast } from "sonner-solid"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
+import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   type Accessor,
   createEffect,
@@ -514,6 +515,7 @@ export function SettingsSurfaceContent(props: {
                 >
                   <span class="shrink-0">{item.icon}</span>
                   <span class="truncate">{t(item.label)}</span>
+                  <SettingsNavCount tab={item.id} />
                 </button>
               )}
             </For>

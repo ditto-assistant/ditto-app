@@ -183,6 +183,11 @@ interface ThreadContextType {
     params: UpdateSessionParams
   ) => Promise<void>
   deleteThread: (sessionId: string) => Promise<void>
+  /**
+   * Drop every loaded copy of a thread the server has already retired (moving
+   * a conversation back empties and retires the chat it was in). Sends nothing.
+   */
+  forgetThread: (sessionId: string) => void
   /** Optimistically bump a session's updatedAt to now (e.g. on message send) */
   touchSession: (sessionId: string) => void
 }
@@ -976,6 +981,51 @@ export function ThreadProvider(props: {
     })
   }
 
+  const forgetThread = (sessionId: string): void => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return
+    pruneRegisteredSession(sessionId, kgID, uid)
+    // The lanes are read from the cache, and invalidating only marks them
+    // stale: the retired row would stay on screen until a refetch succeeded,
+    // and for good while offline. Take it out of the loaded lanes now.
+    queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
+      {
+        queryKey: ["sessions", kgID, uid],
+        predicate: (query) =>
+          ["recent", "pinned", "search", "app-scoped"].includes(
+            String(query.queryKey[3])
+          ),
+      },
+      (old) => {
+        const holds = (items: readonly Session[]) =>
+          items.some((session) => session.id === sessionId)
+        // Unchanged data would still mark the query fresh and cancel the
+        // refetch below, so lanes without the row are left untouched.
+        if (
+          !old?.pages.some(
+            (page) => holds(page.items) || holds(page.pinned.items)
+          )
+        )
+          return undefined
+        const without = (items: Session[]) =>
+          items.filter((session) => session.id !== sessionId)
+        return {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            items: without(page.items),
+            pinned: { ...page.pinned, items: without(page.pinned.items) },
+          })),
+        }
+      }
+    )
+    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    queryClient.removeQueries({
+      queryKey: ["conversations", uid, kgID, sessionId],
+    })
+  }
+
   const registerThreadMetadata = (
     session: Session,
     agents: readonly ChatAgent[] = []
@@ -1061,6 +1111,7 @@ export function ThreadProvider(props: {
         applyThreadTitle,
         updateThread,
         deleteThread,
+        forgetThread,
         touchSession,
       }}
     >

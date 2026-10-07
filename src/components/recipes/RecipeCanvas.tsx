@@ -1,4 +1,5 @@
 import { stepDescription } from "@/components/recipes/stepDescription"
+import { goalWithInputLabels } from "@/components/workflows/workflowInputs"
 import {
   CheckCircle2,
   Circle,
@@ -122,7 +123,7 @@ const KIND_ACCENT: Record<NodeKind, string> = {
 }
 const KIND_LABEL: Record<NodeKind, string> = {
   agentic: msg("AI"),
-  script: msg("Script"),
+  script: msg("Code"),
   router: msg("Route"),
   fanout: msg("Fan out"),
   subrecipe: msg("Sub-workflow"),
@@ -1416,9 +1417,15 @@ function stepConditionLabel(c: StepCondition | null | undefined): string {
 type TranslateFn = ReturnType<typeof useT>
 
 // recipeStepSummary is the one-line description shown on a node card.
-function recipeStepSummary(s: RecipeStep, t: TranslateFn): string {
+function recipeStepSummary(
+  s: RecipeStep,
+  t: TranslateFn,
+  inputs: Recipe["inputSchema"] = []
+): string {
   switch (s.kind) {
     case "agentic":
+      // Input references read as the input's name, not code.
+      return goalWithInputLabels(stepDescription(s, t), inputs)
     case "script":
       return stepDescription(s, t)
     case "router":
@@ -1445,7 +1452,7 @@ export function recipeToCanvasNodes(
     key: s.id,
     kind: s.kind,
     name: s.name || t(msg("Untitled step")),
-    summary: recipeStepSummary(s, t),
+    summary: recipeStepSummary(s, t, recipe.inputSchema),
     outputKey: s.outputKey || undefined,
     ifLabel: stepConditionLabel(s.condition) || undefined,
     perItem: s.kind === "fanout",

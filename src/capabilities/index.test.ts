@@ -88,7 +88,7 @@ describe("searchCapabilities", () => {
     expect(markupResults).toContain("about.pricing")
 
     const chargedResults = searchCapabilities(
-      "why did Ditto charge tokens with my provider key enabled"
+      "why did Ditto charge credits with my provider key enabled"
     )
     expect(chargedResults.map((capability) => capability.id)).toContain(
       "settings.usage"
@@ -149,5 +149,20 @@ describe("parseCapabilityDeepLink", () => {
 
   it("returns null for no link", () => {
     expect(parseCapabilityDeepLink(undefined)).toBeNull()
+  })
+  // Workflows: questions about the feature itself find the explainer, and a
+  // plural ("workflows") matches as well as the singular.
+  it("answers what workflows are and how to try one", () => {
+    expect(
+      searchCapabilities("what can workflows do")
+        .slice(0, 3)
+        .map((c) => c.id)
+    ).toContain("about.workflows")
+    expect(
+      searchCapabilities("try a workflow without sending").map((c) => c.id)
+    ).toContain("action.workflow-try")
+    expect(
+      searchCapabilities("why is my workflow waiting").map((c) => c.id)
+    ).toContain("about.workflow-approvals")
   })
 })

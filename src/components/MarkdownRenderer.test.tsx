@@ -44,6 +44,19 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 const copyTextToClipboardMock = vi.hoisted(() =>
   vi.fn((_text: string) => Promise.resolve(true))
 )
+const memoryShareState = vi.hoisted(() => ({
+  value: {
+    isSuccess: true,
+    isError: false,
+    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as
+      | { shareId: string; title: string }
+      | null
+      | undefined,
+  },
+}))
+vi.mock("@/hooks/useMemoryShare", () => ({
+  useMemoryShare: () => memoryShareState.value,
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: copyTextToClipboardMock,
 }))
@@ -804,5 +817,75 @@ describe("MarkdownRenderer copy buttons", () => {
     expect(await copied(container.querySelector(".quote-copy-button")!)).toBe(
       "A --> B, then xs[]> 0"
     )
+  })
+})
+
+describe("memory references in history", () => {
+  const id = "Ab3xYz9K2m"
+  beforeEach(() => {
+    memoryShareState.value = {
+      isSuccess: true,
+      isError: false,
+      data: { shareId: id, title: "Garden plan" },
+    }
+  })
+
+  it("renders a sent @memory token as a titled chip linking to its share", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{`What did we decide in @memory:${id}?`}</MarkdownRenderer>
+    ))
+    const chip = container.querySelector<HTMLAnchorElement>(
+      `a.memory-mention[data-memory-share-id="${id}"]`
+    )
+    expect(chip).not.toBeNull()
+    expect(chip?.href).toMatch(new RegExp(`/s/${id}$`))
+    expect(chip?.target).toBe("_blank")
+    await waitFor(() => expect(chip).toHaveTextContent("Garden plan"))
+    expect(container.textContent).not.toContain(`@memory:${id}`)
+  })
+
+  it("marks a reference the viewer cannot open as unavailable", async () => {
+    memoryShareState.value = {
+      isSuccess: false,
+      isError: true,
+      data: undefined,
+    }
+    const { container } = render(() => (
+      <MarkdownRenderer>{`see @memory:${id}`}</MarkdownRenderer>
+    ))
+    const chip = container.querySelector(`[data-memory-share-id="${id}"]`)
+    await waitFor(() => expect(chip).toHaveAttribute("data-memory-unavailable"))
+    expect(chip).toHaveTextContent("Unavailable memory")
+  })
+
+  it("does not link a memory mention whose id is not a share id", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"[Memory](ditto-context://memory/abc)"}
+      </MarkdownRenderer>
+    ))
+    expect(container.querySelector("a")).toBeNull()
+    expect(
+      container.querySelector(".integration-mention-memory")
+    ).toHaveTextContent("Memory")
+  })
+
+  it("leaves memory-like text alone inside code and mid-word", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {
+          "```text\n@memory:Ab3xYz9K2m\n```\n\nRun `@memory:Ab3xYz9K2m` or email@memory:Ab3xYz9K2m"
+        }
+      </MarkdownRenderer>
+    ))
+    expect(container.querySelector("[data-memory-share-id]")).toBeNull()
+    // Code shows the token as written, not a rewritten link.
+    const code = [...container.querySelectorAll("code")].map(
+      (node) => node.textContent ?? ""
+    )
+    expect(
+      code.filter((text) => text.includes("@memory:Ab3xYz9K2m"))
+    ).toHaveLength(2)
+    expect(container.textContent).not.toContain("ditto-context://")
   })
 })

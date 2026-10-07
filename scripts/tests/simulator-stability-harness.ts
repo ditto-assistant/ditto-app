@@ -1660,7 +1660,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   const baseURLInput = panel.getByRole("textbox", { name: "Base URL" })
   await baseURLInput.fill("https://example.invalid/v1")
   const orgInput = panel.getByRole("textbox", {
-    name: "Tokens to transfer to Omni Aura",
+    name: "Credits to transfer to Omni Aura",
   })
   await orgInput.fill("123456")
   await page.waitForFunction(
@@ -1687,7 +1687,7 @@ async function runSettingsUsageQueryStability(page: Page) {
       "input[placeholder='Paste API key']"
     )
     const orgInput = element.querySelector<HTMLInputElement>(
-      "input[aria-label='Tokens to transfer to Omni Aura']"
+      "input[aria-label='Credits to transfer to Omni Aura']"
     )
     const orgCard = element.querySelector(
       "[data-testid='org-usage-sim-company']"
@@ -5414,7 +5414,7 @@ async function runV2NewTaskTouchTargets(page: Page) {
     dialog.getByRole("button", { name: "Toggle repository list" }),
     "Repository list toggle"
   )
-  for (const name of ["Ditto tokens", "BYOK OpenRouter"]) {
+  for (const name of ["Ditto credits", "BYOK OpenRouter"]) {
     metrics[`singleBilling:${name}`] = await measureTouchTarget(
       dialog.getByRole("button", { name }),
       `Single task billing ${name}`
@@ -5444,7 +5444,7 @@ async function runV2NewTaskTouchTargets(page: Page) {
     dialog.getByRole("slider", { name: /Max parallel sub-agents:/ }),
     "Max parallel sub-agents"
   )
-  for (const name of ["Ditto tokens", "BYOK OpenRouter"]) {
+  for (const name of ["Ditto credits", "BYOK OpenRouter"]) {
     metrics[`workflowBilling:${name}`] = await measureTouchTarget(
       dialog.getByRole("button", { name }),
       `Workflow billing ${name}`

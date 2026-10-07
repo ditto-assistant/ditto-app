@@ -68,6 +68,8 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import type { LLMModel } from "@/api/services"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
@@ -76,6 +78,7 @@ import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import { suggestNextStepsToSend } from "@/components/workflows/simpleStepSpec"
 import { RECIPE_TIPS } from "./recipeTemplates"
 import {
   type WorkflowTemplate,
@@ -98,25 +101,21 @@ import { ContextKeyPicker } from "./ContextKeyPicker"
 const AGENTIC_EST_INPUT_TOKENS = 6000
 const AGENTIC_EST_OUTPUT_TOKENS = 900
 
-// stepModel resolves the LLMModel a step will actually run on (its pinned model,
-// else the backend default). Returns undefined until the catalog loads.
-function stepModel(
-  step: StepForm,
-  models: LLMModel[],
-  defaultModelId: string
-): LLMModel | undefined {
-  return models.find((m) => m.name === (step.model || defaultModelId))
+// stepModel resolves the LLMModel a step is pinned to. Returns undefined for a
+// step on Auto (set to Auto, or no model chosen) and until the catalog loads.
+function stepModel(step: StepForm, models: LLMModel[]): LLMModel | undefined {
+  if (stepAutoLevelOf(step.model)) return undefined
+  return models.find((m) => m.name === step.model)
 }
 
 // stepCostLabel projects a step's per-run cost. Script steps are deterministic
 // (no model), so they're free; agentic steps are estimated from the step's model.
-function stepCostLabel(
-  step: StepForm,
-  models: LLMModel[],
-  defaultModelId: string
-): string {
+function stepCostLabel(step: StepForm, models: LLMModel[]): string {
   if (step.kind === "script") return "No model cost"
-  const m = stepModel(step, models, defaultModelId)
+  // Auto picks the model when the step runs, so there is no price to project.
+  // That covers a step with no model chosen, which runs on Auto.
+  if (stepAutoLevelOf(step.model)) return "Cost depends on the model Auto picks"
+  const m = stepModel(step, models)
   if (!m) return "Cost set by model"
   const cost = estimateCostPerPrompt(
     m,
@@ -193,6 +192,9 @@ interface StepForm {
   // The fields an AI step promises in its answer (a JSON Schema the backend
   // enforces), preserved verbatim: authored in chat or by synthesis, not here.
   outputSchema: unknown
+  // Whether an AI step finishes with suggested next steps, as loaded: true,
+  // false, or not said. No control here either; it rides through a save.
+  suggestNextSteps?: boolean
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -211,6 +213,9 @@ interface EdgeForm {
 // value, coerced to the declared type on save.
 interface InputParamForm {
   name: string
+  // The label people see. This editor edits the machine name; it carries the
+  // label through untouched so a save here never drops it.
+  label: string
   type: InputType
   required: boolean
   defaultText: string
@@ -272,6 +277,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -313,6 +319,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -364,6 +371,7 @@ function recipeToForm(r: Recipe): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -378,6 +386,7 @@ function recipeToForm(r: Recipe): FormState {
     })),
     inputSchema: r.inputSchema.map((p) => ({
       name: p.name,
+      label: p.label ?? "",
       type: p.type,
       required: p.required,
       defaultText:
@@ -406,6 +415,7 @@ function edgeSpecToForm(e: RecipeEdgeSpec): EdgeForm {
 function inputParamToForm(p: InputParam): InputParamForm {
   return {
     name: p.name,
+    label: p.label ?? "",
     type: p.type,
     required: p.required,
     // A string default shows raw (no JSON quotes) so it round-trips through
@@ -453,6 +463,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     outputKey: s.outputKey.trim(),
     outputSchema:
       s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
+    suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
@@ -494,6 +505,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
     .filter((p) => p.name.trim())
     .map((p) => ({
       name: p.name.trim(),
+      ...(p.label.trim() ? { label: p.label.trim() } : {}),
       type: p.type,
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
@@ -1255,7 +1267,6 @@ export const RecipeForm: Component<{
     AutomationTool[]
   >([])
   const toolCatalog = () => retainedToolCatalog
-  const [defaultModelId, setDefaultModelId] = createSignal("")
   let toolsUID = user()?.uid
   let lastToolsData: typeof toolsQuery.data | undefined
   let toolsDataUID = toolsUID
@@ -1266,12 +1277,10 @@ export const RecipeForm: Component<{
     if (!nextUID || nextUID !== toolsUID) {
       toolsUID = nextUID
       setRetainedToolCatalog(reconcile([], { key: "name" }))
-      setDefaultModelId("")
     }
     if (!nextUID) return
     if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
       setRetainedToolCatalog(reconcile([], { key: "name" }))
-      setDefaultModelId("")
       return
     }
     // A prior account's query observer can briefly report its cached success
@@ -1284,22 +1293,22 @@ export const RecipeForm: Component<{
     lastToolsData = data
     toolsDataUID = nextUID
     setRetainedToolCatalog(reconcile(data.tools, { key: "name" }))
-    setDefaultModelId(data.defaultModel)
   })
-  // The exact model an agentic step uses when it pins none — surfaced so per-step
-  // cost is projected against the real model, not a vague "fast model".
   const models = useModelsSync()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
-  // is true while the model catalog is still loading so we can hedge the label.
+  // is true when a step has no price to project: it is on Auto (the default for
+  // a step with no model chosen) or the model catalog is still loading.
   const projectedRunCost = createMemo(() => {
     const catalog = models.allModels()
     let total = 0
     let agentic = 0
     let unknown = false
+    let auto = 0
     for (const s of f.steps) {
       if (s.kind !== "agentic") continue
       agentic++
-      const m = stepModel(s, catalog, defaultModelId())
+      if (stepAutoLevelOf(s.model)) auto++
+      const m = stepModel(s, catalog)
       if (!m) {
         unknown = true
         continue
@@ -1310,7 +1319,7 @@ export const RecipeForm: Component<{
         AGENTIC_EST_OUTPUT_TOKENS
       )
     }
-    return { total, agentic, unknown }
+    return { total, agentic, unknown, allAuto: auto === agentic }
   })
 
   // Agentic generation: describe the recipe once and let the model design the
@@ -1611,10 +1620,7 @@ export const RecipeForm: Component<{
     f.steps.map((s) => {
       const cost =
         s.kind === "agentic"
-          ? stepCostLabel(s, models.allModels(), defaultModelId()).replace(
-              " / run (est.)",
-              ""
-            )
+          ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
           : undefined
       return {
         key: s.key,
@@ -2137,6 +2143,7 @@ export const RecipeForm: Component<{
               ...arr,
               {
                 name: "",
+                label: "",
                 type: "string" as InputType,
                 required: false,
                 defaultText: "",
@@ -2162,13 +2169,18 @@ export const RecipeForm: Component<{
             <Show when={projectedRunCost().agentic > 0}>
               <span
                 class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-                title="Estimated model spend per run. Script steps are free; agentic steps are projected from their model."
+                title="Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run."
               >
-                {projectedRunCost().unknown ? "≥ " : "~"}
-                <span class="font-medium text-foreground">
-                  {formatCostPerPrompt(projectedRunCost().total)}
-                </span>{" "}
-                / run
+                <Show
+                  when={!projectedRunCost().allAuto}
+                  fallback="Cost depends on the models Auto picks"
+                >
+                  {projectedRunCost().unknown ? "≥ " : "~"}
+                  <span class="font-medium text-foreground">
+                    {formatCostPerPrompt(projectedRunCost().total)}
+                  </span>{" "}
+                  / run
+                </Show>
               </span>
             </Show>
             {/* Context lens: show each step's incoming context + the key it
@@ -2304,7 +2316,6 @@ export const RecipeForm: Component<{
                   toolsError={toolsQuery.isError}
                   priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
                   models={models.allModels()}
-                  defaultModelId={defaultModelId()}
                   outgoing={f.edges.filter((e) => e.from === sel.key)}
                   stepChoices={f.steps
                     .filter((st) => st.key !== sel.key)
@@ -2412,7 +2423,6 @@ const StepInspector: Component<{
   toolsError: boolean
   priorKeys: string[]
   models: LLMModel[]
-  defaultModelId: string
   // Router routing controls: this node's outgoing edges + the candidate targets
   // and mutators to edit them without leaving the step (router kind only).
   outgoing: EdgeForm[]
@@ -2693,13 +2703,12 @@ const StepInspector: Component<{
           <StepModelField
             value={s().model}
             models={props.models}
-            defaultModelId={props.defaultModelId}
             onSelect={(m) => props.onField("model", m)}
           />
           <p class="text-xs text-muted-foreground">
             Projected cost:{" "}
             <span class="text-foreground">
-              {stepCostLabel(s(), props.models, props.defaultModelId)}
+              {stepCostLabel(s(), props.models)}
             </span>
           </p>
         </Show>
@@ -2844,39 +2853,50 @@ const StepConditionEditor: Component<{
 const StepModelField: Component<{
   value: string
   models: LLMModel[]
-  defaultModelId: string
   onSelect: (name: string) => void
 }> = (props) => {
+  const t = useT()
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
+  // A step runs on Auto unless a model is picked for it: its goal is judged
+  // when it runs and it gets the fastest model that can handle it. A step with
+  // no model chosen is on Auto too, at the default level.
+  const autoLevel = createMemo(() => stepAutoLevelOf(props.value))
   const effective = createMemo(() =>
-    props.models.find((m) => m.name === (props.value || props.defaultModelId))
+    autoLevel() ? undefined : props.models.find((m) => m.name === props.value)
   )
-  const defaultLabel = () =>
-    props.defaultModelId
-      ? `Default — ${props.defaultModelId}`
-      : "Default (fast model)"
   return (
-    <Field label="Model" hint="Leave as default to use the model shown.">
+    <Field
+      label="Model"
+      hint={t(
+        msg(
+          "Steps run on Auto unless you pick a model: Ditto chooses one each time the step runs."
+        )
+      )}
+    >
       <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {props.value || defaultLabel()}
+              {autoModelLabel(props.value, t) ||
+                props.value ||
+                t(msg("Auto (default)"))}
             </div>
             <Show
-              when={effective()}
+              when={!autoLevel()}
               fallback={
-                <Show when={!props.value && props.defaultModelId}>
-                  <div class="text-xs text-muted-foreground">default model</div>
-                </Show>
+                <div class="text-xs text-muted-foreground">
+                  {t(msg("Ditto picks the model when this step runs"))}
+                </div>
               }
             >
-              {(m) => (
-                <div class="text-xs text-muted-foreground">
-                  {priceLabel(m())}
-                </div>
-              )}
+              <Show when={effective()}>
+                {(m) => (
+                  <div class="text-xs text-muted-foreground">
+                    {priceLabel(m())}
+                  </div>
+                )}
+              </Show>
             </Show>
           </div>
           <Button
@@ -2889,15 +2909,27 @@ const StepModelField: Component<{
           </Button>
         </div>
         <Show when={show()}>
+          <AutoModelControl
+            level={autoLevel()}
+            // No model chosen is Auto too, so the switch has no "off" to
+            // write: a step leaves Auto when a model is picked below.
+            offByPickingModel
+            onChange={(level) => {
+              if (level) props.onSelect(autoModelId(level))
+            }}
+            description={t(
+              msg("Ditto picks the model each time this step runs")
+            )}
+          />
           <ModelPicker
-            value={props.value}
+            value={autoLevel() ? "" : props.value}
             onSelect={(m) => {
               props.onSelect(m)
               setShow(false)
             }}
             toolsOnly
             hideSelectedSummary
-            defaultLabel={defaultLabel()}
+            defaultLabel={t(msg("Auto: Ditto picks the model"))}
           />
         </Show>
       </div>

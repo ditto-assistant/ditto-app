@@ -1,3 +1,4 @@
+import { modelRoutingSummary } from "@/lib/autoModel"
 import { ArrowLeft, Check, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { ProposedAction } from "@/api/automations"
@@ -259,7 +260,9 @@ export const AutomationRunDetail: Component<{
                         <span class="font-medium">{e.eventType}</span>
                         <Show when={e.payload}>
                           <span class="truncate text-muted-foreground">
-                            {JSON.stringify(e.payload)}
+                            {(e.eventType === "model_routing" &&
+                              modelRoutingSummary(e.payload, t)) ||
+                              JSON.stringify(e.payload)}
                           </span>
                         </Show>
                       </li>

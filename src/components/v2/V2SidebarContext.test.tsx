@@ -3,6 +3,12 @@ import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SidebarContext, { V2SettingsSidebarContext } from "./V2SidebarContext"
 
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
 const mocks = vi.hoisted(() => ({
   surface: "friends",
   onNavigate: vi.fn(),

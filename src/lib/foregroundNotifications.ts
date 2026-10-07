@@ -4,12 +4,16 @@ import {
   liquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
 import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
+import { plainText } from "@/lib/plainText"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   isViewedTurnCompletion,
   nativeNotificationAppIsActive,
   setNotificationAppActive,
 } from "@/lib/notificationPresence"
+
+/** A toast's body: about two lines. */
+const TOAST_BODY_MAX = 180
 
 export interface ForegroundNotificationPresentation {
   id: string
@@ -97,7 +101,14 @@ export function presentForegroundNotification(
 
   const options = {
     id: notification.id,
-    description: notification.body,
+    // A toast is a heads-up, not the result: a workflow alert's body can be
+    // a whole markdown document, which belongs on the page the toast opens.
+    // A body that is all markup (a lone code block) has no plain words: its
+    // first characters are shown as they are rather than nothing.
+    description: notification.body
+      ? plainText(notification.body, TOAST_BODY_MAX) ||
+        notification.body.trim().slice(0, TOAST_BODY_MAX)
+      : notification.body,
     action:
       notification.actionLabel && notification.onAction
         ? {

@@ -8852,6 +8852,11 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
+/* A quiet count (new suggested workflows) after the label. */
+.v2-sidebar-settings-link:has(> .settings-nav-count) {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+
 @media (min-width: 1024px) {
   .v2-settings-nav-trigger {
     display: none;
@@ -13326,6 +13331,9 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
    workspace, queue unavailable). The active workspace itself is named by the
    sidebar strip, so this never carries steady-state chrome. */
 .v2-composer-status {
+  /* Inside the composer's three-column grid a status line spans the whole
+     pill; auto-placed into the narrow first column it truncated to "F…". */
+  grid-column: 1 / -1;
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -14319,13 +14327,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-composer-control) !important;
     border: 1px solid var(--v2-line) !important;
     border-radius: calc(var(--v2-composer-control) / 2) !important;
-    padding: 12px 15px 10px !important;
+    padding: 13px 15px !important;
     background: var(--v2-surface) !important;
     line-height: 20px !important;
   }
 
   .v2-product-shell .composer-message-box-row .composer-mention-overlay {
-    padding: 12px 15px 10px;
+    padding: 13px 15px;
     line-height: 20px;
   }
 
@@ -14785,14 +14793,25 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     grid-row: 2;
   }
 
+  /* The @ mention popover is positioned above this row (bottom-full), so the
+     row must not clip. The textarea and the mention overlay carry the radius
+     themselves instead. */
   .v2-product-shell .v2-mobile-command-region .composer-message-box-row {
     box-sizing: border-box;
     min-height: 48px;
-    overflow: hidden;
+    overflow: visible;
     border: 0;
     border-radius: calc(var(--v2-composer-control) / 2);
     background: var(--v2-raised);
     box-shadow: none;
+  }
+
+  /* The context deck sits in the grid row above at the same z-index and comes
+     later in the DOM, so it would paint over the open popover. */
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-message-box-row:has([data-repo-mention-popover]) {
+    z-index: 3;
   }
 
   .v2-product-shell
@@ -14810,6 +14829,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-mobile-command-region
     .composer-message-box-row
     .composer-mention-overlay {
+    border-radius: inherit;
     padding: 12px 16px 10px;
     line-height: 22px;
   }
@@ -15127,14 +15147,14 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-composer-control) !important;
     border: 1px solid var(--v2-line) !important;
     border-radius: calc(var(--v2-composer-control) / 2) !important;
-    padding: 12px 15px 10px !important;
+    padding: 13px 15px !important;
     background: var(--v2-surface) !important;
     font-size: 16px !important;
     line-height: 20px !important;
   }
 
   .v2-product-shell .composer-message-box-row .composer-mention-overlay {
-    padding: 12px 15px 10px;
+    padding: 13px 15px;
     line-height: 20px;
   }
 
@@ -17944,13 +17964,14 @@ html.dark
   html.dark .v2-product-shell .composer-message-box-row textarea {
     border: 0 !important;
     border-radius: 0 !important;
-    padding: 12px 4px 10px !important;
+    padding: 13px 4px !important;
     background: transparent !important;
     box-shadow: none !important;
+    line-height: 22px !important;
   }
 
   .v2-product-shell .composer-message-box-row .composer-mention-overlay {
-    padding: 12px 4px 10px;
+    padding: 13px 4px;
     line-height: 22px;
   }
 

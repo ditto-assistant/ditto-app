@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 
 /** Reserved non-deliverable domain; the backend refuses it on production. */
 export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
@@ -38,6 +39,117 @@ export function requiredPreviewFeatures(scope: string): readonly string[] {
   return isBackroomPreviewScope(scope) ? [] : ["v2"]
 }
 
+/** Most feature flags one roster account may request; the backend enforces the same cap. */
+export const PREVIEW_FEATURES_MAX = 20
+/** A feature flag key as the backend stores it (`workflow_from_chat`). */
+export const FEATURE_KEY_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/
+
+/**
+ * Validate a roster account's `features`: flag keys the preview backend turns
+ * on for that account. Whether a key exists is the backend's call (it answers
+ * 400 for an unknown one); this only bounds the shape, so the keys are safe to
+ * print in the sticky comment.
+ */
+function parseFeatures(value: unknown, handle: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) {
+    fail(handle + ".features must be an array of feature flag keys")
+  }
+  if (value.length > PREVIEW_FEATURES_MAX) {
+    fail(
+      handle +
+        ".features may list at most " +
+        PREVIEW_FEATURES_MAX +
+        " feature flags"
+    )
+  }
+  const keys: string[] = []
+  for (const raw of value) {
+    const key = typeof raw === "string" ? raw.trim() : ""
+    if (!FEATURE_KEY_PATTERN.test(key)) {
+      fail(
+        handle +
+          ".features entries must match " +
+          FEATURE_KEY_PATTERN.source +
+          " (a flag key such as workflow_from_chat)"
+      )
+    }
+    if (!keys.includes(key)) keys.push(key)
+  }
+  return keys.length ? keys : undefined
+}
+
+const FEATURES_NOT_GRANTED = "feature flags not granted by the backend: "
+const FEATURES_UNKNOWN = "unknown feature flag key(s): "
+
+/**
+ * The requested flags the provisioning response did not echo back. A backend
+ * branch that predates `features` ignores the field and echoes nothing, so a
+ * non-empty result means the account was minted without the flags.
+ */
+export function missingGrantedFeatures(
+  requested: readonly string[] | undefined,
+  echoed: unknown
+): string[] {
+  const granted = Array.isArray(echoed)
+    ? echoed.filter((key): key is string => typeof key === "string")
+    : []
+  return (requested ?? []).filter((key) => !granted.includes(key))
+}
+
+/** Error text for flags the backend did not grant; rendered by publicProvisionFailure. */
+export function featuresNotGrantedMessage(keys: readonly string[]): string {
+  return FEATURES_NOT_GRANTED + keys.join(", ")
+}
+
+/** Error text for flags the backend does not know; rendered by publicProvisionFailure. */
+export function unknownFeaturesMessage(keys: readonly string[]): string {
+  return FEATURES_UNKNOWN + keys.join(", ")
+}
+
+/**
+ * The roster's own keys that a `preview_unknown_feature` rejection names, or
+ * null when the response is some other failure. Only keys the roster sent are
+ * returned, so nothing from a backend response body can reach the PR comment.
+ */
+export function unknownFeaturesFromRejection(
+  status: number,
+  body: string,
+  requested: readonly string[] | undefined
+): string[] | null {
+  if (status !== 400 || !requested?.length) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== "object" || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.code !== "preview_unknown_feature") return null
+  const params = rec.params
+  const named =
+    typeof params === "object" && params !== null
+      ? (params as Record<string, unknown>).unknown
+      : undefined
+  const unknown = Array.isArray(named)
+    ? requested.filter((key) => named.includes(key))
+    : []
+  // The code alone is authoritative; without a usable list, name them all.
+  return unknown.length ? unknown : [...requested]
+}
+
+function sameFeatures(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined
+): boolean {
+  const left = [...(a ?? [])].sort()
+  const right = [...(b ?? [])].sort()
+  return (
+    left.length === right.length && left.every((key, i) => key === right[i])
+  )
+}
+
 export interface MemoriesSpec {
   seed: number
   count: number
@@ -62,6 +174,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
   balanceTokens?: number
@@ -82,6 +195,12 @@ export interface AccountSpec {
   orgRole?: OrgRole
   /** Org handle to create or join; defaults to `defaultOrgSlug(scope)` when minted. */
   orgSlug?: string
+  /**
+   * Feature flag keys the preview backend turns on for the account (a user
+   * override), so a flagged feature can be tested on the preview. A flag with
+   * a prerequisite only takes effect when the prerequisite is listed too.
+   */
+  features?: string[]
 }
 
 export interface Roster {
@@ -172,6 +291,15 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (
+      rec.fixtureState !== undefined &&
+      rec.fixtureState !== "ready" &&
+      rec.fixtureState !== "fresh"
+    ) {
+      fail(handle + ".fixtureState must be ready or fresh")
+    }
+    if (rec.fixtureState !== undefined)
+      spec.fixtureState = rec.fixtureState as "ready" | "fresh"
     if (rec.balanceTokens !== undefined) {
       if (
         !Number.isSafeInteger(rec.balanceTokens) ||
@@ -217,6 +345,8 @@ export function parseRoster(input: unknown): Roster {
       }
       spec.orgSlug = slug
     }
+    const features = parseFeatures(rec.features, handle)
+    if (features) spec.features = features
     return spec
   })
   return { accounts }
@@ -370,7 +500,25 @@ export async function loadRoster(
   if (override) return { roster: override, source: "pr-body" }
   if (lookup.apiURL && !isBackroomPreviewScope(lookup.scope)) {
     const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
-    if (served) return { roster: served, source: "backroom" }
+    if (served) {
+      // Staff's routine personas remain intact; reserve an explicit fresh
+      // onboarding fixture when the maintained roster has room for one.
+      if (
+        served.accounts.length &&
+        served.accounts.length < PREVIEW_ACCOUNTS_MAX &&
+        !served.accounts.some((account) => account.fixtureState === "fresh") &&
+        !served.accounts.some(
+          (account) => account.handle === "onboarding-fresh"
+        )
+      ) {
+        served.accounts.push({
+          handle: "onboarding-fresh",
+          planTier: "free",
+          fixtureState: "fresh",
+        })
+      }
+      return { roster: served, source: "backroom" }
+    }
   }
   return { roster: parseRoster(lookup.defaultRoster()), source: "repo" }
 }
@@ -513,6 +661,9 @@ export function deriveAccounts(
 }
 
 export interface ProvisionOutcome {
+  fixtureState?: "ready" | "fresh"
+  termsVersion?: string
+  aiConsentVersion?: string
   handle: string
   email: string
   uid: string
@@ -526,7 +677,24 @@ export interface ProvisionOutcome {
   /** Organization role and handle the preview backend confirmed, if any. */
   orgRole?: string
   orgSlug?: string
+  /** Feature flags the preview backend confirmed it turned on, if any were requested. */
+  features?: string[]
   error?: string
+}
+
+/** A prior backend that ignores the fixture must never be advertised as ready. */
+export function confirmedPreviewFixture(
+  input: unknown,
+  expected: "ready" | "fresh"
+): boolean {
+  if (typeof input !== "object" || input === null) return false
+  const result = input as Record<string, unknown>
+  return (
+    result.fixtureState === expected &&
+    result.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
+    typeof result.termsVersion === "string" &&
+    /^[a-zA-Z0-9_.-]{1,80}$/.test(result.termsVersion)
+  )
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
@@ -557,6 +725,9 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
     typeof outcome.uid === "string" &&
     ["free", "spark", "strong", "hero", "legend"].includes(outcome.planTier) &&
     ["ready", "failed", "unsupported"].includes(outcome.status) &&
+    (outcome.fixtureState === undefined ||
+      ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
+        confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
     (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
     (outcome.memoriesInserted === undefined ||
       nonnegativeInteger(outcome.memoriesInserted)) &&
@@ -566,6 +737,9 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
       typeof outcome.backroomRole === "string") &&
     (outcome.orgRole === undefined || typeof outcome.orgRole === "string") &&
     (outcome.orgSlug === undefined || typeof outcome.orgSlug === "string") &&
+    (outcome.features === undefined ||
+      (Array.isArray(outcome.features) &&
+        outcome.features.every((key) => FEATURE_KEY_PATTERN.test(key)))) &&
     (outcome.error === undefined || typeof outcome.error === "string")
   )
 }
@@ -636,7 +810,14 @@ export function reusablePreviewOutcomes(
           account !== undefined &&
           outcome.email === account.email &&
           outcome.uid === account.uid &&
-          outcome.planTier === account.planTier
+          outcome.planTier === account.planTier &&
+          outcome.fixtureState === (account.fixtureState ?? "ready") &&
+          outcome.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
+          typeof outcome.termsVersion === "string" &&
+          outcome.termsVersion.length > 0 &&
+          // A roster that gained or lost a flag must be provisioned again even
+          // on the same backend build.
+          sameFeatures(outcome.features, account.features)
         )
       })
       .map((outcome) => [outcome.handle, outcome])
@@ -657,6 +838,36 @@ function formatTokens(value: number | undefined): string {
 /** Never put an API response body, email, or token into a public PR comment. */
 export function publicProvisionFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? "")
+  if (message.startsWith("backend did not confirm the consent fixture"))
+    return "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+  if (message.startsWith("preview consent state"))
+    return "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
+  // The keys are the roster's own (shape-checked) input, so naming them tells
+  // the PR author what to fix without exposing anything from the backend.
+  for (const [prefix, text, hint] of [
+    [
+      FEATURES_UNKNOWN,
+      "unknown key(s) ",
+      " — check the key in Backroom → Feature access",
+    ],
+    [
+      FEATURES_NOT_GRANTED,
+      "backend did not grant ",
+      " — rebase the backend branch onto main",
+    ],
+  ] as const) {
+    if (!message.startsWith(prefix)) continue
+    const keys = message
+      .slice(prefix.length)
+      .split(", ")
+      .filter((key) => FEATURE_KEY_PATTERN.test(key))
+    return (
+      "Feature flags: " +
+      text +
+      (keys.length ? keys.map((key) => "`" + key + "`").join(", ") : "?") +
+      hint
+    )
+  }
   const operation = message.includes("/accounts:lookup")
     ? "Firebase lookup"
     : message.includes("/accounts:update")
@@ -771,6 +982,7 @@ function sharedLaneNote(apiURL: string): string | null {
 export function renderComment(input: CommentInput): string {
   const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
+  const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
     const memories =
       o.memoriesInserted === undefined && o.memoriesSkipped === undefined
@@ -796,10 +1008,26 @@ export function renderComment(input: CommentInput): string {
       formatTokens(o.balance) +
       " | " +
       memories +
+      " | " +
+      (o.fixtureState === "ready"
+        ? "synthetic consent; onboarding complete (Terms " +
+          (o.termsVersion ?? "?") +
+          "; AI " +
+          (o.aiConsentVersion ?? "?") +
+          ")"
+        : o.fixtureState === "fresh"
+          ? "fresh; consent and onboarding required"
+          : "unverified") +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       (org
         ? " | " +
           (o.orgRole ? "@" + (o.orgSlug ?? "?") + " · " + o.orgRole : "—")
+        : "") +
+      (flags
+        ? " | " +
+          (o.features?.length
+            ? o.features.map((key) => "`" + key + "`").join(", ")
+            : "—")
         : "") +
       " | " +
       status +
@@ -854,13 +1082,15 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Plan | Balance | Memories |" +
+    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
+      (flags ? " Flags |" : "") +
       " Status |",
-    "| --- | --- | --- | --- | --- |" +
+    "| --- | --- | --- | --- | --- | --- |" +
       (backroom ? " --- |" : "") +
       (org ? " --- |" : "") +
+      (flags ? " --- |" : "") +
       " --- |",
     ...rows,
     "",
