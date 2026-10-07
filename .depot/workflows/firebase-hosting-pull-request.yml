@@ -71,11 +71,69 @@ jobs:
           fetch-depth: 0
           clean: true
 
+      # A run that waited behind an earlier one in the concurrency group may
+      # start after its head was replaced; the newer head's own run deploys
+      # it. A draft marked ready keeps the preview it already built for the
+      # same head. Both skips save a full deploy on the preview host (DITTO-518).
+      - name: Skip superseded heads and already-built ready events
+        id: dedupe
+        uses: actions/github-script@v7
+        env:
+          PREVIEW_PROVIDER: ${{ needs.route.outputs.provider }}
+        with:
+          result-encoding: string
+          script: |
+            const pr = context.payload.pull_request;
+            const short = (sha) => sha.slice(0, 7);
+            const { data: live } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: pr.number,
+            });
+            if (live.state !== 'open' || live.head.sha !== pr.head.sha) {
+              core.notice(`Skipping preview: this run is for ${short(pr.head.sha)} but the PR head is ${short(live.head.sha)} (${live.state}).`);
+              return 'superseded';
+            }
+            if (context.payload.action !== 'ready_for_review') return '';
+            // Only this provider's own build counts: the other provider's
+            // success says nothing about the preview this workflow owns.
+            const ownBuild = process.env.PREVIEW_PROVIDER === 'depot'
+              ? (run) => run.app?.slug === 'depot-code-access' && run.name.endsWith(' / build_and_preview')
+              : (run) => run.app?.slug === 'github-actions' && run.name === 'build_and_preview';
+            try {
+              const runs = await github.paginate(github.rest.checks.listForRef, {
+                ...context.repo,
+                ref: pr.head.sha,
+                per_page: 100,
+              });
+              // Skipped and cancelled runs built nothing; the newest one that
+              // finished decides whether this head already has a preview.
+              const [latest] = runs
+                .filter(ownBuild)
+                .filter((run) => run.completed_at && !['skipped', 'cancelled', 'neutral'].includes(run.conclusion))
+                .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+              if (latest?.conclusion !== 'success') return '';
+              // A retarget changes the Hosting site and config, and a check run
+              // does not record which base it built for, so a PR that was ever
+              // retargeted always rebuilds.
+              const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
+                ...context.repo,
+                issue_number: pr.number,
+                per_page: 100,
+              });
+              if (events.some((event) => event.event === 'base_ref_changed')) return '';
+              core.notice(`Skipping preview: ${short(pr.head.sha)} already has a successful preview build (${latest.html_url}).`);
+              return 'already-built';
+            } catch (error) {
+              core.warning(`Could not check for an existing preview build, deploying: ${error.message}`);
+              return '';
+            }
+
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
         env:
           PR_ACTION: ${{ github.event.action }}
+          DEDUPE: ${{ steps.dedupe.outputs.result }}
           PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
           CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -87,6 +145,11 @@ jobs:
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ -n "$DEDUPE" ]]; then
+            echo "preview=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           if [[ "$PR_ACTION" == "edited" ]]; then
@@ -111,7 +174,9 @@ jobs:
   build_and_preview:
     needs: [route, changes]
     if: ${{ needs.route.outputs.provider == 'depot' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
-    runs-on: depot-ubuntu-24.04-4
+    # 2 vCPU: the job spends most of its time waiting on the preview host
+    # (p50 2% CPU on 4 vCPU); the Vite build and smoke tests fit (DITTO-518).
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: oven-sh/setup-bun@v2

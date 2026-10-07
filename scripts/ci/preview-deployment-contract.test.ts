@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 
 type Step = {
+  id?: string
   name?: string
   uses?: string
   run?: string
@@ -208,5 +209,271 @@ test("Depot retains the preview lifecycle with Linux browser dependencies", () =
     // Guards, account provisioning, Firebase URL identity, SSH lifecycle calls,
     // and cleanup ordering must stay identical to the working GitHub path.
     assert.deepEqual(depotSteps, workflows.github.jobs[name].steps, name)
+  }
+})
+
+const dedupeScript = (workflow: Workflow) =>
+  workflow.jobs.changes.steps.find(
+    (step) =>
+      step.name === "Skip superseded heads and already-built ready events"
+  )!.with!.script
+
+type CheckRun = {
+  name: string
+  conclusion: string | null
+  completed_at: string | null
+  app?: { slug: string }
+}
+
+const DEPOT_APP = "depot-code-access"
+const GITHUB_APP = "github-actions"
+
+// Execute the actual inline action with a mocked GitHub API.
+async function dedupe(options: {
+  action: string
+  provider?: string
+  eventHead?: string
+  liveHead?: string
+  state?: string
+  checks?: CheckRun[]
+  timeline?: string[]
+  apiError?: boolean
+}) {
+  const head = options.eventHead ?? "a".repeat(40)
+  const provider = options.provider ?? "depot"
+  const fn = new Function(
+    "github",
+    "context",
+    "core",
+    `return (async () => { ${dedupeScript(workflows[provider])} })()`
+  )
+  const listForRef = async () => {}
+  const listEventsForTimeline = async () => {}
+  const previous = process.env.PREVIEW_PROVIDER
+  process.env.PREVIEW_PROVIDER = provider
+  try {
+    return await fn(
+      {
+        rest: {
+          pulls: {
+            get: async () => ({
+              data: {
+                state: options.state ?? "open",
+                head: { sha: options.liveHead ?? head },
+              },
+            }),
+          },
+          checks: { listForRef },
+          issues: { listEventsForTimeline },
+        },
+        paginate: async (
+          method: unknown,
+          input: { ref?: string; issue_number?: number }
+        ) => {
+          if (options.apiError)
+            throw Object.assign(new Error("API error"), { status: 403 })
+          if (method === listEventsForTimeline) {
+            assert.equal(input.issue_number, 7)
+            return (options.timeline ?? []).map((event) => ({ event }))
+          }
+          assert.equal(method, listForRef)
+          assert.equal(input.ref, head)
+          return (options.checks ?? []).map((run) => ({
+            html_url: "https://example.test/run",
+            ...run,
+          }))
+        },
+      },
+      {
+        repo: { owner: "ditto-assistant", repo: "ditto-app" },
+        payload: {
+          action: options.action,
+          pull_request: { number: 7, head: { sha: head } },
+        },
+      },
+      { notice: () => {}, warning: () => {} }
+    )
+  } finally {
+    if (previous === undefined) delete process.env.PREVIEW_PROVIDER
+    else process.env.PREVIEW_PROVIDER = previous
+  }
+}
+
+test("both providers share the preview dedupe step", () => {
+  assert.equal(dedupeScript(workflows.github), dedupeScript(workflows.depot))
+  for (const workflow of Object.values(workflows)) {
+    const steps = workflow.jobs.changes.steps
+    const detect = steps.find(
+      (step) => step.name === "Detect preview-impacting changes"
+    ) as Step & { env?: Record<string, string> }
+    const step = steps.find(
+      (candidate) => candidate.id === "dedupe"
+    ) as Step & {
+      env?: Record<string, string>
+    }
+    assert.equal(
+      step.env?.PREVIEW_PROVIDER,
+      "${{ needs.route.outputs.provider }}"
+    )
+    assert.equal(detect.env?.DEDUPE, "${{ steps.dedupe.outputs.result }}")
+    assert.match(
+      detect.run!,
+      /if \[\[ -n "\$DEDUPE" \]\]; then\n\s+echo "preview=false"/
+    )
+  }
+})
+
+test("a superseded or closed head never deploys", async () => {
+  for (const action of ["synchronize", "edited", "ready_for_review"]) {
+    assert.equal(
+      await dedupe({ action, liveHead: "b".repeat(40) }),
+      "superseded"
+    )
+    assert.equal(await dedupe({ action, state: "closed" }), "superseded")
+  }
+  assert.equal(await dedupe({ action: "synchronize" }), "")
+  assert.equal(await dedupe({ action: "edited" }), "")
+})
+
+test("ready_for_review reuses only a successful build of the same head", async () => {
+  const run = (conclusion: string | null, completed_at: string | null) => ({
+    name: "Depot Preview Deployment / build_and_preview",
+    app: { slug: DEPOT_APP },
+    conclusion,
+    completed_at,
+  })
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [run("success", "2026-10-07T10:00:00Z")],
+    }),
+    "already-built"
+  )
+  // A later failure (a title retag that failed, say) wins over an old success.
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [
+        run("success", "2026-10-07T10:00:00Z"),
+        run("failure", "2026-10-07T11:00:00Z"),
+      ],
+    }),
+    ""
+  )
+  // Runs that built nothing do not count either way.
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [
+        run("success", "2026-10-07T10:00:00Z"),
+        run("skipped", "2026-10-07T11:00:00Z"),
+        run("cancelled", "2026-10-07T12:00:00Z"),
+        run(null, null),
+      ],
+    }),
+    "already-built"
+  )
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [run("skipped", "2026-10-07T11:00:00Z")],
+    }),
+    ""
+  )
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [{ ...run("success", "2026-10-07T10:00:00Z"), name: "changes" }],
+    }),
+    ""
+  )
+  // Reopened PRs had their preview torn down on close, so they always deploy.
+  assert.equal(
+    await dedupe({
+      action: "reopened",
+      checks: [run("success", "2026-10-07T10:00:00Z")],
+    }),
+    ""
+  )
+})
+
+test("ready_for_review reuses only this provider's own build", async () => {
+  const done = "2026-10-07T10:00:00Z"
+  const depot = {
+    name: "Depot Preview Deployment / build_and_preview",
+    app: { slug: DEPOT_APP },
+    conclusion: "success",
+    completed_at: done,
+  }
+  const github = {
+    name: "build_and_preview",
+    app: { slug: GITHUB_APP },
+    conclusion: "success",
+    completed_at: done,
+  }
+  const ready = (provider: string, checks: CheckRun[]) =>
+    dedupe({ action: "ready_for_review", provider, checks })
+  assert.equal(await ready("depot", [depot]), "already-built")
+  assert.equal(await ready("github", [github]), "already-built")
+  assert.equal(await ready("depot", [github]), "")
+  assert.equal(await ready("github", [depot]), "")
+  // A name alone is not identity: another app reusing either name never counts.
+  assert.equal(
+    await ready("depot", [{ ...depot, app: { slug: "other-app" } }]),
+    ""
+  )
+  assert.equal(
+    await ready("github", [{ ...github, app: { slug: "other-app" } }]),
+    ""
+  )
+})
+
+test("a retargeted PR always rebuilds and a failed lookup deploys", async () => {
+  const checks = [
+    {
+      name: "Depot Preview Deployment / build_and_preview",
+      app: { slug: DEPOT_APP },
+      conclusion: "success",
+      completed_at: "2026-10-07T10:00:00Z",
+    },
+  ]
+  for (const provider of ["depot", "github"]) {
+    const own =
+      provider === "depot"
+        ? checks
+        : [
+            {
+              ...checks[0],
+              name: "build_and_preview",
+              app: { slug: GITHUB_APP },
+            },
+          ]
+    assert.equal(
+      await dedupe({
+        action: "ready_for_review",
+        provider,
+        checks: own,
+        timeline: ["committed", "base_ref_changed", "reviewed"],
+      }),
+      ""
+    )
+    assert.equal(
+      await dedupe({
+        action: "ready_for_review",
+        provider,
+        checks: own,
+        timeline: ["committed", "renamed"],
+      }),
+      "already-built"
+    )
+    assert.equal(
+      await dedupe({
+        action: "ready_for_review",
+        provider,
+        checks: own,
+        apiError: true,
+      }),
+      ""
+    )
   }
 })
