@@ -84,7 +84,7 @@
     "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh"
   },
   "dependencies": {
-    "@capacitor-firebase/authentication": "^8.2.0",
+    "@capacitor-firebase/authentication": "^8.5.2",
     "@capacitor-firebase/messaging": "^8.0.0",
     "@capacitor/android": "^8.4.1",
     "@capacitor/app": "^8.0.0",
