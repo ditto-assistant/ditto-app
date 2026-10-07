@@ -751,6 +751,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           restoredRecovery = true
         }
         if (
+          !restoredRecovery &&
+          data.recoveryId == null &&
+          data.recoveryStatus == null &&
+          data.audioRecoveryId == null
+        ) {
+          // An accepted server snapshot with no gates supersedes transport
+          // state from the old socket. Keep the ID ledger for duplicate fencing.
+          providerRecoveryStatus = null
+          recoveryAwaitingSpeech = false
+          recoverySpeechCanStart = false
+          recoveryNewInputSent = false
+          setRecoveryNeedsInput(false)
+          setRecoveryNeedsUnmute(false)
+        }
+        if (
           isActive() &&
           data.contextMode === "native_context" &&
           data.contextReason !== "provider_recovery_incomplete_generation" &&
@@ -887,7 +902,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             clearRecoveryForNewReply()
           }
           if (
-            (role === "user" || role === "assistant") &&
+            role === "assistant" &&
             typeof text === "string" &&
             text.trim() !== ""
           )

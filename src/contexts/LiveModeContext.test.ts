@@ -656,7 +656,6 @@ describe("LiveModeProvider websocket setup", () => {
   it.each([
     { type: "audio", data: "new-pcm" },
     { type: "transcript", role: "assistant", text: "Late real follow-up" },
-    { type: "transcript", role: "user", text: "Genuinely new spoken question" },
   ])(
     "clears denied-end guidance on actual new input/output %j",
     async (output) => {
@@ -714,6 +713,31 @@ describe("LiveModeProvider websocket setup", () => {
       type: "transcript",
       role: "user",
       text: "Next question",
+    })
+    expect(live().callControlNotice()).toBe(true)
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "A reply to the next question",
+    })
+    expect(live().callControlNotice()).toBe(false)
+  })
+
+  it("does not let delayed user transcripts dismiss denied-end guidance", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    callNotice(socket)
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "user",
+      text: "Earlier speech delivered after the denial",
+    })
+    expect(live().callControlNotice()).toBe(true)
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "A subsequent response",
     })
     expect(live().callControlNotice()).toBe(false)
   })
@@ -1557,6 +1581,75 @@ describe("LiveModeProvider websocket setup", () => {
     expect(live().transcripts().at(-1)?.text).toBe(
       "A genuine reply to new input"
     )
+  })
+
+  it("retains the separate manual speech acknowledgment after typed recovery completes", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    const capture = mocks.audio.startCapture.mock.calls[0][0] as {
+      onActivityStart: () => void
+      onActivityEnd: () => void
+      onAudioChunk: (chunk: string) => void
+    }
+    capture.onActivityStart()
+    recovery(socket, "reconnecting")
+    recovery(socket, "input_required")
+    live().sendText("A fresh typed request")
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "A fresh typed reply",
+    })
+    expect(live().recoveryNeedsInput()).toBe(false)
+    socket.send.mockClear()
+    capture.onAudioChunk("old speech tail")
+    capture.onActivityStart()
+    expect(socket.send).not.toHaveBeenCalled()
+    capture.onActivityEnd()
+    capture.onActivityStart()
+    capture.onAudioChunk("genuine fresh speech")
+    expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
+      { type: "activity_start", id: recoveryID },
+      { type: "audio", data: "genuine fresh speech" },
+    ])
+  })
+
+  it("flushes queued new text when the accepted resume has no remaining recovery gates", async () => {
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      recovery(first, "reconnecting")
+      live().sendText("A new question queued during recovery")
+      closeSocket(first, 1006)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      const resumed = webSockets[1]
+      resumed.readyState = MockWebSocket.OPEN
+      receiveMessage(resumed, {
+        type: "session_started",
+        resumed: true,
+        resumeToken: "resumed-token",
+      })
+      expect(live().state()).toBe("listening")
+      expect(live().recoveryNeedsInput()).toBe(false)
+      expect(live().recoveryNeedsUnmute()).toBe(false)
+      expect(resumed.send).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({
+          type: "text",
+          text: "A new question queued during recovery",
+        })
+      )
+      receiveMessage(resumed, {
+        type: "transcript",
+        role: "assistant",
+        text: "A reply after resume",
+      })
+      expect(live().transcripts().at(-1)?.text).toBe("A reply after resume")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("clears actionable recovery notices on terminal resume loss while retaining transcript and uncertain action outcome", async () => {
