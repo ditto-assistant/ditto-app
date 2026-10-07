@@ -165,4 +165,18 @@ describe("parseCapabilityDeepLink", () => {
       searchCapabilities("why is my workflow waiting").map((c) => c.id)
     ).toContain("about.workflow-approvals")
   })
+
+  it("answers questions, running from a chat, guides and skill import", () => {
+    const ids = (query: string) => searchCapabilities(query).map((c) => c.id)
+    expect(ids("can a workflow ask me a question")).toContain(
+      "action.workflow-questions"
+    )
+    expect(ids("how do I run a workflow from a chat")).toContain(
+      "action.workflow-run-in-chat"
+    )
+    expect(ids("what is a guide")).toContain("about.workflow-guides")
+    expect(ids("can I import a Claude skill")).toContain(
+      "action.workflow-import-skill"
+    )
+  })
 })

@@ -15,7 +15,17 @@ import type {
   RecipeRunEvent,
   RecipeStepRun,
 } from "@/api/recipes"
-import { findSimulatorRecipe, saveSimulatorRecipe } from "../mockRecipes"
+import {
+  ensureSimulatorRecipeSeed,
+  findSimulatorRecipe,
+  saveSimulatorRecipe,
+} from "../mockRecipes"
+import {
+  DOCS_REVIEW_RECIPE_ID,
+  DOCS_REVIEW_RUN_AGO_MS,
+  DOCS_REVIEW_RUN_ID,
+  isWorkflowsDocsInteractiveScenario,
+} from "../scenarios/workflowsDocs"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 import { simulatorFlagOn } from "../simulatorFlags"
@@ -529,16 +539,25 @@ function advance(run: RecipeRun) {
   syncRecipe(run)
 }
 
-function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
-  runCounter += 1
-  const at = nowISO()
+function runRecipe(
+  recipe: Recipe,
+  kgId: string,
+  // A run that is already under way when the account is first seen: its id,
+  // how it was started and how long ago.
+  seeded?: { id: string; trigger: RecipeRun["trigger"]; agoMs: number }
+): RecipeRun {
+  if (!seeded) runCounter += 1
+  const at = seeded
+    ? new Date(Date.now() - seeded.agoMs).toISOString()
+    : nowISO()
+  const trigger = seeded?.trigger ?? "manual"
   const run: RecipeRun = {
-    id: `sim-recipe-run-${runCounter}`,
+    id: seeded?.id ?? `sim-recipe-run-${runCounter}`,
     recipeId: recipe.id,
     userId: SIMULATOR_USER_ID,
     kgId,
     status: "running",
-    trigger: "manual",
+    trigger,
     parentRunId: "",
     currentStep: 0,
     startedAt: at,
@@ -554,7 +573,7 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     actions: [],
     events: [],
   }
-  pushEvent(run, "run_started", { trigger: "manual" })
+  pushEvent(run, "run_started", { trigger })
   // The pricing comparison's first run can't format its answer; any run can
   // be scripted to fail.
   const firstPricingRun =
@@ -567,6 +586,24 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
   runs.unshift(run)
   advance(run)
   return run
+}
+
+/**
+ * workflows-docs-interactive: the weekly review's run, started from a chat a
+ * minute ago, so by now it has looked back at the week and is stopped on its
+ * questions. Made the first time runs are read, when the recipe exists.
+ */
+function seedDocsRun() {
+  if (!isWorkflowsDocsInteractiveScenario()) return
+  if (runs.some((run) => run.id === DOCS_REVIEW_RUN_ID)) return
+  ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
+  const recipe = findSimulatorRecipe(DOCS_REVIEW_RECIPE_ID)
+  if (!recipe) return
+  runRecipe(recipe, "", {
+    id: DOCS_REVIEW_RUN_ID,
+    trigger: "chat",
+    agoMs: DOCS_REVIEW_RUN_AGO_MS,
+  })
 }
 
 /** Resume a parked run once nothing is left waiting on the user. */
@@ -843,7 +880,84 @@ function assembledFrom(
 const planOutline = (plan: Record<string, unknown>): SimBlock[] =>
   Array.isArray(plan.outline) ? (plan.outline as SimBlock[]) : plannedOutline
 
+// Importing a skill (backend automationexec.ImportSkill). The simulator has
+// no model to plan fixed steps with, so every skill imports as a guide, which
+// is what the backend does too when planning does not give a workflow. The
+// name, the description and what was not brought over are read off the text
+// as the backend reads them (ParseSkill, skillNotCarried).
+const SKILL_FILE_REF =
+  /\]\((?:\.\/)?([A-Za-z0-9_./-]+\.[A-Za-z0-9]{1,5})(?:[#?][^)\s]*)?\)|\b((?:scripts|references|reference|assets|templates|examples)\/[A-Za-z0-9_./-]+)/g
+const SKILL_CODE =
+  /^```(?:bash|sh|shell|zsh|python|py|js|javascript|ts|typescript)\b/m
+
+function skillTitle(raw: string) {
+  let name = raw
+    .trim()
+    .replace(/^["'#]+|["'#]+$/g, "")
+    .trim()
+  if (name && !name.includes(" ")) name = name.replace(/[-_]/g, " ")
+  name = name.split(/\s+/).filter(Boolean).join(" ")
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : ""
+}
+
+function parseSkill(raw: string) {
+  const source = raw.replace(/\r\n/g, "\n")
+  const front = /^---\n([\s\S]*?)\n---\n?/.exec(source)
+  const fields: Record<string, string> = {}
+  for (const line of (front?.[1] ?? "").split("\n")) {
+    const at = line.indexOf(":")
+    if (at <= 0 || /^\s/.test(line)) continue
+    fields[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim()
+  }
+  const instructions = (front ? source.slice(front[0].length) : source).trim()
+  const heading = /^#\s+(.+)$/m.exec(instructions)?.[1] ?? ""
+  return {
+    name: skillTitle(fields.name || heading) || "Imported skill",
+    description: (fields.description ?? "").split(/\s+/).join(" "),
+    instructions,
+  }
+}
+
+function skillNotCarried(instructions: string): string[] {
+  const out: string[] = []
+  const files: string[] = []
+  const withoutLinks = instructions.replace(
+    /[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+/g,
+    " "
+  )
+  for (const match of withoutLinks.matchAll(SKILL_FILE_REF)) {
+    // Without the full stop of a sentence that ends on the file's name.
+    const file = ((match[1] ?? "") + (match[2] ?? "")).replace(/\.+$/, "")
+    if (file && !files.includes(file)) files.push(file)
+  }
+  if (files.length > 0) {
+    const more = files.length > 5 ? ` and ${files.length - 5} more` : ""
+    out.push(
+      `Files the skill refers to were not imported: ${files.slice(0, 5).join(", ")}${more}.`
+    )
+  }
+  if (SKILL_CODE.test(instructions))
+    out.push(
+      "The skill includes code for the agent to run. A workflow does not run it; it works from what the skill describes."
+    )
+  return out
+}
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
+  route("POST", `${USER}/recipes/import-skill`, ({ body }) => {
+    const skill = parseSkill(text(body.text))
+    if (!skill.instructions)
+      return failure(400, "the skill has no instructions")
+    return {
+      as: "guide",
+      skill: { name: skill.name, description: skill.description },
+      draft: null,
+      guide: skill,
+      why: "It is a conversation, or needs something a workflow's fixed steps cannot do, so it runs as a guide in chat.",
+      notCarried: skillNotCarried(skill.instructions),
+      gains: null,
+    }
+  }),
   // Words typed into a plan: used as typed, no model.
   route("POST", `${USER}/recipes/replan`, ({ body }) => {
     const plan = (body.plan ?? null) as Record<string, unknown> | null
@@ -1154,14 +1268,17 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     return runRecipe(recipe, query.get("kg") ?? "")
   }),
 
-  route("GET", `${USER}/recipes/:id/runs`, ({ params }) => ({
-    runs: runs
-      .filter((run) => run.recipeId === params.id)
-      .map((run) => {
-        advance(run)
-        return summary(run)
-      }),
-  })),
+  route("GET", `${USER}/recipes/:id/runs`, ({ params }) => {
+    seedDocsRun()
+    return {
+      runs: runs
+        .filter((run) => run.recipeId === params.id)
+        .map((run) => {
+          advance(run)
+          return summary(run)
+        }),
+    }
+  }),
 
   // The answer to the question a run is stopped on: stored as that step's
   // output, and the run carries on from the next step.
@@ -1191,6 +1308,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   }),
 
   route("GET", `${USER}/recipe-runs/:runId`, ({ params }) => {
+    seedDocsRun()
     const run = runs.find((candidate) => candidate.id === params.runId)
     if (!run) return failure(404, "This run no longer exists.")
     advance(run)
