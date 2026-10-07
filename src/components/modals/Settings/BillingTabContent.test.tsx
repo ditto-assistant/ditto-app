@@ -199,6 +199,21 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
   })
 
+  it("puts plan selection before optional credit purchases and usage controls", () => {
+    render(() => <BillingTabContent />)
+    const plans = screen.getByText("Resource plans")
+    const topup = screen.getByText("Credit top-up")
+    const usage = screen.getByText("Resource usage")
+    expect(
+      plans.compareDocumentPosition(topup) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(topup.closest("details")).not.toHaveAttribute("open")
+    expect(usage.closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("Buy credits instead")).toBeVisible()
+    expect(
+      screen.getByText("Usage details and spending controls")
+    ).toBeVisible()
+  })
   it("preserves legacy plan selection and checkout when the resource rollout is disabled", () => {
     mocks.resourceCatalogEnabled = false
     render(() => <BillingTabContent />)

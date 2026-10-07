@@ -109,8 +109,6 @@ const WebResourcePlanCard: Component<{
   const [flexSelected, setFlexSelected] = createSignal(false)
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
   const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
-  let chooseHeading: HTMLHeadingElement | undefined
-  let reviewHeading: HTMLHeadingElement | undefined
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
@@ -391,20 +389,6 @@ const WebResourcePlanCard: Component<{
     setPaygQuote(undefined)
     setPaygConsent(false)
     setPaygQuoteExpired(false)
-  }
-  const focusStep = (heading: HTMLHeadingElement | undefined) => {
-    heading?.focus({ preventScroll: true })
-    heading?.scrollIntoView?.({ block: "nearest" })
-  }
-  const chooseAgain = () => {
-    resetPlanReview()
-    setReviewingPlan(false)
-    try {
-      sessionStorage.removeItem(`ditto.billingSelection:${identity}`)
-    } catch {
-      /* Returning to selection needs no persisted payment state. */
-    }
-    queueMicrotask(() => focusStep(chooseHeading))
   }
   const preview = async () => {
     const next = change()
@@ -1067,18 +1051,12 @@ const WebResourcePlanCard: Component<{
                     </T>
                   </p>
                 </Show>
-                <Show when={guidedSelection() && !reviewingPlan()}>
-                  <h4
-                    ref={(element) => {
-                      chooseHeading = element
-                    }}
-                    tabIndex={-1}
-                    class="font-medium"
-                  >
-                    <T>Step 1 · Choose a plan</T>
+                <Show when={guidedSelection()}>
+                  <h4 class="font-medium">
+                    <T>Choose a plan</T>
                   </h4>
                   <div
-                    class="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                    class="grid grid-cols-3 gap-2 sm:gap-3"
                     role="group"
                     aria-label={t(msg("Choose a Ditto plan"))}
                   >
@@ -1100,12 +1078,14 @@ const WebResourcePlanCard: Component<{
                           <button
                             type="button"
                             disabled={busy()}
-                            class="flex min-h-44 flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-pressed={lastReviewed()}
+                            class="flex min-h-36 min-w-0 flex-col items-start gap-2 rounded-xl border p-2.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
                             classList={{
                               "border-foreground bg-muted/30": lastReviewed(),
                             }}
                             onClick={() => {
                               const changingPlan = planKey() !== plan.planKey
+                              if (lastReviewed()) return
                               resetPlanReview()
                               setFlexSelected(deposit())
                               if (!deposit() && changingPlan) {
@@ -1114,16 +1094,10 @@ const WebResourcePlanCard: Component<{
                               }
                               setReviewingPlan(true)
                               setHasReviewedPlan(true)
-                              queueMicrotask(() => focusStep(reviewHeading))
                             }}
                           >
                             <strong class="text-base">{plan.name}</strong>
-                            <Show when={lastReviewed()}>
-                              <span class="text-xs text-muted-foreground">
-                                <T>Last reviewed</T>
-                              </span>
-                            </Show>
-                            <span class="text-xl font-semibold tracking-tight">
+                            <span class="text-lg font-semibold tracking-tight sm:text-xl">
                               {deposit() &&
                               plan.depositAmountCents === undefined
                                 ? "—"
@@ -1140,43 +1114,28 @@ const WebResourcePlanCard: Component<{
                             </span>
                             <span class="text-xs text-muted-foreground">
                               {deposit()
-                                ? t(
-                                    msg(
-                                      "Pay as you go. No monthly subscription."
-                                    )
-                                  )
-                                : t(
-                                    msg(
-                                      "{{amount}} of usage credits each month"
+                                ? t(msg("Pay as you go"))
+                                : t(msg("{{amount}} credits / month"), {
+                                    amount: money(
+                                      (plan.resources.find(
+                                        (resource) =>
+                                          resource.resource === "inference" &&
+                                          resource.quantityUnit ===
+                                            "credit_unit"
+                                      )?.included ?? 0) /
+                                        (plans().creditUnitsPerUSD / 100)
                                     ),
-                                    {
-                                      amount: money(
-                                        (plan.resources.find(
-                                          (resource) =>
-                                            resource.resource === "inference" &&
-                                            resource.quantityUnit ===
-                                              "credit_unit"
-                                        )?.included ?? 0) /
-                                          (plans().creditUnitsPerUSD / 100)
-                                      ),
-                                    }
-                                  )}
-                            </span>
-                            <span class="text-xs text-muted-foreground">
-                              {deposit()
-                                ? t(
-                                    msg(
-                                      "5 GB storage quota; retention uses credits."
-                                    )
-                                  )
-                                : t(msg("{{amount}} GB included storage"), {
-                                    amount:
-                                      (plan.includedRetentionBytes ?? 0) /
-                                      1_000_000_000,
                                   })}
                             </span>
                             <span class="mt-auto text-xs font-medium">
-                              {t(msg("Choose {{plan}}"), { plan: plan.name })}
+                              <Show
+                                when={lastReviewed()}
+                                fallback={t(msg("Choose {{plan}}"), {
+                                  plan: plan.name,
+                                })}
+                              >
+                                <T>Selected</T>
+                              </Show>
                             </span>
                           </button>
                         )
@@ -1185,64 +1144,29 @@ const WebResourcePlanCard: Component<{
                   </div>
                 </Show>
                 <Show when={guidedSelection() && reviewingPlan()}>
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h4
-                      ref={(element) => {
-                        reviewHeading = element
-                      }}
-                      tabIndex={-1}
-                      class="font-medium"
-                    >
-                      <T>
-                        Step 2 · Review{" "}
-                        <Var>
-                          {flexSelected() ? paygPlan()?.name : target()?.name}
-                        </Var>
-                      </T>
-                    </h4>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      class="min-h-11"
-                      disabled={busy()}
-                      onClick={chooseAgain}
-                    >
-                      <T>Change plan</T>
-                    </Button>
-                  </div>
+                  <h4
+                    class="border-t pt-4 text-sm font-medium"
+                    aria-live="polite"
+                  >
+                    <T>
+                      Review{" "}
+                      <Var>
+                        {flexSelected() ? paygPlan()?.name : target()?.name}
+                      </Var>
+                    </T>
+                  </h4>
                 </Show>
                 <Show
                   when={guidedSelection() && reviewingPlan() && flexSelected()}
                 >
                   <section class="space-y-3">
                     <BillingPriceSummary
+                      compact
                       plan={paygPlan()!}
                       // Flex is an account deposit; its quote has no licensed-seat quantity.
                       seats={1}
                       creditUnitsPerUSD={plans().creditUnitsPerUSD}
                     />
-                    <p class="text-sm">
-                      <T>
-                        A one-time deposit of{" "}
-                        <Var>
-                          {paygPlan()?.depositAmountCents === undefined
-                            ? "—"
-                            : money(paygPlan()!.depositAmountCents!)}
-                        </Var>{" "}
-                        activates Flex after payment settles. Usage and storage
-                        consume credits. There is no recurring subscription to
-                        cancel; auto-top-up is optional.
-                      </T>
-                    </p>
-                    <p class="text-sm">
-                      <T>
-                        Flex starts with a 5 GB storage quota. Retention above
-                        the free 1 GB allowance consumes credits each month.
-                        Storage beyond the quota is available with funded
-                        credits and spending consent; the quota does not include
-                        free retention of all 5 GB.
-                      </T>
-                    </p>
                     <Show when={paygQuery.isError}>
                       <p role="alert">
                         <T>Flex payment eligibility could not be verified.</T>
@@ -1557,6 +1481,7 @@ const WebResourcePlanCard: Component<{
                       }
                     >
                       <BillingPriceSummary
+                        compact={guidedSelection()}
                         plan={target()!}
                         seats={billedSeatQuantity(seats())!}
                         creditUnitsPerUSD={plans().creditUnitsPerUSD}
@@ -1637,11 +1562,9 @@ const WebResourcePlanCard: Component<{
                         />
                         <span>
                           <T>
-                            I have reviewed the price, resource limits and
-                            timing, and authorize this voluntary subscription
-                            change. Existing purchased credits and financial
-                            history remain with their payer. Retired plans
-                            remain unchanged until you choose to switch.
+                            I have reviewed the price and timing, and authorize
+                            this subscription. This change does not enable
+                            auto-top-up.
                           </T>
                         </span>
                       </label>

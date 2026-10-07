@@ -22,6 +22,28 @@ describe("billing price disclosures", () => {
       screen.getByRole("region", { name: "Pro pricing summary" })
     ).toHaveTextContent("$147.00 / month")
   })
+  it("keeps price and prepaid policy visible while secondary billing details start closed", () => {
+    const plan = paygPlansFixture().plans.find(
+      (plan) => plan.planKey === "pro"
+    )!
+    render(() => (
+      <BillingPriceSummary
+        compact
+        plan={plan}
+        seats={6}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    const region = screen.getByRole("region", { name: "Pro pricing summary" })
+    expect(region).toHaveTextContent("$147.00 / month")
+    expect(region).toHaveTextContent("$80.00 of credits each month")
+    expect(screen.getByText(/Additional usage varies/)).toBeVisible()
+    const details = screen
+      .getByText("Billing details and storage rates")
+      .closest("details")!
+    expect(details.open).toBe(false)
+    expect(details).toHaveTextContent(/Storage above included retention/)
+  })
   it("excludes non-credit inference quantities from the dollar-denominated review", () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.planKey === "solo"

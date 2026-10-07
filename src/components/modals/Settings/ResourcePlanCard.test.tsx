@@ -96,7 +96,7 @@ async function choosePlan(name: "Flex" | "Plus" | "Pro") {
   fireEvent.click(
     within(choices).getByRole("button", { name: new RegExp(name) })
   )
-  await screen.findByRole("heading", { name: `Step 2 · Review ${name}` })
+  await screen.findByRole("heading", { name: `Review ${name}` })
 }
 const quote = {
   amountDueCents: 2150,
@@ -368,12 +368,10 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(choices).getByText("Plus")).toBeTruthy()
     fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
     expect(screen.getByLabelText("Total licensed seats")).toHaveValue(4)
+    expect(screen.getByRole("heading", { name: "Review Pro" })).toBeTruthy()
     expect(
-      screen.getByRole("heading", { name: "Step 2 · Review Pro" })
-    ).toBeTruthy()
-    expect(
-      screen.queryByRole("group", { name: "Choose a Ditto plan" })
-    ).toBeNull()
+      screen.getByRole("group", { name: "Choose a Ditto plan" })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("region", { name: "Flex pricing summary" })
     ).toBeNull()
@@ -403,52 +401,39 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.preview).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
-  it("starts with selection only and focuses the new step when navigating", async () => {
+  it("keeps choices mounted and focus stable while switching Flex, Plus and Pro", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
     renderCard()
-    await screen.findByRole("heading", { name: "Step 1 · Choose a plan" })
-    expect(screen.queryByText("Last reviewed")).toBeNull()
+    await screen.findByRole("heading", { name: "Choose a plan" })
+    const choices = screen.getByRole("group", { name: "Choose a Ditto plan" })
+    const buttons = within(choices).getAllByRole("button")
     expect(screen.queryByRole("region", { name: /pricing summary/ })).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Preview Flex deposit" })
-    ).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Confirm and continue" })
-    ).toBeNull()
-    expect(screen.queryByLabelText("New plan")).toBeNull()
-    await choosePlan("Flex")
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("heading", { name: "Step 2 · Review Flex" })
-      )
-    )
+    const scroll = vi.spyOn(window, "scrollTo")
+    for (const name of ["Flex", "Pro", "Plus", "Flex"] as const) {
+      const button = within(choices).getByRole("button", {
+        name: new RegExp(name),
+      })
+      button.focus()
+      fireEvent.click(button)
+      await screen.findByRole("heading", { name: `Review ${name}` })
+      expect(document.activeElement).toBe(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      expect(within(choices).getAllByRole("button")).toEqual(buttons)
+      expect(
+        within(choices)
+          .getAllByRole("button")
+          .filter((button) => button.getAttribute("aria-pressed") === "true")
+      ).toHaveLength(1)
+    }
+    expect(scroll).not.toHaveBeenCalled()
+    scroll.mockRestore()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.paygCheckout).not.toHaveBeenCalled()
     expect(
       screen.queryByRole("region", { name: "Pro pricing summary" })
-    ).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Change plan" }))
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("heading", { name: "Step 1 · Choose a plan" })
-      )
-    )
-    expect(
-      screen.getByRole("button", { name: /Flex.*Last reviewed/ })
-    ).toBeInTheDocument()
-    expect(screen.getAllByText("Last reviewed")).toHaveLength(1)
-    await choosePlan("Pro")
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("heading", { name: "Step 2 · Review Pro" })
-      )
-    )
-    expect(
-      screen.queryByRole("button", { name: "Preview Flex deposit" })
-    ).toBeNull()
-    expect(
-      screen.queryByRole("region", { name: "Flex pricing summary" })
     ).toBeNull()
   })
   it("does not convert per-seat non-credit inference quantities into shared dollars", async () => {
@@ -466,7 +451,7 @@ describe("resource plans and voluntary migrations", () => {
       await screen.findByText(/Each licensed seat costs/)
     ).toHaveTextContent("includes $0.00 of shared usage")
   })
-  it("preserves drafted Pro seats but clears its quote and consent when returning to selection", async () => {
+  it("keeps Pro's drafted seats and bound quote when clicking its selected choice again", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
@@ -485,23 +470,17 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
     await screen.findByText(/Quoted amount due/)
     fireEvent.click(screen.getByRole("checkbox"))
+    await choosePlan("Pro")
+    expect(screen.getByLabelText("Total licensed seats")).toHaveValue(6)
+    expect(screen.getByRole("checkbox")).toBeChecked()
     expect(
       screen.getByRole("button", { name: "Confirm and continue" })
     ).toBeEnabled()
-    fireEvent.click(screen.getByRole("button", { name: "Change plan" }))
-    await choosePlan("Pro")
-    expect(screen.getByLabelText("Total licensed seats")).toHaveValue(6)
-    expect(screen.queryByText(/Quoted amount due/)).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Confirm and continue" })
-    ).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
-    await screen.findByText(/Quoted amount due/)
-    expect(screen.getByRole("checkbox")).not.toBeChecked()
-    expect(
-      screen.getByRole("button", { name: "Confirm and continue" })
-    ).toBeDisabled()
+    expect(mocks.preview).toHaveBeenCalledOnce()
     expect(mocks.confirm).not.toHaveBeenCalled()
+    await choosePlan("Plus")
+    expect(screen.queryByText(/Quoted amount due/)).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
   })
   it("restores a paid customer's selected upgrade without replacing it with their current plan", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
@@ -524,13 +503,11 @@ describe("resource plans and voluntary migrations", () => {
     )
     renderCard()
     expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(7)
-    expect(
-      screen.getByRole("heading", { name: "Step 2 · Review Pro" })
-    ).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Review Pro" })).toBeTruthy()
     expect(screen.queryByLabelText("New plan")).toBeNull()
     expect(
-      screen.queryByRole("group", { name: "Choose a Ditto plan" })
-    ).toBeNull()
+      screen.getByRole("group", { name: "Choose a Ditto plan" })
+    ).toBeInTheDocument()
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
   it.each(["0", "NaN", "9007199254740992", "", "-1"])(
@@ -548,11 +525,9 @@ describe("resource plans and voluntary migrations", () => {
       )
       renderCard()
       expect(
-        await screen.findByRole("heading", { name: "Step 1 · Choose a plan" })
+        await screen.findByRole("heading", { name: "Choose a plan" })
       ).toBeTruthy()
-      expect(
-        screen.queryByRole("heading", { name: "Step 2 · Review Pro" })
-      ).toBeNull()
+      expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
     }
   )
   it("clamps a valid restored seat count to the catalog minimum", async () => {
@@ -595,8 +570,8 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     const plus = within(choices).getByRole("button", { name: /Plus/ })
-    expect(plus).toHaveTextContent("$0.00 of usage credits each month")
-    expect(plus).not.toHaveTextContent("$1.00 of usage credits each month")
+    expect(plus).toHaveTextContent("$0.00 credits / month")
+    expect(plus).not.toHaveTextContent("$1.00 credits / month")
   })
   it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
@@ -677,11 +652,11 @@ describe("resource plans and voluntary migrations", () => {
     })
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
     expect(within(summary).getByText(/\$80.00 of credits/)).toBeTruthy()
-    expect(within(summary).getByText("1,000 GB")).toBeTruthy()
+    expect(summary).toHaveTextContent("1,000 GB")
     expect(
       within(summary).getByText(/\$0.02 of credits per GB-month/)
     ).toBeTruthy()
-    expect(within(summary).getByText("Varies with usage")).toBeTruthy()
+    expect(within(summary).getByText(/Additional usage varies/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
 
@@ -719,13 +694,13 @@ describe("resource plans and voluntary migrations", () => {
         screen.queryByRole("button", { name: "Continue to Flex Checkout" })
       ).toBeNull()
       expect(screen.getByText(/No recurring subscription/)).toBeTruthy()
-      expect(screen.getByText(/A one-time deposit of/)).toHaveTextContent(
-        "$5.00"
-      )
       expect(
-        screen.getByText(/Flex starts with a 5 GB storage quota/)
+        screen.getByRole("region", { name: "Flex pricing summary" })
+      ).toHaveTextContent("$5.00 one time")
+      expect(
+        screen.getByText(/Flex has a 5 GB storage quota/)
       ).toHaveTextContent(
-        "above the free 1 GB allowance consumes credits each month"
+        "1 GB of included retention. Additional retention uses credits"
       )
       expect(screen.queryByRole("table")).toBeNull()
       expect(
@@ -777,11 +752,9 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(
       screen.getByLabelText(/I authorize the quoted one-time Flex payment/)
     )
-    fireEvent.click(screen.getByRole("button", { name: "Change plan" }))
     await choosePlan("Plus")
     expect(screen.queryByText(/Payment fee reserve:/)).toBeNull()
     expect(screen.getByRole("checkbox")).not.toBeChecked()
-    fireEvent.click(screen.getByRole("button", { name: "Change plan" }))
     await choosePlan("Flex")
     expect(
       screen.queryByRole("button", { name: "Continue to Flex Checkout" })

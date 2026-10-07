@@ -262,15 +262,25 @@ const WebBillingTabContent: Component<{
       }
     >
       <ReferralInviteNote />
-      <CreditTopUpCard showBalance={props.showBalance} />
+      <ResourcePlanCard
+        onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
+      />
+      <details class="border-t">
+        <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium">
+          <T>Buy credits instead</T>
+        </summary>
+        <CreditTopUpCard showBalance={props.showBalance} />
+      </details>
       {/* This surface is personal; OrgUsageSection mounts a company-scoped card. */}
       <div id="personal-auto-top-up" tabIndex={-1}>
         <AutoTopUpCard />
       </div>
-      <ResourceUsageCard />
-      <ResourcePlanCard
-        onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
-      />
+      <details class="border-t">
+        <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium">
+          <T>Usage details and spending controls</T>
+        </summary>
+        <ResourceUsageCard />
+      </details>
       <Show
         when={
           !hasResourceCatalog() ||
