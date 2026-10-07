@@ -49,6 +49,74 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
+  // Only a turn whose model Auto chose. Routing metadata in any other mode is
+  // not Auto's and is not labelled as such.
+  const routing = () => {
+    const chosen = props.usage.execution?.routing
+    return chosen?.mode === "auto" ? chosen : undefined
+  }
+  // The model Auto gave this turn, without the vendor prefix: short enough to
+  // sit beside the cost, so the reply says at a glance that Auto picked it.
+  const autoPickedModel = createMemo(() => {
+    if (!routing()) return ""
+    // Only the model known to have answered. Without it the line stays
+    // generic rather than name the model that was merely asked for.
+    const model = props.usage.execution?.finalModel ?? ""
+    return model.slice(model.lastIndexOf("/") + 1)
+  })
+
+  // Why Auto chose what it chose, in a sentence. An unknown level or reason
+  // (a newer backend) falls back to the plain fact that Auto chose.
+  const autoLevelLabel = createMemo(() => {
+    switch (routing()?.level) {
+      case "quick":
+        return t(msg("Quick"))
+      case "balanced":
+        return t(msg("Balanced"))
+      case "thorough":
+        return t(msg("Thorough"))
+      default:
+        return ""
+    }
+  })
+  const autoReasonLabel = createMemo(() => {
+    switch (routing()?.reason) {
+      case "simple":
+        return t(msg("A simple message, so the fastest model."))
+      case "standard":
+        return t(msg("Everyday work at this Auto level."))
+      case "hard":
+        return t(msg("A hard question, so a stronger model."))
+      case "continuing":
+        return t(msg("Stayed on this conversation's model."))
+      case "unavailable":
+        return t(
+          msg("The usual model isn't available to you, so another answered.")
+        )
+      default:
+        return t(msg("Used this Auto level's usual model."))
+    }
+  })
+  // Wall-clock time the model calls took, across every attempt. Shown only
+  // when every attempt was timed: a sum missing one would be labelled the
+  // total while undercounting it.
+  const totalDurationMs = createMemo(() => {
+    const provenance = execution()
+    const attempts = provenance?.attempts ?? []
+    if (attempts.length === 0) return undefined
+    // Some attempts are not listed: the listed ones are not the whole turn.
+    if (
+      provenance?.totalAttempts != null &&
+      attempts.length !== provenance.totalAttempts
+    )
+      return undefined
+    let total = 0
+    for (const attempt of attempts) {
+      if (attempt.durationMs == null) return undefined
+      total += attempt.durationMs
+    }
+    return total
+  })
   const requestedMismatch = createMemo(() => {
     const provenance = execution()
     return Boolean(
@@ -71,6 +139,17 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         <span class="chat-token-usage-summary font-medium tabular-nums text-muted-foreground">
           {costLabel()}
         </span>
+        <Show when={routing()}>
+          <span
+            class="chat-token-usage-auto text-muted-foreground"
+            data-testid="token-usage-auto-summary"
+            title={t(msg("Auto picked the model for this reply"))}
+          >
+            {autoPickedModel()
+              ? t(msg("· Auto picked {{model}}"), { model: autoPickedModel() })
+              : t(msg("· Auto picked the model"))}
+          </span>
+        </Show>
         <ChevronDown
           class={cn(
             "chat-token-usage-chevron h-3 w-3 transition-transform",
@@ -97,6 +176,21 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 aria-label={t(msg("Model execution attempts"))}
                 class="space-y-1 border-b border-border/40 pb-1"
               >
+                <Show when={routing()}>
+                  <div
+                    class="flex flex-wrap justify-between gap-x-3"
+                    data-testid="token-usage-auto"
+                  >
+                    <span>
+                      {autoLevelLabel()
+                        ? t(msg("Auto · {{level}}"), {
+                            level: autoLevelLabel(),
+                          })
+                        : t(msg("Auto"))}
+                    </span>
+                    <span class="font-medium">{autoReasonLabel()}</span>
+                  </div>
+                </Show>
                 <div class="flex flex-wrap justify-between gap-x-3">
                   <span>
                     <T>Requested</T>
@@ -153,6 +247,22 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 </ol>
               </section>
             )}
+          </Show>
+          {/* A measured 0ms is still a time; only a turn with none is hidden. */}
+          <Show when={totalDurationMs() !== undefined}>
+            <div
+              class="flex items-baseline justify-between gap-3"
+              data-testid="token-usage-time"
+            >
+              <span>
+                <T>Time</T>
+              </span>
+              <span class="tabular-nums">
+                {t(msg("{{seconds}} s"), {
+                  seconds: ((totalDurationMs() ?? 0) / 1000).toFixed(1),
+                })}
+              </span>
+            </div>
           </Show>
           <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
           <Show when={execution()?.totalAttempts}>

@@ -57,6 +57,34 @@ vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: copyTextToClipboardMock,
 }))
 
+const memoryLinkMocks = vi.hoisted(() => ({
+  ensure: vi.fn(async (_pairID: string) => ({
+    shareId: "Ab3xYz9K2m",
+    publicUrl: "https://share.heyditto.ai/s/Ab3xYz9K2m",
+    visibility: "shared",
+  })),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "viewer-1" }) }),
+}))
+
+vi.mock("@/api/memoryShares", () => ({
+  ensureConversationMemoryShare: memoryLinkMocks.ensure,
+}))
+
+// The dialog's access controls need the app's query providers; its own
+// behaviour is covered separately. Here only its open state matters.
+vi.mock("./MemoryShareDialog", () => ({
+  default: (props: { open: boolean; pairID: string }) => (
+    <>
+      {props.open ? (
+        <div data-testid="memory-share-dialog">{props.pairID}</div>
+      ) : null}
+    </>
+  ),
+}))
+
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: triggerHapticMock,
@@ -814,4 +842,115 @@ it("extracts copy text without parsing handlers into the live document", () => {
 
   expect(parses).toEqual([])
   expect(text).toBe("Hi there")
+})
+
+describe("memory link actions", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    copyTextToClipboardMock.mockResolvedValue(true)
+  })
+
+  const openMenu = async () => {
+    const trigger = screen.getByRole("button", { name: "More actions" })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    return screen.findByRole("menu")
+  }
+
+  const choose = async (name: string) => {
+    const item = await screen.findByRole("menuitem", { name })
+    item.focus()
+    fireEvent.keyDown(item, { key: "Enter" })
+  }
+
+  it("Copy link copies the turn's share.heyditto.ai link", async () => {
+    render(() => <MessageActions {...baseProps} compactUser kgID="" />)
+    await openMenu()
+    await choose("Copy link")
+
+    await waitFor(() =>
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith(
+        "https://share.heyditto.ai/s/Ab3xYz9K2m"
+      )
+    )
+    expect(memoryLinkMocks.ensure).toHaveBeenCalledWith("pair-1")
+    expect(screen.queryByTestId("memory-share-dialog")).not.toBeInTheDocument()
+  })
+
+  it("falls back to the share dialog when the clipboard refuses the write", async () => {
+    copyTextToClipboardMock.mockResolvedValue(false)
+    render(() => <MessageActions {...baseProps} compactUser kgID="" />)
+    await openMenu()
+    await choose("Copy link")
+
+    expect(await screen.findByTestId("memory-share-dialog")).toHaveTextContent(
+      "pair-1"
+    )
+  })
+
+  it("opens the dialog rather than claim a copy when the link has no URL", async () => {
+    memoryLinkMocks.ensure.mockResolvedValueOnce({
+      shareId: "Ab3xYz9K2m",
+      publicUrl: "",
+      visibility: "shared",
+    })
+    render(() => <MessageActions {...baseProps} compactUser kgID="" />)
+    await openMenu()
+    await choose("Copy link")
+
+    expect(await screen.findByTestId("memory-share-dialog")).toBeInTheDocument()
+    expect(copyTextToClipboardMock).not.toHaveBeenCalled()
+  })
+
+  it("Share opens the share dialog for this turn", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} compact kgID="" />
+    ))
+    await openMenu()
+    await choose("Share")
+
+    expect(await screen.findByTestId("memory-share-dialog")).toHaveTextContent(
+      "pair-1"
+    )
+  })
+
+  it("offers no link for a shared graph or a turn that is still streaming", async () => {
+    const { unmount } = render(() => (
+      <MessageActions {...baseProps} compactUser kgID="app_team_owner" />
+    ))
+    const menu = await openMenu()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Copy link" })
+    ).toBeNull()
+    expect(within(menu).queryByRole("menuitem", { name: "Share" })).toBeNull()
+    unmount()
+
+    render(() => (
+      <MessageActions {...baseProps} compactUser isOptimistic kgID="" />
+    ))
+    const pendingMenu = await openMenu()
+    expect(
+      within(pendingMenu).queryByRole("menuitem", { name: "Copy link" })
+    ).toBeNull()
+  })
+
+  it.each(["pending-1790827774422", "remote-turn-1"])(
+    "says a finished row with placeholder id %s is still saving instead of linking it",
+    async (pairID) => {
+      render(() => (
+        <MessageActions {...baseProps} compactUser pairID={pairID} kgID="" />
+      ))
+      const menu = await openMenu()
+      expect(
+        within(menu).queryByRole("menuitem", { name: "Copy link" })
+      ).toBeNull()
+      expect(within(menu).queryByRole("menuitem", { name: "Share" })).toBeNull()
+      const saving = within(menu).getByRole("menuitem", {
+        name: "Still saving…",
+      })
+      expect(saving).toHaveAttribute("aria-disabled", "true")
+      expect(memoryLinkMocks.ensure).not.toHaveBeenCalled()
+    }
+  )
 })

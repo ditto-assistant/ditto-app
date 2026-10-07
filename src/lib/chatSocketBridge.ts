@@ -32,6 +32,10 @@ import {
   threadTopic,
   userTopic,
 } from "@/api/chatSocket"
+import {
+  parseWorkflowSuggestionEvent,
+  type WorkflowSuggestionEvent,
+} from "@/api/workflowSuggestions"
 
 /** Session id used for the default ("main") thread, matching useThreads. */
 export const MAIN_SESSION_ID = "main"
@@ -351,6 +355,11 @@ const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "canceled",
 ])
 
+/** A queue row's lifecycle frame saying its turn is over, however it ended. */
+export function isTerminalQueueMessage(event: ChatSocketEvent): boolean {
+  return event.type === "message" && TERMINAL_MESSAGE_STATUSES.has(event.status)
+}
+
 /**
  * Extract isStreaming from a prompt.status event. The flag rides in the
  * event's data payload (metadata checked as a fallback); null = not present.
@@ -631,6 +640,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "model.routing",
   "pair.created",
   "stream.done",
   "stream.error",
@@ -700,6 +710,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "model-routing"
         | "compaction"
       data: unknown
     } & StreamIdentityPlan)
@@ -929,6 +940,23 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
   return "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage."
 }
 
+/**
+ * A `workflow.suggestion` frame: the end-of-turn "save this as a workflow?"
+ * offer for one saved pair. It is keyed by pair id rather than by stream, so it
+ * is applied the same way whether this device or another one sent the turn
+ * (and is never suppressed as a local echo). Frames reach every viewer of a
+ * shared thread; one naming a different author is dropped here, and the chip
+ * itself only renders on turns the viewer wrote.
+ */
+export function workflowSuggestionFromChatEvent(
+  event: ChatSocketEvent,
+  selfUid: string
+): WorkflowSuggestionEvent | null {
+  if (event.type !== "workflow.suggestion") return null
+  if (event.authorUID && event.authorUID !== selfUid) return null
+  return parseWorkflowSuggestionEvent(event.data)
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
@@ -1003,7 +1031,9 @@ export function planStreamEvent(
                     ? "artifact-present"
                     : event.type === "prompt.moderation"
                       ? "prompt-moderation"
-                      : null
+                      : event.type === "model.routing"
+                        ? "model-routing"
+                        : null
   if (dataPhase) {
     return {
       kind: "stream",

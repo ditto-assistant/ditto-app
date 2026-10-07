@@ -73,6 +73,9 @@ describe("revalidateReadyAccounts", () => {
             uid: hero.uid,
             planTier: hero.planTier,
             status: "ready",
+            fixtureState: "ready",
+            termsVersion: "1.0",
+            aiConsentVersion: "2026-05-apple-ai-data-sharing",
           },
           {
             handle: free.handle,

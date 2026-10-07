@@ -12,14 +12,19 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationRuns,
-  useAutomationTools,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
+import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
-import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import {
+  fmtCost,
+  fmtDateTime,
+  fmtShortDateTime,
+  StatusBadge,
+} from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
@@ -37,6 +42,10 @@ export const AutomationDetail: Component<{
   onSelectRun: (runId: string) => void
   onDeleted: () => void
   writable: boolean
+  // Open the workflow editor for this workflow. When given, the pencil goes
+  // there, the same place "Configure" in the list goes, instead of to the
+  // schedule form here.
+  onEdit?: () => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
@@ -44,24 +53,16 @@ export const AutomationDetail: Component<{
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
-  const tools = useAutomationTools()
   const [editing, setEditing] = createSignal(false)
 
   createEffect(() => {
     if (!props.writable) setEditing(false)
   })
 
-  // The exact model a run uses: the pinned one, else the backend default —
-  // shown explicitly rather than the opaque "default" for cost transparency.
-  const modelLabel = () => {
-    const x = a()
-    if (x.model) return x.model
-    if (tools.isPending) return t(msg("default"))
-    const def = tools.data?.defaultModel
-    return def
-      ? t(msg("{{model}} (default)"), { model: def })
-      : t(msg("default"))
-  }
+  // The model a run uses: the picked one, else Auto, which is what a run with
+  // no model chosen gets.
+  const modelLabel = () =>
+    autoModelLabel(a().model, t) || a().model || t(msg("Auto (default)"))
 
   // A one-time automation fires a single occurrence, so pause/resume is
   // meaningless (there is no recurring schedule to suspend) — hide it and let
@@ -83,12 +84,16 @@ export const AutomationDetail: Component<{
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
-        x.enabled ? fmtDateTime(x.nextRunAt) : t(msg("paused")),
+        x.enabled ? fmtShortDateTime(x.nextRunAt) : t(msg("paused")),
       ],
       [
         t(msg("Last run")),
         x.lastRunAt
-          ? `${fmtDateTime(x.lastRunAt)} (${x.lastRunStatus || "—"})`
+          ? // A workflow's schedule row carries no status of its own: the
+            // run history below says how each run went.
+            x.lastRunStatus
+            ? `${fmtShortDateTime(x.lastRunAt)} (${x.lastRunStatus})`
+            : fmtShortDateTime(x.lastRunAt)
           : t(msg("never")),
       ],
       [
@@ -172,12 +177,16 @@ export const AutomationDetail: Component<{
           <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
-        <div class="flex items-start justify-between gap-3">
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h3 class="truncate text-lg font-semibold">{a().name}</h3>
+            <div class="flex items-start gap-2">
+              <h3 class="line-clamp-2 text-lg font-semibold break-words text-pretty">
+                {a().name}
+              </h3>
               <Show when={!a().enabled && !attentionFor(a())}>
-                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                   <T>paused</T>
                 </span>
               </Show>
@@ -207,7 +216,9 @@ export const AutomationDetail: Component<{
                 variant="ghost"
                 title={t(msg("Edit"))}
                 aria-label={t(msg("Edit workflow"))}
-                onClick={() => setEditing(true)}
+                onClick={() =>
+                  props.onEdit ? props.onEdit() : setEditing(true)
+                }
               >
                 <Pencil size={15} />
               </Button>
@@ -348,7 +359,12 @@ export const AutomationDetail: Component<{
                       <StatusBadge status={r.status} />
                       <span class="truncate text-xs text-muted-foreground">
                         {t(triggerLabel(r.trigger))} ·{" "}
-                        {fmtDateTime(r.createdAt)}
+                        <time
+                          dateTime={r.createdAt}
+                          title={fmtDateTime(r.createdAt)}
+                        >
+                          {fmtShortDateTime(r.createdAt)}
+                        </time>
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">

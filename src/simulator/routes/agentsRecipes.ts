@@ -18,6 +18,7 @@ import type {
 import { findSimulatorRecipe, saveSimulatorRecipe } from "../mockRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
+import { simulatorFlagOn } from "../simulatorFlags"
 
 const USER = "/api/v2/users/:userId"
 const nowISO = () => new Date().toISOString()
@@ -69,8 +70,39 @@ const slug = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "result"
 
+/**
+ * "Weekly AI news" (workflow-from-chat scenario): the real failure end-to-end
+ * testing found. Its first step finds nothing and says so in JSON text, its
+ * second step is skipped by its condition, and the run completes with an
+ * empty outcome: "Finished, but found nothing", never "Done".
+ */
+export const SIM_AI_NEWS_RECIPE_ID = "sim-recipe-ai-news"
+const AI_NEWS_FIRST_OUTPUT = JSON.stringify({
+  reasoning: "",
+  results: [],
+  note: "no AI news found this week",
+  count: 0,
+})
+
 function stepOutput(recipe: Recipe, step: Recipe["steps"][number]) {
+  if (recipe.id === SIM_AI_NEWS_RECIPE_ID) return AI_NEWS_FIRST_OUTPUT
   if (step.kind === "script") return { status: "ok", itemsProcessed: 12 }
+  // A research step answers in JSON text, as real AI steps often do; the run
+  // page lays it out instead of dumping it.
+  if (step.allowedTools.includes("search_web"))
+    return JSON.stringify({
+      reasoning: "",
+      results: [
+        {
+          name: "zod 3.24",
+          detail: "Deprecates z.string().ip(); nothing we call.",
+        },
+        {
+          name: "pgx 5.7",
+          detail: "Fixes a pool leak on cancelled queries; worth taking.",
+        },
+      ],
+    })
   if (step.allowedTools.includes("save_artifact"))
     return `Saved **${recipe.name}** to \`${savedPath(recipe)}\`.`
   return [
@@ -193,6 +225,84 @@ function scriptFailure(step: Recipe["steps"][number]) {
   return thrown ? `script error: Error: ${thrown[2]}` : ""
 }
 
+/**
+ * "Pricing comparison" (workflow-from-chat scenario): the failure a real
+ * preview run hit. Its first step does the research, then its answer can't be
+ * put in the output the step declares, so the run fails with the
+ * `output_format` code. Nothing in the workflow is wrong: its first run
+ * fails this way and running it again completes.
+ */
+export const SIM_PRICING_RECIPE_ID = "sim-recipe-pricing"
+
+/**
+ * How a scripted run fails. `output_format` is the failure the backend
+ * explains (failureCode and failureReason on the run and the step, with the
+ * technical text in errorMessage); `error` is any other failure, which
+ * carries errorMessage alone.
+ */
+export type SimulatorRunFailure = "output_format" | "error"
+const FAILURES: Record<
+  SimulatorRunFailure,
+  { error: string; code?: string; reason?: string }
+> = {
+  output_format: {
+    error:
+      "output_format: the step's answer did not match its declared output: the answer was not JSON",
+    code: "output_format",
+    // pkg/services/recipes/types.go failureOutputFormatReason.
+    reason:
+      "Ditto finished the work but couldn't format the result. Run it again.",
+  },
+  error: { error: "search_web: the request timed out after 30s" },
+}
+
+let nextRunFailure: SimulatorRunFailure | null = null
+const scriptedFailures = new Map<string, SimulatorRunFailure>()
+/**
+ * Make the next run started fail at its first AI step (its first step when it
+ * has none). Scripted through `__dittoSimulator.failNextRun`.
+ */
+export function failNextSimulatorRun(kind: SimulatorRunFailure | null) {
+  nextRunFailure = kind
+}
+
+/** The step a scripted failure stops at. */
+const failsAt = (steps: Recipe["steps"], index: number) => {
+  const firstAI = steps.findIndex((s) => s.kind === "agentic")
+  return index === (firstAI >= 0 ? firstAI : 0)
+}
+
+/**
+ * Fails the run at a step, as the runner records it: the step keeps its own
+ * error, and the run's says which step, counting from zero ("step 0 (Name)
+ * failed: …", pkg/services/recipes/runner.go). A failure the backend knows
+ * also carries its code and plain reason on both.
+ */
+function failStep(
+  run: RecipeRun,
+  step: Recipe["steps"][number],
+  stepRun: RecipeStepRun,
+  finishedAt: string,
+  failure: { error: string; code?: string; reason?: string }
+) {
+  const known = failure.code
+    ? { failureCode: failure.code, failureReason: failure.reason }
+    : {}
+  Object.assign(stepRun, {
+    status: "failed",
+    errorMessage: failure.error,
+    finishedAt,
+    ...known,
+  })
+  Object.assign(run, {
+    status: "failed",
+    errorMessage: `step ${step.position} (${step.name}) failed: ${failure.error}`,
+    finishedAt,
+    ...known,
+  })
+  pushEvent(run, "run_failed", { error: run.errorMessage })
+}
+
 function totals(run: RecipeRun) {
   run.inputTokens = run.stepRuns.reduce((sum, s) => sum + s.inputTokens, 0)
   run.outputTokens = run.stepRuns.reduce((sum, s) => sum + s.outputTokens, 0)
@@ -202,6 +312,48 @@ function totals(run: RecipeRun) {
   )
 }
 
+/** "empty" when the step that should have produced the result didn't. */
+function runOutcome(run: RecipeRun): RecipeRun["outcome"] {
+  const last = run.stepRuns.at(-1)
+  if (!last || last.status === "skipped") return "empty"
+  const out = last.output
+  const blank =
+    out == null ||
+    (typeof out === "string" && !out.trim()) ||
+    (Array.isArray(out) && out.length === 0)
+  return blank ? "empty" : "ok"
+}
+
+/**
+ * The first-run check (backend §11.3): on a workflow saved from a chat, its
+ * first completed run is checked against what the chat did, and only that
+ * run carries the verdict. Off with the `workflow_from_chat` flag. The
+ * verdict is scripted through `__dittoSimulator.setFirstRunCheck`.
+ */
+type FirstRunCheck = NonNullable<RecipeRun["firstRunCheck"]>
+const DEFAULT_FIRST_RUN_CHECK: FirstRunCheck = {
+  verdict: "passed",
+  summary: "It covered what your chat covered.",
+}
+let firstRunCheck: FirstRunCheck | null = DEFAULT_FIRST_RUN_CHECK
+export function setSimulatorFirstRunCheck(check: FirstRunCheck | null) {
+  firstRunCheck = check
+}
+function firstRunCheckFor(
+  run: RecipeRun,
+  recipe: Recipe
+): RecipeRun["firstRunCheck"] {
+  if (!recipe.sourceSessionId || !simulatorFlagOn("workflow_from_chat"))
+    return null
+  const earlier = runs.some(
+    (other) =>
+      other.id !== run.id &&
+      other.recipeId === run.recipeId &&
+      other.status === "completed"
+  )
+  return earlier ? null : firstRunCheck
+}
+
 function syncRecipe(run: RecipeRun) {
   const recipe = findSimulatorRecipe(run.recipeId)
   if (!recipe) return
@@ -209,6 +361,8 @@ function syncRecipe(run: RecipeRun) {
     ...recipe,
     lastRunAt: run.startedAt ?? recipe.lastRunAt,
     lastRunStatus: run.status,
+    lastRunOutcome:
+      run.status === "completed" ? run.outcome : recipe.lastRunOutcome,
     pendingActionsCount: run.actions.filter((a) => a.status === "pending")
       .length,
   })
@@ -253,6 +407,8 @@ function advance(run: RecipeRun) {
     const step = steps[cursor.index]
     if (!step) {
       run.status = "completed"
+      run.outcome = runOutcome(run)
+      run.firstRunCheck = firstRunCheckFor(run, recipe)
       run.finishedAt = new Date(cursor.stepStartedMs).toISOString()
       run.currentStep = Math.max(0, steps.length - 1)
       pushEvent(run, "run_completed", {})
@@ -323,17 +479,25 @@ function advance(run: RecipeRun) {
       )
       break
     }
-    const failure = step.kind === "script" ? scriptFailure(step) : ""
-    if (failure) {
+    // Weekly AI news: nothing found, so the write-up is skipped.
+    if (recipe.id === SIM_AI_NEWS_RECIPE_ID && cursor.index > 0) {
       Object.assign(stepRun, {
-        status: "failed",
-        errorMessage: failure,
+        status: "skipped",
+        errorMessage: "Skipped: there was nothing to write about.",
         finishedAt,
       })
-      run.status = "failed"
-      run.errorMessage = `step "${step.name}": ${failure}`
-      run.finishedAt = finishedAt
-      pushEvent(run, "run_failed", { error: run.errorMessage })
+      cursor.index += 1
+      cursor.stepStartedMs = doneAt
+      continue
+    }
+    const scripted = scriptedFailures.get(run.id)
+    if (scripted && failsAt(steps, cursor.index)) {
+      failStep(run, step, stepRun, finishedAt, FAILURES[scripted])
+      break
+    }
+    const thrown = step.kind === "script" ? scriptFailure(step) : ""
+    if (thrown) {
+      failStep(run, step, stepRun, finishedAt, { error: thrown })
       break
     }
     completeStep(run, recipe, step, stepRun, finishedAt)
@@ -362,12 +526,22 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     outputTokens: 0,
     costMillicents: 0,
     errorMessage: "",
+    outcome: null,
+    firstRunCheck: null,
     createdAt: at,
     stepRuns: [],
     actions: [],
     events: [],
   }
   pushEvent(run, "run_started", { trigger: "manual" })
+  // The pricing comparison's first run can't format its answer; any run can
+  // be scripted to fail.
+  const firstPricingRun =
+    recipe.id === SIM_PRICING_RECIPE_ID &&
+    !runs.some((other) => other.recipeId === recipe.id)
+  const scripted = nextRunFailure ?? (firstPricingRun ? "output_format" : null)
+  nextRunFailure = null
+  if (scripted) scriptedFailures.set(run.id, scripted)
   cursors.set(run.id, { index: 0, stepStartedMs: Date.parse(at) })
   runs.unshift(run)
   advance(run)
@@ -468,11 +642,448 @@ function titleFrom(description: string) {
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : "New workflow"
 }
 
+// "every morning" runs at 8:00, or at the time the request names ("every
+// weekday morning at 9:30am"); "" when the request names no schedule.
+function morningCron(description: string): string {
+  const said =
+    /\bevery (weekday )?morning(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i.exec(
+      description
+    )
+  if (!said) return ""
+  const [, weekday, hourSaid, minuteSaid, half] = said
+  let hour = hourSaid === undefined ? 8 : Number(hourSaid)
+  const minute = minuteSaid === undefined ? 0 : Number(minuteSaid)
+  if (half?.toLowerCase() === "pm" && hour < 12) hour += 12
+  if (half?.toLowerCase() === "am" && hour === 12) hour = 0
+  // A time that is not one ("at 99") is left for the person to set.
+  if (hour > 23 || minute > 59) return ""
+  return `${minute} ${hour} * * ${weekday ? "1-5" : "*"}`
+}
+
+// The outline the backend reads off a workflow's steps: one block per step, a
+// fan-out as a repeat holding its per-item work, a step's condition as an
+// "only if" around it.
+type SimBlock = {
+  id: string
+  kind: string
+  parts: { text: string; slot?: string }[]
+  detail?: string
+  step?: string
+  stepNo?: number
+  field?: string
+  children?: SimBlock[]
+}
+function outlineOfSteps(steps: Record<string, unknown>[]): SimBlock[] {
+  return steps.map((s, i) => {
+    const id = text(s.key) || `step${i + 1}`
+    const name = text(s.name) || "Step"
+    const tools = Array.isArray(s.allowedTools) ? s.allowedTools : []
+    let block: SimBlock = {
+      id,
+      kind: "do",
+      step: id,
+      stepNo: i + 1,
+      parts: [{ text: name }],
+    }
+    if (s.kind === "agentic") {
+      block = {
+        id,
+        kind: tools.length === 1 && tools[0] === "none" ? "think" : "agent",
+        step: id,
+        stepNo: i + 1,
+        parts: [{ text: name, slot: "instruction" }],
+        detail: text(s.goal),
+      }
+    } else if (s.kind === "fanout") {
+      const control = (s.control ?? {}) as Record<string, unknown>
+      block = {
+        id,
+        kind: "repeat",
+        step: id,
+        stepNo: i + 1,
+        parts: [
+          { text: "For each item, up to " },
+          { text: String(control.maxItems ?? 12), slot: "count" },
+        ],
+        children: [
+          {
+            id: `${id}.each`,
+            kind: "agent",
+            step: id,
+            stepNo: i + 1,
+            parts: [{ text: name, slot: "instruction" }],
+            detail: text(control.subGoal),
+          },
+        ],
+      }
+    }
+    const condition = s.condition as Record<string, unknown> | null | undefined
+    if (!condition) return block
+    return {
+      id: `${id}.when`,
+      kind: "when",
+      parts: [
+        { text: "Only if " },
+        {
+          text: `${text(condition.key)} ${text(condition.op)}`,
+          slot: "condition",
+        },
+      ],
+      children: [block],
+    }
+  })
+}
+
+// The outline of the workflow the simulated plan becomes, known before its
+// steps are written.
+const plannedOutline: SimBlock[] = [
+  {
+    id: "get1",
+    kind: "get",
+    step: "gather",
+    stepNo: 1,
+    field: "updates",
+    parts: [
+      { text: "Get " },
+      { text: "updates", slot: "what" },
+      { text: " from " },
+      { text: "your memories", slot: "source" },
+    ],
+  },
+  {
+    id: "reason",
+    kind: "think",
+    step: "reason",
+    stepNo: 2,
+    parts: [{ text: "Write the summary", slot: "instruction" }],
+    detail:
+      "Summarize the updates in a few short points, most important first.",
+  },
+]
+
+// A workflow assembled from a plan, as the backend returns it: the steps, the
+// plan they came from, and the plan's outline.
+function assembledFrom(
+  plan: Record<string, unknown>,
+  outline: SimBlock[],
+  model: string
+) {
+  const reason =
+    text(plan.reason) ||
+    outline.find((b) => b.step === "reason")?.detail ||
+    "Summarize the updates."
+  return {
+    name: text(plan.name),
+    description: text(plan.task),
+    edges: [],
+    inputSchema: [],
+    issues: [],
+    model,
+    attempts: 0,
+    ok: true,
+    unmet: [],
+    question: "",
+    assembled: true,
+    outline,
+    brief: { ...plan, reason, outline },
+    steps: [
+      {
+        name: "Gather updates",
+        key: "gather",
+        kind: "agentic",
+        goal: `Collect the notes, messages and files relevant to: ${text(plan.task)}`,
+        script: "",
+        outputKey: "updates",
+        control: null,
+        allowedTools: ["search_memories"],
+        autoApproveTools: [],
+        onError: "stop",
+        inputMapping: null,
+        condition: null,
+      },
+      {
+        name: "Write the summary",
+        key: "reason",
+        kind: "agentic",
+        goal: reason,
+        script: "",
+        outputKey: "result",
+        control: null,
+        allowedTools: ["none"],
+        autoApproveTools: [],
+        onError: "stop",
+        inputMapping: null,
+        condition: null,
+      },
+    ],
+  }
+}
+
+const planOutline = (plan: Record<string, unknown>): SimBlock[] =>
+  Array.isArray(plan.outline) ? (plan.outline as SimBlock[]) : plannedOutline
+
 export const agentRecipeRoutes: SimulatorRoute[] = [
+  // Words typed into a plan: used as typed, no model.
+  route("POST", `${USER}/recipes/replan`, ({ body }) => {
+    const plan = (body.plan ?? null) as Record<string, unknown> | null
+    const reason = text(body.reason).trim()
+    const alertWhen = text(body.alertWhen).trim()
+    if (!plan || (!reason && !alertWhen))
+      return failure(400, "Nothing to change.")
+    // The reasoning block: the plan's own, or a custom outline's think block.
+    const blocks = planOutline(plan)
+    const target =
+      blocks.find((b) => b.step === "reason") ??
+      blocks.find((b) => b.kind === "think")
+    const outline = blocks.map((b) =>
+      b === target
+        ? {
+            ...b,
+            detail: reason || b.detail,
+            // A watch's condition is the chip on this block.
+            parts: b.parts.map((p) =>
+              alertWhen && p.slot === "condition"
+                ? { ...p, text: alertWhen }
+                : p
+            ),
+          }
+        : b
+    )
+    return assembledFrom(
+      {
+        ...plan,
+        ...(reason ? { reason } : {}),
+        ...(alertWhen ? { alertWhen } : {}),
+      },
+      outline,
+      ""
+    )
+  }),
+  // The plan for a described workflow, before its steps are written.
+  route("POST", `${USER}/recipes/brief`, ({ body }) => {
+    const description = text(body.description).trim()
+    if (!description) return failure(400, "Describe the workflow first.")
+    const plan = {
+      outcome: "build",
+      name: titleFrom(description),
+      task: description,
+      gatherName: "Gather updates",
+      reasonName: "Write the summary",
+      deliverName: "",
+      delivery: "",
+      window: "",
+      cron: morningCron(description),
+      unmet: [] as Record<string, string>[],
+      question: "",
+      outline: plannedOutline,
+    }
+    const answered = Array.isArray(body.clarifications)
+      ? body.clarifications.length
+      : 0
+    if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
+      return {
+        ...plan,
+        outline: [],
+        outcome: "ask",
+        question:
+          "What should I keep track of for you: tasks, emails, or something else?",
+      }
+    }
+    if (/\b(e-?mail|inbox)\b/i.test(description)) {
+      return {
+        ...plan,
+        outline: [],
+        outcome: "decline",
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            appSlug: "gmail",
+            appProvider: "composio",
+            instead: "",
+          },
+        ],
+      }
+    }
+    if (/\btext me\b/i.test(description)) {
+      plan.unmet = [
+        {
+          need: "send a text message",
+          kind: "not_possible",
+          app: "",
+          appSlug: "",
+          appProvider: "",
+          instead: "sends you an in-app alert",
+        },
+      ]
+    }
+    return plan
+  }),
+  // A workflow's steps as an outline. No model is involved.
+  route("POST", `${USER}/recipes/outline`, ({ body }) => ({
+    outline: outlineOfSteps(
+      Array.isArray(body.steps) ? (body.steps as Record<string, unknown>[]) : []
+    ),
+  })),
+  // The check pass: the draft comes back as the workflow to show.
+  route("POST", `${USER}/recipes/check`, ({ body }) => {
+    const draft =
+      typeof body.draft === "object" &&
+      body.draft !== null &&
+      !Array.isArray(body.draft)
+        ? (body.draft as Record<string, unknown>)
+        : undefined
+    if (!draft) return failure(400, "Nothing to check.")
+    // The check does not repair anything here, so a draft that was not
+    // finished (`ok: false`) comes back unfinished.
+    return {
+      ...draft,
+      review: { limits: [], missing: [], overclaims: [] },
+      repaired: false,
+    }
+  }),
   route("POST", `${USER}/recipes/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
     if (!description) return failure(400, "Describe the workflow first.")
+    const blank = {
+      name: titleFrom(description),
+      description,
+      steps: [],
+      edges: [],
+      inputSchema: [],
+      issues: [],
+      model: text(body.model) || "gpt-5.4-mini",
+      attempts: 1,
+      ok: false,
+      unmet: [],
+      question: "",
+    }
+    const answered = Array.isArray(body.clarifications)
+      ? body.clarifications.length
+      : 0
+    // Too open to plan: ask once, then build from the answer.
+    if (/\b(the usual|stay on top)\b/i.test(description) && answered === 0) {
+      return {
+        ...blank,
+        question:
+          "What should I keep track of for you: tasks, emails, or something else?",
+      }
+    }
+    // Needs an app the simulated account has not connected. Checked before a
+    // described change on purpose: a change that needs the app is declined
+    // too, and the workflow in the editor is left as it is.
+    if (/\b(e-?mail|inbox)\b/i.test(description)) {
+      return {
+        ...blank,
+        unmet: [
+          {
+            need: "read your email",
+            kind: "connect_app",
+            app: "Gmail",
+            instead: "",
+          },
+        ],
+      }
+    }
+    // A change to a workflow that has a plan is made to the plan: the chip it
+    // was made on now says what was asked for, and the plan is kept.
+    const plan = (body.plan ?? null) as Record<string, unknown> | null
+    if (plan && body.current) {
+      // Only in the sentence the change was made on: two blocks can have a
+      // chip that says the same.
+      const about = text(body.about)
+      const match = /\(the part "([^"]+)"\)$/.exec(about)
+      const chip = match?.[1]
+      const sentence = match ? about.slice(0, match.index).trim() : ""
+      const editParts = (b: SimBlock): SimBlock => ({
+        ...b,
+        parts:
+          chip &&
+          b.parts
+            .map((p) => p.text)
+            .join("")
+            .trim() === sentence
+            ? b.parts.map((p) =>
+                p.slot && p.text === chip ? { ...p, text: description } : p
+              )
+            : b.parts,
+        // A sentence inside a repeat or a condition can be changed too.
+        children: b.children?.map(editParts),
+      })
+      const outline = planOutline(plan).map(editParts)
+      return assembledFrom(plan, outline, text(body.model))
+    }
+    // A described change comes back as the same workflow plus what was asked.
+    const current = body.current as
+      | {
+          name?: string
+          steps?: Record<string, unknown>[]
+          edges?: unknown[]
+          inputSchema?: unknown[]
+        }
+      | undefined
+    if (current && Array.isArray(current.steps) && current.steps.length > 0) {
+      return {
+        ...blank,
+        name: text(current.name) || blank.name,
+        ok: true,
+        // The whole workflow comes back, not only its steps.
+        edges: Array.isArray(current.edges) ? current.edges : [],
+        inputSchema: Array.isArray(current.inputSchema)
+          ? current.inputSchema
+          : [],
+        steps: [
+          ...current.steps.map((s) => ({
+            script: "",
+            goal: "",
+            control: null,
+            condition: null,
+            inputMapping: null,
+            allowedTools: [],
+            autoApproveTools: [],
+            onError: "stop",
+            ...s,
+          })),
+          {
+            name: "Apply the change",
+            key: `change${current.steps.length + 1}`,
+            kind: "agentic",
+            goal: description,
+            script: "",
+            outputKey: `change${current.steps.length + 1}`,
+            control: null,
+            allowedTools: ["search_memories"],
+            autoApproveTools: [],
+            onError: "stop",
+            inputMapping: null,
+            condition: null,
+          },
+        ],
+      }
+    }
+    const textMe = /\btext me\b/i.test(description)
     return {
+      unmet: textMe
+        ? [
+            {
+              need: "send a text message",
+              kind: "not_possible",
+              app: "",
+              instead: "sends you an in-app alert",
+            },
+          ]
+        : [],
+      question: "",
+      outline: plannedOutline,
+      // Assembled from a plan, which is saved with the workflow.
+      assembled: true,
+      brief: {
+        outcome: "build",
+        pattern: "gather_reason_deliver",
+        task: description,
+        outline: plannedOutline,
+      },
       name: titleFrom(description),
       description,
       steps: [

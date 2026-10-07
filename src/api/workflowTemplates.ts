@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { OutlineBlockSchema, WorkflowPlanSchema } from "@/api/recipes"
 import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
@@ -35,6 +36,10 @@ export const WorkflowTemplateOfferSchema = z.object({
   label: z.string(),
   category: z.string(),
   description: z.string(),
+  // What the person ends up with, in a few words.
+  outcome: z.string().optional().catch(undefined),
+  // Among the few shown before any category is opened.
+  featured: z.boolean().optional().catch(undefined),
   apps: z
     .array(z.string())
     .nullish()
@@ -50,6 +55,18 @@ export const WorkflowTemplateOfferSchema = z.object({
     .nullish()
     .transform((v) => v ?? []),
   spec: RecipeWriteSpecSchema,
+  // The plan the steps were assembled from, for a template written as one.
+  // Saved with the workflow, it keeps the outline one whose parts can be
+  // changed. Absent on a template written by hand as steps.
+  plan: WorkflowPlanSchema.nullish()
+    .catch(undefined)
+    .transform((v) => v ?? undefined),
+  // What the workflow does, as sentences (see WorkflowOutline).
+  outline: z
+    .array(OutlineBlockSchema)
+    .nullish()
+    .catch(undefined)
+    .transform((v) => v ?? []),
 })
 export type WorkflowTemplateOffer = z.infer<typeof WorkflowTemplateOfferSchema>
 

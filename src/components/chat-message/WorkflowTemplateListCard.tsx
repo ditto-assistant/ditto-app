@@ -71,7 +71,7 @@ function proposalFromOffer(o: WorkflowTemplateOffer): RecipeApprovalProposal {
 
 /**
  * The template picker in chat. Picking one opens it right here — its steps,
- * any app to connect, its inputs, and Create / Create & run now — with no model
+ * any app to connect, its inputs, and Create workflow — with no model
  * round trip and no trip to another screen.
  */
 export const WorkflowTemplateListCard: Component<{

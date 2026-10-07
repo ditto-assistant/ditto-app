@@ -32,9 +32,12 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: vi.fn(),
 }))
 
+const authMocks = vi.hoisted(() => ({
+  user: (() => ({ uid: "user-1" })) as () => { uid: string } | null,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
+    user: () => authMocks.user(),
     accountScopedStateVersion: () => 0,
   }),
 }))
@@ -121,6 +124,7 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  authMocks.user = () => ({ uid: "user-1" })
   resetPendingCommandMessagesForTesting()
   activeThreadIdAccessor = () => null
   const [selectedReadState, setNextSelectedReadState] =
@@ -896,6 +900,34 @@ describe("remote stream ingestion", () => {
     ).toBe(sourceContext)
   })
 
+  it("marks only a slot this device's command send started as a local send", () => {
+    const get = renderProvider()
+    const identity = { turnID: "turn-local-command" }
+    const input = [{ type: "text" as const, content: "Sent from here" }]
+
+    get().startRemoteStream("main", "Sent from here", "", identity, input, true)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(
+      "remote-turn-local-command"
+    )
+    expect(get().streamingAssistant()!.localSend).toBe(true)
+
+    // The socket's stream.start echo for the same turn carries no mark and
+    // must not turn the local send back into a remote stream.
+    get().startRemoteStream("main", "Sent from here", "", identity, input)
+    expect(get().streamingAssistant()!.localSend).toBe(true)
+
+    // A different turn that only the socket announced (another device, a
+    // background resume) replaces the slot and is not a local send.
+    get().startRemoteStream("main", "Sent elsewhere", "", {
+      turnID: "turn-other-device",
+    })
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(
+      "remote-turn-other-device"
+    )
+    expect(get().streamingAssistant()!.localSend).toBe(false)
+    get().clearRemoteStream("main")
+  })
+
   it("keeps three interleaved turns isolated and ignores late older frames", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
@@ -967,6 +999,63 @@ describe("remote stream ingestion", () => {
         }),
       ])
     )
+  })
+
+  // A hidden page (a background tab, a locked screen) runs no animation frames,
+  // so a frame-deferred id swap left finished turns on their `pending-*` /
+  // `remote-*` placeholder — persisted that way across a reload — and Copy
+  // link on them 404'd.
+  describe("on a hidden page", () => {
+    let visibility: ReturnType<typeof vi.spyOn>
+    let raf: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden")
+      raf = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation(() => 0)
+    })
+    afterEach(() => {
+      visibility.mockRestore()
+      raf.mockRestore()
+    })
+
+    it("swaps a finished local send to its durable pair id", async () => {
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+      const pendingID = get().addOptimisticMessage(
+        [{ type: "text", content: "question" }],
+        "main"
+      )
+      get().updateOptimisticResponse("answer")
+      get().finalizeOptimisticMessage("pair-hidden-local")
+
+      await vi.waitFor(() => {
+        const ids = get()
+          .messages()
+          .map((message) => message.id)
+        expect(ids).toContain("pair-hidden-local")
+        expect(ids).not.toContain(pendingID)
+      })
+    })
+
+    it("swaps a finished socket turn to its durable pair id", async () => {
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+      const identity = { streamID: "stream-hidden", turnID: "turn-hidden" }
+      get().startRemoteStream("main", "question", "", identity)
+      get().appendRemoteStream("main", "answer", "", identity)
+      const pendingID = get().streamingAssistant()!.pendingMessageId
+      get().setRemotePairID("main", "pair-hidden-remote", "", identity)
+      get().finishRemoteStream("main", undefined, "", identity)
+
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("pair-hidden-remote")
+      expect(ids).not.toContain(pendingID)
+    })
   })
 
   it("keeps a completed queued turn visible until durable hydration succeeds", async () => {
@@ -1318,6 +1407,778 @@ describe("remote stream ingestion", () => {
   })
 })
 
+// A Ditto Router turn (a Ditto Code run) as the gateway streams it
+// (backend pkg/services/inference/live.go): one stream whose id is also its
+// turn id, the recording's provenance on stream.start, and the harness
+// prompt, which wraps what the user typed, as the turn's text.
+const routerSourceContext = JSON.stringify({
+  v: 1,
+  kind: "chat",
+  model: "Code Model",
+  api: "openai",
+  sessionId: "code-session-1",
+})
+const routerIdentity = (streamID: string) => ({
+  streamID,
+  turnID: streamID,
+  sourceContext: routerSourceContext,
+})
+const harnessPrompt = (typed: string) =>
+  `You are working in the task's repository.\n\nTASK\n${typed}\n`
+
+describe("Ditto Router turns", () => {
+  it("keeps a retained input hidden under its retired stream until the matching pre-pair failure", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Retain this interrupted input"
+    const id = get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "retired-queue-row",
+      { codeTask: true }
+    )
+    get().markCommandMessageRunning("main", "", "retired-queue-row")
+    const identity = routerIdentity("retired-associated-stream")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Later work"),
+      "",
+      routerIdentity("newer-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .filter((message) =>
+          message.input?.some((part) => part.content.includes(typed))
+        )
+    ).toHaveLength(1)
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    get().finishRemoteStream("main", "", "", identity, "Interrupted")
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === id)?.input
+      ).toEqual([{ type: "text", content: typed }])
+    )
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === id)?.output
+    ).toEqual([{ type: "text", content: "Interrupted" }])
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-stream"
+    )
+  })
+
+  it("keeps an associated input when a late cancel settles after its unsaved stream disappears", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Started but unsaved" }],
+      "main",
+      "started-unsaved-row",
+      { codeTask: true }
+    )
+    get().markCommandMessageRunning("main", "", "started-unsaved-row")
+    const identity = routerIdentity("started-unsaved-stream")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Started but unsaved"),
+      "",
+      identity
+    )
+    get().clearRemoteStream("main", "", identity)
+    get().settleUnstartedRemoteStream("main", "", "started-unsaved-row", {
+      canceled: true,
+    })
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(true)
+  })
+
+  it("never hydrates another account's retained confirmed input", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-1",
+    })
+    authMocks.user = user
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Owned confirmed input" }],
+      "main",
+      "owned-row",
+      { codeTask: true }
+    )
+    cleanup()
+    queryClient.clear()
+    resetPendingCommandMessagesForTesting(true)
+    setUser({ uid: "user-2" })
+    const other = renderProvider()
+    await vi.waitFor(() => expect(other().isLoading()).toBe(false))
+    expect(
+      other()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(false)
+    setUser({ uid: "user-1" })
+    await vi.waitFor(() =>
+      expect(
+        other()
+          .messages()
+          .some((message) => message.id === id)
+      ).toBe(true)
+    )
+  })
+
+  it("restores the original confirmed input when a stream fails before saving a pair", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "Recover these exact edits" },
+    ]
+    const id = get().addCommandMessage(input, "main", "unsaved-row", {
+      codeTask: true,
+    })
+    get().markCommandMessageRunning("main", "", "unsaved-row")
+    const identity = routerIdentity("unsaved-stream")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt(input[0].content),
+      "",
+      identity
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(["remote-unsaved-stream"])
+    get().finishRemoteStream("main", "", "", identity, "Try again")
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === id)
+      ).toEqual(
+        expect.objectContaining({
+          input,
+          output: [{ type: "text", content: "Try again" }],
+        })
+      )
+    )
+    cleanup()
+    queryClient.clear()
+    // Discard the module mirror, as a reload would, without clearing this tab's
+    // persisted bridge. History remains empty because the gateway never saved.
+    resetPendingCommandMessagesForTesting(true)
+    const reloaded = renderProvider()
+    await vi.waitFor(() =>
+      expect(
+        reloaded()
+          .messages()
+          .find((message) => message.id === id)?.input
+      ).toEqual(input)
+    )
+  })
+
+  it("retains confirmed input across a reload during a stream and removes it only after pair.created", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "Survive a reload midstream" },
+    ]
+    const id = get().addCommandMessage(input, "main", "reload-row", {
+      codeTask: true,
+    })
+    get().markCommandMessageRunning("main", "", "reload-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt(input[0].content),
+      "",
+      routerIdentity("reload-stream")
+    )
+    cleanup()
+    queryClient.clear()
+    resetPendingCommandMessagesForTesting(true)
+    const reloaded = renderProvider()
+    await vi.waitFor(() =>
+      expect(
+        reloaded()
+          .messages()
+          .find((message) => message.id === id)?.input
+      ).toEqual(input)
+    )
+    const identity = routerIdentity("reload-stream")
+    reloaded().startRemoteStream(
+      "main",
+      harnessPrompt(input[0].content),
+      "",
+      identity
+    )
+    expect(
+      reloaded()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(["remote-reload-stream"])
+    reloaded().setRemotePairID("main", "saved-pair", "", identity)
+    reloaded().clearRemoteStream("main", "", identity)
+    expect(
+      reloaded()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(false)
+    cleanup()
+    queryClient.clear()
+    resetPendingCommandMessagesForTesting(true)
+    const afterSaved = renderProvider()
+    await vi.waitFor(() => expect(afterSaved().isLoading()).toBe(false))
+    expect(
+      afterSaved()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(false)
+  })
+
+  it("clears an ephemeral running association when reactive auth becomes unavailable", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-1",
+    })
+    authMocks.user = user
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Old running row" }],
+      "main",
+      "auth-gap-row",
+      { codeTask: true }
+    )
+    get().markCommandMessageRunning("main", "", "auth-gap-row")
+    setUser(null)
+    await Promise.resolve()
+    get().settleUnstartedRemoteStream("main", "", "auth-gap-row")
+    setUser({ uid: "user-1" })
+    await Promise.resolve()
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Unrelated work"),
+      "",
+      routerIdentity("after-auth-gap")
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(expect.arrayContaining([id, "remote-after-auth-gap"]))
+  })
+
+  it("keeps a finished turn's provenance so it still renders as its trace", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = routerIdentity("router-stream-done")
+
+    get().startRemoteStream("main", harnessPrompt("Run it"), "", identity)
+    get().addRemoteToolCallProgress(
+      "main",
+      { id: "call-1", name: "bash", arguments: '{"command":"ls"}' },
+      "",
+      identity
+    )
+    get().addRemoteToolCallCompleted(
+      "main",
+      { id: "call-1", name: "bash" },
+      "",
+      identity
+    )
+    get().addRemoteToolResult(
+      "main",
+      { id: "call-1", output: "README.md" },
+      "",
+      identity
+    )
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    expect(get().streamingAssistant()!.sourceContext).toBe(routerSourceContext)
+
+    get().finishRemoteStream("main", "router-pair-done", "", identity)
+
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingID)
+    ).toEqual(
+      expect.objectContaining({
+        sourceContext: routerSourceContext,
+        output: expect.arrayContaining([
+          expect.objectContaining({ type: "tool_call" }),
+        ]),
+      })
+    )
+  })
+
+  it("replaces the follow-up bubble it answers instead of keeping both", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Make greet print in uppercase"
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-1"
+    )
+    // The composer opens a placeholder for a follow-up that starts at once.
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-1" })
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(bubbleID)
+
+    const identity = routerIdentity("router-stream-1")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+
+    const rowsWithPrompt = () =>
+      get()
+        .messages()
+        .filter((message) =>
+          (message.input ?? []).some((part) => part.content.includes(typed))
+        )
+    expect(rowsWithPrompt().map((message) => message.id)).toEqual([
+      "remote-router-stream-1",
+    ])
+
+    get().finishRemoteStream("main", "router-pair-1", "", identity)
+    await vi.waitFor(() =>
+      expect(rowsWithPrompt().map((message) => message.id)).toEqual([
+        "router-pair-1",
+      ])
+    )
+  })
+
+  it("lets the answered queue row's completion finalize the Router turn", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Follow up" }],
+      "main",
+      "queue-turn-2"
+    )
+    get().startRemoteStream("main", "Follow up", "", {
+      turnID: "queue-turn-2",
+    })
+    const identity = routerIdentity("router-stream-2")
+    get().startRemoteStream("main", harnessPrompt("Follow up"), "", identity)
+    get().setRemotePairID("main", "router-pair-2", "", identity)
+
+    // stream.done was lost; the queue row's durable completion arrives.
+    get().confirmRemoteStreamCompletion("main", "", { turnID: "queue-turn-2" })
+
+    expect(get().streamingAssistant()).toBeNull()
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["router-pair-2"])
+    )
+  })
+
+  it("keeps an unassociated queue bubble when completion has no saved-pair identity", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(true))
+    get().addCommandMessage(
+      [{ type: "text", content: "Queued while running" }],
+      "main",
+      "queue-turn-3"
+    )
+
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Unrelated task work"),
+      "",
+      routerIdentity("router-stream-3")
+    )
+
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-queue-turn-3", "remote-router-stream-3"])
+    )
+    get().confirmRemoteStreamCompletion("main", "", { turnID: "queue-turn-3" })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-queue-turn-3")
+      ).toBe(true)
+    )
+  })
+
+  it("adopts the exact queued row the server marked running", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "First queued" }],
+      "main",
+      "identified-row"
+    )
+    get().addCommandMessage(
+      [{ type: "text", content: "Other queued" }],
+      "main",
+      "other-row"
+    )
+    get().markCommandMessageRunning("main", "", "identified-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("First queued"),
+      "",
+      routerIdentity("identified-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-other-row", "remote-identified-stream"])
+    )
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "remote-identified-row")
+    ).toBe(false)
+    // A delayed duplicate running event cannot arm a later unrelated turn.
+    get().markCommandMessageRunning("main", "", "identified-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Unrelated work"),
+      "",
+      routerIdentity("another-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "remote-other-row")
+    ).toBe(true)
+  })
+
+  it("keeps ambiguous waiting bubbles even when a later fetch has an unrelated saved pair", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "First queued" }],
+      "main",
+      "queue-turn-a"
+    )
+    get().addCommandMessage(
+      [{ type: "text", content: "Second queued" }],
+      "main",
+      "queue-turn-b"
+    )
+    const identity = routerIdentity("router-stream-a")
+    get().startRemoteStream("main", harnessPrompt("First queued"), "", identity)
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-queue-turn-a", "remote-queue-turn-b"])
+    )
+    get().finishRemoteStream("main", "router-pair-a", "", identity)
+
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "router-pair-a",
+          sourceContext: routerSourceContext,
+          input: [{ type: "text", content: harnessPrompt("First queued") }],
+          output: [{ type: "text", content: "Done" }],
+          timestamp: new Date().toISOString(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
+    get().confirmRemoteStreamCompletion("main", "", { turnID: "queue-turn-a" })
+
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+          .sort()
+      ).toEqual(["remote-queue-turn-a", "remote-queue-turn-b", "router-pair-a"])
+    )
+  })
+
+  it("does not render a live Router turn's partial recorded pair beside it", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const key = ["conversations", "user-1", "", "main"]
+    const pair = (id: string, prompt: string) => ({
+      id,
+      sourceContext: routerSourceContext,
+      input: [{ type: "text" as const, content: harnessPrompt(prompt) }],
+      output: [{ type: "text" as const, content: `${id} output` }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    // An earlier turn with the very same prompt stays: it predates the stream.
+    queryClient.setQueryData(key, {
+      pages: [
+        { items: [pair("router-pair-earlier", "Run it")], nextCursor: "" },
+      ],
+      pageParams: [""],
+    })
+    const identity = routerIdentity("router-stream-live")
+    get().startRemoteStream("main", "Run it", "", identity)
+
+    // The backend publishes the exact saved pair, independent of wrapped text.
+    get().setRemotePairID("main", "router-pair-live", "", identity)
+    // A refetch mid-run (a socket reconnect) loads the partial recorded pair.
+    queryClient.setQueryData(key, {
+      pages: [
+        {
+          items: [
+            pair("router-pair-live", "Run it"),
+            pair("router-pair-earlier", "Run it"),
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["remote-router-stream-live", "router-pair-earlier"])
+    )
+
+    get().finishRemoteStream("main", "router-pair-live", "", identity)
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["router-pair-live", "router-pair-earlier"])
+    )
+  })
+
+  it("does not hide a different Router pair whose prompt contains the live text", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = routerIdentity("substring-live")
+    get().startRemoteStream("main", "Run it", "", identity)
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages: [
+        {
+          items: [
+            {
+              id: "unrelated-pair",
+              sourceContext: routerSourceContext,
+              input: [
+                {
+                  type: "text",
+                  content: harnessPrompt("Run it later, after review"),
+                },
+              ],
+              output: [{ type: "text", content: "Other task" }],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(
+        expect.arrayContaining(["remote-substring-live", "unrelated-pair"])
+      )
+    )
+  })
+
+  it("does not let a failed unstarted queue row claim a later unrelated stream", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Failed before stream" }],
+      "main",
+      "failed-row"
+    )
+    get().markCommandMessageRunning("main", "", "failed-row")
+    get().settleUnstartedRemoteStream("main", "", "failed-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Different task"),
+      "",
+      routerIdentity("later-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-failed-row", "remote-later-stream"])
+    )
+  })
+
+  it("settles a follow-up's placeholder when its row ends before streaming", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Stopped early" }],
+      "main",
+      "queue-turn-stopped"
+    )
+    get().startRemoteStream("main", "Stopped early", "", {
+      turnID: "queue-turn-stopped",
+    })
+    expect(get().isSessionStreaming("main")).toBe(true)
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-stopped")
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("drops a stopped follow-up's unanswered bubble with its placeholder", async () => {
+    // Observed on a preview: after Stop before the run streamed, the
+    // follow-up's `remote-*` bubble stayed until a reload, which shows nothing
+    // for a turn that never ran.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Stopped early" }],
+      "main",
+      "queue-turn-canceled"
+    )
+    get().startRemoteStream("main", "Stopped early", "", {
+      turnID: "queue-turn-canceled",
+    })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toContain(bubbleID)
+    )
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-canceled", {
+      canceled: true,
+    })
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).not.toContain(bubbleID)
+    )
+  })
+
+  it.each([true, false])(
+    "retains submission-time Code ownership when a canceled queue row has no registry hint: %s",
+    async (codeTask) => {
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+      const bubbleID = get().addCommandMessage(
+        [{ type: "text", content: "Stopped early" }],
+        "main",
+        "unregistered-cancel",
+        { codeTask }
+      )
+      get().startRemoteStream("main", "Stopped early", "", {
+        turnID: "unregistered-cancel",
+      })
+      get().settleUnstartedRemoteStream("main", "", "unregistered-cancel", {
+        canceledQueueRow: true,
+      })
+      expect(get().isSessionStreaming("main")).toBe(false)
+      await vi.waitFor(() => {
+        const ids = get()
+          .messages()
+          .map((message) => message.id)
+        if (codeTask) expect(ids).not.toContain(bubbleID)
+        else expect(ids).toContain(bubbleID)
+      })
+    }
+  )
+  it("keeps a failed follow-up's bubble for its failure to explain", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Failed early" }],
+      "main",
+      "queue-turn-failed"
+    )
+    get().startRemoteStream("main", "Failed early", "", {
+      turnID: "queue-turn-failed",
+    })
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-failed")
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toContain(bubbleID)
+  })
+
+  it("leaves a started stream to its own terminal frame", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Started", "", {
+      streamID: "stream-started",
+      turnID: "queue-turn-started",
+    })
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-started")
+
+    expect(get().isSessionStreaming("main")).toBe(true)
+    get().clearRemoteStream("main")
+  })
+
+  it("keeps a plain send's bubble when another chat turn takes the thread", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Plain send" }],
+      "main",
+      "queue-turn-plain"
+    )
+    get().startRemoteStream("main", "Plain send", "", {
+      turnID: "queue-turn-plain",
+    })
+
+    // Not a Router turn: no inference provenance.
+    get().startRemoteStream("main", "Another turn", "", {
+      streamID: "stream-other",
+      turnID: "turn-other",
+    })
+
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(expect.arrayContaining([bubbleID, "remote-turn-other"]))
+  })
+})
+
 describe("Android moderation reveal", () => {
   it("keeps terminal token usage after text that is still being revealed", () => {
     vi.useFakeTimers()
@@ -1419,6 +2280,85 @@ describe("first-send optimistic visibility (integration)", () => {
   })
 })
 
+describe("conversation start on a turn sent from Home", () => {
+  const input = [{ type: "text" as const, content: "continue the trip" }]
+  const start = (id: string) => renderedMessage(id)?.metadata?.conversationStart
+  let get: () => ConversationContext
+  const renderedMessage = (id: string) =>
+    get()
+      .messages()
+      .find((message) => message.id === id)
+
+  it("marks the optimistic row, and leaves an ordinary turn unmarked", () => {
+    get = renderProvider()
+
+    const marked = get().addOptimisticMessage(input, "main", "", {
+      conversationStart: "home",
+    })
+
+    expect(start(marked)).toBe("home")
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.metadata !== undefined)
+    ).toHaveLength(1)
+  })
+
+  it("keeps the mark when a cold thread's history replaces the cache mid-turn", async () => {
+    get = renderProvider()
+    const pendingId = get().addOptimisticMessage(input, "main", "", {
+      conversationStart: "home",
+    })
+
+    // Opening an existing chat for the first time fetches its history, and
+    // that answer does not contain the pair still being written. The pending
+    // row is then rebuilt from the in-flight turn, which must still know where
+    // the conversation began or the divider vanishes while the reply streams.
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages: [
+        {
+          items: [
+            {
+              id: "pair-earlier",
+              timestamp: new Date("2026-09-01T10:00:00Z"),
+              input: [{ type: "text", content: "earlier" }],
+              output: [],
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    await waitFor(() => expect(renderedMessage("pair-earlier")).toBeDefined())
+    expect(start(pendingId)).toBe("home")
+  })
+
+  it("carries a command turn's mark onto the stream that follows it", () => {
+    get = renderProvider()
+
+    const commandId = get().addCommandMessage(input, "main", "turn-home", {
+      conversationStart: "home",
+    })
+    get().startRemoteStream("main", "continue the trip", "", {
+      turnID: "turn-home",
+    })
+
+    expect(commandId).toBe("remote-turn-home")
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(commandId)
+    expect(start(commandId)).toBe("home")
+
+    // A plain command turn stays unmarked.
+    get().addCommandMessage(input, "thread-b", "turn-plain")
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.metadata !== undefined)
+    ).toHaveLength(1)
+  })
+})
+
 describe("scoped optimistic rollback", () => {
   it("removes only the captured thread while another thread owns the active stream", () => {
     const get = renderProvider()
@@ -1507,3 +2447,43 @@ describe("scoped optimistic rollback", () => {
     expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
   })
 })
+
+it.each(["absent", "denied"])(
+  "resets confirmed command state when tab storage is %s",
+  async (mode) => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Reset this confirmed input" }],
+      "main",
+      `reset-storage-${mode}`,
+      { codeTask: true }
+    )
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(true)
+    const storage = sessionStorage
+    vi.stubGlobal(
+      "sessionStorage",
+      mode === "absent"
+        ? undefined
+        : new Proxy(storage, {
+            get() {
+              throw new Error("denied")
+            },
+          })
+    )
+    try {
+      expect(() => resetPendingCommandMessagesForTesting()).not.toThrow()
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === id)
+      ).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+)

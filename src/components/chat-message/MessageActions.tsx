@@ -3,7 +3,9 @@ import {
   BookmarkCheck,
   ClipboardCopy,
   FileText,
+  Link2,
   Loader2,
+  Share2,
   Trash,
   Volume2,
 } from "@/components/v2/V2AppIcons"
@@ -32,6 +34,12 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { ensureConversationMemoryShare } from "@/api/memoryShares"
+import { useAuth } from "@/hooks/useAuth"
+import { notifyError } from "@/lib/errors"
+import { isClientPlaceholderPairId } from "@/lib/memory-utils"
+import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
+import MemoryShareDialog from "./MemoryShareDialog"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
@@ -152,11 +160,53 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   }))
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
+  const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
+  const [linkPending, setLinkPending] = createSignal(false)
+  const { user } = useAuth()
+  // A memory link names one saved turn in the viewer's personal graph. Rows
+  // still streaming (optimistic) have no saved pair yet, and a finished row can
+  // briefly keep its client placeholder id (`pending-*`/`remote-*`) until the
+  // durable pair id is swapped in; linking either would 404.
+  const linkableRow = () =>
+    !!props.pairID &&
+    !props.isOptimistic &&
+    canLinkMemoryInGraph(props.kgID, user()?.uid)
+  const linkStillSaving = () =>
+    linkableRow() && isClientPlaceholderPairId(props.pairID)
+  const canLinkMemory = () => linkableRow() && !linkStillSaving()
   let actionsRoot: HTMLDivElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
   let editFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
   const compactUserActions = () => props.isUser && props.compactUser === true
+
+  const handleCopyLink = async () => {
+    triggerLightHaptic()
+    setLinkPending(true)
+    try {
+      const share = await ensureConversationMemoryShare(props.pairID)
+      // An empty URL would "copy" as a no-op; show the dialog instead.
+      if (share.publicUrl && (await copyTextToClipboard(share.publicUrl))) {
+        track("conversation", { action: "copy_link" })
+        toast.success(t(msg("Link copied")), {
+          description:
+            share.visibility === "shared"
+              ? t(msg("Only you and people you give access can open it."))
+              : undefined,
+        })
+      } else {
+        // Some browsers refuse a clipboard write after the network wait; show
+        // the link where it can be copied by hand.
+        setShareDialogOpen(true)
+      }
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't copy a link to this message")),
+      })
+    } finally {
+      setLinkPending(false)
+    }
+  }
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
@@ -440,7 +490,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
               // The report dialog owns focus after its menu item is selected.
-              if (flagDialogOpen() || editFromMenu) event.preventDefault()
+              if (flagDialogOpen() || shareDialogOpen() || editFromMenu)
+                event.preventDefault()
               editFromMenu = false
             }}
           >
@@ -608,6 +659,39 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </span>
             </DropdownMenuItem>
 
+            <Show when={linkStillSaving()}>
+              <DropdownMenuItem class="gap-2" disabled>
+                <Loader2 class="h-4 w-4 animate-spin" />
+                <span>
+                  <T>Still saving…</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+            <Show when={canLinkMemory()}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={linkPending()}
+                onSelect={() => void handleCopyLink()}
+              >
+                <Link2 class="h-4 w-4" />
+                <span>
+                  <T>Copy link</T>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                class="gap-2"
+                onSelect={() => {
+                  triggerLightHaptic()
+                  setShareDialogOpen(true)
+                }}
+              >
+                <Share2 class="h-4 w-4" />
+                <span>
+                  <T>Share</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
             <Show
               when={
                 !props.isUser && !props.hideActions.feedback && isWritable()
@@ -701,6 +785,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             <T>Try again</T>
           </Button>
         </div>
+      </Show>
+      <Show when={canLinkMemory()}>
+        <MemoryShareDialog
+          open={shareDialogOpen()}
+          pairID={props.pairID}
+          onClose={() => setShareDialogOpen(false)}
+          returnFocus={() => moreActionsTrigger}
+        />
       </Show>
       <FeedbackFlagDialog
         open={flagDialogOpen()}

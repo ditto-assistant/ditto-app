@@ -7,7 +7,11 @@ import {
 } from "@/types/errors"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { buildErrorFeedbackPrompt } from "./errorFeedback"
-import { formatErrorDetails, toUserFacingError } from "./userFacingError"
+import {
+  formatErrorDetails,
+  toUserFacingError,
+  workflowInvalidReason,
+} from "./userFacingError"
 
 const RAW =
   'pq: relation "billing_ledger" does not exist; POST "https://openrouter.ai/api/v1/chat/completions": 503 {"org":"org_9f2x"}'
@@ -24,6 +28,35 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("offers retry when the provider URL lookup is temporarily unavailable", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 503,
+        code: "provider_base_url_lookup_unavailable",
+        message: RAW,
+      })
+    )
+    expect(ue.action).toBe("retry")
+    expect(ue.message).toContain("Try saving again")
+    expect(ue.message).not.toContain("billing_ledger")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("explains provider URL rejection without exposing backend detail", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 400,
+        code: "provider_base_url_invalid",
+        message: RAW,
+      })
+    )
+    expect(ue.action).toBe("fix_input")
+    expect(ue.message).toContain("public HTTP or HTTPS")
+    expect(ue.message).not.toContain("billing_ledger")
+    expect(ue.reportable).toBe(false)
+    expect(ue.retryable).toBe(false)
+  })
   it("never puts backend or provider text in the title or message", () => {
     const errors = [
       new Error(RAW),
@@ -58,6 +91,20 @@ describe("toUserFacingError", () => {
         })
       ).action
     ).toBe("update_settings")
+  })
+
+  it("sends a missing Ditto handle to Settings instead of asking for access", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 403,
+        message: "Claim a Ditto handle in Settings to create links.",
+        code: "handle_required",
+        action: "update_settings",
+      })
+    )
+    expect(ue.action).toBe("update_settings")
+    expect(ue.title).toBe("Claim a Ditto handle first")
+    expect(ue.reportable).toBe(false)
   })
 
   it("offers feedback only when the user cannot fix it", () => {
@@ -132,6 +179,45 @@ describe("workflow approval errors", () => {
     )
     expect(ue.title).toBe("This workflow run already ended")
     expect(ue.message).toContain("Reject it to clear it")
+    expect(ue.reportable).toBe(false)
+  })
+})
+
+// Create/update answer 400 workflow_invalid with a sentence written for the
+// person; the editor shows it next to Create. Nothing else is ever shown raw.
+describe("workflow validation errors", () => {
+  const invalid = (body: Record<string, unknown>) =>
+    parseDittoErrorResponse(
+      ...response(400, { code: "workflow_invalid", status: 400, ...body })
+    )
+  const reason = "Step 2 reads web pages without asking. Allow it on that step."
+
+  it("gives the editor the backend's readable reason", () => {
+    expect(workflowInvalidReason(invalid({ message: reason }))).toBe(reason)
+  })
+
+  it("never offers raw text for any other code", () => {
+    for (const code of ["invalid_request", "internal_error", undefined]) {
+      const err = parseDittoErrorResponse(
+        ...response(400, { message: RAW, code, status: 400 })
+      )
+      expect(workflowInvalidReason(err)).toBeUndefined()
+    }
+    expect(workflowInvalidReason(new Error(RAW))).toBeUndefined()
+  })
+
+  it("offers nothing when the message is empty or a dump", () => {
+    expect(workflowInvalidReason(invalid({ message: "  " }))).toBeUndefined()
+    expect(
+      workflowInvalidReason(invalid({ message: `${RAW}\n  at stack` }))
+    ).toBeUndefined()
+  })
+
+  it("elsewhere, says the workflow needs a change without the backend text", () => {
+    const ue = toUserFacingError(invalid({ message: reason }))
+    expect(ue.title).toBe("This workflow needs a change")
+    expect(ue.message).not.toContain("Step 2")
+    expect(ue.action).toBe("fix_input")
     expect(ue.reportable).toBe(false)
   })
 })

@@ -126,6 +126,10 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { parseTurnCompaction } from "@/api/turnCompaction"
 import { TurnCompactionPart } from "./TurnCompactionPart"
+import {
+  SaveAsWorkflowButton,
+  type SaveAsWorkflowSource,
+} from "./SaveAsWorkflowButton"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import {
   captureChatScrollState,
@@ -268,6 +272,11 @@ const TOOL_META: Record<
     icon: Waypoints,
     activeLabel: msg("Preparing the change..."),
     doneLabel: msg("Change ready to confirm"),
+  },
+  show_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Checking the workflow..."),
+    doneLabel: msg("Checked the workflow"),
   },
   list_workflow_runs: {
     icon: Waypoints,
@@ -559,6 +568,11 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
+  /**
+   * The saved turn this reply belongs to. When set, a finished turn that used
+   * two or more tools offers "Save as workflow" on its Details row.
+   */
+  saveAsWorkflow?: SaveAsWorkflowSource
 }
 
 export const MAX_INLINE_TOOL_RESULT_CHARS = 64 * 1024
@@ -608,6 +622,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "tool_approval_proposal",
   "workflow_action_proposal",
   "workflow_approval_proposal",
+  "workflow_card",
   "workflow_template_list",
 ])
 
@@ -2774,7 +2789,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       let seedMemoryCount = 0
       let toolCallCount = 0
       let toolResultCount = 0
-      let failedCount = 0
+      // A failed call the model retried successfully (a create_workflow the
+      // backend refused, then accepted) is not an issue left for the user, so
+      // failures only count until a later call to the same tool succeeds.
+      const unresolvedFailures = new Map<string, number>()
       let activeTool: ActivityPartItem | undefined
       let latestTool: ActivityPartItem | undefined
       let hasStreamingReasoning = false
@@ -2792,8 +2810,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           if (item.part.toolCall?.name) {
             toolNames.push(item.part.toolCall.name)
           }
-          if (getToolCallStatus(item.part) === "error") {
-            failedCount += 1
+          const toolName = item.part.toolCall?.name ?? ""
+          const status = getToolCallStatus(item.part)
+          if (status === "error") {
+            unresolvedFailures.set(
+              toolName,
+              (unresolvedFailures.get(toolName) ?? 0) + 1
+            )
+          } else if (status === "done") {
+            unresolvedFailures.delete(toolName)
           }
           if (isToolCallStreaming(item.part)) {
             activeTool = item
@@ -2803,6 +2828,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       }
 
+      let failedCount = 0
+      for (const count of unresolvedFailures.values()) failedCount += count
       const isActive = !!activeTool || hasStreamingReasoning
       const actionCount = Math.max(toolCallCount, toolResultCount)
       const actionDetail =
@@ -2857,8 +2884,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         isActive,
         label,
         title,
+        toolCallCount,
       }
     })
+    // One quiet action on the Details row of a finished assistant turn that
+    // did real work: replaying a single tool call is not worth a workflow.
+    const saveAsWorkflow = createMemo(() =>
+      props.compactAssistant &&
+      !props.isMessageStreaming &&
+      !activitySummary().isActive &&
+      activitySummary().toolCallCount >= 2
+        ? props.saveAsWorkflow
+        : undefined
+    )
     const timelineItems = createMemo(() => groupProps.items.slice(-8))
     const hiddenTimelineCount = createMemo(() =>
       Math.max(0, groupProps.items.length - timelineItems().length)
@@ -2968,6 +3006,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </Show>
               </div>
             </CollapsibleTrigger>
+            <Show when={saveAsWorkflow()}>
+              {(source) => (
+                <SaveAsWorkflowButton
+                  sessionId={source().sessionId}
+                  pairId={source().pairId}
+                  suggested={source().suggested}
+                  entry="details_row"
+                />
+              )}
+            </Show>
           </div>
           <CollapsibleContent
             aria-hidden={!getActivityOpen()}

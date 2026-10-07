@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-solid"
+import { TaskRecoveryStatus } from "@/components/code/TaskRecoveryStatus"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
@@ -286,6 +287,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   return (
     <div class="flex flex-col gap-4 p-4">
+      <Show when={props.job.threadId}>
+        <TaskRecoveryStatus job={props.job} canMutate={props.canMutate} />
+      </Show>
       {/* Header */}
       <div
         data-testid="task-detail-header"
@@ -352,7 +356,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               <T>Approve &amp; run</T>
             </button>
           </Show>
-          <Show when={props.canMutate && isLive() && !isDocx()}>
+          <Show
+            when={
+              props.canMutate && isLive() && !isDocx() && !props.job.threadId
+            }
+          >
             <button
               type="button"
               onClick={handlePauseResume}
@@ -551,7 +559,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </Show>
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
-      <Show when={props.canMutate && isLive() && !isDocx()}>
+      <Show
+        when={props.canMutate && isLive() && !isDocx() && !props.job.threadId}
+      >
         <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
           <div class="mx-auto flex max-w-3xl items-center gap-1.5">
             <button

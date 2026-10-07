@@ -341,6 +341,20 @@
   white-space: nowrap;
 }
 
+:is(.markdown-content, .artifact-markdown-preview) a.memory-mention {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-mention[data-memory-unavailable] {
+  color: var(--muted-foreground);
+  background-color: var(--muted);
+  text-decoration: line-through;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) a.memory-mention:hover,
 :is(.markdown-content, .artifact-markdown-preview) a.repo-mention:hover {
   background-color: color-mix(in srgb, var(--primary) 22%, transparent);
   text-decoration: none;
@@ -541,6 +555,19 @@
   margin: 0;
   padding: 0;
   display: inline;
+}
+
+/* GFM task lists ("- [ ] item"): the checkbox is the marker, not a bullet */
+.markdown-content li:has(> input[type="checkbox"]),
+.markdown-content li:has(> p > input[type="checkbox"]) {
+  list-style-type: none;
+}
+
+.markdown-content li > input[type="checkbox"],
+.markdown-content li > p > input[type="checkbox"] {
+  margin: 0 0.5em 0 -1.4em;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
 }
 
 /* Ensure that ordered and unordered lists have correct spacing */

@@ -2,7 +2,10 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
-import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import {
+  SIMULATOR_RECIPE_SEED_TIME,
+  SIMULATOR_USER_ID,
+} from "./simulatorConfig"
 import { isNewUserScenario } from "./simulatorScenario"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
@@ -145,12 +148,19 @@ const workflowProposal = {
       {
         name: "Build news search plan",
         kind: "script",
-        script: "return { query: 'morning headlines' }",
+        script:
+          "const pages = await tools.read_links({ urls: ['https://news.example.com'] })\nreturn { query: 'morning headlines', pages }",
+        allowedTools: ["read_links"],
+        autoApproveTools: ["read_links"],
       },
       {
+        // As the backend sends a card's step: the goal as written, and the
+        // flag that it finishes with suggested next steps (no output schema,
+        // no instruction on the end of the goal).
         name: "Draft morning digest",
         kind: "agentic",
         goal: "Write a concise morning news digest with direct links.",
+        suggestNextSteps: true,
       },
     ],
     edges: [],
@@ -166,15 +176,110 @@ const workflowProposal = {
     "1. Build news search plan (script)",
     "2. Draft morning digest (agentic)",
   ],
-  implications: [],
+  // The current contract: each auto-run tool once, in plain words, and no
+  // `implications` (that warning block is for automation cards).
+  autoApprove: [
+    { tool: "read_links", label: "reads web pages", effect: "read" },
+  ],
+  // The built workflow as the backend's compiler outlines it.
+  outline: [
+    {
+      id: "get",
+      kind: "get",
+      step: "gather",
+      stepNo: 1,
+      detail: "",
+      parts: [
+        { text: "Read ", slot: "" },
+        { text: "this morning's headlines", slot: "source" },
+        { text: " from the web", slot: "" },
+      ],
+      children: [],
+    },
+    {
+      id: "think",
+      kind: "think",
+      step: "reason",
+      stepNo: 2,
+      detail: "Write a concise morning news digest with direct links.",
+      parts: [
+        { text: "Write ", slot: "" },
+        { text: "a short digest with links", slot: "instruction" },
+      ],
+      children: [],
+    },
+  ],
 }
 
-const workflowProposalParts: ContentV2[] = [
+// An edit asked for in chat: the backend saved it before the card was drawn,
+// so the card is the live workflow with what changed and Undo. It edits the
+// workflow every simulator user starts with (see mockRecipes).
+const workflowEditApplied = {
+  kind: "recipe_update_proposal",
+  status: "applied",
+  recipeId: `sim-recipe-review-${SIMULATOR_USER_ID}`,
+  appliedRecipeId: `sim-recipe-review-${SIMULATOR_USER_ID}`,
+  // The seeded workflow's own updatedAt, so the edit still stands.
+  appliedAt: SIMULATOR_RECIPE_SEED_TIME,
+  scheduleAction: "",
+  changeSummary: "The summary now leads with open questions.",
+  spec: {
+    name: "Review project updates",
+    steps: [
+      {
+        name: "Summarize updates",
+        kind: "agentic",
+        goal: "Summarize project updates, leading with open questions.",
+      },
+    ],
+  },
+  previous: {
+    spec: {
+      name: "Review project updates",
+      steps: [
+        {
+          name: "Summarize updates",
+          kind: "agentic",
+          goal: "Summarize project updates and open questions.",
+        },
+      ],
+    },
+  },
+  stepSummary: ["1. Summarize updates (agentic)"],
+  approvalTools: [],
+}
+
+const workflowEditParts: ContentV2[] = [
   {
     type: "tool_call",
     content: "",
     toolCall: {
-      id: "sim-workflow-proposal-call",
+      id: "sim-workflow-edit-call",
+      name: "update_workflow",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-workflow-edit-call",
+      output: JSON.stringify(workflowEditApplied),
+    },
+  },
+  {
+    type: "text",
+    content: "Done. The summary now leads with the open questions.",
+  },
+]
+
+/** The workflow proposal card's tool call and result, under a call id. */
+export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: callId,
       name: "create_workflow",
       args: "{}",
     },
@@ -183,7 +288,7 @@ const workflowProposalParts: ContentV2[] = [
     type: "tool_result",
     content: "",
     toolCallResponse: {
-      id: "sim-workflow-proposal-call",
+      id: callId,
       // MCP-compatible tool results wrap JSON output in typed content blocks.
       // The approval card must survive that transport shape after rehydration.
       output: JSON.stringify({
@@ -192,6 +297,10 @@ const workflowProposalParts: ContentV2[] = [
     },
   },
 ]
+
+const workflowProposalParts = workflowProposalPartsFor(
+  "sim-workflow-proposal-call"
+)
 
 // Every tool call status the unified row can show: MCP success (wrapped
 // {result} envelope), MCP boolean-error envelope ({error:true,message} — the
@@ -351,6 +460,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:25:00.000Z",
     updatedAt: "2026-04-30T01:25:00.000Z",
+  },
+  {
+    id: "sim-workflow-edit",
+    type: "chat",
+    title: "Workflow Edit QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:26:00.000Z",
+    updatedAt: "2026-04-30T01:26:00.000Z",
   },
   {
     id: "sim-tool-status",
@@ -1114,6 +1233,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "sim-workflow-edit",
+    [
+      makeSimulatorPartsMemory(
+        "sim-workflow-edit-memory",
+        [makeText("Make the project update lead with open questions.")],
+        workflowEditParts,
+        "2026-04-30T01:26:00.000Z"
+      ),
+    ],
+  ],
+  [
     "sim-automation-proposal",
     [
       makeSimulatorPartsMemory(
@@ -1503,11 +1633,34 @@ export const deleteSimulatorConversation = (pairID: string) => {
   return false
 }
 
+let simulatorPairCounter = 0
+const simulatorPairID = () =>
+  `sim-pair-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++simulatorPairCounter}`}`
+
+/** Record a pair with structured parts (tool calls, results) on a thread. */
+export const addSimulatorPartsConversation = (
+  sessionId: string,
+  input: ContentV2[],
+  output: ContentV2[],
+  pairId = simulatorPairID()
+) => {
+  const memory = makeSimulatorPartsMemory(
+    pairId,
+    input,
+    output,
+    new Date().toISOString()
+  )
+  const list = simulatorConversationsBySession.get(sessionId) ?? []
+  simulatorConversationsBySession.set(sessionId, [memory, ...list])
+  updateSimulatorSession(sessionId, {})
+  return memory
+}
+
 export const addSimulatorConversation = (
   sessionId: string | null | undefined,
   input: PromptV2Content[],
   response: string,
-  pairId = `sim-pair-${Date.now()}`
+  pairId = simulatorPairID()
 ) => {
   const targetSessionId = sessionId || "main"
   const memory = makeSimulatorMemory(

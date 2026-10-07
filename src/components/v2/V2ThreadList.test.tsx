@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
   sessions: [] as unknown[],
+  searchAgents: [] as unknown[],
   unreadSessionIDs: [] as string[],
   streamingSessionIDs: [] as string[],
 }))
@@ -99,7 +100,7 @@ vi.mock("@/hooks/useThreads", () => ({
           .includes(term)
       )
     },
-    agents: () => [],
+    agents: () => mocks.searchAgents,
     isFetching: () => false,
     hasNextPage: () => false,
     fetchNextPage: vi.fn(),
@@ -140,6 +141,7 @@ beforeEach(() => {
   mocks.totalUnread = null
   mocks.overflow = false
   mocks.sessions = BASE_SESSIONS
+  mocks.searchAgents = []
   mocks.unreadSessionIDs = []
   mocks.streamingSessionIDs = []
   mocks.registerThreadMetadata.mockReset()
@@ -312,6 +314,140 @@ describe("V2ThreadList", () => {
     } finally {
       mocks.sessions = BASE_SESSIONS
     }
+  })
+
+  it("excludes a matching Code agent before synthesizing Chats search rows", () => {
+    mocks.searchAgents = [
+      {
+        id: "code-agent-only",
+        kind: "inference_endpoint",
+        name: "Roadmap Code",
+        mainThreadId: "code-main",
+        status: "active",
+        pinned: false,
+        threadCount: 0,
+        lastActivityAt: new Date("2026-08-21T12:00:00Z"),
+        metadata: { inference: { systemKind: "ditto-code" } },
+        connections: [],
+      },
+    ]
+    render(() => <V2ThreadList />)
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+      target: { value: "roadmap" },
+    })
+    const results = screen.getByRole("region", { name: "Chat search results" })
+    expect(results).toHaveTextContent("1 chat")
+    expect(within(results).queryByText("Roadmap Code")).toBeNull()
+  })
+
+  it.each(["all", "unread"])(
+    "excludes registered Code tasks from non-search %s Chats lists",
+    (mode) => {
+      mocks.sessions = [
+        ...BASE_SESSIONS,
+        {
+          id: "registered-code-chat",
+          type: "chat",
+          title: "Local Code Task",
+          agentId: "registered-code-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+          metadata: { codeTask: { jobId: "registered-job" } },
+        },
+        {
+          id: "registered-code-external",
+          type: "external",
+          title: "External Code Task",
+          agentId: "external-code-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+          metadata: { inference: { systemKind: "ditto-code" } },
+        },
+        {
+          id: "registered-code-child",
+          type: "external",
+          title: "Legacy Code Child",
+          agentId: "registered-code-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+        },
+        {
+          id: "ordinary-router",
+          type: "external",
+          title: "Ordinary Router Chat",
+          agentId: "ordinary-agent",
+          status: "active",
+          updatedAt: "2026-10-02T12:00:00Z",
+          metadata: {
+            inference: { session: "ordinary-session", slug: "ditto-code" },
+          },
+        },
+      ]
+      mocks.unreadSessionIDs = [
+        "chat-1",
+        "registered-code-chat",
+        "registered-code-external",
+        "registered-code-child",
+        "ordinary-router",
+      ]
+      localStorage.setItem("ditto:sidebar:external-agents-open", "1")
+      render(() => <V2ThreadList />)
+      if (mode === "unread")
+        fireEvent.click(screen.getByRole("button", { name: /Unread chats/ }))
+      expect(screen.queryByText("Local Code Task")).toBeNull()
+      expect(screen.queryByText("External Code Task")).toBeNull()
+      expect(screen.queryByText("Legacy Code Child")).toBeNull()
+      expect(screen.getByText("Roadmap")).toBeInTheDocument()
+      expect(screen.getByText("Ordinary Router Chat")).toBeInTheDocument()
+    }
+  )
+
+  it("uses loaded Code identity when only an unmarked child and agent match search", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "known-task",
+        type: "external",
+        title: "Unmatched saved task",
+        agentId: "known-code-agent",
+        status: "active",
+        updatedAt: "2026-10-02T12:00:00Z",
+        metadata: {
+          codeTask: { jobId: "known-task-job" },
+          inference: { systemKind: "ditto-code" },
+        },
+      },
+      {
+        id: "legacy-code-child",
+        type: "external",
+        title: "Roadmap Code child",
+        agentId: "known-code-agent",
+        status: "active",
+        updatedAt: "2026-10-02T12:00:00Z",
+      },
+    ]
+    mocks.searchAgents = [
+      {
+        id: "known-code-agent",
+        kind: "inference_endpoint",
+        name: "Roadmap Code agent",
+        mainThreadId: "legacy-main",
+        status: "active",
+        pinned: false,
+        threadCount: 0,
+        lastActivityAt: new Date(),
+        metadata: {},
+        connections: [],
+      },
+    ]
+    render(() => <V2ThreadList />)
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+      target: { value: "roadmap" },
+    })
+    const results = screen.getByRole("region", { name: "Chat search results" })
+    expect(results).toHaveTextContent("1 chat")
+    expect(within(results).queryByText("Roadmap Code child")).toBeNull()
+    expect(within(results).queryByText("Roadmap Code agent")).toBeNull()
   })
 
   it("counts only connector providers in the Chat apps header", () => {

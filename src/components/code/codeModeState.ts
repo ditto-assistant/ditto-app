@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { agentTasksView, mainSurface, requestCode } from "@/hooks/useHomeScreen"
+import { rememberCodeThread } from "@/lib/codeThreads"
 import {
   type CodeTaskPrefs,
   loadCodeTaskPrefs,
@@ -73,6 +74,25 @@ export function selectCodeTask(target: CodeTaskTarget): void {
     // The in-memory selection still works without storage.
   }
   requestCode()
+}
+
+/**
+ * Open a task. A Router code task is a chat thread, so it opens on the chat
+ * surface (ChatFeed and the chat composer) and the shell frames it as Code; a
+ * task from before Router code tasks opens in the task view.
+ */
+export function openCodeTask(
+  job: { id: string; threadId?: string | null; createdAt?: string },
+  scope: { uid: string; kgID: string },
+  surfaces: { openThread: (threadId: string) => void }
+): void {
+  if (job.threadId) {
+    rememberCodeThread(job.threadId, job.id, job.createdAt)
+    clearCodeTask(scope.uid, scope.kgID)
+    surfaces.openThread(job.threadId)
+    return
+  }
+  selectCodeTask({ uid: scope.uid, kgID: scope.kgID, jobId: job.id })
 }
 
 /** Back to the start view. An empty jobId records "nothing selected". */

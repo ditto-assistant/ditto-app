@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   runNow: vi.fn(),
+  runNowAsync: vi.fn(),
   openWorkflowTarget: vi.fn(),
 }))
 
@@ -14,9 +15,16 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
+  useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useRunRecipeNow: () => ({ isPending: false, mutate: mocks.runNow }),
+  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({
+    isPending: false,
+    mutate: mocks.runNow,
+    mutateAsync: mocks.runNowAsync,
+  }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => vi.fn(),
   useRecipeRunDetail: () => ({
@@ -37,6 +45,8 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({ data: undefined }),
+  useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -131,7 +141,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
 
     const sent = mocks.mutateAsync.mock.calls[0][0] as {
@@ -149,7 +159,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
       ))
     )
     fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
 
     const sent = mocks.mutateAsync.mock.calls[0][0] as {
@@ -198,6 +208,81 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
   })
 
+  // The follow-up demo card warned that each run would pause, over tools
+  // (search_memories, save_artifact) that never need approval; its Run now
+  // finished without one. The backend now names the tools that do pause.
+  it("does not warn when the backend reports no tool that pauses", () => {
+    const plain = {
+      ...gatedProposal(cronSchedule),
+      approvalTools: [] as string[],
+    }
+    plain.spec.steps[0].allowedTools = ["search_memories", "save_artifact"]
+    plain.spec.steps[0].autoApproveTools = []
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={plain} idempotencyKey="c1" />
+      ))
+    )
+    expect(screen.queryByText(/each run will pause/i)).toBeNull()
+  })
+
+  // Seen on production: the box "Let it run these without asking" was ticked
+  // (for sending the email) and the note below still said "its steps need
+  // your approval", because another tool pauses too. The note names it.
+  it("names what still pauses when the ticked box does not cover it", () => {
+    const partly = gatedProposal(cronSchedule)
+    const covered = partly.spec.steps[0].autoApproveTools ?? []
+    expect(covered.length).toBeGreaterThan(0)
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...partly,
+            approvalTools: [...covered, "github__list_pull_requests"],
+          }}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(
+      screen.getByRole("checkbox", { name: /without asking/i })
+    ).toBeChecked()
+    const note = screen.getByTestId("still-pauses")
+    expect(note).toHaveTextContent(/each run will pause for your OK before it/i)
+    expect(note).toHaveTextContent(/github/i)
+    expect(screen.queryByText(/its steps need your approval/i)).toBeNull()
+  })
+
+  it("warns only for a reported tool that is not pre-authorized", () => {
+    const unapproved = {
+      ...gatedProposal(cronSchedule),
+      approvalTools: ["read_links"],
+    }
+    unapproved.spec.steps[0].autoApproveTools = []
+    const view = render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={unapproved} idempotencyKey="c1" />
+      ))
+    )
+    expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
+    view.unmount()
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...gatedProposal(cronSchedule),
+            approvalTools: ["read_links"],
+          }}
+          idempotencyKey="c2"
+        />
+      ))
+    )
+    expect(screen.queryByText(/each run will pause/i)).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
+    expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
+  })
+
   it("does not warn about pausing for a manual workflow, where the user is present", () => {
     const plain = gatedProposal()
     plain.spec.steps[0].autoApproveTools = []
@@ -237,8 +322,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
         />
       ))
     )
-    const apply = () =>
-      screen.getByRole("button", { name: /create and schedule/i })
+    const apply = () => screen.getByRole("button", { name: /save workflow/i })
     expect(screen.queryByRole("status")).toBeNull()
 
     fireEvent.click(screen.getByRole("checkbox"))
@@ -281,7 +365,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
       expect(
         (
           screen.getByRole("button", {
-            name: /create and schedule/i,
+            name: /save workflow/i,
           }) as HTMLButtonElement
         ).disabled
       ).toBe(false)
@@ -298,14 +382,12 @@ describe("RecipeApprovalCard after Apply", () => {
     __resetSupersededProposals()
   })
 
-  // "Workflow created" used to be a dead end: the next thing anyone wants is
-  // to see it run — right here in the chat, with the run page one click away.
-  it("offers Run now, which runs it in place, and Open", async () => {
+  // "Workflow saved" used to be a dead end, then a snapshot of the proposal.
+  // Once created the card IS the saved workflow: it leads with Open, and runs
+  // in place with the run page one click away.
+  it("becomes the saved workflow, leading with Open, and runs in place", async () => {
     mocks.mutateAsync.mockResolvedValue({ id: "recipe-new" })
-    mocks.runNow.mockImplementation(
-      (_vars: unknown, opts: { onSuccess: (run: { id: string }) => void }) =>
-        opts.onSuccess({ id: "run-9" })
-    )
+    mocks.runNowAsync.mockResolvedValue({ id: "run-9" })
     render(
       withQuery(() => (
         <RecipeApprovalCard
@@ -314,13 +396,18 @@ describe("RecipeApprovalCard after Apply", () => {
         />
       ))
     )
-    fireEvent.click(screen.getByRole("button", { name: /Create workflow/ }))
-    await screen.findByText("Workflow created")
+    fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
+    await screen.findByText("Workflow saved")
+    const actions = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(actions[0]).toMatch(/^Open/)
+    expect(screen.queryByRole("button", { name: /Save workflow/ })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
-    expect(mocks.runNow).toHaveBeenCalledWith(
-      { id: "recipe-new", kgId: "" },
-      expect.anything()
+    await vi.waitFor(() =>
+      expect(mocks.runNowAsync).toHaveBeenCalledWith({
+        id: "recipe-new",
+        kgId: "",
+      })
     )
     // No navigation: the result shows on the card.
     expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
@@ -334,7 +421,7 @@ describe("RecipeApprovalCard after Apply", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Open$/ }))
     expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
-      automationId: undefined,
+      runId: "run-9",
     })
   })
 })

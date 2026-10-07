@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   openWorkflowTarget: vi.fn(),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
   useRunRecipeNow: () => ({ mutateAsync: mocks.mutateAsync }),
   // The run the card follows inline: finished, with one suggested next step.
   useRecipeRunDetail: () => ({

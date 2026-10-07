@@ -94,6 +94,7 @@ describe("GenerativeCardRuntime", () => {
       "workflow_template_list",
       "recipe_run_proposal",
       "workflow_action_proposal",
+      "workflow_card",
       "recipe_update_proposal",
       "artifact_delete_proposal",
       "capability_walkthrough",

@@ -16,6 +16,7 @@ import type {
 } from "@/api/automations"
 import { simulatorTimestamp } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { simulatorScenario } from "../simulatorScenario"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -63,17 +64,60 @@ const automationDefaults = {
   updatedAt: simulatorTimestamp,
 } satisfies Omit<Automation, "id" | "name">
 
+// The workflows-docs scenario: a few scheduled workflows a person would have,
+// for the docs screens of the Workflows page.
+const docsAutomations = (): Automation[] =>
+  [
+    {
+      name: "Morning brief",
+      description:
+        "Your calendar for the day, mail that needs a reply, and three priorities.",
+      cronExpr: "30 7 * * 1-5",
+      goal: "Write the morning brief",
+      runCount: 12,
+    },
+    {
+      name: "Weekly competitor watch",
+      description:
+        "Searches the web for what competitors shipped this week and writes a short briefing.",
+      cronExpr: "0 9 * * 1",
+      goal: "Write the competitor briefing",
+      runCount: 6,
+    },
+    {
+      name: "Friday wins",
+      description:
+        "Collects what you finished this week into an update you can send as it is.",
+      cronExpr: "0 15 * * 5",
+      goal: "Write the weekly update",
+      runCount: 4,
+    },
+  ].map((row, index) => ({
+    ...automationDefaults,
+    ...row,
+    // The newest of the runs runsFor() seeds for it, so the row says when it
+    // last ran and how that went.
+    lastRunAt: new Date(
+      Date.parse(simulatorTimestamp) - DAY_MS + 41_000
+    ).toISOString(),
+    lastRunStatus: "completed",
+    id: `sim-docs-workflow-${index + 1}`,
+  }))
+
 // Enough scheduled rows to exercise the nested Settings scroller and real
 // TanStack reset behavior; the harnesses key on these names and ids.
-let automations: Automation[] = Array.from({ length: 18 }, (_, index) => ({
-  ...automationDefaults,
-  id: `sim-workflow-${index + 1}`,
-  name: `Simulator workflow ${String(index + 1).padStart(2, "0")}`,
-  description: `Stable scheduled workflow row ${index + 1}`,
-  cronExpr: `${index % 60} 9 * * *`,
-  goal: `Summarize simulator project ${index + 1}`,
-  runCount: index,
-}))
+let automations: Automation[] =
+  simulatorScenario() === "workflows-docs"
+    ? docsAutomations()
+    : Array.from({ length: 18 }, (_, index) => ({
+        ...automationDefaults,
+        id: `sim-workflow-${index + 1}`,
+        name: `Simulator workflow ${String(index + 1).padStart(2, "0")}`,
+        description: `Stable scheduled workflow row ${index + 1}`,
+        cronExpr: `${index % 60} 9 * * *`,
+        goal: `Summarize simulator project ${index + 1}`,
+        runCount: index,
+      }))
 
 let automationCounter = 0
 let runCounter = 0
@@ -412,6 +456,14 @@ function cronFor(description: string) {
   return "0 9 * * *"
 }
 
+// `__dittoSimulator.failNextScheduleSave(n)`: the next n schedule creates
+// fail, to see "The workflow was created, but its schedule wasn't saved."
+let scheduleSaveFailures = 0
+export function failNextSimulatorScheduleSaves(count: number) {
+  scheduleSaveFailures = Math.max(0, count)
+}
+const scheduleKeys = new Map<string, string>()
+
 export const agentAutomationRoutes: SimulatorRoute[] = [
   route("POST", `${USER}/automations/synthesize`, ({ body }) => {
     const description = text(body.description).trim()
@@ -441,7 +493,19 @@ export const agentAutomationRoutes: SimulatorRoute[] = [
     const spec = body as Partial<AutomationWriteSpec>
     if (!text(spec.name).trim())
       return failure(400, "Give the workflow a name.")
+    // A scripted outage: the workflow was created, its schedule was not.
+    if (scheduleSaveFailures > 0) {
+      scheduleSaveFailures -= 1
+      return failure(503, "The schedule could not be saved right now.")
+    }
+    // The same schedule asked for twice is one schedule.
+    const key = text(spec.idempotencyKey)
+    const made = key
+      ? automations.find((row) => row.id === scheduleKeys.get(key))
+      : undefined
+    if (made) return { ...made }
     automationCounter += 1
+    if (key) scheduleKeys.set(key, `sim-automation-${automationCounter}`)
     const at = nowISO()
     const automation: Automation = {
       ...automationDefaults,

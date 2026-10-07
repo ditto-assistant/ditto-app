@@ -4,6 +4,7 @@
  */
 
 import type { TokenUsage } from "@/api/LLM"
+import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
 
 // ============================================================================
@@ -136,6 +137,12 @@ export interface Memory {
   // SSE event) — populated by the conversations endpoint for pairs saved after
   // usage persistence shipped; older pairs omit it.
   tokenUsage?: TokenUsage
+  // Caller-owned structured data saved with the pair (v2 conversations
+  // history). Chat turns use it for `conversationStart` (see
+  // @/lib/conversationStart) and it carries the end-of-turn "save this as a
+  // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
+  // so read other keys through a helper that checks the shape.
+  metadata?: PairMetadata
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string

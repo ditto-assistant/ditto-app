@@ -6,7 +6,8 @@ import {
   UserAcknowledgementsResponseSchema,
 } from "./modelCuration"
 
-export const AI_DATA_CONSENT_VERSION = "2026-05-apple-ai-data-sharing"
+import { AI_DATA_CONSENT_VERSION } from "./aiDataConsentPolicy"
+export { AI_DATA_CONSENT_VERSION } from "./aiDataConsentPolicy"
 export const AI_DATA_CONSENT_PRIVACY_POLICY_URL = "https://heyditto.ai/privacy"
 export const AI_DATA_CONSENT_ACKNOWLEDGEMENT_KEY_PREFIX =
   "ai-data-sharing-consent"

@@ -122,26 +122,26 @@ describe("scheduled workflow proposal recovery", () => {
     mount(2)
     await waitFor(() => expect(mocks.getRecipeByKey).toHaveBeenCalled())
     fireEvent.click(
-      screen.getAllByRole("button", { name: /^create and schedule$/i })[0]
+      screen.getAllByRole("button", { name: /^save workflow$/i })[0]
     )
     await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
-    expect(screen.queryByText("Workflow created")).toBeNull()
-    for (const button of screen.getAllByRole("button", { name: /creating/i }))
+    expect(screen.queryByText("Workflow saved")).toBeNull()
+    for (const button of screen.getAllByRole("button", { name: /saving/i }))
       expect(button).toBeDisabled()
     // The other surface cannot start another request while the first waits.
-    fireEvent.click(screen.getAllByRole("button", { name: /creating/i })[1])
+    fireEvent.click(screen.getAllByRole("button", { name: /saving/i })[1])
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
     rejectSchedule(new Error("schedule unavailable"))
     await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2))
     for (const alert of screen.getAllByRole("alert"))
       expect(alert).toHaveTextContent("schedule unavailable")
-    expect(screen.queryByText("Workflow created")).toBeNull()
+    expect(screen.queryByText("Workflow saved")).toBeNull()
     expect(mocks.recordDecision).not.toHaveBeenCalled()
     fireEvent.click(
-      screen.getAllByRole("button", { name: /^create and schedule$/i })[1]
+      screen.getAllByRole("button", { name: /^save workflow$/i })[1]
     )
     await waitFor(() =>
-      expect(screen.getAllByText("Workflow created")).toHaveLength(2)
+      expect(screen.getAllByText("Workflow saved")).toHaveLength(2)
     )
     expect(mocks.createRecipe).toHaveBeenCalledTimes(2)
     for (const [, spec] of mocks.createRecipe.mock.calls)
@@ -166,12 +166,10 @@ describe("scheduled workflow proposal recovery", () => {
         "recovery-card:schedule"
       )
     )
-    expect(screen.queryByText("Workflow created")).toBeNull()
-    fireEvent.click(
-      screen.getByRole("button", { name: /^create and schedule$/i })
-    )
+    expect(screen.queryByText("Workflow saved")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
     await waitFor(() =>
-      expect(screen.getByText("Workflow created")).toBeInTheDocument()
+      expect(screen.getByText("Workflow saved")).toBeInTheDocument()
     )
     expect(mocks.createAutomation.mock.calls[0][1].recipeId).toBe(recipe.id)
   })
@@ -181,10 +179,10 @@ describe("scheduled workflow proposal recovery", () => {
     mocks.getAutomationByKey.mockResolvedValue(automation)
     mount()
     await waitFor(() =>
-      expect(screen.getByText("Workflow created")).toBeInTheDocument()
+      expect(screen.getByText("Workflow saved")).toBeInTheDocument()
     )
     expect(
-      screen.queryByRole("button", { name: /^create and schedule$/i })
+      screen.queryByRole("button", { name: /^save workflow$/i })
     ).toBeNull()
     expect(mocks.createRecipe).not.toHaveBeenCalled()
     expect(mocks.createAutomation).not.toHaveBeenCalled()
@@ -192,7 +190,7 @@ describe("scheduled workflow proposal recovery", () => {
     __resetSupersededProposals()
     mount()
     await waitFor(() =>
-      expect(screen.getByText("Workflow created")).toBeInTheDocument()
+      expect(screen.getByText("Workflow saved")).toBeInTheDocument()
     )
   })
 
@@ -204,9 +202,9 @@ describe("scheduled workflow proposal recovery", () => {
     })
     mount()
     await settleLookups()
-    expect(screen.queryByText("Workflow created")).toBeNull()
+    expect(screen.queryByText("Workflow saved")).toBeNull()
     expect(
-      screen.getByRole("button", { name: /^create and schedule$/i })
+      screen.getByRole("button", { name: /^save workflow$/i })
     ).toBeEnabled()
   })
 
@@ -216,27 +214,23 @@ describe("scheduled workflow proposal recovery", () => {
       mocks.createAutomation.mockImplementationOnce(() => new Promise(() => {}))
       mount()
       await waitFor(() => expect(mocks.getRecipeByKey).toHaveBeenCalled())
-      fireEvent.click(
-        screen.getByRole("button", { name: /^create and schedule$/i })
-      )
+      fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
       await waitFor(() =>
         expect(mocks.createAutomation).toHaveBeenCalledTimes(1)
       )
       // Navigating away and back keeps the shared progress.
       cleanup()
       mount()
-      expect(screen.getByRole("button", { name: /creating/i })).toBeDisabled()
+      expect(screen.getByRole("button", { name: /saving/i })).toBeDisabled()
       vi.advanceTimersByTime(APPLY_STALL_MS)
       await waitFor(() =>
         expect(screen.getByRole("alert")).toHaveTextContent(
           /taking longer than expected/i
         )
       )
-      fireEvent.click(
-        screen.getByRole("button", { name: /^create and schedule$/i })
-      )
+      fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
       await waitFor(() =>
-        expect(screen.getByText("Workflow created")).toBeInTheDocument()
+        expect(screen.getByText("Workflow saved")).toBeInTheDocument()
       )
       for (const [, spec] of mocks.createAutomation.mock.calls)
         expect(spec.idempotencyKey).toBe("recovery-card:schedule")

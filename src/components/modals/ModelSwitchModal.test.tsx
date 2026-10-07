@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import type { LLMModel } from "@/api/services"
 
 const mocks = vi.hoisted(() => ({
@@ -54,6 +55,26 @@ vi.mock("sonner-solid", () => ({
 
 vi.mock("@/components/model-preferences/FusionModeControl", () => ({
   FusionModeControl: () => <div data-testid="fusion-mode-control" />,
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+}))
+
+vi.mock("@/components/model-preferences/AutoModelControl", () => ({
+  AutoModelControl: (props: {
+    level: string | undefined
+    onChange: (level: string | undefined) => void
+  }) => (
+    <div data-testid="auto-model-control" data-level={props.level ?? "off"}>
+      <button type="button" onClick={() => props.onChange("balanced")}>
+        auto balanced
+      </button>
+      <button type="button" onClick={() => props.onChange(undefined)}>
+        auto off
+      </button>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/model-preferences/ModelDetails", () => ({
@@ -263,6 +284,52 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  describe("Auto", () => {
+    const open = () =>
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+
+    it("is offered to everyone, and is off until chosen", () => {
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "off"
+      )
+    })
+
+    it("stores the chosen level as the model and clears the replaced model's thinking effort", () => {
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "off"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+
+      // Auto picks the effort per message; none is left over from before.
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
+      })
+    })
+
+    it("stays reachable for someone already on Auto, and turning it off restores the default model and effort", () => {
+      Object.assign(mocks.preferences, { mainModel: "ditto/auto-thorough" })
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "thorough"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      })
+    })
   })
 
   it.each(["dialog", "drawer"] as const)(
