@@ -24,18 +24,17 @@ MAX_CLEANUP = 10
 CLOSE_GRACE = 3600
 # ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet as
 # tag:depot, whose only grant is port 22 on this host (infra
-# tailscale/policy.hujson). A runner off the tailnet uses the public address.
-PREVIEW_HOSTS = ("100.95.18.117", "65.109.79.83")
+# tailscale/policy.hujson). No public SSH fallback is permitted.
+PREVIEW_HOSTS = ("100.95.18.117",)
 
 
 def preview_address(hosts=PREVIEW_HOSTS, port=22, timeout=5):
-    for address in hosts[:-1]:
-        try:
-            socket.create_connection((address, port), timeout=timeout).close()
-            return address
-        except OSError:
-            pass
-    return hosts[-1]
+    address = hosts[0]
+    try:
+        socket.create_connection((address, port), timeout=timeout).close()
+    except OSError as error:
+        raise RuntimeError("Preview SSH requires the omniaura Tailscale network; check the CI join and preview-host ACL") from error
+    return address
 
 
 def closed(pr, number, repository, now):
@@ -133,7 +132,7 @@ def main():
         key.chmod(0o600)
         known_hosts = Path(os.environ["PREVIEW_KNOWN_HOSTS"]).resolve(strict=True)
         address = preview_address()
-        print("Preview host: " + address + (" (tailnet)" if address != PREVIEW_HOSTS[-1] else " (public)"),
+        print("Preview host: " + address + " (tailnet)",
               file=sys.stderr)
 
         def host(request):

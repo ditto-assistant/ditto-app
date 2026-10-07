@@ -123,9 +123,9 @@ function reportedDatabaseMode(
 /**
  * ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet
  * as tag:depot, whose only grant is port 22 on this host (infra
- * tailscale/policy.hujson). A runner off the tailnet uses the public address.
+ * tailscale/policy.hujson). There is no public SSH fallback.
  */
-const PREVIEW_HOSTS = ["100.95.18.117", "65.109.79.83"] as const
+const PREVIEW_HOSTS = ["100.95.18.117"] as const
 let previewAddress: string | undefined
 
 function previewHostAddress(): string {
@@ -135,11 +135,11 @@ function previewHostAddress(): string {
     ["-c", 'exec 3<>"/dev/tcp/$0/22"', PREVIEW_HOSTS[0]],
     { stdio: "ignore", timeout: 5_000 }
   )
-  const tailnet = probe.status === 0
-  previewAddress = tailnet ? PREVIEW_HOSTS[0] : PREVIEW_HOSTS[1]
-  console.error(
-    `Preview host: ${previewAddress} (${tailnet ? "tailnet" : "public"})`
-  )
+  if (probe.status !== 0) {
+    throw new Error("Preview SSH requires the omniaura Tailscale network; public SSH is closed")
+  }
+  previewAddress = PREVIEW_HOSTS[0]
+  console.error(`Preview host: ${previewAddress} (tailnet)`)
   return previewAddress
 }
 
