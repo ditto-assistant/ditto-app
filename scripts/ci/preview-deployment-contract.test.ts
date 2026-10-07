@@ -161,11 +161,25 @@ test("deployment and cleanup are gated together, including forks and close event
       "edited",
       ...(provider === "github" ? ["closed"] : []),
     ])
+    const checkouts = build.steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@")
+    )
+    assert.equal(checkouts.length, 2)
+    // The current merge tree supplies transport even when the candidate head
+    // predates the host migration. The app itself still builds its exact head.
+    assert.equal(checkouts[0].with!.ref, "${{ github.sha }}")
+    assert.equal(checkouts[0].with!.path, ".preview-control")
+    assert.equal(checkouts[0].with!["persist-credentials"], false)
     assert.equal(
-      build.steps.find((step) => step.uses?.startsWith("actions/checkout@"))!
-        .with!.ref,
+      checkouts[1].with!.ref,
       "${{ github.event.pull_request.head.sha }}"
     )
+    const transport = build.steps.findIndex((step) =>
+      step.run?.includes("install-preview-transport.py")
+    )
+    assert.ok(transport > build.steps.indexOf(checkouts[0]))
+    assert.ok(transport < build.steps.indexOf(checkouts[1]))
+    assert.ok(build.steps[transport].run!.includes("$RUNNER_TEMP/preview-ssh"))
     if (cleanup)
       assert.equal(
         cleanup.steps.find((step) =>
