@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
   updateAlias: vi.fn(),
+  setDefault: vi.fn(),
+  setDefaultPending: undefined as
+    | undefined
+    | { slug: string; connectionId: string },
   confirm: vi.fn(),
   refetch: vi.fn(),
   fetchNextPage: vi.fn(),
@@ -230,6 +234,15 @@ vi.mock("@/hooks/useComposioApps", () => ({
     variables: undefined,
     mutate: mocks.updateAlias,
   }),
+  useSetComposioDefaultConnection: () => ({
+    get isPending() {
+      return mocks.setDefaultPending !== undefined
+    },
+    get variables() {
+      return mocks.setDefaultPending
+    },
+    mutate: mocks.setDefault,
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -247,6 +260,8 @@ describe("AppCatalog", () => {
     mocks.connect.mockReset()
     mocks.disconnect.mockReset()
     mocks.updateAlias.mockReset()
+    mocks.setDefault.mockReset()
+    mocks.setDefaultPending = undefined
     mocks.confirm.mockReset()
     mocks.refetch.mockReset()
     mocks.fetchNextPage.mockReset()
@@ -458,6 +473,117 @@ describe("AppCatalog", () => {
     } finally {
       apps[gmailIndex] = previous
     }
+  })
+
+  it("marks the default account and lets another become default", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], isDefault: true },
+        {
+          id: "ca_personal",
+          status: "ACTIVE",
+          alias: "personal",
+          identity: { email: "peyton@gmail.com", name: "" },
+          isDefault: false,
+        },
+      ],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      expect(screen.getAllByText("Default")).toHaveLength(1)
+      // Touch and keyboard users get the explanation, not just a tooltip.
+      expect(
+        screen.getByText("Ditto uses this account unless you name another")
+      ).toHaveClass("sr-only")
+      expect(
+        screen.queryByRole("button", {
+          name: "Make Work the default account",
+        })
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Make personal the default account",
+        })
+      )
+      expect(mocks.setDefault).toHaveBeenCalledWith(
+        { slug: "gmail", connectionId: "ca_personal" },
+        expect.objectContaining({ onSuccess: expect.any(Function) })
+      )
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("allows one default change at a time per app", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], isDefault: true },
+        { id: "ca_second", status: "ACTIVE", alias: "second" },
+        { id: "ca_third", status: "ACTIVE", alias: "third" },
+      ],
+    }
+    mocks.setDefaultPending = { slug: "gmail", connectionId: "ca_second" }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      expect(
+        screen.getByRole("button", { name: "Make third the default account" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Make second the default account" })
+      ).toBeDisabled()
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("never badges an inactive account as the default", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], status: "EXPIRED", isDefault: true },
+        {
+          id: "ca_second",
+          status: "ACTIVE",
+          alias: "second",
+          isDefault: false,
+        },
+        {
+          id: "ca_third",
+          status: "ACTIVE",
+          alias: "third",
+          isDefault: false,
+        },
+      ],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      expect(screen.queryByText("Default")).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Make second the default account" })
+      ).toBeInTheDocument()
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("hides default controls when only one account is connected", () => {
+    render(() => <AppCatalog />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    expect(screen.queryByText("Default")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /the default account/ })
+    ).not.toBeInTheDocument()
   })
 
   it("starts a second hosted connection with one click and no label gate", () => {
