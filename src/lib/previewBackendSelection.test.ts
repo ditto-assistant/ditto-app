@@ -10,6 +10,7 @@ import {
   backroomPreviewName,
   backroomPreviewOrigin,
   backroomPreviewShareURL,
+  frontendBackendAction,
   isValidBackendBranch,
   laneHost,
   mintsTestAccounts,
@@ -18,6 +19,7 @@ import {
   probeLane,
   QA_LANE,
   stagingAppLoginURL,
+  verifyPinnedBackend,
 } from "../../scripts/preview-backend"
 
 describe("PR backend selection", () => {
@@ -79,6 +81,47 @@ describe("PR backend selection", () => {
       parseBackendSelection("[backend:main] [backend:prod]")
     ).toThrow()
     expect(() => parseBackendSelection("[backend:main")).toThrow()
+  })
+  it("reuses an exact existing branch revision for UI-only deployment", () => {
+    const sha = "b8eda92b1ecb1f19943eb1dc320f13faf6f55444"
+    const selection = parseBackendSelection(
+      `[backend:codex/campaign-reward-links] [backend-sha:${sha}]`
+    )
+    expect(selection).toEqual({
+      kind: "branch",
+      value: "codex/campaign-reward-links",
+      sha,
+    })
+    expect(frontendBackendAction("deploy", selection)).toBe("status")
+    expect(frontendBackendAction("link", selection)).toBe("link")
+    expect(frontendBackendAction("destroy", selection)).toBe("destroy")
+    expect(
+      frontendBackendAction("deploy", { kind: "branch", value: "main" })
+    ).toBe("deploy")
+    expect(() =>
+      verifyPinnedBackend(selection, { sha, branch: selection.value })
+    ).not.toThrow()
+    expect(() =>
+      verifyPinnedBackend(selection, {
+        sha: "0".repeat(40),
+        branch: selection.value,
+      })
+    ).toThrow(/refusing to reset/)
+    expect(() =>
+      verifyPinnedBackend(selection, { sha, branch: "main" })
+    ).toThrow(/refusing to reset/)
+    expect(() => verifyPinnedBackend(selection, {})).toThrow(
+      /refusing to reset/
+    )
+  })
+  it.each([
+    "[backend-sha:abc]",
+    `[backend-sha:${"a".repeat(40)}]`,
+    `[backend:qa] [backend-sha:${"a".repeat(40)}]`,
+    `[backend:main] [backend-sha:${"a".repeat(40)}] [backend-sha:${"b".repeat(40)}]`,
+    "[backend:main] [backend-sha:",
+  ])("rejects an invalid or ambiguous revision pin: %s", (title) => {
+    expect(() => parseBackendSelection(title)).toThrow()
   })
   it("derives a first-level HTTPS hostname from a valid PR", () => {
     expect(previewAPIURL(2528)).toBe("https://pr-2528-api.heyditto.ai")

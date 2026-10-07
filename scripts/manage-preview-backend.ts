@@ -42,6 +42,7 @@ import {
   backroomPreviewShareURL,
   type DatabaseMode,
   describeDatabaseMode,
+  frontendBackendAction,
   isValidBackendBranch,
   parseBackendSelection,
   parseDatabaseSelection,
@@ -50,6 +51,7 @@ import {
   probeLane,
   QA_LANE,
   stagingAppLoginURL,
+  verifyPinnedBackend,
 } from "./preview-backend"
 
 import {
@@ -500,7 +502,7 @@ if (
 )
   throw new Error("Exact app head SHA required for unified service linking")
 const request = {
-  action,
+  action: frontendBackendAction(action, selection),
   ...(action === "link" && selection.kind === "alias"
     ? { lane: aliasLane(selection.value) }
     : { pr }),
@@ -521,6 +523,7 @@ const request = {
     : {}),
 }
 const manifest = callPreviewHost(request)
+verifyPinnedBackend(selection, manifest)
 if (action === "link" && request.services)
   verifyUnifiedLink(pr, request.services, manifest)
 if (action === "deploy") {

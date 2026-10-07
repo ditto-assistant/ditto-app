@@ -37,6 +37,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const [threshold, setThreshold] = createSignal("5")
   const [budget, setBudget] = createSignal("")
   const [consent, setConsent] = createSignal(false)
+  const [editing, setEditing] = createSignal(false)
   const [dirty, setDirty] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [failure, setFailure] = createSignal("")
@@ -50,6 +51,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       setThreshold("5")
       setBudget("")
       setConsent(false)
+      setEditing(false)
       setDirty(false)
       setFailure("")
       setBusy(false)
@@ -175,10 +177,8 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
         title={<T>Automatic credit top-ups</T>}
         description={
           <T>
-            Buy overage credits at face value when this balance falls below your
-            threshold, plus applicable tax. Your monthly auto-top-up budget
-            includes tax and resets at the start of each calendar month in UTC.
-            Automatic charges are off until you enable them.
+            Automatically add credits when your balance runs low. Off until you
+            opt in.
           </T>
         }
       >
@@ -261,137 +261,170 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                     purchases and your subscription are separate.
                   </T>
                 </p>
-                <form
-                  class="space-y-3"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    void save(true)
-                  }}
-                >
-                  <div class="grid gap-3 sm:grid-cols-3">
-                    <label for={`${prefix()}-threshold`} class="text-sm">
-                      <T>Balance threshold (USD)</T>
-                      <Input
-                        id={`${prefix()}-threshold`}
-                        type="text"
-                        inputmode="decimal"
-                        value={threshold()}
-                        onInput={(e) => {
-                          setThreshold(e.currentTarget.value)
-                          updateDirty()
-                        }}
-                      />
-                    </label>
-                    <label for={`${prefix()}-amount`} class="text-sm">
-                      <T>Top-up amount (USD)</T>
-                      <Input
-                        id={`${prefix()}-amount`}
-                        type="text"
-                        inputmode="decimal"
-                        value={amount()}
-                        onInput={(e) => {
-                          setAmount(e.currentTarget.value)
-                          updateDirty()
-                        }}
-                      />
-                    </label>
-                    <label for={`${prefix()}-budget`} class="text-sm">
-                      <T>Monthly auto-top-up budget (USD)</T>
-                      <Input
-                        id={`${prefix()}-budget`}
-                        type="text"
-                        inputmode="decimal"
-                        value={budget()}
-                        placeholder=""
-                        onInput={(e) => {
-                          setBudget(e.currentTarget.value)
-                          updateDirty()
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Each top-up must be $25–$1,000. Set a monthly budget
-                      between one top-up and $10,000. The threshold cannot
-                      exceed the top-up amount.
-                    </T>
-                  </p>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      The recharge budget limits new automatic purchases. It
-                      does not cap spending from credits you already own. Set a
-                      separate usage budget to limit execution.
-                    </T>
-                  </p>
-                  <Show when={!current().enabled}>
-                    <label class="flex items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={consent()}
-                        onChange={(e) => setConsent(e.currentTarget.checked)}
-                        class="mt-1"
-                      />
-                      <span>
-                        <T>
-                          I authorize Ditto to charge my saved payment method
-                          automatically, including while I am away, up to the
-                          monthly budget I set.
-                        </T>
-                      </span>
-                    </label>
-                  </Show>
-                  <div class="flex flex-wrap gap-2">
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="min-h-11"
+                    aria-expanded={editing()}
+                    aria-controls={`${prefix()}-configuration`}
+                    disabled={busy()}
+                    onClick={() => {
+                      setConsent(false)
+                      setEditing(!editing())
+                    }}
+                  >
+                    <Show
+                      when={editing()}
+                      fallback={<T>Configure auto-top-up</T>}
+                    >
+                      <T>Close configuration</T>
+                    </Show>
+                  </Button>
+                  <Show when={current().enabled}>
                     <Button
                       type="button"
                       variant="outline"
+                      class="min-h-11"
                       disabled={!actionReady()}
-                      onClick={() => void setup()}
+                      onClick={() => void save(false)}
                     >
-                      <Show
-                        when={current().paymentMethodReady}
-                        fallback={<T>Set up payment method in Stripe</T>}
-                      >
-                        <T>Update payment method in Stripe</T>
-                      </Show>
+                      <T>Disable auto-top-up</T>
                     </Button>
-                    <Button
-                      type="submit"
-                      disabled={
-                        !actionReady() ||
-                        !valid() ||
-                        !current().paymentMethodReady ||
-                        (!current().enabled && !consent())
-                      }
-                    >
-                      <Show
-                        when={current().enabled}
-                        fallback={<T>Enable auto-top-up</T>}
-                      >
-                        <T>Save auto-top-up limits</T>
-                      </Show>
-                    </Button>
-                    <Show when={current().enabled}>
+                  </Show>
+                </div>
+                <Show when={editing()}>
+                  <form
+                    id={`${prefix()}-configuration`}
+                    class="space-y-3"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void save(true)
+                    }}
+                  >
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        Buy overage credits at face value when this balance
+                        falls below your threshold, plus applicable tax. Your
+                        monthly auto-top-up budget includes tax and resets at
+                        the start of each calendar month in UTC.
+                      </T>
+                    </p>
+                    <div class="grid gap-3 sm:grid-cols-3">
+                      <label for={`${prefix()}-threshold`} class="text-sm">
+                        <T>Balance threshold (USD)</T>
+                        <Input
+                          id={`${prefix()}-threshold`}
+                          type="text"
+                          inputmode="decimal"
+                          value={threshold()}
+                          onInput={(e) => {
+                            setThreshold(e.currentTarget.value)
+                            updateDirty()
+                          }}
+                        />
+                      </label>
+                      <label for={`${prefix()}-amount`} class="text-sm">
+                        <T>Top-up amount (USD)</T>
+                        <Input
+                          id={`${prefix()}-amount`}
+                          type="text"
+                          inputmode="decimal"
+                          value={amount()}
+                          onInput={(e) => {
+                            setAmount(e.currentTarget.value)
+                            updateDirty()
+                          }}
+                        />
+                      </label>
+                      <label for={`${prefix()}-budget`} class="text-sm">
+                        <T>Monthly auto-top-up budget (USD)</T>
+                        <Input
+                          id={`${prefix()}-budget`}
+                          type="text"
+                          inputmode="decimal"
+                          value={budget()}
+                          placeholder=""
+                          onInput={(e) => {
+                            setBudget(e.currentTarget.value)
+                            updateDirty()
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Each top-up must be $25–$1,000. Set a monthly budget
+                        between one top-up and $10,000. The threshold cannot
+                        exceed the top-up amount.
+                      </T>
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        The recharge budget limits new automatic purchases. It
+                        does not cap spending from credits you already own. Set
+                        a separate usage budget to limit execution.
+                      </T>
+                    </p>
+                    <Show when={!current().enabled}>
+                      <label class="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={consent()}
+                          onChange={(e) => setConsent(e.currentTarget.checked)}
+                          class="mt-1"
+                        />
+                        <span>
+                          <T>
+                            I authorize Ditto to charge my saved payment method
+                            automatically, including while I am away, up to the
+                            monthly budget I set.
+                          </T>
+                        </span>
+                      </label>
+                    </Show>
+                    <div class="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         variant="outline"
                         disabled={!actionReady()}
-                        onClick={() => void save(false)}
+                        onClick={() => void setup()}
                       >
-                        <T>Disable auto-top-up</T>
+                        <Show
+                          when={current().paymentMethodReady}
+                          fallback={<T>Set up payment method in Stripe</T>}
+                        >
+                          <T>Update payment method in Stripe</T>
+                        </Show>
                       </Button>
+                      <Button
+                        type="submit"
+                        disabled={
+                          !actionReady() ||
+                          !valid() ||
+                          !current().paymentMethodReady ||
+                          (!current().enabled && !consent())
+                        }
+                      >
+                        <Show
+                          when={current().enabled}
+                          fallback={<T>Enable auto-top-up</T>}
+                        >
+                          <T>Save auto-top-up limits</T>
+                        </Show>
+                      </Button>
+                    </div>
+                    <Show when={!current().paymentMethodReady}>
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          Save a reusable payment method in Stripe, then return
+                          here to enable auto-top-up. Setting up a card does not
+                          enable automatic charges.
+                        </T>
+                      </p>
                     </Show>
-                  </div>
-                  <Show when={!current().paymentMethodReady}>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        Save a reusable payment method in Stripe, then return
-                        here to enable auto-top-up. Setting up a card does not
-                        enable automatic charges.
-                      </T>
-                    </p>
-                  </Show>
-                </form>
+                  </form>
+                </Show>
               </>
             )}
           </Show>

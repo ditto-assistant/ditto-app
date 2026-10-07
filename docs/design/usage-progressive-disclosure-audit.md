@@ -1,0 +1,18 @@
+# Usage progressive disclosure audit — DITTO-537
+
+Scope: app PR #3220, Usage settings, Flex / Plus / Pro selection and optional auto-top-up. Evidence: Peyton’s October 7 manual-QA screenshot and the rendered component paths. This is a focused disclosure audit, not a full accessibility or performance certification.
+
+| Severity | Finding                                                                                                                                  | Change                                                                                                                                                              |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| High     | Selecting Pro still displays a complete Flex checkout alongside subscription review.                                                     | Step 1 chooses a plan; Step 2 mounts only the chosen checkout.                                                                                                      |
+| High     | Selection, seat configuration, price review and consent compete on one long page; a second plan select is visually hidden but focusable. | Review replaces the cards; Change plan returns to selection. Remove the redundant select for the new personal catalog. Move keyboard focus to the new step heading. |
+| High     | A full comparison table and long notes duplicate the landing page and bury the action.                                                   | Replace them with an external pricing-page link. The server-backed selected price summary remains authoritative before payment.                                     |
+| High     | Optional automatic-charge configuration displays every field and consent before the user asks to configure it.                           | Open configuration on request. Keep status, failures, and Disable auto-top-up visible outside it.                                                                   |
+
+Payment prices, payment-fee reserve and net Flex credits, storage rates, taxes, proration, explicit consent, and auto-top-up opt-in stay visible at the relevant review stage. Returning to selection clears both payment quotes and consent while retaining a Pro seat draft. Stripe setup restores the selected review without restoring consent. Account changes reset the step and financial state. Legacy catalogs and org-license management retain their existing billing controls; native external handoff is preserved.
+
+The preview deployment can reuse an explicitly pinned, already deployed backend revision with `[backend-sha:<40-character SHA>]`. This uses a status lookup instead of backend provisioning, verifies the branch and SHA, and fails closed on mismatch. This keeps the reserved human QA account intact during a UI-only refresh. Remove the marker deliberately when a backend refresh is intended.
+
+Validation: billing component tests cover initial disclosure, mutually exclusive reviews, focus, Stripe-return selection, seat drafts, cleared quotes/consent, and optional top-up setup. Deployment-selector tests cover the status-only request and mismatched pins. Responsive visual evidence and exact-head CI/review results are recorded on DITTO-537.
+
+Remaining lower-severity opportunities: unify the separate manual-credit purchase and plans entry points; condense read-only resource telemetry. Those are outside this focused change and should preserve direct access to balances and current limits.

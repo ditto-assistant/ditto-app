@@ -59,6 +59,9 @@ function renderCard(companyId?: string, gcTime = 0) {
   return client
 }
 async function loaded() {
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Configure auto-top-up" })
+  )
   await screen.findByRole("button", { name: "Enable auto-top-up" })
 }
 const enableButton = () =>
@@ -82,6 +85,28 @@ describe("automatic credit top-up controls", () => {
       })
     )
     mocks.setup.mockReset()
+  })
+  it("discloses setup only on request and clears unsubmitted consent when closed", async () => {
+    renderCard()
+    const toggle = await screen.findByRole("button", {
+      name: "Configure auto-top-up",
+    })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Auto-top-up is off.")).toBeTruthy()
+    expect(
+      screen.queryByLabelText("Monthly auto-top-up budget (USD)")
+    ).toBeNull()
+    fireEvent.click(toggle)
+    fireEvent.input(budgetInput(), { target: { value: "50" } })
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(screen.getByRole("button", { name: "Close configuration" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Configure auto-top-up" })
+    )
+    expect(budgetInput().value).toBe("50")
+    expect(screen.getByRole("checkbox")).not.toBeChecked()
+    expect(enableButton()).toBeDisabled()
+    expect(mocks.patch).not.toHaveBeenCalled()
   })
   it("requires both explicit consent and a customer-selected monthly budget", async () => {
     renderCard()
@@ -278,7 +303,13 @@ describe("automatic credit top-up controls", () => {
     fireEvent.input(budgetInput(), { target: { value: "72" } })
     fireEvent.click(screen.getByRole("checkbox"))
     setCurrentUser({ uid: "other-user" })
-    await waitFor(() => expect(budgetInput().value).toBe(""))
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText("Monthly auto-top-up budget (USD)")
+      ).toBeNull()
+    )
+    await loaded()
+    expect(budgetInput().value).toBe("")
     expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
       false
     )

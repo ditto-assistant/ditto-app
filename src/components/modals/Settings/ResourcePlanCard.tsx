@@ -10,10 +10,8 @@ import {
   Show,
 } from "solid-js"
 import {
-  allowanceQuantity,
   billedSeatQuantity,
   type BillingPlans,
-  capacityQuantity,
   getBillingPlans,
 } from "@/api/billingResources"
 import { setupCreditFunding } from "@/api/buyTokens"
@@ -109,8 +107,9 @@ const WebResourcePlanCard: Component<{
   const [spaceQuote, setSpaceQuote] = createSignal<SpaceAddonQuote>()
   const [spaceConsent, setSpaceConsent] = createSignal(false)
   const [flexSelected, setFlexSelected] = createSignal(false)
-  let flexSection: HTMLElement | undefined
-  let subscriptionForm: HTMLFormElement | undefined
+  const [reviewingPlan, setReviewingPlan] = createSignal(false)
+  let chooseHeading: HTMLHeadingElement | undefined
+  let reviewHeading: HTMLHeadingElement | undefined
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
@@ -140,6 +139,7 @@ const WebResourcePlanCard: Component<{
       setInterval("month")
       setEffective("renewal")
       setFlexSelected(false)
+      setReviewingPlan(false)
       try {
         const saved = JSON.parse(
           sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
@@ -156,6 +156,7 @@ const WebResourcePlanCard: Component<{
           setSeats(saved.seats)
           setFlexSelected(saved.flex === true)
           selectionRestored = true
+          setReviewingPlan(true)
         }
       } catch {
         /* A stored selection is optional; authoritative billing stays on the server. */
@@ -217,6 +218,7 @@ const WebResourcePlanCard: Component<{
     staleTime: 15_000,
     enabled: !!user()?.uid && !props.companyId && !!paygPlan(),
   }))
+  const guidedSelection = () => !props.companyId && !!paygPlan()
   const seatPlan = () =>
     !!target()?.perSeat || (target()?.includedSeats ?? 1) > 1
   createEffect(() => {
@@ -379,6 +381,26 @@ const WebResourcePlanCard: Component<{
   const resetQuote = () => {
     setQuote(undefined)
     setConsent(false)
+  }
+  const resetPlanReview = () => {
+    resetQuote()
+    setPaygQuote(undefined)
+    setPaygConsent(false)
+    setPaygQuoteExpired(false)
+  }
+  const focusStep = (heading: HTMLHeadingElement | undefined) => {
+    heading?.focus({ preventScroll: true })
+    heading?.scrollIntoView?.({ block: "nearest" })
+  }
+  const chooseAgain = () => {
+    resetPlanReview()
+    setReviewingPlan(false)
+    try {
+      sessionStorage.removeItem(`ditto.billingSelection:${identity}`)
+    } catch {
+      /* Returning to selection needs no persisted payment state. */
+    }
+    queueMicrotask(() => focusStep(chooseHeading))
   }
   const preview = async () => {
     const next = change()
@@ -715,30 +737,6 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) setBusy(false)
     }
   }
-  const rowKeys = createMemo(() =>
-    Array.from(
-      new Set(
-        catalog()?.plans.flatMap((plan) =>
-          plan.resources
-            .filter(
-              (resource) =>
-                resource.resource !== "object_storage" &&
-                (!flexible() || resource.resource === "inference")
-            )
-            .map((resource) => resource.resource)
-        ) ?? []
-      )
-    )
-  )
-  const capacityKeys = createMemo(() =>
-    Array.from(
-      new Set(
-        catalog()?.plans.flatMap((plan) =>
-          plan.capacities.map((capacity) => capacity.resource)
-        ) ?? []
-      )
-    )
-  )
   const multiplier = (perSeat: boolean) =>
     perSeat ? (billedSeatQuantity(seats()) ?? 1) : 1
   const overCapacity = createMemo(() => {
@@ -785,9 +783,8 @@ const WebResourcePlanCard: Component<{
             }
           >
             <T>
-              Usage spends credits. Subscriptions include a monthly allowance;
-              Flex uses wallet credits from a one-time deposit. Pro includes an
-              org and four total seats sharing the same allowance.
+              Choose how to pay for usage, then review the price before
+              continuing.
             </T>
           </Show>
         </Show>
@@ -1066,7 +1063,16 @@ const WebResourcePlanCard: Component<{
                     </T>
                   </p>
                 </Show>
-                <Show when={!props.companyId && paygPlan()}>
+                <Show when={guidedSelection() && !reviewingPlan()}>
+                  <h4
+                    ref={(element) => {
+                      chooseHeading = element
+                    }}
+                    tabIndex={-1}
+                    class="font-medium"
+                  >
+                    <T>Step 1 · Choose a plan</T>
+                  </h4>
                   <div
                     class="grid grid-cols-1 gap-3 sm:grid-cols-3"
                     role="group"
@@ -1081,43 +1087,21 @@ const WebResourcePlanCard: Component<{
                     >
                       {(plan) => {
                         const deposit = () => plan.purchaseType === "deposit"
-                        const selected = () =>
-                          deposit()
-                            ? flexSelected()
-                            : !flexSelected() && planKey() === plan.planKey
                         return (
                           <button
                             type="button"
                             disabled={busy()}
-                            aria-pressed={selected()}
                             class="flex min-h-44 flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            classList={{
-                              "border-foreground bg-muted": selected(),
-                            }}
                             onClick={() => {
                               const changingPlan = planKey() !== plan.planKey
-                              const changingSelection = deposit()
-                                ? !flexSelected()
-                                : flexSelected() || changingPlan
+                              resetPlanReview()
                               setFlexSelected(deposit())
-                              if (changingSelection) resetQuote()
-                              if (deposit())
-                                flexSection?.scrollIntoView?.({
-                                  block: "nearest",
-                                  behavior: "smooth",
-                                })
-                              else {
-                                if (changingPlan) {
-                                  setPlanKey(plan.planKey)
-                                  setSeats(String(plan.minimumSeats))
-                                }
-                                queueMicrotask(() =>
-                                  subscriptionForm?.scrollIntoView?.({
-                                    block: "nearest",
-                                    behavior: "smooth",
-                                  })
-                                )
+                              if (!deposit() && changingPlan) {
+                                setPlanKey(plan.planKey)
+                                setSeats(String(plan.minimumSeats))
                               }
+                              setReviewingPlan(true)
+                              queueMicrotask(() => focusStep(reviewHeading))
                             }}
                           >
                             <strong class="text-base">{plan.name}</strong>
@@ -1174,11 +1158,7 @@ const WebResourcePlanCard: Component<{
                                   })}
                             </span>
                             <span class="mt-auto text-xs font-medium">
-                              {selected()
-                                ? t(msg("Selected"))
-                                : t(msg("Choose {{plan}}"), {
-                                    plan: plan.name,
-                                  })}
+                              {t(msg("Choose {{plan}}"), { plan: plan.name })}
                             </span>
                           </button>
                         )
@@ -1186,16 +1166,37 @@ const WebResourcePlanCard: Component<{
                     </For>
                   </div>
                 </Show>
-                <Show when={!props.companyId && paygPlan()}>
-                  <section
-                    ref={(element) => {
-                      flexSection = element
-                    }}
-                    class="space-y-3 border-t pt-3"
-                  >
-                    <h4 class="font-medium">
-                      <T>Flex</T>
+                <Show when={guidedSelection() && reviewingPlan()}>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h4
+                      ref={(element) => {
+                        reviewHeading = element
+                      }}
+                      tabIndex={-1}
+                      class="font-medium"
+                    >
+                      <T>
+                        Step 2 · Review{" "}
+                        <Var>
+                          {flexSelected() ? paygPlan()?.name : target()?.name}
+                        </Var>
+                      </T>
                     </h4>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      class="min-h-11"
+                      disabled={busy()}
+                      onClick={chooseAgain}
+                    >
+                      <T>Change plan</T>
+                    </Button>
+                  </div>
+                </Show>
+                <Show
+                  when={guidedSelection() && reviewingPlan() && flexSelected()}
+                >
+                  <section class="space-y-3">
                     <BillingPriceSummary
                       plan={paygPlan()!}
                       // Flex is an account deposit; its quote has no licensed-seat quantity.
@@ -1354,12 +1355,13 @@ const WebResourcePlanCard: Component<{
                     </Show>
                   </section>
                 </Show>
-                <Show when={!flexSelected()}>
+                <Show
+                  when={
+                    !flexSelected() && (!guidedSelection() || reviewingPlan())
+                  }
+                >
                   <form
-                    ref={(element) => {
-                      subscriptionForm = element
-                    }}
-                    class="space-y-3 border-t pt-3"
+                    class="space-y-3"
                     onSubmit={(event) => {
                       event.preventDefault()
                       if (needsBillingDetails()) void prepareFunding()
@@ -1368,44 +1370,40 @@ const WebResourcePlanCard: Component<{
                       else void purchase()
                     }}
                   >
-                    <label
-                      class={
-                        paygPlan() && !props.companyId
-                          ? "sr-only focus-within:not-sr-only"
-                          : "block text-sm"
-                      }
-                    >
-                      <T>New plan</T>
-                      <select
-                        class="mt-1 w-full rounded-md border bg-background p-2"
-                        value={planKey()}
-                        onChange={(e) => {
-                          const selected = plans().plans.find(
-                            (plan) => plan.planKey === e.currentTarget.value
-                          )
-                          setFundingRecoveryIntent("subscription")
-                          setPlanKey(e.currentTarget.value)
-                          setSeats(String(selected?.minimumSeats ?? 1))
-                          resetQuote()
-                        }}
-                      >
-                        <For
-                          each={plans().plans.filter(
-                            (plan) =>
-                              plan.monthlyAmountCents > 0 &&
-                              (flexible()
-                                ? !props.companyId ||
-                                  ["pro", "business"].includes(plan.planKey)
-                                : plan.payerScope ===
-                                  (props.companyId ? "company" : "personal"))
-                          )}
+                    <Show when={!guidedSelection()}>
+                      <label class="block text-sm">
+                        <T>New plan</T>
+                        <select
+                          class="mt-1 w-full rounded-md border bg-background p-2"
+                          value={planKey()}
+                          onChange={(e) => {
+                            const selected = plans().plans.find(
+                              (plan) => plan.planKey === e.currentTarget.value
+                            )
+                            setFundingRecoveryIntent("subscription")
+                            setPlanKey(e.currentTarget.value)
+                            setSeats(String(selected?.minimumSeats ?? 1))
+                            resetQuote()
+                          }}
                         >
-                          {(plan) => (
-                            <option value={plan.planKey}>{plan.name}</option>
-                          )}
-                        </For>
-                      </select>
-                    </label>
+                          <For
+                            each={plans().plans.filter(
+                              (plan) =>
+                                plan.monthlyAmountCents > 0 &&
+                                (flexible()
+                                  ? !props.companyId ||
+                                    ["pro", "business"].includes(plan.planKey)
+                                  : plan.payerScope ===
+                                    (props.companyId ? "company" : "personal"))
+                            )}
+                          >
+                            {(plan) => (
+                              <option value={plan.planKey}>{plan.name}</option>
+                            )}
+                          </For>
+                        </select>
+                      </label>
+                    </Show>
                     <Show
                       when={
                         !flexible() || subscription()?.price.interval === "year"
@@ -1672,281 +1670,16 @@ const WebResourcePlanCard: Component<{
                   </form>
                 </Show>
               </Show>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <caption class="sr-only">
-                    <T>Ditto plan resource comparison</T>
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" class="p-2">
-                        <T>Resource</T>
-                      </th>
-                      <For each={plans().plans}>
-                        {(plan) => (
-                          <th scope="col" class="p-2">
-                            <span class="block">{plan.name}</span>
-                            <span class="block font-normal">
-                              <Show
-                                when={plan.purchaseType === "deposit"}
-                                fallback={
-                                  <Show
-                                    when={plan.purchaseType === "free"}
-                                    fallback={
-                                      <>
-                                        {money(plan.monthlyAmountCents)} /{" "}
-                                        <T>month</T>
-                                      </>
-                                    }
-                                  >
-                                    <T>Free</T>
-                                  </Show>
-                                }
-                              >
-                                {plan.depositAmountCents === undefined
-                                  ? "—"
-                                  : money(plan.depositAmountCents)}{" "}
-                                · <T>one-time deposit</T>
-                              </Show>
-                              <Show when={plan.perSeat}>
-                                {" "}
-                                / <T>seat</T>
-                              </Show>
-                            </span>
-                          </th>
-                        )}
-                      </For>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <Show when={flexible()}>
-                      <tr class="border-t">
-                        <th scope="row" class="p-2 font-normal">
-                          <T>Included seats</T>
-                        </th>
-                        <For each={plans().plans}>
-                          {(plan) => (
-                            <td class="p-2">{plan.includedSeats ?? 1}</td>
-                          )}
-                        </For>
-                      </tr>
-                    </Show>
-                    <For each={rowKeys()}>
-                      {(key) => (
-                        <tr class="border-t">
-                          <th scope="row" class="p-2 font-normal">
-                            {flexible() && key === "inference"
-                              ? paygPlan()
-                                ? t(msg("Monthly included usage credits"))
-                                : t(msg("Flexible usage allowance"))
-                              : resourceBillingLabel(key, t)}
-                          </th>
-                          <For each={plans().plans}>
-                            {(plan) => {
-                              const resource = () =>
-                                plan.resources.find(
-                                  (row) => row.resource === key
-                                )
-                              return (
-                                <td class="p-2">
-                                  {resource() &&
-                                  plan.purchaseType !== "free" &&
-                                  plan.purchaseType !== "deposit"
-                                    ? allowanceQuantity(
-                                        resource()!,
-                                        plans().creditUnitsPerUSD
-                                      ).toLocaleString()
-                                    : "—"}
-                                  <Show
-                                    when={
-                                      key === "inference" &&
-                                      plan.purchaseType !== "free" &&
-                                      plan.purchaseType !== "deposit"
-                                    }
-                                  >
-                                    {" "}
-                                    <T>USD face value</T>
-                                  </Show>
-                                  <Show when={plan.perSeat}>
-                                    {" "}
-                                    / <T>seat</T>
-                                  </Show>
-                                </td>
-                              )
-                            }}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                    <Show when={paygPlan()}>
-                      <tr class="border-t">
-                        <th scope="row" class="p-2 font-normal">
-                          <T>Included storage retention (GB)</T>
-                        </th>
-                        <For each={plans().plans}>
-                          {(plan) => (
-                            <td class="p-2">
-                              {plan.includedRetentionBytes === undefined
-                                ? "—"
-                                : (
-                                    plan.includedRetentionBytes / 1_000_000_000
-                                  ).toLocaleString()}
-                            </td>
-                          )}
-                        </For>
-                      </tr>
-                    </Show>
-                    <For each={capacityKeys()}>
-                      {(key) => (
-                        <tr class="border-t">
-                          <th scope="row" class="p-2 font-normal">
-                            {paygPlan() && key === "managed_object_bytes"
-                              ? t(msg("Initial storage quota (GB)"))
-                              : resourceBillingLabel(key, t)}
-                          </th>
-                          <For each={plans().plans}>
-                            {(plan) => {
-                              const capacity = () =>
-                                plan.capacities.find(
-                                  (row) => row.resource === key
-                                )
-                              return (
-                                <td class="p-2">
-                                  {capacity()
-                                    ? capacityQuantity(
-                                        key,
-                                        capacity()!.limit
-                                      ).toLocaleString()
-                                    : "—"}
-                                  <Show when={capacity()?.perSeat}>
-                                    {" "}
-                                    / <T>seat</T>
-                                  </Show>
-                                  <Show
-                                    when={
-                                      plan.payerScope === "company" &&
-                                      !capacity()?.perSeat
-                                    }
-                                  >
-                                    {" "}
-                                    / <T>organization</T>
-                                  </Show>
-                                </td>
-                              )
-                            }}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                    <For
-                      each={
-                        (flexible()
-                          ? [
-                              "review",
-                              "customDomains",
-                              "remoteControl",
-                              "manualModels",
-                              "paidChatConnections",
-                            ]
-                          : [
-                              "review",
-                              "customDomains",
-                              "remoteControl",
-                            ]) as Array<
-                          | "review"
-                          | "customDomains"
-                          | "remoteControl"
-                          | "manualModels"
-                          | "paidChatConnections"
-                        >
-                      }
-                    >
-                      {(feature) => (
-                        <tr class="border-t">
-                          <th scope="row" class="p-2 font-normal">
-                            {feature === "review"
-                              ? t(
-                                  msg(
-                                    "Review: unlimited connected repositories"
-                                  )
-                                )
-                              : feature === "customDomains"
-                                ? t(msg("Custom domains within resource slots"))
-                                : feature === "remoteControl"
-                                  ? t(msg("Remote control"))
-                                  : feature === "manualModels"
-                                    ? t(msg("Manual model selection"))
-                                    : t(msg("Chat connections"))}
-                          </th>
-                          <For each={plans().plans}>
-                            {(plan) => (
-                              <td class="p-2">
-                                {plan.features[feature]
-                                  ? t(msg("Included"))
-                                  : t(msg("Not included"))}
-                              </td>
-                            )}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                  </tbody>
-                </table>
-              </div>
-              <Show when={paygPlan()}>
-                <p class="text-sm">
-                  <T>
-                    Storage quotas are starting thresholds. Retention above the
-                    included amount consumes usage credits each month; paid
-                    plans can exceed the quota with funded storage overage,
-                    spending consent and budget. Free starts with $1 in usage
-                    credits, with up to $4 more earned through onboarding. These
-                    credits do not reset monthly.
-                  </T>
-                </p>
-              </Show>
-              <p class="text-xs text-muted-foreground">
-                <Show
-                  when={flexible()}
-                  fallback={
-                    <T>
-                      Review consumes funded inference and bounded execution.
-                      Repository connections do not include unlimited runtime.
-                      Standard saves have bounded input and processing; large
-                      memories may consume multiple quoted units. Storage
-                      overage is $0.02 per decimal GB-month.
-                    </T>
-                  }
-                >
-                  <T>
-                    Chat, Review, workflow executions and memory operations use
-                    the shared credit allowance. Underlying embeddings are
-                    included in their parent operation, with one charge. Storage
-                    retention and workflow capacity remain separate limits.
-                  </T>
-                </Show>
-              </p>
-              <Show when={!flexible()}>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    Additional space slots are $5 each month and do not add
-                    indexed-memory capacity. Additional published-site slots are
-                    planned at $5 each month, subject to hosting availability.
-                    Site slots do not include unlimited hosting, compute or
-                    bandwidth.
-                  </T>
-                </p>
-              </Show>
-              <Show when={!props.companyId}>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    Org work draws from the owner's shared allowance and
-                    credits, subject to org and member spending limits. Paying
-                    for org usage never shares personal Main memories with the
-                    org.
-                  </T>
-                </p>
-              </Show>
+              <a
+                href="https://heyditto.ai/pricing"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <T>
+                  Compare all plans on our pricing page (opens in a new tab)
+                </T>
+              </a>
             </>
           )}
         </Show>
