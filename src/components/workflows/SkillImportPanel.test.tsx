@@ -155,10 +155,10 @@ describe("importing a skill", () => {
     await waitFor(() =>
       expect(screen.getByText(/is ready as a workflow/)).toBeTruthy()
     )
-    expect(mocks.importSkill).toHaveBeenCalledWith(
+    expect(mocks.importSkill.mock.calls[0].slice(0, 2)).toEqual([
       "u1",
-      "# Weekly review\n\nAsk, then write."
-    )
+      "# Weekly review\n\nAsk, then write.",
+    ])
     expect(screen.getByText(/2 of its 4 steps run as fixed steps/)).toBeTruthy()
     expect(
       screen.getByText(/AI is used once per run\. As a skill/)
@@ -239,7 +239,11 @@ describe("importing a skill", () => {
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
     await importIt()
+    const signal = mocks.importSkill.mock.calls[0][2].signal as AbortSignal
+    expect(signal.aborted).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    // The request itself is given up, not only its answer.
+    expect(signal.aborted).toBe(true)
     finish({ ok: asWorkflow })
     await Promise.resolve()
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
@@ -276,5 +280,33 @@ describe("importing a skill", () => {
     chooseFile(broken)
     await waitFor(() => expect(notifyError).toHaveBeenCalled())
     expect(screen.getByLabelText("The skill")).toHaveProperty("value", "")
+  })
+
+  it("keeps the file chosen last when an earlier one is read later", async () => {
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    let finishSlow: (text: string) => void = () => {}
+    const slow = new File(["a"], "A.md", { type: "text/markdown" })
+    slow.text = () =>
+      new Promise<string>((resolve) => {
+        finishSlow = resolve
+      })
+    const quick = new File(["b"], "B.md", { type: "text/markdown" })
+    quick.text = () => Promise.resolve("# Skill B")
+    chooseFile(slow)
+    chooseFile(quick)
+    await waitFor(() =>
+      expect(screen.getByLabelText("The skill")).toHaveProperty(
+        "value",
+        "# Skill B"
+      )
+    )
+    finishSlow("# Skill A")
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(screen.getByLabelText("The skill")).toHaveProperty(
+      "value",
+      "# Skill B"
+    )
   })
 })

@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, Show } from "solid-js"
+import { type Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { importSkill, MAX_SKILL_BYTES, type SkillImport } from "@/api/recipes"
 import { useAuth } from "@/hooks/useAuth"
@@ -46,12 +46,20 @@ export const SkillImportPanel: Component<{
   // Which import is the current one. Cancelling, or starting another, moves
   // it on, so an answer that arrives late for an earlier one is dropped.
   let attempt = 0
+  // The import on its way, so giving it up also stops the request.
+  let inFlight: AbortController | undefined
+  const supersede = (): number => {
+    inFlight?.abort()
+    inFlight = undefined
+    return ++attempt
+  }
+  onCleanup(() => inFlight?.abort())
 
   // Choosing a file replaces what was there, also when the file cannot be
   // used: the old text and its result are not what the person just picked.
   const readFile = async (file: File | undefined) => {
     if (!file) return
-    attempt++
+    const mine = supersede()
     setBusy(false)
     setResult(null)
     setText("")
@@ -61,8 +69,12 @@ export const SkillImportPanel: Component<{
     }
     setTooBig(false)
     try {
-      setText(await file.text())
+      const read = await file.text()
+      // Another file was chosen (or the panel cancelled) while this one was
+      // being read: the later choice stands.
+      if (mine === attempt) setText(read)
     } catch (error) {
+      if (mine !== attempt) return
       notifyError(error, t, {
         operation: t(msg("Couldn't read the file")),
         where: "Workflows › import a skill",
@@ -79,9 +91,12 @@ export const SkillImportPanel: Component<{
     const uid = user()?.uid
     if (!uid || !text().trim() || tooBig() || busy()) return
     setBusy(true)
-    const mine = ++attempt
-    const res = await importSkill(uid, text())
+    const mine = supersede()
+    const request = new AbortController()
+    inFlight = request
+    const res = await importSkill(uid, text(), { signal: request.signal })
     if (mine !== attempt) return
+    inFlight = undefined
     setBusy(false)
     if (res.err || !res.ok) {
       notifyError(res.err, t, {
@@ -200,7 +215,7 @@ export const SkillImportPanel: Component<{
           <TextAction
             onClick={() => {
               // Also gives up an import still on its way.
-              attempt++
+              supersede()
               setBusy(false)
               setOpen(false)
               setResult(null)
