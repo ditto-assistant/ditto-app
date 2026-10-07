@@ -777,8 +777,8 @@ const ResourceUsageCard: Component<{
                             }
                           >
                             <T>
-                              Authorize paid storage retention beyond the
-                              included allowance within this budget (Flex or a
+                              Authorize paid storage beyond the included
+                              allowance within this budget (Flex or a
                               subscription required)
                             </T>
                           </Show>
