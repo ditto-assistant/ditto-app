@@ -10,6 +10,8 @@ export const DEFAULT_USER_AVATAR = "/assets/v2-onboarding/user-avatar.svg"
 
 export const DEFAULT_MANUAL_MODEL: ModelPreferences["mainModel"] =
   "openai/gpt-6-luna"
+export const DEFAULT_MANUAL_REASONING: ModelPreferences["reasoningEffort"] =
+  "medium"
 
 export const DEFAULT_PREFERENCES: ModelPreferences = {
   mainModel: "ditto/auto",

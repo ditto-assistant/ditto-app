@@ -1,6 +1,6 @@
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_MANUAL_MODEL } from "@/constants"
+import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useAutoModel } from "./useAutoModel"
 
 const mocks = vi.hoisted(() => ({
@@ -68,14 +68,14 @@ describe("useAutoModel", () => {
     })
   })
 
-  it("returns to a manual model with Auto reasoning when turned off", () => {
+  it("returns to a manual model with its usual reasoning when turned off", () => {
     mocks.mainModel = "ditto/auto"
 
     withHook((auto) => auto.setLevel(undefined))
 
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
       mainModel: DEFAULT_MANUAL_MODEL,
-      reasoningEffort: "",
+      reasoningEffort: DEFAULT_MANUAL_REASONING,
     })
   })
 })

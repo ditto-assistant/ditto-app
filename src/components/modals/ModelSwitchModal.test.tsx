@@ -8,7 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_MANUAL_MODEL, DEFAULT_PREFERENCES } from "@/constants"
+import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import type { LLMModel } from "@/api/services"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
@@ -447,7 +447,27 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       })
     })
 
-    it("stays reachable for someone already on Auto, and turning it off selects a manual model with Auto reasoning", () => {
+    it("uses a supported manual reasoning default when selecting a model from Auto", () => {
+      Object.assign(mocks.preferences, {
+        mainModel: "ditto/auto",
+        reasoningEffort: "",
+      })
+      mocks.promptModels[0] = {
+        ...mocks.promptModels[0],
+        maxReasoningLevel: 3,
+        reasoningEfforts: ["low", "medium", "high"],
+      }
+      open()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select Model Alpha" })
+      )
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "openrouter/model-alpha",
+        reasoningEffort: "medium",
+      })
+    })
+
+    it("stays reachable for someone already on Auto, and turning it off selects the manual defaults", () => {
       Object.assign(mocks.preferences, { mainModel: "ditto/auto-thorough" })
       open()
 
@@ -459,7 +479,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
 
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: DEFAULT_MANUAL_MODEL,
-        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+        reasoningEffort: DEFAULT_MANUAL_REASONING,
       })
     })
   })

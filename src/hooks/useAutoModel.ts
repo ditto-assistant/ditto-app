@@ -1,5 +1,5 @@
 import { type Accessor, createMemo } from "solid-js"
-import { DEFAULT_MANUAL_MODEL } from "@/constants"
+import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
 
@@ -21,14 +21,14 @@ export function useAutoModel(kgId?: Accessor<string | undefined>) {
     // The reasoning effort is set with the model, as picking from the list
     // does, so none is left over from the model being replaced. Auto chooses
     // how long to think for each message and takes no effort; turning it off
-    // returns to the default manual model with Auto reasoning.
+    // returns to the default manual model and its usual reasoning effort.
     setLevel: (next: AutoLevel | undefined) =>
       preferences.updatePreferences(
         next
           ? { mainModel: autoModelId(next), reasoningEffort: "" }
           : {
               mainModel: DEFAULT_MANUAL_MODEL,
-              reasoningEffort: "",
+              reasoningEffort: DEFAULT_MANUAL_REASONING,
             }
       ),
   }

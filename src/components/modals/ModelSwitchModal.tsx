@@ -40,7 +40,7 @@ import {
 } from "@/hooks/useModelCuration"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
-import { DEFAULT_PREFERENCES } from "@/constants"
+import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
@@ -427,7 +427,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       reasoningEffort: normalizeReasoningEffortForModel(
         model,
         autoModel.level()
-          ? DEFAULT_PREFERENCES.reasoningEffort
+          ? DEFAULT_MANUAL_REASONING
           : (modelPrefs.preferences?.reasoningEffort ?? "")
       ),
     })
