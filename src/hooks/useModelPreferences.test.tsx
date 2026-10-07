@@ -135,8 +135,8 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.mainModel).toBe(
       DEFAULT_PREFERENCES.mainModel
     )
-    expect(preferences().preferences.mainModel).toBe("openai/gpt-6-luna")
-    expect(preferences().preferences.reasoningEffort).toBe("medium")
+    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(preferences().preferences.reasoningEffort).toBe("")
     expect(preferences().isLoading).toBe(true)
   })
 
@@ -147,14 +147,14 @@ describe("useModelPreferences", () => {
 
     expect(preferences().preferences).toEqual(DEFAULT_PREFERENCES)
     expect(preferences().preferences).not.toBe(DEFAULT_PREFERENCES)
-    expect(preferences().preferences.mainModel).toBe("openai/gpt-6-luna")
-    expect(preferences().preferences.reasoningEffort).toBe("medium")
+    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(preferences().preferences.reasoningEffort).toBe("")
   })
 
   it("uses Auto while the profile is pending under restricted model access", () => {
     mocks.userQueryState.throwOnDataRead = true
     const preferences = renderPreferences(() => true)
-    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    expect(preferences().preferences.mainModel).toBe("ditto/auto")
     expect(preferences().preferences.reasoningEffort).toBe("")
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })

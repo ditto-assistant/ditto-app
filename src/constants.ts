@@ -8,7 +8,10 @@ export const DITTO_APP_ICON =
   "/assets/brand-kit/svg/ditto-app-icon-tide-dark.svg"
 export const DEFAULT_USER_AVATAR = "/assets/v2-onboarding/user-avatar.svg"
 
+export const DEFAULT_MANUAL_MODEL: ModelPreferences["mainModel"] =
+  "openai/gpt-6-luna"
+
 export const DEFAULT_PREFERENCES: ModelPreferences = {
-  mainModel: "openai/gpt-6-luna",
-  reasoningEffort: "medium",
+  mainModel: "ditto/auto",
+  reasoningEffort: "",
 } as const
