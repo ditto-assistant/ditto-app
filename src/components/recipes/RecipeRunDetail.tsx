@@ -1334,6 +1334,11 @@ const StepRow: Component<{
               <T>Needs approval</T>
             </span>
           </Show>
+          <Show when={s().status === "awaiting_input"}>
+            <span class="font-medium text-foreground">
+              <T>Needs your answer</T>
+            </span>
+          </Show>
           {duration()}
           <Show when={expandable()}>
             {/* The whole row is the button; this is its text-action label. */}
