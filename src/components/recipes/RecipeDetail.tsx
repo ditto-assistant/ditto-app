@@ -25,6 +25,7 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { GoalText } from "@/components/workflows/GoalText"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
   ActionRow,
   BackAction,
@@ -118,6 +119,12 @@ export const RecipeDetail: Component<{
   const detail = useRecipe(() => props.recipe.id)
   const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
   const startGuide = useStartGuide()
+  // A guide's one step holds what Ditto follows in the conversation.
+  const guideInstructions = () => {
+    const r = recipe()
+    if (!r?.runsInChat) return ""
+    return (r.steps ?? []).find((s) => s.kind === "agentic")?.goal?.trim() ?? ""
+  }
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
@@ -302,8 +309,34 @@ export const RecipeDetail: Component<{
           </section>
         </Show>
 
+        {/* A guide is its instructions: shown as written, not as a step
+            squeezed onto two lines. */}
+        <Show when={guideInstructions()}>
+          {(text) => (
+            <section class={sectionStack} data-testid="guide-instructions">
+              <h4 class={sectionHeading}>
+                <T>What Ditto follows</T>
+              </h4>
+              <div
+                class={cn(
+                  "max-h-96 overflow-y-auto text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0",
+                  cardBox
+                )}
+              >
+                <MarkdownRenderer>{text()}</MarkdownRenderer>
+              </div>
+              <p class={helperText}>
+                <T>
+                  It runs as a conversation, so there are no runs to list here.
+                  Start it from any chat by typing @ and its name.
+                </T>
+              </p>
+            </section>
+          )}
+        </Show>
+
         {/* Steps overview */}
-        <section class={sectionStack}>
+        <section class={cn(sectionStack, guideInstructions() && "hidden")}>
           <h4 class={sectionHeading}>
             <T>Steps</T>
           </h4>
@@ -350,7 +383,7 @@ export const RecipeDetail: Component<{
         </section>
 
         {/* Run history */}
-        <section class={sectionStack}>
+        <section class={cn(sectionStack, guideInstructions() && "hidden")}>
           <h4 class={sectionHeading}>
             <T>Run history</T>
           </h4>
