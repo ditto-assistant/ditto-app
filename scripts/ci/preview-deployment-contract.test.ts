@@ -161,11 +161,28 @@ test("deployment and cleanup are gated together, including forks and close event
       "edited",
       ...(provider === "github" ? ["closed"] : []),
     ])
+    const checkouts = build.steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@")
+    )
+    assert.equal(checkouts.length, 2)
+    // The current trusted default branch supplies transport for old events and
+    // v2 targets too. The app itself still builds its exact candidate head.
     assert.equal(
-      build.steps.find((step) => step.uses?.startsWith("actions/checkout@"))!
-        .with!.ref,
+      checkouts[0].with!.ref,
+      "${{ github.event.repository.default_branch }}"
+    )
+    assert.equal(checkouts[0].with!.path, ".preview-control")
+    assert.equal(checkouts[0].with!["persist-credentials"], false)
+    assert.equal(
+      checkouts[1].with!.ref,
       "${{ github.event.pull_request.head.sha }}"
     )
+    const transport = build.steps.findIndex((step) =>
+      step.run?.includes("install-preview-transport.py")
+    )
+    assert.ok(transport > build.steps.indexOf(checkouts[0]))
+    assert.ok(transport < build.steps.indexOf(checkouts[1]))
+    assert.ok(build.steps[transport].run!.includes("$RUNNER_TEMP/preview-ssh"))
     if (cleanup)
       assert.equal(
         cleanup.steps.find((step) =>
