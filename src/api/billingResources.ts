@@ -179,6 +179,7 @@ export function flexiblePlanRestricts(
   if (!snapshot) return true
   if (
     feature === "manualModels" &&
+    snapshot.billingModel === "flexible_credits" &&
     !["active", "legacy"].includes(snapshot.status)
   )
     return true

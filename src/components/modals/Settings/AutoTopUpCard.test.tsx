@@ -92,11 +92,15 @@ describe("automatic credit top-up controls", () => {
       name: "Configure auto-top-up",
     })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).not.toHaveAttribute("aria-controls")
     expect(screen.getByText("Auto-top-up is off.")).toBeTruthy()
     expect(
       screen.queryByLabelText("Monthly auto-top-up budget (USD)")
     ).toBeNull()
     fireEvent.click(toggle)
+    expect(
+      document.getElementById(toggle.getAttribute("aria-controls")!)
+    ).toBeTruthy()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     fireEvent.click(screen.getByRole("checkbox"))
     fireEvent.click(screen.getByRole("button", { name: "Close configuration" }))

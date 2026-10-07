@@ -709,7 +709,9 @@ export function reusablePreviewFixture(
   if (!confirmedPreviewFixture({ ...result, fixtureState: expected }, expected))
     return false
   return expected === "fresh"
-    ? ["fresh", "mixed", "ready"].includes(String(result.fixtureState))
+    ? result.fixtureState === "fresh" ||
+        result.fixtureState === "mixed" ||
+        result.fixtureState === "ready"
     : result.fixtureState === "ready"
 }
 

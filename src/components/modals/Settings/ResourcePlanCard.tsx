@@ -152,7 +152,8 @@ const WebResourcePlanCard: Component<{
           Date.now() - saved.savedAt >= 0 &&
           Date.now() - saved.savedAt < 3_600_000 &&
           ["solo", "pro", "business"].includes(saved.planKey) &&
-          /^\d+$/.test(saved.seats)
+          typeof saved.seats === "string" &&
+          billedSeatQuantity(saved.seats) !== null
         ) {
           setPlanKey(saved.planKey)
           setSeats(saved.seats)

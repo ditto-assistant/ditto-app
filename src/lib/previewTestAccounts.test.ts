@@ -959,6 +959,10 @@ describe("preview consent fixtures", () => {
     expect(
       reusablePreviewFixture({ ...current, aiConsentVersion: "old" }, "fresh")
     ).toBe(false)
+    for (const fixtureState of [["fresh"], ["ready"], {}, null, 0])
+      expect(
+        reusablePreviewFixture({ ...current, fixtureState }, "fresh")
+      ).toBe(false)
     expect(reusablePreviewFixture({}, "fresh")).toBe(false)
   })
 })

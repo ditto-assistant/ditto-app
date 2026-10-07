@@ -533,6 +533,42 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeNull()
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
+  it.each(["0", "NaN", "9007199254740992", "", "-1"])(
+    "ignores an invalid saved seat count %s",
+    async (seats) => {
+      mocks.plans.mockResolvedValue(paygPlansFixture())
+      sessionStorage.setItem(
+        "ditto.billingSelection:me:personal",
+        JSON.stringify({
+          savedAt: Date.now(),
+          planKey: "pro",
+          seats,
+          flex: false,
+        })
+      )
+      renderCard()
+      expect(
+        await screen.findByRole("heading", { name: "Step 1 · Choose a plan" })
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("heading", { name: "Step 2 · Review Pro" })
+      ).toBeNull()
+    }
+  )
+  it("clamps a valid restored seat count to the catalog minimum", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    sessionStorage.setItem(
+      "ditto.billingSelection:me:personal",
+      JSON.stringify({
+        savedAt: Date.now(),
+        planKey: "pro",
+        seats: "2",
+        flex: false,
+      })
+    )
+    renderCard()
+    expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(4)
+  })
   it("does not invent a deposit price when the catalogue omits it", async () => {
     const plans = paygPlansFixture()
     delete plans.plans.find((plan) => plan.purchaseType === "deposit")!

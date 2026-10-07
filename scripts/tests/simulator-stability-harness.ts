@@ -5583,16 +5583,29 @@ async function withProModelAccess<T>(
     )
     await window.__dittoSimulator!.refetchUsage()
   })
-  try {
-    return await run()
-  } finally {
-    await page.evaluate(async () => {
+  const cleanup = () =>
+    page.evaluate(async () => {
       window.__dittoSimulator!.clearEndpointOverride(
         /^\/api\/v5\/billing\/resources(?:\?|$)/
       )
       await window.__dittoSimulator!.refetchUsage()
     })
+  let result: T
+  try {
+    result = await run()
+  } catch (scenarioError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after scenario failure",
+        cleanupError
+      )
+    }
+    throw scenarioError
   }
+  await cleanup()
+  return result
 }
 
 /** A catalog reset must retain the independently-scrolling Models list. */

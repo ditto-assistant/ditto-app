@@ -54,6 +54,19 @@ describe("resource billing display invariants", () => {
       ).toBe(true)
 
   })
+  it("keeps resource-bucket model access independent of flexible-plan status gates", () => {
+    for (const status of [
+      "unavailable",
+      "payment_required",
+      "unfunded",
+    ] as const)
+      expect(
+        flexiblePlanRestricts(
+          resourcesFixture({ billingModel: "resource_buckets", status }),
+          "manualModels"
+        )
+      ).toBe(false)
+  })
   it("shows voice minutes while preserving seconds-based billing", () => {
     expect(allowanceQuantity(billingPlan().resources[2]!, 1_000_000_000)).toBe(
       30

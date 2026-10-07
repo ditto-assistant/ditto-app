@@ -267,7 +267,9 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                     variant="outline"
                     class="min-h-11"
                     aria-expanded={editing()}
-                    aria-controls={`${prefix()}-configuration`}
+                    aria-controls={
+                      editing() ? `${prefix()}-configuration` : undefined
+                    }
                     disabled={busy()}
                     onClick={() => {
                       setConsent(false)
