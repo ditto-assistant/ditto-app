@@ -469,6 +469,54 @@ describe("how an input is answered", () => {
     expect(out.default).toBe("warm")
   })
 
+  it("keeps saved choices that differ only by case", () => {
+    const both = [{ value: "AI" }, { value: "ai" }]
+    expect(textToOptions("AI, ai", both)).toEqual(both)
+    // A newly typed repeat in another case is still one choice.
+    expect(textToOptions("Yes, yes")).toEqual([{ value: "Yes" }])
+    expect(textToOptions("AI, ai", [{ value: "AI" }])).toEqual([
+      { value: "AI" },
+    ])
+  })
+
+  // The text is comma-separated, so a saved choice with a comma in it cannot
+  // be read back from it. Left unedited, the choices stay as loaded.
+  it("keeps a choice with a comma when another answer setting changes", () => {
+    const comma: InputParam = {
+      ...saved,
+      options: [{ value: "ny", label: "New York, NY" }, { value: "sf" }],
+      default: "ny",
+    }
+    const i = {
+      ...toEditorInput(comma, 1),
+      allowOther: true,
+      answerEdited: true,
+    }
+    const out = editorInputsToSchema([i])[0]
+    expect(out.options).toEqual(comma.options)
+    expect(out.allowOther).toBe(true)
+    expect(out.default).toBe("ny")
+    expect(inputProblems([i])).toEqual([])
+  })
+
+  it("does not save a usual value made only of separators", () => {
+    const many: InputParam = {
+      name: "areas",
+      type: "array",
+      kind: "multiselect",
+      options: [{ value: "ai" }, { value: "energy" }],
+      required: true,
+      description: "",
+    }
+    const i = {
+      ...toEditorInput(many, 1),
+      defaultText: ",,",
+      defaultEdited: true,
+    }
+    expect(editorInputsToSchema([i])[0].default).toBeUndefined()
+    expect(inputProblems([i]).map((p) => p.kind)).toEqual(["badDefault"])
+  })
+
   it("drops a usual value that is no longer a choice", () => {
     const i = {
       ...toEditorInput(saved, 1),
