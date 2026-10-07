@@ -101,6 +101,13 @@ describe("V2 notification workflow questions", () => {
     seed()
     render(() => <V2NotificationList />)
     expect(isV2NotificationUnread("srv:notification-9")).toBe(true)
+    // The form gets the full-width row an approval's buttons get.
+    expect(
+      screen
+        .getByRole("button", { name: "Send answer" })
+        .closest(".v2-notification-item")
+        ?.classList.contains("has-actions")
+    ).toBe(true)
 
     sendAnswer()
 

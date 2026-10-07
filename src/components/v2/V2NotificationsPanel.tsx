@@ -408,7 +408,13 @@ export const V2NotificationList: Component<{
                 class="v2-notification-item"
                 classList={{
                   "is-dismissible": !!entry.serverId || !!entry.error,
-                  "has-actions": !!entry.approvalId || expanded(),
+                  // A workflow's question is a third child of the row too
+                  // (see the grid in v2.css): without this it is dealt into
+                  // the 44px dismiss column.
+                  "has-actions":
+                    !!entry.approvalId ||
+                    expanded() ||
+                    (!entry.done && !!waitingRun(entry)),
                 }}
               >
                 <button
