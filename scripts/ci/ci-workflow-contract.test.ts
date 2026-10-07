@@ -107,10 +107,10 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
           : jobName === "simulator-ios-keyboard"
             ? "${{ needs.changes.outputs.keyboard == 'true' }}"
             : [
-                "simulator-scroll",
-                "simulator-stability",
-                "ui-stability-contracts",
-              ].includes(jobName)
+                  "simulator-scroll",
+                  "simulator-stability",
+                  "ui-stability-contracts",
+                ].includes(jobName)
               ? "${{ needs.changes.outputs.browser == 'true' }}"
               : "${{ needs.changes.outputs.js == 'true' }}",
         `${name}: ${jobName}`
