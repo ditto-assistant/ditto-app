@@ -8,7 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_PREFERENCES } from "@/constants"
+import { DEFAULT_MANUAL_MODEL, DEFAULT_PREFERENCES } from "@/constants"
 import type { LLMModel } from "@/api/services"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
@@ -447,7 +447,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       })
     })
 
-    it("stays reachable for someone already on Auto, and turning it off restores the default model and effort", () => {
+    it("stays reachable for someone already on Auto, and turning it off selects a manual model with Auto reasoning", () => {
       Object.assign(mocks.preferences, { mainModel: "ditto/auto-thorough" })
       open()
 
@@ -458,7 +458,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(screen.getByRole("button", { name: "auto off" }))
 
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
-        mainModel: DEFAULT_PREFERENCES.mainModel,
+        mainModel: DEFAULT_MANUAL_MODEL,
         reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
       })
     })
