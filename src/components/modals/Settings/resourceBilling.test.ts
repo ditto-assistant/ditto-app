@@ -28,6 +28,32 @@ describe("resource billing display invariants", () => {
     expect(flexiblePlanRestricts(undefined, "manualModels")).toBe(true)
     expect(flexiblePlanRestricts(undefined, "paidChatConnections")).toBe(true)
   })
+  it("fails closed for pending manual access while preserving known legacy permissions", () => {
+    expect(flexiblePlanRestricts(undefined, "manualModels")).toBe(true)
+    expect(flexiblePlanRestricts(undefined, "paidChatConnections")).toBe(true)
+    expect(
+      flexiblePlanRestricts(
+        resourcesFixture({ status: "legacy" }),
+        "manualModels"
+      )
+    ).toBe(false)
+    for (const status of [
+      "unavailable",
+      "payment_required",
+      "unfunded",
+    ] as const)
+      expect(
+        flexiblePlanRestricts(
+          resourcesFixture({
+            billingModel: "flexible_credits",
+            status,
+            features: { ...resourcesFixture().features, manualModels: true },
+          }),
+          "manualModels"
+        )
+      ).toBe(true)
+
+  })
   it("shows voice minutes while preserving seconds-based billing", () => {
     expect(allowanceQuantity(billingPlan().resources[2]!, 1_000_000_000)).toBe(
       30

@@ -171,15 +171,20 @@ export function hasBillingFeature(
     snapshot.features[feature] === true
   )
 }
-/** New restrictions apply only to the versioned flexible contract. */
+/** Preserve known legacy contracts; do not expose manual models before access resolves. */
 export function flexiblePlanRestricts(
   snapshot: BillingResources | undefined,
   feature: "manualModels" | "paidChatConnections"
 ): boolean {
+  if (!snapshot) return true
+  if (
+    feature === "manualModels" &&
+    !["active", "legacy"].includes(snapshot.status)
+  )
+    return true
   return (
-    snapshot === undefined ||
-    (snapshot.billingModel === "flexible_credits" &&
-      !hasBillingFeature(snapshot, feature))
+    snapshot.billingModel === "flexible_credits" &&
+    !hasBillingFeature(snapshot, feature)
   )
 }
 /** Convert budget dollars at credit-unit precision; never round authorized spending up. */

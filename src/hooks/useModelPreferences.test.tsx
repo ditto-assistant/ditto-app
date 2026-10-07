@@ -151,6 +151,14 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.reasoningEffort).toBe("medium")
   })
 
+  it("uses Auto while the profile is pending under restricted model access", () => {
+    mocks.userQueryState.throwOnDataRead = true
+    const preferences = renderPreferences(() => true)
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    expect(preferences().preferences.reasoningEffort).toBe("")
+    expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
+  })
+
   it("keeps cached profile preferences while the user query refetches", () => {
     mocks.userQueryState.data = makeUser("openrouter/deepseek/deepseek-v3.2")
     mocks.userQueryState.isLoading = true

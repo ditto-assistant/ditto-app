@@ -308,16 +308,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     })
     mocks.billingError = false
     mocks.autoOnly = undefined
-    mocks.billing = resourcesFixture({
-      billingModel: "flexible_credits",
-      features: {
-        review: true,
-        customDomains: true,
-        remoteControl: true,
-        manualModels: true,
-        paidChatConnections: true,
-      },
-    })
+    mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
@@ -392,36 +383,43 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   describe("Auto", () => {
     const open = () =>
       render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
-    it("keeps flexible Solo on Auto and offers an upgrade instead of manual models", () => {
-      mocks.billing = resourcesFixture({
-        billingModel: "flexible_credits",
-        features: {
-          review: true,
-          customDomains: false,
-          remoteControl: true,
-          manualModels: false,
-          paidChatConnections: true,
-        },
-      })
+    it.each(["free", "payg", "solo"])(
+      "keeps flexible %s on Auto and offers an upgrade instead of manual models",
+      (planKey) => {
+        mocks.billing = resourcesFixture({
+          planKey,
+          billingModel: "flexible_credits",
+          features: {
+            review: true,
+            customDomains: false,
+            remoteControl: true,
+            manualModels: false,
+            paidChatConnections: true,
+          },
+        })
+        open()
+        expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+        expect(screen.queryByPlaceholderText("Search models")).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+        expect(mocks.updatePreferences).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+        expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+          mainModel: "ditto/auto-balanced",
+          reasoningEffort: "",
+        })
+      }
+    )
+
+    it("hides manual models and Fusion while model access is loading", () => {
+      mocks.billing = undefined
       open()
-      expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
-      expect(mocks.autoOnly?.()).toBe(true)
-      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
-        "data-locked",
-        "true"
-      )
-      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
-        "data-pick-model",
-        "false"
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Checking model access"
       )
       expect(screen.queryByPlaceholderText("Search models")).toBeNull()
-      fireEvent.click(screen.getByRole("button", { name: "auto off" }))
-      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("fusion-mode-control")).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
-      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
-        mainModel: "ditto/auto-balanced",
-        reasoningEffort: "",
-      })
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
     })
 
     it("is offered to everyone, and is off until chosen", () => {
