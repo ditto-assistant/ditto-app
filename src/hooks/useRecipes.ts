@@ -49,12 +49,17 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
   return r.ok as T
 }
 
-/** List the authenticated user's recipes. */
-export function useRecipesList() {
+/**
+ * List the authenticated user's recipes. `enabled` holds the request back
+ * for a caller that only needs the list some of the time (the composer's
+ * picker, while it is open); the cache entry is the same either way.
+ */
+export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
   return useDittoQuery({
     queryKey: ["recipes"],
     url: (userId) => `/api/v2/users/${userId}/recipes`,
     schema: RecipeListResponseSchema,
+    enabled: opts.enabled,
     staleTime: 15_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: false,

@@ -294,6 +294,9 @@ export const RecipeSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
+  // A guide: its one AI step is instructions Ditto follows with the person
+  // in a chat. It is started from a chat and never creates a run.
+  runsInChat: z.boolean().optional().catch(undefined),
   // 'active' for a live recipe, 'draft' for autosaved in-progress work.
   status: z.enum(["draft", "active"]).default("active"),
   createdAt: z.string(),
@@ -579,6 +582,8 @@ export interface RecipeSource {
 export interface RecipeWriteSpec {
   name: string
   description?: string
+  // Saves the workflow as a guide: one AI step, run as a conversation.
+  runsInChat?: boolean
   // Nullable: the backend serializes the *bool as null when unset.
   enabled?: boolean | null
   // 'draft' autosaves partial work with relaxed validation; omit (or 'active')

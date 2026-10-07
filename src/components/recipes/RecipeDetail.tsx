@@ -25,6 +25,7 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { GoalText } from "@/components/workflows/GoalText"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
   ActionRow,
   BackAction,
@@ -43,6 +44,7 @@ import {
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
 import { inputLabel } from "@/components/workflows/workflowInputs"
+import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
 import {
   isTypedInput,
@@ -116,6 +118,18 @@ export const RecipeDetail: Component<{
   // run affordance can route parameterized workflows here first.
   const detail = useRecipe(() => props.recipe.id)
   const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
+  const startGuide = useStartGuide()
+  // A guide is a workflow that runs as a conversation. That is what decides
+  // how this page reads, not whether its instructions are in hand: the list
+  // row this opens from says it is a guide but has no steps yet.
+  const isGuide = () => recipe()?.runsInChat === true
+  // A guide's one step holds what Ditto follows in the conversation.
+  const guideInstructions = () =>
+    isGuide()
+      ? ((recipe().steps ?? [])
+          .find((s) => s.kind === "agentic")
+          ?.goal?.trim() ?? "")
+      : ""
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
@@ -124,6 +138,8 @@ export const RecipeDetail: Component<{
   // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
   // the whole surface while the first fetch is pending.
   const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+  // Known, not assumed: the list is also empty while it loads or has failed.
+  const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
 
   const inputParams = () => recipe().inputSchema ?? []
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
@@ -203,14 +219,29 @@ export const RecipeDetail: Component<{
             <Show
               when={showInputs()}
               fallback={
-                <PrimaryAction
-                  onClick={() =>
-                    inputParams().length > 0 ? setShowInputs(true) : startRun()
+                <Show
+                  when={recipe()?.runsInChat}
+                  fallback={
+                    <PrimaryAction
+                      onClick={() =>
+                        inputParams().length > 0
+                          ? setShowInputs(true)
+                          : startRun()
+                      }
+                      disabled={runNow.isPending}
+                    >
+                      <T>Run now</T>
+                    </PrimaryAction>
                   }
-                  disabled={runNow.isPending}
                 >
-                  <T>Run now</T>
-                </PrimaryAction>
+                  {/* A guide runs as a conversation: there is no run to
+                      start here, so the button opens the chat on it. */}
+                  <PrimaryAction
+                    onClick={() => startGuide(recipe()?.name ?? "")}
+                  >
+                    <T>Start in a chat</T>
+                  </PrimaryAction>
+                </Show>
               }
             >
               <SecondaryAction
@@ -285,8 +316,68 @@ export const RecipeDetail: Component<{
           </section>
         </Show>
 
+        {/* A guide is its instructions: shown as written, not as a step
+            squeezed onto two lines. */}
+        <Show when={isGuide()}>
+          <section class={sectionStack} data-testid="guide-instructions">
+            <h4 class={sectionHeading}>
+              <T>What Ditto follows</T>
+            </h4>
+            <Show
+              when={guideInstructions()}
+              fallback={
+                // The list row has no steps: say so while they load, rather
+                // than show the page of an ordinary workflow meanwhile.
+                <Show
+                  when={detail.isError}
+                  fallback={
+                    <Show when={detail.isPending}>
+                      <p class={helperText}>
+                        <T>Loading…</T>
+                      </p>
+                    </Show>
+                  }
+                >
+                  <p class="text-xs text-destructive" role="alert">
+                    <T>Couldn't load this guide's instructions.</T>
+                  </p>
+                </Show>
+              }
+            >
+              {(text) => (
+                <div
+                  class={cn(
+                    "max-h-96 overflow-y-auto text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0",
+                    cardBox
+                  )}
+                >
+                  <MarkdownRenderer>{text()}</MarkdownRenderer>
+                </div>
+              )}
+            </Show>
+            <p class={helperText}>
+              {/* Runs from before it became a guide are listed below. That
+                  there are none is only said once that is known. */}
+              <Show
+                when={guideHasNoRuns()}
+                fallback={
+                  <T>
+                    It runs as a conversation. Start it from any chat by typing
+                    @ and its name.
+                  </T>
+                }
+              >
+                <T>
+                  It runs as a conversation, so there are no runs to list here.
+                  Start it from any chat by typing @ and its name.
+                </T>
+              </Show>
+            </p>
+          </section>
+        </Show>
+
         {/* Steps overview */}
-        <section class={sectionStack}>
+        <section class={cn(sectionStack, isGuide() && "hidden")}>
           <h4 class={sectionHeading}>
             <T>Steps</T>
           </h4>
@@ -332,8 +423,16 @@ export const RecipeDetail: Component<{
           </div>
         </section>
 
-        {/* Run history */}
-        <section class={sectionStack}>
+        {/* Run history. A guide starts no runs, so it has the section only
+            for runs it already had (it was an ordinary workflow before), or
+            to say that they could not be loaded. Nearly every guide has
+            none, so the section stays out of the way while that loads. */}
+        <section
+          class={cn(
+            sectionStack,
+            isGuide() && (runs.isPending || guideHasNoRuns()) && "hidden"
+          )}
+        >
           <h4 class={sectionHeading}>
             <T>Run history</T>
           </h4>

@@ -284,6 +284,7 @@ vi.mock("./WorkflowEditor", () => ({
     seedInputs?: unknown[]
     seedDescription?: string
     seedAdvancedSpec?: unknown
+    seedRunsInChat?: boolean
     source?: unknown
     toolsNotInTrace?: string[]
     fromChat?: boolean
@@ -339,6 +340,7 @@ vi.mock("./WorkflowEditor", () => ({
               : {}
           })(),
           graph: !!props.seedAdvancedSpec,
+          ...(props.seedRunsInChat ? { runsInChat: true } : {}),
           source: props.source,
           toolsNotInTrace: props.toolsNotInTrace,
           fromChat: props.fromChat,
@@ -538,6 +540,19 @@ describe("workflow edit loading", () => {
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ steps: 2, graph: false })
+  })
+
+  // The editor writes runsInChat on every save, so editing a guide without
+  // being told it is one would save it as an ordinary workflow.
+  it("opens a guide in the editor as a guide", async () => {
+    state.showRecipes = true
+    state.recipeDetail.mockResolvedValue({ ...recipe, runsInChat: true })
+    renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    ).toMatchObject({ runsInChat: true, graph: false })
   })
 
   it("hands either editor a step's suggested next steps as the workflow has them", async () => {

@@ -23,6 +23,7 @@ export type ContextMentionKind =
   | "github_repo"
   | "artifact"
   | "memory"
+  | "workflow"
 
 export interface ContextMentionDisplay {
   kind: ContextMentionKind
@@ -37,6 +38,7 @@ const linkedinIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://
 
 const memoryIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 4.6 H17.4 V19.4 L12 14.9 L6.6 19.4 Z"/></svg>`
 const genericAppIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>`
+const workflowIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>`
 const serverIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>`
 
 const appLabels: Record<string, string> = {
@@ -94,6 +96,21 @@ export const humanizeContextMention = (value: string) =>
     .map((part) => part[0]?.toUpperCase() + part.slice(1))
     .join(" ")
 
+/**
+ * A workflow's name read back from its mention token. Workflows are named as
+ * sentences ("Weekly review, with a few questions"), so only the first word
+ * is capitalised: title case made a sent message name a workflow the person
+ * never wrote.
+ */
+export const workflowMentionLabel = (id: string) => {
+  const words = id
+    .replace(/-[a-z0-9]{8}$/i, "")
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .join(" ")
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 export const resolveContextMentionDisplay = (
   kind: ContextMentionKind,
   id: string,
@@ -133,6 +150,16 @@ export const resolveContextMentionDisplay = (
     }
   }
 
+  if (kind === "workflow") {
+    const displayLabel = label || workflowMentionLabel(id)
+    return {
+      kind,
+      id,
+      label: displayLabel,
+      accessibleLabel: `Workflow: ${displayLabel}`,
+      iconMarkup: workflowIcon,
+    }
+  }
   if (kind === "mcp_server") {
     const displayLabel = label || humanizeContextMention(id)
     return {
@@ -156,7 +183,7 @@ export const resolveContextMentionDisplay = (
 }
 
 export const serializedContextMentionPattern = new RegExp(
-  `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file):([\\w.-]+)|${memoryMentionPattern.source}`,
+  `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|${memoryMentionPattern.source}`,
   "g"
 )
 
@@ -168,7 +195,7 @@ const markdownCodePattern =
 export const decorateContextMentionsForMarkdown = (markdown: string) =>
   markdown.replace(
     new RegExp(
-      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file):([\\w.-]+)|${memoryMentionTokenSource})`,
+      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|${memoryMentionTokenSource})`,
       "g"
     ),
     (
@@ -189,7 +216,9 @@ export const decorateContextMentionsForMarkdown = (markdown: string) =>
           ? "artifact"
           : integrationKind === "app"
             ? "app"
-            : "mcp_server"
+            : integrationKind === "workflow"
+              ? "workflow"
+              : "mcp_server"
       return `${prefix}[${slug}](ditto-context://${kind}/${slug})`
     }
   )
