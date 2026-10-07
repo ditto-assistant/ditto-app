@@ -7,7 +7,12 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 
-export type MentionOptionKind = "app" | "mcp_server" | "repository" | "artifact"
+export type MentionOptionKind =
+  | "app"
+  | "mcp_server"
+  | "repository"
+  | "artifact"
+  | "workflow"
 
 export interface MentionOption {
   key: string
@@ -38,6 +43,7 @@ interface RepoMentionPopoverProps {
 }
 
 const groupLabel = (kind: MentionOptionKind) => {
+  if (kind === "workflow") return <T>Run a workflow</T>
   if (kind === "artifact") return <T>Files</T>
   if (kind === "app") return <T>Apps</T>
   if (kind === "mcp_server") return <T>MCP servers</T>

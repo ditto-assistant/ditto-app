@@ -623,6 +623,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "workflow_action_proposal",
   "workflow_approval_proposal",
   "workflow_card",
+  "workflow_guide",
   "workflow_template_list",
 ])
 

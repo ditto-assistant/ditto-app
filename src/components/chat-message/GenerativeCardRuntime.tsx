@@ -27,6 +27,7 @@ import {
   RecipeRunProposalCard,
   RecipeRunProposalSchema,
 } from "./RecipeRunProposalCard"
+import { WorkflowGuideCard, WorkflowGuideSchema } from "./WorkflowGuideCard"
 import {
   WorkflowActionProposalCard,
   WorkflowActionProposalSchema,
@@ -186,6 +187,10 @@ const CARD_ADAPTERS = [
     RecipeRunProposalSchema,
     (proposal) => <RecipeRunProposalCard proposal={proposal} />
   ),
+  // run_workflow on a guide: a marker that the guide has started.
+  defineCardAdapter("workflow_guide", WorkflowGuideSchema, (guide) => (
+    <WorkflowGuideCard guide={guide} />
+  )),
   // manage_workflow: pause, resume or delete, behind one button.
   defineCardAdapter(
     "workflow_action_proposal",
@@ -339,6 +344,14 @@ export function generativeCardMetadata(
           "Review this workflow",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
+      }
+    // A started guide is a marker, not a decision.
+    case "workflow_guide":
+      return {
+        eyebrow: "GUIDE",
+        title: textField(record, "recipeName") ?? "Guide",
+        status: "Started",
+        complete: true,
       }
     // A saved workflow, not a decision: it never asks for attention.
     case "workflow_card":

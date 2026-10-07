@@ -8,9 +8,11 @@ const mocks = vi.hoisted(() => ({
   history: [] as Record<string, unknown>[],
   historyFor: [] as (string | undefined)[],
   open: vi.fn(),
+  answer: vi.fn(),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
   useRecipeRuns: (recipeId: () => string | undefined) => ({
     get isSuccess() {
       mocks.historyFor.push(recipeId())
@@ -237,5 +239,45 @@ describe("InlineRunStatus", () => {
       expect(line()).toBe("The run didn't finish")
       expect(container.textContent).not.toContain("deadline")
     })
+  })
+
+  it("asks the run's question in place and sends the answer without leaving", () => {
+    mocks.answer.mockReset()
+    mocks.run = {
+      id: "run-1",
+      recipeId: "r1",
+      status: "awaiting_input",
+      stepRuns: [
+        {
+          ...step(undefined, "awaiting_input"),
+          id: "s2",
+          kind: "ask",
+          name: "Check the plan with you",
+          input: {
+            prompt: "Here is a plan for today.",
+            show: "1. Ship the report",
+            questions: [
+              { name: "keep", label: "Keep this plan?", type: "boolean" },
+            ],
+          },
+        },
+      ],
+      actions: [],
+      events: [],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Waiting for your answer")).toBeTruthy()
+    expect(screen.getByText("Here is a plan for today.")).toBeTruthy()
+    expect(screen.getByText("1. Ship the report")).toBeTruthy()
+    // The form is the way to answer; the button still opens the run.
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    expect(mocks.answer).toHaveBeenCalledWith({
+      runId: "run-1",
+      recipeId: "r1",
+      answers: { keep: true },
+    })
+    expect(mocks.open).not.toHaveBeenCalled()
   })
 })

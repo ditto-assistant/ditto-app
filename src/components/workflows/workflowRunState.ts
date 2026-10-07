@@ -67,7 +67,11 @@ export function runStateForRecipe(recipe: Recipe): WorkflowRunState {
 
 /** needsApproval reports whether a row is blocked waiting on the user. */
 export function needsApproval(s: WorkflowRunState): boolean {
-  return s.pendingActions > 0 || s.status === "awaiting_approval"
+  return (
+    s.pendingActions > 0 ||
+    s.status === "awaiting_approval" ||
+    s.status === "awaiting_input"
+  )
 }
 
 /** The last run completed but found nothing: the row says so, not "Completed". */

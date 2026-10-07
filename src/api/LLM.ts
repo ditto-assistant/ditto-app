@@ -86,7 +86,15 @@ export interface PromptV2Content {
 }
 
 export interface PromptContextMention {
-  type: "app" | "mcp_server" | "github_repo" | "artifact" | "memory"
+  // "workflow" is one of the user's saved workflows, picked to run now: the
+  // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
+  type:
+    | "app"
+    | "mcp_server"
+    | "github_repo"
+    | "artifact"
+    | "memory"
+    | "workflow"
   id: string
   token: string
 }

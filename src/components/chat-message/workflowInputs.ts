@@ -1,4 +1,8 @@
 import type { InputParam } from "@/api/recipes"
+import {
+  isTypedInput,
+  typedAnswerFromText,
+} from "@/components/workflows/typedInputs"
 
 /** "spreadsheet_id" → "Spreadsheet id". */
 export function humanizeInput(name: string): string {
@@ -17,6 +21,7 @@ export function inputToText(v: unknown): string {
 export function parseInput(p: InputParam, text: string): unknown {
   const s = text.trim()
   if (!s) return undefined
+  if (isTypedInput(p)) return typedAnswerFromText(p, text)
   switch (p.type) {
     case "number": {
       const n = Number(s)
