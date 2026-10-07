@@ -136,7 +136,9 @@ function previewHostAddress(): string {
     { stdio: "ignore", timeout: 5_000 }
   )
   if (probe.status !== 0) {
-    throw new Error("Preview SSH requires the omniaura Tailscale network; public SSH is closed")
+    throw new Error(
+      "Preview SSH requires the omniaura Tailscale network; public SSH is closed"
+    )
   }
   previewAddress = PREVIEW_HOSTS[0]
   console.error(`Preview host: ${previewAddress} (tailnet)`)
