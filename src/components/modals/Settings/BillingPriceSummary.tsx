@@ -24,8 +24,10 @@ const BillingPriceSummary: Component<{
         (props.plan.resources.find((row) => row.resource === "inference")
           ?.included ?? 0) > 0))
   const included = () =>
-    ((props.plan.resources.find((row) => row.resource === "inference")
-      ?.included ?? 0) *
+    ((props.plan.resources.find(
+      (row) =>
+        row.resource === "inference" && row.quantityUnit === "credit_unit"
+    )?.included ?? 0) *
       (props.plan.perSeat ? props.seats : 1) +
       (props.plan.perSeat
         ? 0
@@ -71,7 +73,9 @@ const BillingPriceSummary: Component<{
               <T>Initial credit purchase</T>
             </dt>
             <dd class="font-medium tabular-nums">
-              {money((props.plan.depositAmountCents ?? 0) / 100)}
+              {props.plan.depositAmountCents === undefined
+                ? "—"
+                : money(props.plan.depositAmountCents / 100)}
             </dd>
           </div>
         </Show>

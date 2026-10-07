@@ -388,6 +388,55 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.preview).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
+  it("scrolls the mounted subscription form when switching from Flex to Pro", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    const descriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView"
+    )
+    const forms: Element[] = []
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: function (this: Element) {
+        if (this.tagName === "FORM") forms.push(this)
+      },
+    })
+    try {
+      renderCard()
+      const choices = await screen.findByRole("group", {
+        name: "Choose a Ditto plan",
+      })
+      const oldForm = screen.getByLabelText("New plan").closest("form")!
+      fireEvent.click(within(choices).getByRole("button", { name: /Flex/ }))
+      expect(oldForm.isConnected).toBe(false)
+      fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
+      await waitFor(() => expect(forms).toHaveLength(1))
+      expect(forms[0]).toBe(screen.getByLabelText("New plan").closest("form"))
+      expect(forms[0]!.isConnected).toBe(true)
+    } finally {
+      if (descriptor)
+        Object.defineProperty(Element.prototype, "scrollIntoView", descriptor)
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView")
+    }
+  })
+  it("does not convert per-seat non-credit inference quantities into shared dollars", async () => {
+    const plans = flexiblePlansFixture()
+    const business = plans.plans.find((plan) => plan.planKey === "business")!
+    business.resources.find(
+      (row) => row.resource === "inference"
+    )!.quantityUnit = "standard_unit"
+    mocks.plans.mockResolvedValue(plans)
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
+    )
+    renderCard("org-1")
+    expect(
+      await screen.findByText(/Each licensed seat costs/)
+    ).toHaveTextContent("includes $0.00 of shared usage")
+  })
   it("preserves a custom seat quantity and its quote when clicking the selected Pro card", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(

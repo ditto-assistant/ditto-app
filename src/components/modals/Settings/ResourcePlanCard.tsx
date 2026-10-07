@@ -1111,10 +1111,12 @@ const WebResourcePlanCard: Component<{
                                   setPlanKey(plan.planKey)
                                   setSeats(String(plan.minimumSeats))
                                 }
-                                subscriptionForm?.scrollIntoView?.({
-                                  block: "nearest",
-                                  behavior: "smooth",
-                                })
+                                queueMicrotask(() =>
+                                  subscriptionForm?.scrollIntoView?.({
+                                    block: "nearest",
+                                    behavior: "smooth",
+                                  })
+                                )
                               }
                             }}
                           >
@@ -1496,7 +1498,8 @@ const WebResourcePlanCard: Component<{
                                   {money(
                                     ((target()?.resources.find(
                                       (resource) =>
-                                        resource.resource === "inference"
+                                        resource.resource === "inference" &&
+                                        resource.quantityUnit === "credit_unit"
                                     )?.included ?? 0) /
                                       (catalog()?.creditUnitsPerUSD ?? 1)) *
                                       100
