@@ -322,6 +322,9 @@ export const GenUIField: Component<FieldProps> = (props) => {
           {props.input.label}
           <Show when={props.input.required}>
             <span aria-hidden="true"> *</span>
+            {/* A group of buttons has no `required` to set, and the star is
+                for the eye only: say it in the group's name. */}
+            <span class="sr-only"> (required)</span>
           </Show>
         </span>
       </Show>
