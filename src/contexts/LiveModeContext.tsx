@@ -744,7 +744,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           setRecoveryNeedsUnmute(
             continuous && providerRecoveryStatus !== "reconnecting"
           )
-          if (!restoredRecovery) setRecoveryNeedsInput(false)
+          if (!restoredRecovery)
+            setRecoveryNeedsInput(
+              !continuous && providerRecoveryStatus === "input_required"
+            )
           restoredRecovery = true
         }
         if (

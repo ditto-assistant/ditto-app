@@ -1613,7 +1613,7 @@ describe("LiveModeProvider websocket setup", () => {
       contextReason: "provider_recovery_incomplete_generation",
       audioRecoveryId: recoveryID,
     })
-    expect(live().recoveryNeedsInput()).toBe(false)
+    expect(live().recoveryNeedsInput()).toBe(true)
     expect(live().recoveryNeedsUnmute()).toBe(false)
     expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
     socket.send.mockClear()
@@ -1627,6 +1627,12 @@ describe("LiveModeProvider websocket setup", () => {
       { type: "activity_start", id: recoveryID },
       { type: "audio", data: "new boundary input" },
     ])
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "A reply to the fresh boundary",
+    })
+    expect(live().recoveryNeedsInput()).toBe(false)
     handlers.onActivityEnd()
     handlers.onActivityStart()
     expect(socket.send).toHaveBeenLastCalledWith(
