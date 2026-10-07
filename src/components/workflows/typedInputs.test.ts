@@ -127,4 +127,43 @@ describe("typed workflow inputs", () => {
     expect(typedAnswerFromText(n, "0")).toBeUndefined()
     expect(typedAnswerFromText(n, "4")).toBe(4)
   })
+
+  // Several unlisted values share the one "Other" box; they are still several.
+  test("several unlisted choices round-trip through the Other box", () => {
+    const draft = typedDraftFrom(areas, ["ai", "x", "y"])
+    expect(draft).toEqual({
+      values: ["ai", GEN_UI_OTHER_VALUE],
+      otherText: "x, y",
+    })
+    expect(typedAnswer(areas, draft)).toEqual(["ai", "x", "y"])
+    // One choice keeps its Other text whole, comma and all.
+    expect(
+      typedAnswer(tone, {
+        values: [GEN_UI_OTHER_VALUE],
+        otherText: "warm, but brief",
+      })
+    ).toBe("warm, but brief")
+  })
+
+  test("only separators is not a list of choices", () => {
+    expect(typedAnswerFromText(areas, ",,")).toBeUndefined()
+    expect(typedAnswerFromText(areas, " , ")).toBeUndefined()
+    expect(typedAnswerFromText(areas, "ai,,energy")).toEqual(["ai", "energy"])
+  })
+
+  test("a picked choice the input no longer lists is not an answer", () => {
+    const stale = { values: ["retired"], otherText: "" }
+    expect(typedAnswer(tone, stale)).toBeUndefined()
+    expect(typedProblem(tone, stale, true)).toBe("missing")
+    expect(
+      typedAnswer(areas, { values: ["ai", "retired"], otherText: "" })
+    ).toEqual(["ai"])
+    // Another answer, when allowed, is still free.
+    expect(
+      typedAnswer(tone, {
+        values: [GEN_UI_OTHER_VALUE],
+        otherText: "retired",
+      })
+    ).toBe("retired")
+  })
 })

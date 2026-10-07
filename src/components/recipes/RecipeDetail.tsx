@@ -47,7 +47,6 @@ import { inputLabel } from "@/components/workflows/workflowInputs"
 import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
 import {
-  emptyTypedDraft,
   isTypedInput,
   toGenUIInput,
   typedAnswer,
@@ -561,15 +560,12 @@ export const RunInputsForm: Component<{
 
   // An input that says how it is answered (a choice, a date, long text) is
   // asked with the same field a chat card uses, and holds its answer here.
-  const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>(
-    Object.fromEntries(
-      props.params
-        .filter(isTypedInput)
-        .map((p) => [p.name, typedDraftFrom(p, p.default)])
-    )
-  )
+  // Only an answer the person changed is kept: one they left alone follows the
+  // input's usual value, which can arrive (or change) after this form mounts,
+  // when the fetched workflow replaces the list row it opened from.
+  const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
   const draftFor = (p: InputParam): TypedDraft =>
-    drafts()[p.name] ?? emptyTypedDraft
+    drafts()[p.name] ?? typedDraftFrom(p, p.default)
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
     setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
   const needed = (p: InputParam) => p.required && !hasUsualValue(p)

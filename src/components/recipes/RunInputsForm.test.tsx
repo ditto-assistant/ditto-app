@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { InputParam } from "@/api/recipes"
 
@@ -181,5 +181,44 @@ describe("RunInputsForm", () => {
       areas: ["ai", "shipping"],
       day: "2026-10-06",
     })
+  })
+
+  // The form opens from a list row and stays mounted while the fetched
+  // workflow replaces it, so a typed input can arrive, or change its usual
+  // value, after the first render.
+  it("follows a typed input's usual value when the inputs load after it mounts", () => {
+    const onRun = vi.fn()
+    const tone = (def: string): InputParam => ({
+      name: "tone",
+      label: "Tone",
+      type: "string",
+      kind: "select",
+      options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+      required: true,
+      default: def,
+      description: "",
+    })
+    const depth: InputParam = {
+      name: "depth",
+      label: "Depth",
+      type: "string",
+      kind: "radio",
+      options: [{ value: "quick" }, { value: "deep" }],
+      required: false,
+      default: "deep",
+      description: "",
+    }
+    const [live, setLive] = createSignal<InputParam[]>([tone("warm")])
+    render(() => (
+      <RunInputsForm
+        params={live()}
+        pending={false}
+        onRun={onRun}
+        onCancel={() => {}}
+      />
+    ))
+    setLive([tone("brief"), depth])
+    fireEvent.click(screen.getByRole("button", { name: "Run" }))
+    expect(onRun).toHaveBeenCalledWith({ tone: "brief", depth: "deep" })
   })
 })

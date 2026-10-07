@@ -27,7 +27,11 @@ const mocks = vi.hoisted(() => ({
         description?: string
         inputSchema?: Array<{
           name: string
+          label?: string
           type: string
+          kind?: string
+          options?: Array<{ value: string; label?: string }>
+          allowOther?: boolean
           required: boolean
           default?: unknown
           description: string
@@ -196,6 +200,39 @@ describe("WorkflowCard", () => {
       kgId: "",
       inputs: { email: "sam@example.com" },
     })
+  })
+
+  // Run stays off while "Something else" has nothing typed; the field says why.
+  it("says why a choice's other answer cannot be used yet", () => {
+    mocks.recipes = [
+      {
+        id: "r1",
+        inputSchema: [
+          {
+            name: "tone",
+            label: "Tone",
+            type: "string",
+            kind: "radio",
+            options: [{ value: "warm", label: "Warm" }],
+            allowOther: true,
+            required: true,
+            description: "",
+          },
+        ],
+      },
+    ]
+    renderCard()
+    const run = screen.getByRole("button", { name: /Run now/ })
+    const why = /Say what the other answer is/
+    expect(screen.queryByText(why)).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "Other" }))
+    expect((run as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(why)).toBeTruthy()
+    fireEvent.input(screen.getByLabelText("Tone — other"), {
+      target: { value: "formal" },
+    })
+    expect(screen.queryByText(why)).toBeNull()
+    expect((run as HTMLButtonElement).disabled).toBe(false)
   })
 
   it("says so when the workflow was deleted after the card was drawn", () => {

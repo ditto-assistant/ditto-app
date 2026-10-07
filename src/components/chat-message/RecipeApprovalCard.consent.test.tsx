@@ -426,3 +426,71 @@ describe("RecipeApprovalCard after Apply", () => {
     })
   })
 })
+
+// A choice asked in a plain box hides its choices, and text that is not one
+// of them was dropped without a word. The card asks with the form field.
+describe("RecipeApprovalCard typed inputs", () => {
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    __resetSupersededProposals()
+  })
+
+  const withChoice = (def?: string) => {
+    const base = gatedProposal()
+    return {
+      ...base,
+      spec: {
+        ...base.spec,
+        inputSchema: [
+          {
+            name: "tone",
+            label: "Tone",
+            type: "string" as const,
+            kind: "radio" as const,
+            options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+            required: true,
+            description: "",
+            ...(def ? { default: def } : {}),
+          },
+        ],
+      },
+    }
+  }
+
+  it("shows a required choice's options and saves the one picked", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "r1" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={withChoice()} idempotencyKey="c1" />
+      ))
+    )
+    const save = screen.getByRole("button", { name: /save workflow/i })
+    expect(save).toBeDisabled()
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    expect(save).not.toBeDisabled()
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
+    const sent = mocks.mutateAsync.mock.calls[0][0] as {
+      inputSchema: { name: string; default?: unknown }[]
+    }
+    expect(sent.inputSchema[0].default).toBe("warm")
+  })
+
+  it("starts a choice at the proposal's value", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={withChoice("brief")}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(screen.getByRole("radio", { name: "brief" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(
+      screen.getByRole("button", { name: /save workflow/i })
+    ).not.toBeDisabled()
+  })
+})

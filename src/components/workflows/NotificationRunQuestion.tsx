@@ -11,6 +11,8 @@ import { RunQuestionForm } from "./RunQuestionForm"
 export const NotificationRunQuestion: Component<{
   recipeId: string
   runId: string
+  /** The person sent an answer from here. */
+  onAnswer?: () => void
 }> = (props) => {
   const run = useRecipeRunDetail(() => props.runId)
   const question = createMemo(() =>
@@ -24,13 +26,14 @@ export const NotificationRunQuestion: Component<{
           embedded
           form={untrack(() => question()!.form)}
           pending={answer.isPending}
-          onAnswer={(answers) =>
+          onAnswer={(answers) => {
+            props.onAnswer?.()
             answer.mutate({
               runId: props.runId,
               recipeId: props.recipeId,
               answers,
             })
-          }
+          }}
         />
       )}
     </Show>
