@@ -9,6 +9,7 @@ import {
   ResourceSubscriptionSchema,
 } from "@/api/resourceSubscriptions"
 import { AutoTopUpSchema } from "@/api/autoTopUp"
+import { NewsletterOfferSchema } from "@/api/newsletterOffer"
 import { PaygSchema } from "@/api/payg"
 import { getErrorStatus } from "@/types/errors"
 import { fetchWithDittoHeaders } from "../mockFetch"
@@ -52,6 +53,38 @@ it("never fabricates a paid PAYG deposit or escapes the simulator for Checkout",
     }
   )
   expect(response.status).toBe(503)
+})
+
+it("keeps newsletter eligibility inert and denies redemption through both request layers", async () => {
+  const offerPath = "/api/v5/users/demo-user/billing/newsletter-offer"
+  const result = await fetchDittoAPI(offerPath, NewsletterOfferSchema)
+  expect(result.ok).toEqual({
+    available: false,
+    eligible: false,
+    claimed: false,
+  })
+  const read = await fetchWithDittoHeaders(offerPath)
+  expect(read.status).toBe(200)
+  expect(NewsletterOfferSchema.parse(await read.json())).toEqual(result.ok)
+  const body = {
+    planKey: "solo",
+    explicitConsent: true,
+    returnUrl: "https://app.heyditto.ai/settings/usage",
+  }
+  const before = simulatorUser.balance
+  const denied = await fetchDittoAPI(offerPath, z.unknown(), {
+    method: "POST",
+    body,
+  })
+  expect(denied.ok).toBeUndefined()
+  expect(getErrorStatus(denied.err)).toBe(503)
+  const response = await fetchWithDittoHeaders(offerPath, {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+  expect(response.status).toBe(503)
+  expect(await response.json()).not.toHaveProperty("url")
+  expect(simulatorUser.balance).toBe(before)
 })
 
 describe.each([

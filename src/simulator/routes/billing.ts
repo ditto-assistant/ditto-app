@@ -42,6 +42,16 @@ export const billingRoutes: SimulatorRoute[] = [
   // Keep both calls inside the simulator and deny grants like other mutations.
   route("POST", "/api/v5/campaign-rewards/preview", unavailablePayment),
   route("POST", "/api/v5/campaign-rewards/redeem", unavailablePayment),
+  route("GET", "/api/v5/users/:userId/billing/newsletter-offer", () => ({
+    available: false,
+    eligible: false,
+    claimed: false,
+  })),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/newsletter-offer",
+    unavailablePayment
+  ),
   route("GET", "/api/v5/users/:userId/billing/payg", () => ({
     purchaseType: "deposit",
     depositAmountCents: 500,
