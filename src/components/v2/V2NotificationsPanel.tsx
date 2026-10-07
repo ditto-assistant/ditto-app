@@ -477,7 +477,7 @@ export const V2NotificationList: Component<{
                         runId={run().runId}
                         // Answering IS reading it, as with an approval: the
                         // row must not keep its badge for a settled question.
-                        onAnswer={() => markV2NotificationSeen(entry.id)}
+                        onAnswered={() => markV2NotificationSeen(entry.id)}
                       />
                     </div>
                   )}

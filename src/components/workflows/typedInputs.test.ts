@@ -4,6 +4,7 @@ import { GEN_UI_OTHER_VALUE } from "@/components/chat-message/genUIProtocol"
 import {
   emptyTypedDraft,
   isTypedInput,
+  liveTypedDraft,
   toGenUIInput,
   typedAnswer,
   typedAnswerFromText,
@@ -130,19 +131,34 @@ describe("typed workflow inputs", () => {
 
   // Several unlisted values share the one "Other" box; they are still several.
   test("several unlisted choices round-trip through the Other box", () => {
-    const draft = typedDraftFrom(areas, ["ai", "x", "y"])
-    expect(draft).toEqual({
-      values: ["ai", GEN_UI_OTHER_VALUE],
-      otherText: "x, y",
-    })
-    expect(typedAnswer(areas, draft)).toEqual(["ai", "x", "y"])
-    // One choice keeps its Other text whole, comma and all.
-    expect(
-      typedAnswer(tone, {
-        values: [GEN_UI_OTHER_VALUE],
-        otherText: "warm, but brief",
-      })
-    ).toBe("warm, but brief")
+    const draft = typedDraftFrom(areas, ["ai", "x", "New York, NY"])
+    expect(draft.values).toEqual(["ai", GEN_UI_OTHER_VALUE])
+    expect(draft.otherText).toBe("x, New York, NY")
+    expect(typedAnswer(areas, draft)).toEqual(["ai", "x", "New York, NY"])
+  })
+
+  // The box holds one answer: a comma typed into it does not make two.
+  test("what is typed as the other answer is one answer, commas and all", () => {
+    const typed = { values: [GEN_UI_OTHER_VALUE], otherText: "New York, NY" }
+    expect(typedAnswer(areas, typed)).toEqual(["New York, NY"])
+    expect(typedAnswer(tone, typed)).toBe("New York, NY")
+    // So is the shown text once the person has changed it.
+    const edited = {
+      ...typedDraftFrom(areas, ["x", "y"]),
+      otherText: "x, y, z",
+    }
+    expect(typedAnswer(areas, edited)).toEqual(["x, y, z"])
+  })
+
+  test("a choice the input no longer lists is no longer shown as picked", () => {
+    const stale = { values: ["ai", "retired"], otherText: "" }
+    expect(liveTypedDraft(areas, stale).values).toEqual(["ai"])
+    const fine = { values: ["ai", GEN_UI_OTHER_VALUE], otherText: "x" }
+    expect(liveTypedDraft(areas, fine)).toBe(fine)
+    const text = { values: ["anything"], otherText: "" }
+    expect(liveTypedDraft(input({ name: "note", kind: "text" }), text)).toBe(
+      text
+    )
   })
 
   test("only separators is not a list of choices", () => {

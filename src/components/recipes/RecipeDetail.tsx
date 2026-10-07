@@ -48,6 +48,7 @@ import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
 import {
   isTypedInput,
+  liveTypedDraft,
   toGenUIInput,
   typedAnswer,
   type TypedDraft,
@@ -565,7 +566,7 @@ export const RunInputsForm: Component<{
   // when the fetched workflow replaces the list row it opened from.
   const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
   const draftFor = (p: InputParam): TypedDraft =>
-    drafts()[p.name] ?? typedDraftFrom(p, p.default)
+    liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
     setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
   const needed = (p: InputParam) => p.required && !hasUsualValue(p)

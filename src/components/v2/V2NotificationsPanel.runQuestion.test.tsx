@@ -78,7 +78,7 @@ describe("V2 notification workflow questions", () => {
     vi.clearAllMocks()
   })
 
-  it("marks the row read when its question is answered there", () => {
+  const seed = () =>
     upsertV2Notification({
       id: "srv:notification-9",
       serverId: "notification-9",
@@ -89,17 +89,38 @@ describe("V2 notification workflow questions", () => {
       href: "/ai/workflows?r=r1&run=run-1",
       timestamp: Date.now(),
     })
+  const sendAnswer = () => {
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+  }
+
+  it("marks the row read once its question is answered there", () => {
+    mocks.answer.mockImplementation(
+      (_vars: unknown, opts?: { onSuccess?: () => void }) => opts?.onSuccess?.()
+    )
+    seed()
     render(() => <V2NotificationList />)
     expect(isV2NotificationUnread("srv:notification-9")).toBe(true)
 
-    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
-    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    sendAnswer()
 
-    expect(mocks.answer).toHaveBeenCalledWith({
+    expect(mocks.answer.mock.calls[0][0]).toEqual({
       runId: "run-1",
       recipeId: "r1",
       answers: { tone: "warm" },
     })
     expect(isV2NotificationUnread("srv:notification-9")).toBe(false)
+  })
+
+  // The question is still open, so its row is not settled.
+  it("leaves the row unread when the answer is refused", () => {
+    mocks.answer.mockImplementation(() => {})
+    seed()
+    render(() => <V2NotificationList />)
+
+    sendAnswer()
+
+    expect(mocks.answer).toHaveBeenCalledTimes(1)
+    expect(isV2NotificationUnread("srv:notification-9")).toBe(true)
   })
 })
