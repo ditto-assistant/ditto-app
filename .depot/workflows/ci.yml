@@ -512,7 +512,10 @@ jobs:
   android-native:
     needs: changes
     if: ${{ needs.changes.outputs.native == 'true' }}
-    runs-on: depot-ubuntu-24.04-8
+    # Software rendering needs headroom to sample the real 1x IME animation.
+    # 8 CPUs/4 guest cores produced only two interior frames; 16/8 preserves
+    # the existing coverage and alignment assertions (DITTO-483).
+    runs-on: depot-ubuntu-24.04-16
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -552,7 +555,7 @@ jobs:
           arch: x86_64
           profile: pixel_5
           ram-size: 4096M
-          cores: 4
+          cores: 8
           emulator-boot-timeout: 300
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
