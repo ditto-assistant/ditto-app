@@ -32,6 +32,12 @@
  * account the docs screens of the Workflows page are captured from (see
  * simulator/scripts/generate-docs-screens.ts).
  *
+ * `?scenario=workflows-docs-interactive` is that account plus a workflow that
+ * asks questions, a run of it started from a chat and waiting for its
+ * answers, and a guide. The docs screens of workflow questions, workflows in
+ * chat, guides and skill import are captured from it (see
+ * scenarios/workflowsDocs.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -43,6 +49,7 @@ export type SimulatorScenario =
   | "workflow-from-chat"
   | "workflow-recommendations"
   | "workflows-docs"
+  | "workflows-docs-interactive"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -51,6 +58,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflow-from-chat",
   "workflow-recommendations",
   "workflows-docs",
+  "workflows-docs-interactive",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
@@ -95,6 +103,14 @@ export function isNewUserScenario(): boolean {
 /** Nothing accepted, connected or stored at all. */
 export function isEmptyAccountScenario(): boolean {
   return simulatorScenario() === "empty"
+}
+
+/** One of the accounts the Workflows docs screens are captured from. */
+export function isWorkflowsDocsScenario(): boolean {
+  const scenario = simulatorScenario()
+  return (
+    scenario === "workflows-docs" || scenario === "workflows-docs-interactive"
+  )
 }
 
 /** Test-only: re-read the scenario after mutating location/sessionStorage. */
