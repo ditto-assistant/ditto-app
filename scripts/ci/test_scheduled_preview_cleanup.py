@@ -29,12 +29,13 @@ class ScheduledCleanupTests(unittest.TestCase):
             port = server.getsockname()[1]
             self.assertEqual(m.preview_address(("127.0.0.1", "public"), port=port), "127.0.0.1")
 
-    def test_public_address_is_used_when_tailnet_refuses(self):
+    def test_unreachable_tailnet_fails_closed(self):
         # Bound but never listening: the port stays ours and refuses connections.
         with socket.socket() as held:
             held.bind(("127.0.0.1", 0))
             port = held.getsockname()[1]
-            self.assertEqual(m.preview_address(("127.0.0.1", "public"), port=port, timeout=1), "public")
+            with self.assertRaisesRegex(RuntimeError, "requires.*Tailscale"):
+                m.preview_address(("127.0.0.1", "public"), port=port, timeout=1)
 
     def test_only_closed_own_repository_previews_are_selected(self):
         data = report(entry("pr-1"), entry("pr-2"), entry("be-3"), entry("staging"), entry("pr-4", "failed"))
