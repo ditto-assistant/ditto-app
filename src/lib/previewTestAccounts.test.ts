@@ -5,14 +5,17 @@ import {
   accountScope,
   backendPreviewScope,
   backroomPreviewScope,
+  confirmedPreviewFixture,
   decodeCommentState,
   defaultOrgSlug,
   deriveAccounts,
   derivePassword,
   isBackendPreviewScope,
   isBackroomPreviewScope,
+  missingGrantedFeatures,
   missingRequiredFeatures,
   parseRoster,
+  PREVIEW_AI_CONSENT_VERSION,
   prScope,
   renderComment,
   requiredPreviewFeatures,
@@ -85,6 +88,55 @@ describe("preview test account roster", () => {
 })
 
 describe("preview account feature access", () => {
+  it("retains bounded, deduplicated preview flags and fixture selection", () => {
+    expect(
+      parseRoster({
+        accounts: [
+          {
+            handle: "qa",
+            fixtureState: "fresh",
+            features: [" memory_encryption ", "memory_encryption"],
+          },
+        ],
+      }).accounts[0]
+    ).toMatchObject({ fixtureState: "fresh", features: ["memory_encryption"] })
+    for (const features of [
+      "memory_encryption",
+      [""],
+      ["Memory Encryption"],
+      Array(21).fill("v2"),
+    ]) {
+      expect(() =>
+        parseRoster({ accounts: [{ handle: "qa", features }] })
+      ).toThrow(/features/)
+    }
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "qa", fixtureState: "unknown" }] })
+    ).toThrow(/fixtureState/)
+  })
+
+  it("requires the backend to confirm consent and every requested flag", () => {
+    expect(missingGrantedFeatures(["memory_encryption"], undefined)).toEqual([
+      "memory_encryption",
+    ])
+    expect(
+      missingGrantedFeatures(["memory_encryption"], ["memory_encryption"])
+    ).toEqual([])
+    const fixture = {
+      fixtureState: "ready",
+      aiConsentVersion: PREVIEW_AI_CONSENT_VERSION,
+      termsVersion: "2026-10",
+    }
+    expect(confirmedPreviewFixture(fixture, "ready")).toBe(true)
+    expect(confirmedPreviewFixture({}, "ready")).toBe(false)
+    expect(confirmedPreviewFixture(fixture, "fresh")).toBe(false)
+    expect(
+      confirmedPreviewFixture(
+        { ...fixture, aiConsentVersion: "outdated" },
+        "ready"
+      )
+    ).toBe(false)
+  })
   it("accepts only explicitly enabled required features", () => {
     expect(missingRequiredFeatures({ features: { v2: true } })).toEqual([])
     expect(
@@ -336,10 +388,10 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(withRoles).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Backroom | Status |"
     )
-    expect(withRoles).toContain("| none | admin | ready |")
-    expect(withRoles).toContain("| none | — | ready |")
+    expect(withRoles).toContain("| none | unverified | — | admin | ready |")
+    expect(withRoles).toContain("| none | unverified | — | — | ready |")
     expect(withRoles).toContain(
       "Sign in at https://br-146-backroom.heyditto.ai/login"
     )
@@ -356,7 +408,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
     )
     expect(without).not.toContain("Backroom |")
   })
@@ -433,11 +485,13 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(withOrg).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Org | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Org | Status |"
     )
     expect(withOrg).toContain("| --- | --- | --- | --- | --- | --- | --- |")
-    expect(withOrg).toContain("| none | @pr2660-org · owner | ready |")
-    expect(withOrg).toContain("| none | — | ready |")
+    expect(withOrg).toContain(
+      "| none | unverified | — | @pr2660-org · owner | ready |"
+    )
+    expect(withOrg).toContain("| none | unverified | — | — | ready |")
     const both = renderComment({
       ...base,
       outcomes: [
@@ -454,9 +508,11 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(both).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Org | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Backroom | Org | Status |"
     )
-    expect(both).toContain("| none | admin | @pr2660-org · admin | ready |")
+    expect(both).toContain(
+      "| none | unverified | — | admin | @pr2660-org · admin | ready |"
+    )
     const without = renderComment({
       ...base,
       outcomes: [
@@ -470,7 +526,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
     )
     expect(without).not.toContain(" Org |")
   })
