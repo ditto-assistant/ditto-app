@@ -443,20 +443,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function sendLiveMessage(message: LiveClientMessage) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(message))
-      return
+      return true
     }
     queuePendingLiveClientMessage(pendingClientMessages, message)
+    return false
   }
 
   function flushPendingClientMessages(socket: WebSocket): void {
     for (const message of pendingClientMessages) {
+      socket.send(JSON.stringify(message))
       if (
         message.type === "text" &&
         message.text.trim() !== "" &&
         providerRecoveryStatus === "input_required"
       )
         recoveryNewInputSent = true
-      socket.send(JSON.stringify(message))
     }
     pendingClientMessages.length = 0
   }
@@ -1449,9 +1450,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       })
       return
     }
-    if (providerRecoveryStatus === "input_required" && text.trim() !== "")
+    const sent = sendLiveMessage({ type: "text", text })
+    if (
+      sent &&
+      providerRecoveryStatus === "input_required" &&
+      text.trim() !== ""
+    )
       recoveryNewInputSent = true
-    sendLiveMessage({ type: "text", text })
   }
 
   function cameraAvailable(): boolean {

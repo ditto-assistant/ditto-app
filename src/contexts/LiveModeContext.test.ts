@@ -1583,6 +1583,55 @@ describe("LiveModeProvider websocket setup", () => {
     )
   })
 
+  it("keeps recovery output gated until queued text reaches the new socket", async () => {
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      recovery(first, "input_required")
+      closeSocket(first, 1006)
+      live().sendText("A new question queued while disconnected")
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      const resumed = webSockets[1]
+      resumed.readyState = MockWebSocket.OPEN
+      receiveMessage(resumed, { type: "audio", data: "stale output" })
+      receiveMessage(resumed, {
+        type: "transcript",
+        role: "assistant",
+        text: "Stale answer before input dispatch",
+      })
+      expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+      expect(live().transcripts()).toEqual([])
+      expect(live().recoveryNeedsInput()).toBe(true)
+      receiveMessage(resumed, {
+        type: "session_started",
+        resumed: true,
+        resumeToken: "resumed-token",
+        recoveryId: recoveryID,
+        recoveryStatus: "input_required",
+        audioRecoveryId: recoveryID,
+      })
+      expect(resumed.send).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({
+          type: "text",
+          text: "A new question queued while disconnected",
+        })
+      )
+      receiveMessage(resumed, {
+        type: "transcript",
+        role: "assistant",
+        text: "Fresh answer after dispatch",
+      })
+      expect(live().recoveryNeedsInput()).toBe(false)
+      expect(live().transcripts().at(-1)?.text).toBe(
+        "Fresh answer after dispatch"
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("retains the separate manual speech acknowledgment after typed recovery completes", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
