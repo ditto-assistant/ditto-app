@@ -465,6 +465,10 @@ describe("RecipeApprovalCard typed inputs", () => {
     )
     const save = screen.getByRole("button", { name: /save workflow/i })
     expect(save).toBeDisabled()
+    // The star is hidden from a screen reader: the group's name says it.
+    expect(
+      screen.getByRole("radiogroup", { name: /^Tone\s*\(required\)$/ })
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
     expect(save).not.toBeDisabled()
     fireEvent.click(save)

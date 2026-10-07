@@ -155,6 +155,11 @@ describe("typed workflow inputs", () => {
     expect(liveTypedDraft(areas, stale).values).toEqual(["ai"])
     const fine = { values: ["ai", GEN_UI_OTHER_VALUE], otherText: "x" }
     expect(liveTypedDraft(areas, fine)).toBe(fine)
+    // Nor is another answer, once the input stops taking one.
+    const strict = { ...areas, allowOther: false }
+    const other = { values: ["ai", GEN_UI_OTHER_VALUE], otherText: "x" }
+    expect(liveTypedDraft(strict, other).values).toEqual(["ai"])
+    expect(typedAnswer(strict, other)).toEqual(["ai"])
     const text = { values: ["anything"], otherText: "" }
     expect(liveTypedDraft(input({ name: "note", kind: "text" }), text)).toBe(
       text
