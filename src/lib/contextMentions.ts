@@ -37,9 +37,11 @@ export const composerMentionDisplayToken = (label: string) =>
 
 /**
  * The composer's mentions with one more picked. Text is matched back to a
- * mention by what it shows, so two mentions cannot show the same thing: a
+ * mention by what it shows, so two workflows cannot show the same thing: a
  * second workflow with the same name as one already picked replaces it,
- * instead of both being sent under the first one's token.
+ * instead of both being sent under the first one's token. Only workflows:
+ * they are the ones named by people, and so the ones that share names. An
+ * app or a file that happens to read the same as a workflow is kept.
  */
 export const addComposerMention = (
   current: readonly ComposerContextMention[],
@@ -47,8 +49,9 @@ export const addComposerMention = (
 ): ComposerContextMention[] => [
   ...current.filter(
     ({ mention, displayToken }) =>
-      displayToken !== added.displayToken &&
-      (mention.type !== added.mention.type || mention.id !== added.mention.id)
+      mention.type !== added.mention.type ||
+      (mention.id !== added.mention.id &&
+        !(mention.type === "workflow" && displayToken === added.displayToken))
   ),
   added,
 ]

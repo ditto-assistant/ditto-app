@@ -9,7 +9,9 @@ import type { Recipe } from "@/api/recipes"
 
 const mocks = vi.hoisted(() => ({
   detail: undefined as unknown,
+  detailFailed: false,
   runs: [] as unknown[],
+  runsState: "success" as "success" | "pending" | "error",
 }))
 
 vi.mock("@/i18n", () => ({
@@ -25,16 +27,25 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.detail !== undefined
     },
     get isPending() {
-      return mocks.detail === undefined
+      return mocks.detail === undefined && !mocks.detailFailed
+    },
+    get isError() {
+      return mocks.detailFailed
     },
     get data() {
       return mocks.detail
     },
   }),
   useRecipeRuns: () => ({
-    isSuccess: true,
-    isPending: false,
-    isError: false,
+    get isSuccess() {
+      return mocks.runsState === "success"
+    },
+    get isPending() {
+      return mocks.runsState === "pending"
+    },
+    get isError() {
+      return mocks.runsState === "error"
+    },
     get data() {
       return { runs: mocks.runs }
     },
@@ -111,7 +122,9 @@ const section = (title: string) =>
 describe("a guide's page", () => {
   beforeEach(() => {
     mocks.detail = undefined
+    mocks.detailFailed = false
     mocks.runs = []
+    mocks.runsState = "success"
   })
 
   it("reads as a guide while only the list row is loaded", () => {
@@ -147,6 +160,34 @@ describe("a guide's page", () => {
     expect(section("Run history").classList.contains("hidden")).toBe(false)
     expect(screen.queryByText(/no runs to list here/)).toBeNull()
     expect(screen.getByText(/It runs as a conversation\./)).toBeTruthy()
+  })
+
+  // An empty list while the runs load is not "no runs".
+  it("does not say there are no runs before that is known", () => {
+    mocks.detail = loaded("Ask where they want to go.")
+    mocks.runsState = "pending"
+    show()
+    expect(screen.queryByText(/no runs to list here/)).toBeNull()
+    expect(screen.getByText(/It runs as a conversation\./)).toBeTruthy()
+    expect(section("Run history").classList.contains("hidden")).toBe(true)
+  })
+
+  it("says so when the run history could not be loaded", () => {
+    mocks.detail = loaded("Ask where they want to go.")
+    mocks.runsState = "error"
+    show()
+    expect(screen.queryByText(/no runs to list here/)).toBeNull()
+    expect(section("Run history").classList.contains("hidden")).toBe(false)
+    expect(screen.getByText("Couldn't load run history.")).toBeTruthy()
+  })
+
+  it("says so when the instructions could not be loaded", () => {
+    mocks.detailFailed = true
+    show()
+    expect(
+      screen.getByText("Couldn't load this guide's instructions.")
+    ).toBeTruthy()
+    expect(screen.queryByText("Loading…")).toBeNull()
   })
 
   it("leaves an ordinary workflow's page as it was", () => {
