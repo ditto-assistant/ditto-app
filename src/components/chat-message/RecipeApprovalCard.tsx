@@ -52,8 +52,8 @@ import { GenUIField } from "./GenUIFields"
 import {
   isTypedInput,
   toGenUIInput,
-  type TypedDraft,
   typedAnswer,
+  type TypedDraft,
   typedDraftFrom,
   typedProblem,
 } from "@/components/workflows/typedInputs"
