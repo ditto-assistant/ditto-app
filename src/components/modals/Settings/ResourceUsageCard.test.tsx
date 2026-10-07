@@ -211,12 +211,10 @@ describe("resource spending controls", () => {
     ).toBeTruthy()
     expect(screen.getByText(/Charged: \$0.03/)).toBeTruthy()
     expect(
-      screen.getByText(/Included retention: 1 GB. Initial storage quota: 5 GB/)
+      screen.getByText(/Included storage: 1 GB. Initial storage quota: 5 GB/)
     ).toBeTruthy()
     expect(
-      screen.getByText(
-        /Retention overage: \$0.02 in usage credits per GB-month/
-      )
+      screen.getByText(/Storage overage: \$0.02 in usage credits per GB-month/)
     ).toBeTruthy()
     expect(
       screen.getByText(/Flex, Plus and Pro can exceed the initial quota/)
@@ -257,7 +255,7 @@ describe("resource spending controls", () => {
     render(() => <ResourceUsageCard />)
     expect(screen.getByText(/Physical storage: 55 GB/)).toBeTruthy()
     expect(
-      screen.getByText(/Excess above included retention: 5.25 GB-month/)
+      screen.getByText(/Excess above included storage: 5.25 GB-month/)
     ).toBeTruthy()
     expect(screen.getByText(/Charged: \$0.11/)).toBeTruthy()
     expect(

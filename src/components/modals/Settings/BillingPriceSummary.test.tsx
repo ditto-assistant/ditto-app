@@ -44,7 +44,7 @@ describe("billing price disclosures", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     fireEvent.click(trigger)
     const info = await screen.findByRole("dialog", { name: "Storage pricing" })
-    expect(info).toHaveTextContent(/Storage above included retention/)
+    expect(info).toHaveTextContent(/Storage above included storage/)
     expect(
       screen.getByRole("link", { name: "Full pricing and billing terms" })
     ).toHaveAttribute("href", "https://heyditto.ai/pricing")
@@ -128,7 +128,7 @@ describe("billing price disclosures", () => {
             name: "Future deposit pricing summary",
           })
       expect(region).toHaveTextContent("8 GB storage quota")
-      expect(region).toHaveTextContent("3 GB of included retention")
+      expect(region).toHaveTextContent("3 GB of included storage")
       expect(region).not.toHaveTextContent("Flex has a 5 GB")
     }
   )
@@ -147,7 +147,7 @@ describe("billing price disclosures", () => {
     ))
     fireEvent.click(screen.getByRole("button", { name: "Storage pricing" }))
     const info = await screen.findByRole("dialog", { name: "Storage pricing" })
-    expect(info).toHaveTextContent("1 GB of included retention")
+    expect(info).toHaveTextContent("1 GB of included storage")
     expect(info).not.toHaveTextContent(/quota/)
   })
   it("excludes non-credit inference quantities from the dollar-denominated review", () => {

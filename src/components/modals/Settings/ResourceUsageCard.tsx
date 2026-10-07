@@ -584,7 +584,7 @@ const ResourceUsageCard: Component<{
                       >
                         <p>
                           <T>
-                            Included retention:{" "}
+                            Included storage:{" "}
                             <Var>
                               {(
                                 (storage().includedRetentionBytes ?? 0) /
@@ -597,7 +597,7 @@ const ResourceUsageCard: Component<{
                                 (storage().softQuotaBytes ?? 0) / 1_000_000_000
                               ).toLocaleString()}
                             </Var>{" "}
-                            GB. Retention above the included amount consumes
+                            GB. Storage above the included amount consumes
                             credits monthly.
                           </T>
                         </p>
@@ -608,7 +608,7 @@ const ResourceUsageCard: Component<{
                         >
                           <p>
                             <T>
-                              Retention overage:{" "}
+                              Storage overage:{" "}
                               <Var>
                                 {money(
                                   current(),
@@ -630,7 +630,7 @@ const ResourceUsageCard: Component<{
                               maximumFractionDigits: 6,
                             })}
                           </Var>{" "}
-                          GB-month. Excess above included retention:{" "}
+                          GB-month. Excess above included storage:{" "}
                           <Var>
                             {storage().excessGBMonths.toLocaleString(
                               undefined,

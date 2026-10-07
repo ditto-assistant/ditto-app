@@ -724,9 +724,9 @@ describe("resource plans and voluntary migrations", () => {
       ).toHaveTextContent("$5.00 one time")
       fireEvent.click(screen.getByRole("button", { name: "Storage pricing" }))
       expect(
-        await screen.findByText(/GB of included retention/)
+        await screen.findByText(/GB of included storage/)
       ).toHaveTextContent(
-        "1 GB of included retention. Additional retention requires funded credits"
+        "1 GB of included storage. Additional storage requires funded credits"
       )
       fireEvent.keyDown(
         screen.getByRole("dialog", { name: "Storage pricing" }),

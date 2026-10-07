@@ -80,15 +80,15 @@ const BillingPriceSummary: Component<{
                 (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
               ).toLocaleString()}
             </Var>{" "}
-            GB of included retention. Additional retention requires funded
-            credits and spending consent.
+            GB of included storage. Additional storage requires funded credits
+            and spending consent.
           </T>
         </p>
       </Show>
       <Show when={storageRate() !== undefined}>
         <p>
           <T>
-            Storage above included retention: <Var>{money(storageRate()!)}</Var>{" "}
+            Storage above included storage: <Var>{money(storageRate()!)}</Var>{" "}
             of credits per GB-month, based on storage size and time.
           </T>
         </p>
