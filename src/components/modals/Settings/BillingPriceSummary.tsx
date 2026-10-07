@@ -35,6 +35,10 @@ const BillingPriceSummary: Component<{
         ? 0
         : extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0))) /
     props.creditUnitsPerUSD
+  const storageQuota = () =>
+    props.plan.capacities.find(
+      (capacity) => capacity.resource === "managed_object_bytes"
+    )?.limit
   const storageRate = () => {
     const rate = props.plan.resources.find(
       (row) => row.resource === "object_storage"
@@ -161,7 +165,11 @@ const BillingPriceSummary: Component<{
                 <T>
                   <Var>{money(included())}</Var> of credits each month
                 </T>{" "}
-                · {props.seats} <T>seats</T> ·{" "}
+                · {props.seats}{" "}
+                <Show when={props.seats === 1} fallback={<T>seats</T>}>
+                  <T>seat</T>
+                </Show>{" "}
+                ·{" "}
                 {(
                   (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
                 ).toLocaleString()}{" "}
@@ -203,10 +211,23 @@ const BillingPriceSummary: Component<{
           </p>
           <Show when={props.plan.purchaseType === "deposit"}>
             <p>
+              <Show when={storageQuota() !== undefined}>
+                <T>
+                  <Var>
+                    {(storageQuota()! / 1_000_000_000).toLocaleString()}
+                  </Var>{" "}
+                  GB storage quota.
+                </T>{" "}
+              </Show>
               <T>
-                Flex has a 5 GB storage quota with 1 GB of included retention.
-                Additional retention uses credits; storage beyond the quota
-                requires funded credits and spending consent.
+                <Var>
+                  {(
+                    (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
+                  ).toLocaleString()}
+                </Var>{" "}
+                GB of included retention. Additional retention uses credits;
+                storage beyond the quota requires funded credits and spending
+                consent.
               </T>
             </p>
           </Show>

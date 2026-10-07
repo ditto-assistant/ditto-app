@@ -44,6 +44,48 @@ describe("billing price disclosures", () => {
     expect(details.open).toBe(false)
     expect(details).toHaveTextContent(/Storage above included retention/)
   })
+  it.each([false, true])(
+    "uses catalog storage limits for deposit pricing (compact %s)",
+    (compact) => {
+      const plan = paygPlansFixture().plans.find(
+        (plan) => plan.purchaseType === "deposit"
+      )!
+      plan.name = "Future deposit"
+      plan.includedRetentionBytes = 3_000_000_000
+      plan.capacities.find(
+        (capacity) => capacity.resource === "managed_object_bytes"
+      )!.limit = 8_000_000_000
+      render(() => (
+        <BillingPriceSummary
+          compact={compact}
+          plan={plan}
+          seats={1}
+          creditUnitsPerUSD={1_000_000_000}
+        />
+      ))
+      const region = screen.getByRole("region", {
+        name: "Future deposit pricing summary",
+      })
+      expect(region).toHaveTextContent("8 GB storage quota")
+      expect(region).toHaveTextContent("3 GB of included retention")
+      expect(region).not.toHaveTextContent("Flex has a 5 GB")
+    }
+  )
+  it("does not invent a storage quota when the catalog omits it", () => {
+    const plan = paygPlansFixture().plans.find(
+      (plan) => plan.purchaseType === "deposit"
+    )!
+    plan.capacities = []
+    render(() => (
+      <BillingPriceSummary
+        compact
+        plan={plan}
+        seats={1}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    expect(screen.queryByText(/GB storage quota/)).not.toBeInTheDocument()
+  })
   it("excludes non-credit inference quantities from the dollar-denominated review", () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.planKey === "solo"

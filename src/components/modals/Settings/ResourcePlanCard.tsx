@@ -157,6 +157,7 @@ const WebResourcePlanCard: Component<{
           setSeats(saved.seats)
           setFlexSelected(saved.flex === true)
           selectionRestored = true
+          sessionStorage.removeItem(`ditto.billingSelection:${next}`)
           setReviewingPlan(true)
           setHasReviewedPlan(true)
         }
@@ -1078,8 +1079,11 @@ const WebResourcePlanCard: Component<{
                           <button
                             type="button"
                             disabled={busy()}
+                            aria-label={t(msg("Choose {{plan}}"), {
+                              plan: plan.name,
+                            })}
                             aria-pressed={lastReviewed()}
-                            class="flex min-h-36 min-w-0 flex-col items-start gap-2 rounded-xl border p-2.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
+                            class="flex min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
                             classList={{
                               "border-foreground bg-muted/30": lastReviewed(),
                             }}
@@ -1087,6 +1091,13 @@ const WebResourcePlanCard: Component<{
                               const changingPlan = planKey() !== plan.planKey
                               if (lastReviewed()) return
                               resetPlanReview()
+                              try {
+                                sessionStorage.removeItem(
+                                  `ditto.billingSelection:${identity}`
+                                )
+                              } catch {
+                                /* Billing remains authoritative if optional storage is unavailable. */
+                              }
                               setFlexSelected(deposit())
                               if (!deposit() && changingPlan) {
                                 setPlanKey(plan.planKey)
@@ -1097,7 +1108,7 @@ const WebResourcePlanCard: Component<{
                             }}
                           >
                             <strong class="text-base">{plan.name}</strong>
-                            <span class="text-lg font-semibold tracking-tight sm:text-xl">
+                            <span class="text-base font-semibold tracking-tight sm:text-xl">
                               {deposit() &&
                               plan.depositAmountCents === undefined
                                 ? "—"
@@ -1106,13 +1117,13 @@ const WebResourcePlanCard: Component<{
                                       ? plan.depositAmountCents!
                                       : plan.monthlyAmountCents
                                   )}
-                              <span class="ml-1 text-xs font-normal text-muted-foreground">
+                              <span class="block whitespace-nowrap text-xs font-normal text-muted-foreground">
                                 {deposit()
                                   ? t(msg("one time"))
                                   : t(msg("/ month"))}
                               </span>
                             </span>
-                            <span class="text-xs text-muted-foreground">
+                            <span class="hidden text-xs text-muted-foreground sm:block">
                               {deposit()
                                 ? t(msg("Pay as you go"))
                                 : t(msg("{{amount}} credits / month"), {
@@ -1127,12 +1138,10 @@ const WebResourcePlanCard: Component<{
                                     ),
                                   })}
                             </span>
-                            <span class="mt-auto text-xs font-medium">
+                            <span class="mt-auto whitespace-nowrap text-xs font-medium">
                               <Show
                                 when={lastReviewed()}
-                                fallback={t(msg("Choose {{plan}}"), {
-                                  plan: plan.name,
-                                })}
+                                fallback={t(msg("Choose"))}
                               >
                                 <T>Selected</T>
                               </Show>
@@ -1143,11 +1152,17 @@ const WebResourcePlanCard: Component<{
                     </For>
                   </div>
                 </Show>
+                <span class="sr-only" role="status">
+                  <Show when={guidedSelection() && reviewingPlan()}>
+                    {t(msg("Review {{plan}}"), {
+                      plan:
+                        (flexSelected() ? paygPlan()?.name : target()?.name) ??
+                        "",
+                    })}
+                  </Show>
+                </span>
                 <Show when={guidedSelection() && reviewingPlan()}>
-                  <h4
-                    class="border-t pt-4 text-sm font-medium"
-                    aria-live="polite"
-                  >
+                  <h4 class="border-t pt-4 text-sm font-medium">
                     <T>
                       Review{" "}
                       <Var>

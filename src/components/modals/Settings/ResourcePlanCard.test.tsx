@@ -78,7 +78,7 @@ function renderCard(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
-  render(() => (
+  return render(() => (
     <QueryClientProvider client={client}>
       <ResourcePlanCard
         companyId={companyId}
@@ -411,6 +411,8 @@ describe("resource plans and voluntary migrations", () => {
     const choices = screen.getByRole("group", { name: "Choose a Ditto plan" })
     const buttons = within(choices).getAllByRole("button")
     expect(screen.queryByRole("region", { name: /pricing summary/ })).toBeNull()
+    const announcement = screen.getByRole("status")
+    expect(announcement).toBeEmptyDOMElement()
     const scroll = vi.spyOn(window, "scrollTo")
     for (const name of ["Flex", "Pro", "Plus", "Flex"] as const) {
       const button = within(choices).getByRole("button", {
@@ -419,6 +421,8 @@ describe("resource plans and voluntary migrations", () => {
       button.focus()
       fireEvent.click(button)
       await screen.findByRole("heading", { name: `Review ${name}` })
+      expect(screen.getByRole("status")).toBe(announcement)
+      expect(announcement).toHaveTextContent(`Review ${name}`)
       expect(document.activeElement).toBe(button)
       expect(button).toHaveAttribute("aria-pressed", "true")
       expect(within(choices).getAllByRole("button")).toEqual(buttons)
@@ -501,7 +505,7 @@ describe("resource plans and voluntary migrations", () => {
         flex: false,
       })
     )
-    renderCard()
+    const view = renderCard()
     expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(7)
     expect(screen.getByRole("heading", { name: "Review Pro" })).toBeTruthy()
     expect(screen.queryByLabelText("New plan")).toBeNull()
@@ -509,6 +513,13 @@ describe("resource plans and voluntary migrations", () => {
       screen.getByRole("group", { name: "Choose a Ditto plan" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(
+      sessionStorage.getItem("ditto.billingSelection:me:personal")
+    ).toBeNull()
+    view.unmount()
+    renderCard()
+    await screen.findByRole("heading", { name: "Choose a plan" })
+    expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
   })
   it.each(["0", "NaN", "9007199254740992", "", "-1"])(
     "ignores an invalid saved seat count %s",
@@ -634,6 +645,14 @@ describe("resource plans and voluntary migrations", () => {
         .getAllByRole("button", { name: "Add billing details and continue" })
         .every((button) => !(button as HTMLButtonElement).disabled)
     ).toBe(true)
+    await choosePlan("Pro")
+    expect(
+      sessionStorage.getItem("ditto.billingSelection:me:personal")
+    ).not.toBeNull()
+    await choosePlan("Plus")
+    expect(
+      sessionStorage.getItem("ditto.billingSelection:me:personal")
+    ).toBeNull()
   })
   it("reviews the Pro base and shared allowance when adding seats without creating another usage charge", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
@@ -697,9 +716,7 @@ describe("resource plans and voluntary migrations", () => {
       expect(
         screen.getByRole("region", { name: "Flex pricing summary" })
       ).toHaveTextContent("$5.00 one time")
-      expect(
-        screen.getByText(/Flex has a 5 GB storage quota/)
-      ).toHaveTextContent(
+      expect(screen.getByText(/GB of included retention/)).toHaveTextContent(
         "1 GB of included retention. Additional retention uses credits"
       )
       expect(screen.queryByRole("table")).toBeNull()
