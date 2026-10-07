@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   // "Run again": what it was asked to start, and the run it answers with.
   rerun: vi.fn(),
   rerunPending: false,
+  // What an answered question was sent with.
+  answer: vi.fn(),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -51,6 +53,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     },
   }),
   useResolveRecipeAction: () => ({ mutate: vi.fn() }),
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
@@ -483,5 +486,55 @@ describe("RecipeRunDetail", () => {
     render(() => <RecipeRunDetail runId="run-1" onBack={onBack} />)
     fireEvent.click(screen.getByRole("button", { name: /Back to workflow/ }))
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks the question a run is stopped on and sends the answer", () => {
+    mocks.answer.mockReset()
+    mocks.run = run({
+      status: "awaiting_input",
+      finishedAt: undefined,
+      stepRuns: [
+        step({ output: ["Lunch $18"] }),
+        step({
+          id: "s2",
+          position: 1,
+          name: "Pick",
+          kind: "ask",
+          status: "awaiting_input",
+          finishedAt: undefined,
+          input: {
+            prompt: "Which tone?",
+            questions: [
+              {
+                name: "tone",
+                label: "Tone",
+                type: "string",
+                kind: "select",
+                options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+                required: true,
+              },
+            ],
+          },
+        }),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={() => {}} />)
+    expect(
+      screen.getAllByText("Waiting for your answer").length
+    ).toBeGreaterThan(0)
+    expect(screen.getByText("Which tone?")).toBeTruthy()
+    // The step's row says so in words anyone can see, not only in its icon.
+    expect(
+      screen
+        .getAllByText("Needs your answer")
+        .some((el) => !el.classList.contains("sr-only"))
+    ).toBe(true)
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    expect(mocks.answer).toHaveBeenCalledWith({
+      runId: "run-1",
+      recipeId: "r1",
+      answers: { tone: "warm" },
+    })
   })
 })

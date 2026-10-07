@@ -61,6 +61,7 @@ import {
   unknownInputRefs,
 } from "./workflowInputs"
 import { WorkflowInputsSection } from "./WorkflowInputsSection"
+import { QuestionStepCard } from "./QuestionStepCard"
 import {
   ActionRow,
   BackAction,
@@ -265,6 +266,8 @@ export const WorkflowEditor: Component<{
   // The workflow's declared inputs, for the simple editor. Saved back exactly
   // as given unless the person edits them.
   seedInputs?: InputParam[]
+  // The workflow is a guide: it runs as a conversation in a chat.
+  seedRunsInChat?: boolean
   // The workflow's description. The simple editor has no field for it, so it
   // is carried through a save: as loaded, or as the latest draft wrote it.
   seedDescription?: string
@@ -1085,12 +1088,26 @@ export const WorkflowEditor: Component<{
   }
 
   const stepFilled = (s: WFStep) =>
-    s.type === "agentic" ? s.goal.trim() !== "" : s.script.trim() !== ""
+    s.type === "ask"
+      ? (s.control?.questions?.length ?? 0) > 0
+      : s.type === "agentic"
+        ? s.goal.trim() !== ""
+        : s.script.trim() !== ""
+
+  // A guide: instead of running on its own, the workflow is instructions
+  // Ditto follows with the person in a chat. Only a workflow that is one AI
+  // step can be one, and only while it is that; it has no schedule.
+  const [wantsChat, setWantsChat] = createSignal(props.seedRunsInChat === true)
+  const canRunInChat = () =>
+    !advanced() && f.steps.length === 1 && f.steps[0].type === "agentic"
+  const inChat = () => wantsChat() && canRunInChat() && f.runMode === "manual"
 
   // Build the persisted step flow from the editor's simple steps. outputKey lets
   // later steps read earlier results; the runner threads them automatically.
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
+    // Always said, so turning it off is saved too.
+    runsInChat: inChat(),
     // Not shown here, so sent back as it stands: an update writes whatever
     // description it is given, and leaving it out cleared the workflow's.
     description: description(),
@@ -1505,9 +1522,11 @@ export const WorkflowEditor: Component<{
   // now stands: "Try it" is then the main action and Create the quiet one.
   // Once this draft has been tried, or the workflow exists, Create leads.
   // A try can be started: nothing is running, and the workflow as it stands
-  // has not been tried.
+  // has not been tried. A guide has nothing to try: it is a conversation,
+  // not steps that run on their own.
   const tryOffered = () =>
     tryAvailable() &&
+    !inChat() &&
     !createdId() &&
     !validationError() &&
     (rehearsal.phase() === "idle" ||
@@ -1867,17 +1886,45 @@ export const WorkflowEditor: Component<{
               <input
                 type="radio"
                 name="runmode"
-                checked={f.runMode === mode}
-                onChange={() => set("runMode", mode)}
+                checked={f.runMode === mode && !(mode === "manual" && inChat())}
+                onChange={() => {
+                  setWantsChat(false)
+                  set("runMode", mode)
+                }}
               />
               {t(label)}
             </label>
           )}
         </For>
+        <Show when={canRunInChat()}>
+          <label class="flex min-h-11 items-center gap-2 md:min-h-8">
+            <input
+              type="radio"
+              name="runmode"
+              data-run-in-chat
+              checked={inChat()}
+              onChange={() => {
+                set("runMode", "manual")
+                setWantsChat(true)
+              }}
+            />
+            <T>In a chat, as a conversation</T>
+          </label>
+        </Show>
       </div>
       <Show
         when={scheduleSuggested()}
-        fallback={<p class={helperText}>{runSummary()}</p>}
+        fallback={
+          <p class={helperText}>
+            <Show when={inChat()} fallback={runSummary()}>
+              <T>
+                Ditto follows this step's instructions with you in a chat,
+                asking as it goes. Start it from any chat by typing @ and its
+                name.
+              </T>
+            </Show>
+          </p>
+        }
       >
         {(s) => (
           <p class="text-sm" data-suggested-schedule>
@@ -2064,6 +2111,8 @@ export const WorkflowEditor: Component<{
   const technical = showTechnicalDetails
   const plainSteps = () => fromChat() || !technical()
   const stepEditing = (s: WFStep) => {
+    // A question is shown as it will be asked; it has no body to edit here.
+    if (s.type === "ask") return false
     if (s.open) return true
     if (s.type === "script") return !plainSteps() || !s.script.trim()
     if (!s.goal.trim()) return true
@@ -2107,6 +2156,19 @@ export const WorkflowEditor: Component<{
       const current = needsOk()
       return current && current.stepId === step.id ? current : null
     }
+    // A step's type never changes to or from a question, so this card is
+    // chosen once.
+    if (step.type === "ask")
+      return (
+        <QuestionStepCard
+          number={n()}
+          title={title()}
+          titleId={titleId}
+          control={step.control ?? null}
+          showsResult={!!step.control?.showKey}
+          onRemove={f.steps.length > 1 ? () => removeStep(step.id) : undefined}
+        />
+      )
     return (
       <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
         {/* A step that does not always run says so, and says what happens
@@ -2698,8 +2760,11 @@ export const WorkflowEditor: Component<{
               // bottom, once: this line reports it, and offers it here only
               // for what it needs first (a value to try with). A draft from a
               // chat keeps its one quiet line up here.
+              // A guide has nothing to try, here as at the bottom.
               offerTry={
-                !validationError() && (fromChat() || tryNeeds().length > 0)
+                !inChat() &&
+                !validationError() &&
+                (fromChat() || tryNeeds().length > 0)
               }
               needs={tryNeeds()}
               onNeed={(name, value) =>

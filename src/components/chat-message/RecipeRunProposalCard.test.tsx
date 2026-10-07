@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   openWorkflowTarget: vi.fn(),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
   useRunRecipeNow: () => ({ mutateAsync: mocks.mutateAsync }),
   // The run the card follows inline: finished, with one suggested next step.
@@ -120,5 +121,27 @@ describe("RecipeRunProposalCard after starting", () => {
       "The run didn't start."
     )
     expect(screen.queryByText(/pgx/)).toBeNull()
+  })
+})
+
+describe("RecipeRunProposalCard started from the composer", () => {
+  it("follows the run from the start, with no Run button to press", () => {
+    mocks.mutateAsync.mockReset()
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{
+          ...proposal,
+          status: "started",
+          kgId: "",
+          runId: "run-7",
+          stepSummary: ["1. Draft (agentic)"],
+        }}
+      />
+    ))
+    expect(screen.getByText("Triage")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull()
+    expect(screen.queryByText(/Draft/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Open run" })).toBeTruthy()
+    expect(mocks.mutateAsync).not.toHaveBeenCalled()
   })
 })

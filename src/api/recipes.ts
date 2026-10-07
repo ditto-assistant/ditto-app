@@ -58,12 +58,20 @@ export const NODE_KINDS = [
   "router",
   "fanout",
   "subrecipe",
+  // Stops the run and asks the person a question (control.questions).
+  "ask",
 ] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 
 // Kind-specific config on a control node (recipe_steps.control). Only the fields
 // relevant to the node's kind are set.
 export const NodeControlSchema = z.object({
+  // ask: the line above the questions, the context key of an earlier step's
+  // result shown beside them, and the questions (declared below the input
+  // schema, so resolved lazily).
+  prompt: z.string().optional(),
+  showKey: z.string().optional(),
+  questions: z.lazy(() => z.array(InputParamSchema)).optional(),
   // fanout
   sourceKey: z.string().optional(),
   subGoal: z.string().optional(),
@@ -286,6 +294,9 @@ export const RecipeSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
+  // A guide: its one AI step is instructions Ditto follows with the person
+  // in a chat. It is started from a chat and never creates a run.
+  runsInChat: z.boolean().optional().catch(undefined),
   // 'active' for a live recipe, 'draft' for autosaved in-progress work.
   status: z.enum(["draft", "active"]).default("active"),
   createdAt: z.string(),
@@ -381,6 +392,7 @@ export const RecipeStepRunSchema = z.object({
     "pending",
     "running",
     "awaiting_approval",
+    "awaiting_input",
     "completed",
     "failed",
     "skipped",
@@ -464,6 +476,8 @@ export const RecipeRunSchema = z.object({
     "running",
     "awaiting_approval",
     "awaiting_child",
+    // Stopped on an ask step, waiting for the person's answer.
+    "awaiting_input",
     "completed",
     "failed",
     "cancelled",
@@ -568,6 +582,8 @@ export interface RecipeSource {
 export interface RecipeWriteSpec {
   name: string
   description?: string
+  // Saves the workflow as a guide: one AI step, run as a conversation.
+  runsInChat?: boolean
   // Nullable: the backend serializes the *bool as null when unset.
   enabled?: boolean | null
   // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
@@ -759,6 +775,41 @@ export function listPendingRecipeActions(
 // `always` also pre-authorizes this tool on the step that parked it, so the
 // workflow stops asking: future runs go straight through, and the other calls to
 // the same tool this step is already waiting on are approved with it.
+// What an ask step shows while its run waits (backend recipes.AskForm): the
+// step run's `input`. `show` is an earlier step's result, shown as data.
+export const AskFormSchema = z.object({
+  prompt: z.string().default(""),
+  show: z.unknown().optional(),
+  questions: z.array(InputParamSchema).default([]),
+})
+export type AskForm = z.infer<typeof AskFormSchema>
+
+/** The question a run is stopped on, with the step run it belongs to. */
+export function pendingQuestion(
+  run: Pick<RecipeRun, "stepRuns"> | undefined
+): { stepRun: RecipeStepRun; form: AskForm } | undefined {
+  for (const stepRun of run?.stepRuns ?? []) {
+    if (stepRun.kind !== "ask" || stepRun.status !== "awaiting_input") continue
+    const form = AskFormSchema.safeParse(stepRun.input)
+    if (form.success && form.data.questions.length > 0)
+      return { stepRun, form: form.data }
+  }
+  return undefined
+}
+
+// Answer the question a run is stopped on; the run then continues.
+export function answerRecipeRun(
+  userId: string,
+  runId: string,
+  answers: Record<string, unknown>
+): Promise<Result<RecipeRun>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-runs/${encodeURIComponent(runId)}/answer`,
+    RecipeRunSchema,
+    { method: "POST", body: { answers } }
+  )
+}
+
 export function applyRecipeAction(
   userId: string,
   actionId: string,
