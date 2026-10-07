@@ -165,9 +165,12 @@ test("deployment and cleanup are gated together, including forks and close event
       step.uses?.startsWith("actions/checkout@")
     )
     assert.equal(checkouts.length, 2)
-    // The current merge tree supplies transport even when the candidate head
-    // predates the host migration. The app itself still builds its exact head.
-    assert.equal(checkouts[0].with!.ref, "${{ github.sha }}")
+    // The current trusted default branch supplies transport for old events and
+    // v2 targets too. The app itself still builds its exact candidate head.
+    assert.equal(
+      checkouts[0].with!.ref,
+      "${{ github.event.repository.default_branch }}"
+    )
     assert.equal(checkouts[0].with!.path, ".preview-control")
     assert.equal(checkouts[0].with!["persist-credentials"], false)
     assert.equal(
