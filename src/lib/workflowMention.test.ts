@@ -71,6 +71,26 @@ describe("a workflow picked in the composer", () => {
     expect(sent).not.toContain(pick(id).mention.token)
     // Picking the same one again keeps one of it.
     expect(addComposerMention(picked, pick(other))).toHaveLength(1)
+    // An app that reads the same as a workflow is another mention: picking
+    // the workflow does not drop it, nor the other way round.
+    const app = {
+      mention: {
+        type: "app" as const,
+        id: "weekly-review",
+        token: "@app:weekly-review",
+      },
+      displayToken: composerMentionDisplayToken("Weekly review"),
+    }
+    expect(
+      addComposerMention(addComposerMention([], app), pick(id)).map(
+        (m) => m.mention.type
+      )
+    ).toEqual(["app", "workflow"])
+    expect(
+      addComposerMention(addComposerMention([], pick(id)), app).map(
+        (m) => m.mention.type
+      )
+    ).toEqual(["workflow", "app"])
     // A different name is a different mention.
     const named = {
       ...pick(id),

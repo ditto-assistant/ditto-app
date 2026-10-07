@@ -138,6 +138,8 @@ export const RecipeDetail: Component<{
   // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
   // the whole surface while the first fetch is pending.
   const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+  // Known, not assumed: the list is also empty while it loads or has failed.
+  const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
 
   const inputParams = () => recipe().inputSchema ?? []
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
@@ -326,9 +328,18 @@ export const RecipeDetail: Component<{
               fallback={
                 // The list row has no steps: say so while they load, rather
                 // than show the page of an ordinary workflow meanwhile.
-                <Show when={detail.isPending}>
-                  <p class={helperText}>
-                    <T>Loading…</T>
+                <Show
+                  when={detail.isError}
+                  fallback={
+                    <Show when={detail.isPending}>
+                      <p class={helperText}>
+                        <T>Loading…</T>
+                      </p>
+                    </Show>
+                  }
+                >
+                  <p class="text-xs text-destructive" role="alert">
+                    <T>Couldn't load this guide's instructions.</T>
                   </p>
                 </Show>
               }
@@ -345,9 +356,10 @@ export const RecipeDetail: Component<{
               )}
             </Show>
             <p class={helperText}>
-              {/* Runs from before it became a guide are listed below. */}
+              {/* Runs from before it became a guide are listed below. That
+                  there are none is only said once that is known. */}
               <Show
-                when={runsList().length === 0}
+                when={guideHasNoRuns()}
                 fallback={
                   <T>
                     It runs as a conversation. Start it from any chat by typing
@@ -412,11 +424,13 @@ export const RecipeDetail: Component<{
         </section>
 
         {/* Run history. A guide starts no runs, so it has the section only
-            for runs it already had (it was an ordinary workflow before). */}
+            for runs it already had (it was an ordinary workflow before), or
+            to say that they could not be loaded. Nearly every guide has
+            none, so the section stays out of the way while that loads. */}
         <section
           class={cn(
             sectionStack,
-            isGuide() && runsList().length === 0 && "hidden"
+            isGuide() && (runs.isPending || guideHasNoRuns()) && "hidden"
           )}
         >
           <h4 class={sectionHeading}>
