@@ -699,6 +699,20 @@ export function confirmedPreviewFixture(
   )
 }
 
+/** Revalidation observes QA progress; it must not reset a used fresh fixture. */
+export function reusablePreviewFixture(
+  input: unknown,
+  expected: "ready" | "fresh"
+): boolean {
+  if (typeof input !== "object" || input === null) return false
+  const result = input as Record<string, unknown>
+  if (!confirmedPreviewFixture({ ...result, fixtureState: expected }, expected))
+    return false
+  return expected === "fresh"
+    ? ["fresh", "mixed", "ready"].includes(String(result.fixtureState))
+    : result.fixtureState === "ready"
+}
+
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
 const STATE_PREFIX = "<!-- preview-test-accounts-state "
 
@@ -783,7 +797,7 @@ export function decodeCommentState(comment: string): CommentState | null {
   }
 }
 
-/** Reuse only a ready result for this exact backend build and roster persona. */
+/** Candidates must still pass live login, consent and feature checks before reuse. */
 export function reusablePreviewOutcomes(
   state: CommentState | null,
   expected: {
@@ -799,7 +813,7 @@ export function reusablePreviewOutcomes(
     !expected.backendSHA ||
     state.pr !== expected.pr ||
     state.scope !== expected.scope ||
-    state.backendSHA !== expected.backendSHA ||
+    !state.backendSHA ||
     state.apiURL !== expected.apiURL
   ) {
     return new Map()

@@ -21,6 +21,7 @@ import {
   renderComment,
   requiredPreviewFeatures,
   resolveRoster,
+  reusablePreviewFixture,
   reusablePreviewOutcomes,
   rosterFromPRBody,
   unknownFeaturesFromRejection,
@@ -257,7 +258,7 @@ describe("sticky comment", () => {
     expect(body).toContain("staging-1 @ 11e52eb")
   })
 
-  it("reuses only matching ready personas on the exact backend SHA", () => {
+  it("reuses matching personas across code revisions for live revalidation", () => {
     const accounts = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
     const hero = accounts.find((account) => account.handle === "hero")!
     const free = accounts.find((account) => account.handle === "free")!
@@ -301,7 +302,7 @@ describe("sticky comment", () => {
     expect(
       reusablePreviewOutcomes(state, { ...expected, backendSHA: "another-sha" })
         .size
-    ).toBe(0)
+    ).toBe(1)
     expect(
       reusablePreviewOutcomes(state, { ...expected, backendSHA: "" }).size
     ).toBe(0)
@@ -938,5 +939,26 @@ describe("preview consent fixtures", () => {
         "ready"
       )
     ).toBe(false)
+  })
+  it("preserves fresh-account QA progress while revalidating fixture metadata", () => {
+    const current = {
+      fixtureState: "fresh",
+      termsVersion: "2.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    for (const fixtureState of ["fresh", "mixed", "ready"])
+      expect(
+        reusablePreviewFixture({ ...current, fixtureState }, "fresh")
+      ).toBe(true)
+    expect(
+      reusablePreviewFixture({ ...current, fixtureState: "mixed" }, "ready")
+    ).toBe(false)
+    expect(
+      reusablePreviewFixture({ ...current, fixtureState: "unknown" }, "fresh")
+    ).toBe(false)
+    expect(
+      reusablePreviewFixture({ ...current, aiConsentVersion: "old" }, "fresh")
+    ).toBe(false)
+    expect(reusablePreviewFixture({}, "fresh")).toBe(false)
   })
 })

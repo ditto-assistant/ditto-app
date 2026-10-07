@@ -86,6 +86,7 @@ import {
   publicProvisionFailure,
   renderComment,
   requiredPreviewFeatures,
+  reusablePreviewFixture,
   reusablePreviewOutcomes,
   rosterCleanupUIDs,
   type RosterLookup,
@@ -914,8 +915,9 @@ async function seed() {
         const state = (await fixture.json()) as ProvisionResponse
         const prior = priorOutcomes.get(account.handle)
         if (
-          !confirmedPreviewFixture(state, account.fixtureState ?? "ready") ||
-          state.termsVersion !== prior?.termsVersion
+          !reusablePreviewFixture(state, account.fixtureState ?? "ready") ||
+          ((account.fixtureState ?? "ready") !== "fresh" &&
+            state.termsVersion !== prior?.termsVersion)
         ) {
           throw new Error("preview consent state changed")
         }
@@ -938,7 +940,7 @@ async function seed() {
   }
   for (const account of accounts) {
     if (priorOutcomes.has(account.handle))
-      log(account.handle + ": reusing ready result from this backend revision")
+      log(account.handle + ": reusing live-validated preview account")
   }
   const activeSteps = new Map<string, string>()
   const attempts = await provisionConcurrently(
