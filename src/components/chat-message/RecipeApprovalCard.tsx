@@ -51,6 +51,7 @@ import { inputToText, parseInput } from "./workflowInputs"
 import { GenUIField } from "./GenUIFields"
 import {
   isTypedInput,
+  liveTypedDraft,
   toGenUIInput,
   typedAnswer,
   type TypedDraft,
@@ -508,7 +509,7 @@ export const RecipeApprovalCard: Component<{
   // an answer the person changed is held; the rest follow the input's default.
   const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
   const draftFor = (p: InputParam): TypedDraft =>
-    drafts()[p.name] ?? typedDraftFrom(p, p.default)
+    liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
     setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
   const typedError = (p: InputParam): string | undefined => {

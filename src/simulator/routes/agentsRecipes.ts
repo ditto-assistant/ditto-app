@@ -1170,6 +1170,9 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     const waiting = run?.stepRuns.find((s) => s.status === "awaiting_input")
     if (!run || !waiting || run.status !== "awaiting_input")
       return failure(400, "This workflow run is not waiting for an answer.")
+    // Answers are given by question name; a list answers nothing.
+    if (Array.isArray(body.answers))
+      return failure(400, "Answers must be given by question name.")
     const at = nowISO()
     Object.assign(waiting, {
       status: "completed",
