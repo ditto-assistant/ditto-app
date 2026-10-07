@@ -95,7 +95,11 @@ export default function ConnectionAccountIdentity(props: {
               class="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
               title={t(msg("Ditto uses this account unless you name another"))}
             >
-              {t(msg("Default"))}
+              <span>{t(msg("Default"))}</span>
+              {/* The title tooltip is unreachable by touch and keyboard. */}
+              <span class="sr-only">
+                {t(msg("Ditto uses this account unless you name another"))}
+              </span>
             </span>
           </Show>
         </div>

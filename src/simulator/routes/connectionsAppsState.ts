@@ -40,7 +40,7 @@ export function withSimulatorComposioAliases<
   // Like the backend: the stored default while it is active, else the first
   // active account.
   const active = app.connections.filter(
-    (connection) => (connection.status ?? "ACTIVE") === "ACTIVE"
+    (connection) => connection.status === "ACTIVE"
   )
   composioActiveConnections.set(
     app.slug,

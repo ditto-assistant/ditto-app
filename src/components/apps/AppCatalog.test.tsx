@@ -495,6 +495,10 @@ describe("AppCatalog", () => {
       render(() => <AppCatalog />)
       fireEvent.click(screen.getByRole("button", { name: "Manage" }))
       expect(screen.getAllByText("Default")).toHaveLength(1)
+      // Touch and keyboard users get the explanation, not just a tooltip.
+      expect(
+        screen.getByText("Ditto uses this account unless you name another")
+      ).toHaveClass("sr-only")
       expect(
         screen.queryByRole("button", {
           name: "Make Work the default account",
