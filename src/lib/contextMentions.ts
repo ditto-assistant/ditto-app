@@ -35,6 +35,24 @@ export interface ComposerContextMention {
 export const composerMentionDisplayToken = (label: string) =>
   `@${label.trim().replace(/\s+/g, " ")}`
 
+/**
+ * The composer's mentions with one more picked. Text is matched back to a
+ * mention by what it shows, so two mentions cannot show the same thing: a
+ * second workflow with the same name as one already picked replaces it,
+ * instead of both being sent under the first one's token.
+ */
+export const addComposerMention = (
+  current: readonly ComposerContextMention[],
+  added: ComposerContextMention
+): ComposerContextMention[] => [
+  ...current.filter(
+    ({ mention, displayToken }) =>
+      displayToken !== added.displayToken &&
+      (mention.type !== added.mention.type || mention.id !== added.mention.id)
+  ),
+  added,
+]
+
 export const activeComposerContextMentions = (
   message: string,
   mentions: readonly ComposerContextMention[]

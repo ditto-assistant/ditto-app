@@ -317,6 +317,7 @@ import type { MCPServer } from "@/api/mcpServers"
 import {
   activeComposerContextMentions,
   activeContextMentions,
+  addComposerMention,
   appMentionToken,
   artifactMentionToken,
   type ComposerContextMention,
@@ -2004,10 +2005,13 @@ export default function SendMessage(props: SendMessageProps) {
     const policy = mentionPolicy()
     retainedMentionScope = scope
     // Saved workflows that can be started by hand right now. Picking one and
-    // sending starts it in this chat. Not in Code mode: a prompt there goes
-    // to a code task, which runs no workflow.
+    // sending starts it in this chat. Not in Code mode or a temporary chat:
+    // a prompt there goes to a code task, or is sent as plain text with no
+    // mentions, and neither runs a workflow.
     const workflows: MentionOption[] =
-      savedWorkflows.status !== "success" || codeChromeActive()
+      savedWorkflows.status !== "success" ||
+      codeChromeActive() ||
+      temporaryComposerActive()
         ? []
         : (untrackedQueryData(savedWorkflows)?.recipes ?? [])
             .filter((recipe) => recipe.status === "active")
@@ -2132,19 +2136,14 @@ export default function SendMessage(props: SendMessageProps) {
     const caretPosition =
       before.length + insertedToken.length + trailingSpace.length
     if (item.contextMention) {
-      setComposerMentions((current) => [
-        ...current.filter(
-          ({ mention }) =>
-            mention.type !== item.contextMention!.type ||
-            mention.id !== item.contextMention!.id
-        ),
-        {
+      setComposerMentions((current) =>
+        addComposerMention(current, {
           mention: item.contextMention!,
           displayToken: insertedToken,
           iconUrl: item.iconUrl,
           iconKind: item.iconKind,
-        },
-      ])
+        })
+      )
     }
     setComposerText(nextMessage)
     setMentionActive(false)

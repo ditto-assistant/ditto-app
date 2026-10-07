@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
+  activeComposerContextMentions,
   activeContextMentions,
+  addComposerMention,
+  composerMentionDisplayToken,
+  serializeComposerMentions,
   workflowMentionToken,
 } from "@/lib/contextMentions"
 import {
@@ -41,6 +45,38 @@ describe("a workflow picked in the composer", () => {
     expect(display.accessibleLabel).toBe(
       "Workflow: Weekly review with questions"
     )
+  })
+
+  // Both read "@Weekly review" in the composer, so only one of them can be
+  // what that text means: the one picked last.
+  it("replaces a same-named workflow picked before it", () => {
+    const other = "9f8e7d6c-0000-4000-8000-000000000000"
+    const pick = (workflowId: string) => {
+      const token = workflowMentionToken("Weekly review", workflowId)
+      return {
+        mention: { type: "workflow" as const, id: workflowId, token },
+        displayToken: composerMentionDisplayToken("Weekly review"),
+      }
+    }
+    const picked = addComposerMention(
+      addComposerMention([], pick(id)),
+      pick(other)
+    )
+    const text = "@Weekly review and @Weekly review"
+    expect(
+      activeComposerContextMentions(text, picked).map((m) => m.mention.id)
+    ).toEqual([other])
+    const sent = serializeComposerMentions(text, picked)
+    expect(sent).toContain(pick(other).mention.token)
+    expect(sent).not.toContain(pick(id).mention.token)
+    // Picking the same one again keeps one of it.
+    expect(addComposerMention(picked, pick(other))).toHaveLength(1)
+    // A different name is a different mention.
+    const named = {
+      ...pick(id),
+      displayToken: composerMentionDisplayToken("Daily brief"),
+    }
+    expect(addComposerMention(picked, named)).toHaveLength(2)
   })
 
   it("is offered to an unrestricted agent only", () => {
