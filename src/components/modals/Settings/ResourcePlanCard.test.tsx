@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   payg: vi.fn(),
   paygPreview: vi.fn(),
   paygCheckout: vi.fn(),
+  fundingSetup: vi.fn(),
   assign: vi.fn(),
   spacePreview: vi.fn(),
   spaceConfirm: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock("@/api/payg", () => ({
   previewPaygDeposit: mocks.paygPreview,
   startPaygCheckout: mocks.paygCheckout,
 }))
+vi.mock("@/api/buyTokens", () => ({ setupCreditFunding: mocks.fundingSetup }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
 function renderCard(
@@ -104,6 +106,10 @@ describe("resource plans and voluntary migrations", () => {
     vi.unstubAllEnvs()
     mocks.handoff.mockReset()
     mocks.native = false
+    sessionStorage.clear()
+    mocks.fundingSetup
+      .mockReset()
+      .mockRejectedValue(new Error("Setup test does not navigate"))
     mocks.members = []
     mocks.plans.mockReset().mockResolvedValue(plansFixture())
     mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
@@ -338,6 +344,86 @@ describe("resource plans and voluntary migrations", () => {
     expect(
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeDisabled()
+  })
+  it("offers Flex, Plus and Pro cards and selects Pro's four included seats", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    renderCard()
+    const choices = await screen.findByRole("group", {
+      name: "Choose a Ditto plan",
+    })
+    expect(within(choices).getAllByRole("button")).toHaveLength(3)
+    expect(within(choices).getByText("Flex")).toBeTruthy()
+    expect(within(choices).getByText("Plus")).toBeTruthy()
+    fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
+    expect(screen.getByLabelText("Total licensed seats")).toHaveValue(4)
+    expect(
+      within(choices).getByRole("button", { name: /Pro/ })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(mocks.checkout).not.toHaveBeenCalled()
+  })
+  it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.paygPreview.mockRejectedValue({
+      payload: { code: "billing_details_required" },
+      status: 400,
+    })
+    renderCard()
+    const button = await screen.findByRole("button", {
+      name: "Preview Flex deposit",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
+    const retry = screen.getAllByRole("button", {
+      name: "Add billing details and continue",
+    })[0]
+    expect(retry).toBeEnabled()
+    expect(
+      screen.getByText(/First, save your billing address and card/)
+    ).toBeTruthy()
+    expect(mocks.paygCheckout).not.toHaveBeenCalled()
+  })
+  it("keeps the selected Pro plan while directing first subscription checkout to billing setup", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.checkout.mockRejectedValue({
+      payload: { code: "billing_details_required" },
+      status: 400,
+    })
+    renderCard()
+    const choices = await screen.findByRole("group", {
+      name: "Choose a Ditto plan",
+    })
+    fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /I have reviewed the price/ })
+    )
+    const button = screen.getByRole("button", { name: "Confirm and continue" })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
+    expect(mocks.checkout).toHaveBeenCalledWith("pro", 4, undefined, "month")
+    expect(
+      JSON.parse(sessionStorage.getItem("ditto.billingSelection:me:personal")!)
+    ).toMatchObject({ planKey: "pro", seats: "4" })
+    expect(
+      screen.getByText(
+        /Stripe needs your billing address and card before checkout/
+      )
+    ).toBeTruthy()
+    expect(
+      screen
+        .getAllByRole("button", { name: "Add billing details and continue" })
+        .every((button) => !(button as HTMLButtonElement).disabled)
+    ).toBe(true)
   })
   it("reviews the Pro base and shared allowance when adding seats without creating another usage charge", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())

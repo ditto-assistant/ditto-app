@@ -9871,7 +9871,10 @@ describe("SendMessage", () => {
 
       expect(screen.getByText("Buy credits")).toBeInTheDocument()
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
-      expect(screen.getByText("Change subscription")).toBeInTheDocument()
+      expect(
+        screen.getByText("Subscribe to keep using Ditto")
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Change subscription")).not.toBeInTheDocument()
       expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 

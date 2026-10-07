@@ -109,6 +109,9 @@ const WebResourcePlanCard: Component<{
   const [spaceQuantity, setSpaceQuantity] = createSignal("0")
   const [spaceQuote, setSpaceQuote] = createSignal<SpaceAddonQuote>()
   const [spaceConsent, setSpaceConsent] = createSignal(false)
+  const [flexSelected, setFlexSelected] = createSignal(false)
+  let flexSection: HTMLElement | undefined
+  let subscriptionForm: HTMLFormElement | undefined
   let identity = ""
   let subscriptionInitialized = false
   createEffect(() => {
@@ -136,6 +139,24 @@ const WebResourcePlanCard: Component<{
       setSeats("1")
       setInterval("month")
       setEffective("renewal")
+      setFlexSelected(false)
+      try {
+        const saved = JSON.parse(
+          sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
+        )
+        if (
+          saved &&
+          Date.now() - saved.savedAt < 3_600_000 &&
+          ["solo", "pro", "business"].includes(saved.planKey) &&
+          /^\d+$/.test(saved.seats)
+        ) {
+          setPlanKey(saved.planKey)
+          setSeats(saved.seats)
+          setFlexSelected(saved.flex === true)
+        }
+      } catch {
+        /* A stored selection is optional; authoritative billing stays on the server. */
+      }
     }
   })
   createEffect(() => {
@@ -237,7 +258,6 @@ const WebResourcePlanCard: Component<{
     !busy() &&
     !plansQuery.isError &&
     !subscriptionQuery.isError &&
-    !needsBillingDetails() &&
     !fundingUnavailable() &&
     !needsPaymentReconciliation() &&
     !resources.snapshot()?.wallet.paymentHold
@@ -285,8 +305,10 @@ const WebResourcePlanCard: Component<{
     } catch (error) {
       if (owner !== identity) return
       const code = getErrorCode(error)
-      if (code === "billing_details_required") setNeedsBillingDetails(true)
-      else if (
+      if (code === "billing_details_required") {
+        setNeedsBillingDetails(true)
+        await prepareFunding()
+      } else if (
         code === "funding_policy_unavailable" ||
         code === "unsupported_payment_rail"
       )
@@ -327,8 +349,10 @@ const WebResourcePlanCard: Component<{
     } catch (error) {
       if (owner !== identity) return
       const code = getErrorCode(error)
-      if (code === "billing_details_required") setNeedsBillingDetails(true)
-      else if (
+      if (code === "billing_details_required") {
+        setNeedsBillingDetails(true)
+        await prepareFunding()
+      } else if (
         code === "funding_policy_unavailable" ||
         code === "unsupported_payment_rail"
       )
@@ -471,9 +495,10 @@ const WebResourcePlanCard: Component<{
       }
     } catch (error) {
       if (owner === identity) {
-        if (getErrorCode(error) === "billing_details_required")
+        if (getErrorCode(error) === "billing_details_required") {
           setNeedsBillingDetails(true)
-        else if (getErrorCode(error) === "subscription_payment_hold")
+          await prepareFunding()
+        } else if (getErrorCode(error) === "subscription_payment_hold")
           setNeedsPaymentReconciliation(true)
         else if (
           getErrorCode(error) === "funding_policy_unavailable" ||
@@ -496,6 +521,19 @@ const WebResourcePlanCard: Component<{
     const owner = identity
     setBusy(true)
     try {
+      try {
+        sessionStorage.setItem(
+          `ditto.billingSelection:${owner}`,
+          JSON.stringify({
+            planKey: planKey(),
+            seats: seats(),
+            flex: flexSelected(),
+            savedAt: Date.now(),
+          })
+        )
+      } catch {
+        /* Storage restrictions must not prevent billing setup. */
+      }
       const result = await setupCreditFunding(props.companyId)
       if (owner === identity) window.location.assign(result.url)
     } catch (error) {
@@ -1054,7 +1092,114 @@ const WebResourcePlanCard: Component<{
                   </p>
                 </Show>
                 <Show when={!props.companyId && paygPlan()}>
-                  <section class="space-y-3 border-t pt-3">
+                  <div
+                    class="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                    role="group"
+                    aria-label={t(msg("Choose a Ditto plan"))}
+                  >
+                    <For
+                      each={plans().plans.filter(
+                        (plan) =>
+                          plan.purchaseType === "deposit" ||
+                          ["solo", "pro"].includes(plan.planKey)
+                      )}
+                    >
+                      {(plan) => {
+                        const deposit = () => plan.purchaseType === "deposit"
+                        const selected = () =>
+                          deposit()
+                            ? flexSelected()
+                            : !flexSelected() && planKey() === plan.planKey
+                        return (
+                          <button
+                            type="button"
+                            disabled={busy()}
+                            aria-pressed={selected()}
+                            class="flex min-h-44 flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            classList={{
+                              "border-foreground bg-muted": selected(),
+                            }}
+                            onClick={() => {
+                              setFlexSelected(deposit())
+                              resetQuote()
+                              if (deposit())
+                                flexSection?.scrollIntoView?.({
+                                  block: "nearest",
+                                  behavior: "smooth",
+                                })
+                              else {
+                                setPlanKey(plan.planKey)
+                                setSeats(String(plan.minimumSeats))
+                                subscriptionForm?.scrollIntoView?.({
+                                  block: "nearest",
+                                  behavior: "smooth",
+                                })
+                              }
+                            }}
+                          >
+                            <strong class="text-base">{plan.name}</strong>
+                            <span class="text-xl font-semibold tracking-tight">
+                              {money(
+                                deposit()
+                                  ? (plan.depositAmountCents ?? 500)
+                                  : plan.monthlyAmountCents
+                              )}
+                              <span class="ml-1 text-xs font-normal text-muted-foreground">
+                                {deposit()
+                                  ? t(msg("one time"))
+                                  : t(msg("/ month"))}
+                              </span>
+                            </span>
+                            <span class="text-xs text-muted-foreground">
+                              {deposit()
+                                ? t(
+                                    msg(
+                                      "Pay as you go. No monthly subscription."
+                                    )
+                                  )
+                                : t(
+                                    msg(
+                                      "{{amount}} of usage credits each month"
+                                    ),
+                                    {
+                                      amount: money(
+                                        (plan.resources.find(
+                                          (resource) =>
+                                            resource.resource === "inference"
+                                        )?.included ?? 0) /
+                                          (plans().creditUnitsPerUSD / 100)
+                                      ),
+                                    }
+                                  )}
+                            </span>
+                            <span class="text-xs text-muted-foreground">
+                              {deposit()
+                                ? t(
+                                    msg(
+                                      "5 GB storage quota; retention uses credits."
+                                    )
+                                  )
+                                : t(msg("{{amount}} GB included storage"), {
+                                    amount:
+                                      (plan.includedRetentionBytes ?? 0) /
+                                      1_000_000_000,
+                                  })}
+                            </span>
+                            <span class="mt-auto text-xs font-medium">
+                              {selected()
+                                ? t(msg("Selected"))
+                                : t(msg("Choose {{plan}}"), {
+                                    plan: plan.name,
+                                  })}
+                            </span>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={!props.companyId && paygPlan()}>
+                  <section ref={flexSection} class="space-y-3 border-t pt-3">
                     <h4 class="font-medium">
                       <T>Flex</T>
                     </h4>
@@ -1130,11 +1275,36 @@ const WebResourcePlanCard: Component<{
                       </Show>
                       <Button
                         variant="outline"
-                        onClick={() => void previewPayg()}
+                        onClick={() => {
+                          setFlexSelected(true)
+                          if (needsBillingDetails()) void prepareFunding()
+                          else void previewPayg()
+                        }}
                         disabled={!paygActionReady()}
                       >
-                        <T>Preview Flex deposit</T>
+                        <Show
+                          when={busy()}
+                          fallback={
+                            <Show
+                              when={needsBillingDetails()}
+                              fallback={<T>Preview Flex deposit</T>}
+                            >
+                              <T>Add billing details and continue</T>
+                            </Show>
+                          }
+                        >
+                          <T>Preparing payment…</T>
+                        </Show>
                       </Button>
+                      <Show when={needsBillingDetails()}>
+                        <p role="status" class="text-sm">
+                          <T>
+                            First, save your billing address and card with
+                            Stripe. You will review the $5 deposit and net
+                            credits before paying. Auto-top-up stays off.
+                          </T>
+                        </p>
+                      </Show>
                       <Show when={paygQuote()}>
                         {(payment) => (
                           <>
@@ -1192,14 +1362,22 @@ const WebResourcePlanCard: Component<{
                   </section>
                 </Show>
                 <form
+                  ref={subscriptionForm}
                   class="space-y-3 border-t pt-3"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (paid() && !quote()) void preview()
+                    if (needsBillingDetails()) void prepareFunding()
+                    else if (paid() && !quote()) void preview()
                     else void purchase()
                   }}
                 >
-                  <label class="block text-sm">
+                  <label
+                    class={
+                      paygPlan() && !props.companyId
+                        ? "sr-only focus-within:not-sr-only"
+                        : "block text-sm"
+                    }
+                  >
                     <T>New plan</T>
                     <select
                       class="mt-1 w-full rounded-md border bg-background p-2"
@@ -1451,11 +1629,35 @@ const WebResourcePlanCard: Component<{
                   >
                     <Show
                       when={paid() && !quote()}
-                      fallback={<T>Confirm and continue</T>}
+                      fallback={
+                        <Show
+                          when={busy()}
+                          fallback={
+                            <Show
+                              when={needsBillingDetails()}
+                              fallback={<T>Confirm and continue</T>}
+                            >
+                              <T>Add billing details and continue</T>
+                            </Show>
+                          }
+                        >
+                          <T>Preparing payment…</T>
+                        </Show>
+                      }
                     >
                       <T>Preview plan change</T>
                     </Show>
                   </Button>
+                  <Show when={needsBillingDetails()}>
+                    <p role="status" class="text-sm">
+                      <T>
+                        Stripe needs your billing address and card before
+                        checkout. Your selected plan will be kept when you
+                        return. Saving a card does not start a subscription or
+                        enable auto-top-up.
+                      </T>
+                    </p>
+                  </Show>
                 </form>
               </Show>
               <div class="overflow-x-auto">
