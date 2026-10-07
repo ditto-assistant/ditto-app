@@ -211,6 +211,19 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "provider_quota_exhausted") {
+    return {
+      title: t(msg("Your AI provider's API credits or quota are exhausted")),
+      message: t(
+        msg(
+          "Check your provider's billing or choose another model in Settings. Your message is saved."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (
     isUsageAccessError(error) ||
     code === "payment_required" ||
