@@ -77,6 +77,8 @@ jobs:
       - name: Skip superseded heads and already-built ready events
         id: dedupe
         uses: actions/github-script@v7
+        env:
+          PREVIEW_PROVIDER: ${{ needs.route.outputs.provider }}
         with:
           result-encoding: string
           script: |
@@ -91,20 +93,39 @@ jobs:
               return 'superseded';
             }
             if (context.payload.action !== 'ready_for_review') return '';
-            const runs = await github.paginate(github.rest.checks.listForRef, {
-              ...context.repo,
-              ref: pr.head.sha,
-              per_page: 100,
-            });
-            // Skipped and cancelled runs built nothing; the newest one that
-            // finished decides whether this head already has a preview.
-            const [latest] = runs
-              .filter((run) => run.name === 'build_and_preview' || run.name.endsWith('/ build_and_preview'))
-              .filter((run) => run.completed_at && !['skipped', 'cancelled', 'neutral'].includes(run.conclusion))
-              .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
-            if (latest?.conclusion !== 'success') return '';
-            core.notice(`Skipping preview: ${short(pr.head.sha)} already has a successful preview build (${latest.html_url}).`);
-            return 'already-built';
+            // Only this provider's own build counts: the other provider's
+            // success says nothing about the preview this workflow owns.
+            const ownBuild = process.env.PREVIEW_PROVIDER === 'depot'
+              ? (run) => run.app?.slug === 'depot-code-access' && run.name.endsWith(' / build_and_preview')
+              : (run) => run.app?.slug === 'github-actions' && run.name === 'build_and_preview';
+            try {
+              const runs = await github.paginate(github.rest.checks.listForRef, {
+                ...context.repo,
+                ref: pr.head.sha,
+                per_page: 100,
+              });
+              // Skipped and cancelled runs built nothing; the newest one that
+              // finished decides whether this head already has a preview.
+              const [latest] = runs
+                .filter(ownBuild)
+                .filter((run) => run.completed_at && !['skipped', 'cancelled', 'neutral'].includes(run.conclusion))
+                .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+              if (latest?.conclusion !== 'success') return '';
+              // A retarget changes the Hosting site and config, and a check run
+              // does not record which base it built for, so a PR that was ever
+              // retargeted always rebuilds.
+              const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
+                ...context.repo,
+                issue_number: pr.number,
+                per_page: 100,
+              });
+              if (events.some((event) => event.event === 'base_ref_changed')) return '';
+              core.notice(`Skipping preview: ${short(pr.head.sha)} already has a successful preview build (${latest.html_url}).`);
+              return 'already-built';
+            } catch (error) {
+              core.warning(`Could not check for an existing preview build, deploying: ${error.message}`);
+              return '';
+            }
 
       - name: Detect preview-impacting changes
         id: changed
