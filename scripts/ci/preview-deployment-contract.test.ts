@@ -210,3 +210,162 @@ test("Depot retains the preview lifecycle with Linux browser dependencies", () =
     assert.deepEqual(depotSteps, workflows.github.jobs[name].steps, name)
   }
 })
+
+const dedupeScript = (workflow: Workflow) =>
+  workflow.jobs.changes.steps.find(
+    (step) =>
+      step.name === "Skip superseded heads and already-built ready events"
+  )!.with!.script
+
+// Execute the actual inline action with a mocked GitHub API.
+async function dedupe(options: {
+  action: string
+  eventHead?: string
+  liveHead?: string
+  state?: string
+  checks?: Array<{
+    name: string
+    conclusion: string | null
+    completed_at: string | null
+  }>
+}) {
+  const head = options.eventHead ?? "a".repeat(40)
+  const fn = new Function(
+    "github",
+    "context",
+    "core",
+    `return (async () => { ${dedupeScript(workflows.depot)} })()`
+  )
+  const listForRef = async () => {}
+  return fn(
+    {
+      rest: {
+        pulls: {
+          get: async () => ({
+            data: {
+              state: options.state ?? "open",
+              head: { sha: options.liveHead ?? head },
+            },
+          }),
+        },
+        checks: { listForRef },
+      },
+      paginate: async (method: unknown, input: { ref: string }) => {
+        assert.equal(method, listForRef)
+        assert.equal(input.ref, head)
+        return (options.checks ?? []).map((run) => ({
+          html_url: "https://example.test/run",
+          ...run,
+        }))
+      },
+    },
+    {
+      repo: { owner: "ditto-assistant", repo: "ditto-app" },
+      payload: {
+        action: options.action,
+        pull_request: { number: 7, head: { sha: head } },
+      },
+    },
+    { notice: () => {} }
+  )
+}
+
+test("both providers share the preview dedupe step", () => {
+  assert.equal(dedupeScript(workflows.github), dedupeScript(workflows.depot))
+  for (const workflow of Object.values(workflows)) {
+    const steps = workflow.jobs.changes.steps
+    const detect = steps.find(
+      (step) => step.name === "Detect preview-impacting changes"
+    ) as Step & { env?: Record<string, string> }
+    assert.equal(detect.env?.DEDUPE, "${{ steps.dedupe.outputs.result }}")
+    assert.match(
+      detect.run!,
+      /if \[\[ -n "\$DEDUPE" \]\]; then\n\s+echo "preview=false"/
+    )
+  }
+})
+
+test("a superseded or closed head never deploys", async () => {
+  for (const action of ["synchronize", "edited", "ready_for_review"]) {
+    assert.equal(
+      await dedupe({ action, liveHead: "b".repeat(40) }),
+      "superseded"
+    )
+    assert.equal(await dedupe({ action, state: "closed" }), "superseded")
+  }
+  assert.equal(await dedupe({ action: "synchronize" }), "")
+  assert.equal(await dedupe({ action: "edited" }), "")
+})
+
+test("ready_for_review reuses only a successful build of the same head", async () => {
+  const run = (conclusion: string | null, completed_at: string | null) => ({
+    name: "Depot Preview Deployment / build_and_preview",
+    conclusion,
+    completed_at,
+  })
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [run("success", "2026-10-07T10:00:00Z")],
+    }),
+    "already-built"
+  )
+  // A later failure (a title retag that failed, say) wins over an old success.
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [
+        run("success", "2026-10-07T10:00:00Z"),
+        run("failure", "2026-10-07T11:00:00Z"),
+      ],
+    }),
+    ""
+  )
+  // Runs that built nothing do not count either way.
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [
+        run("success", "2026-10-07T10:00:00Z"),
+        run("skipped", "2026-10-07T11:00:00Z"),
+        run("cancelled", "2026-10-07T12:00:00Z"),
+        run(null, null),
+      ],
+    }),
+    "already-built"
+  )
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [run("skipped", "2026-10-07T11:00:00Z")],
+    }),
+    ""
+  )
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [
+        {
+          ...run("success", "2026-10-07T10:00:00Z"),
+          name: "build_and_preview",
+        },
+      ],
+    }),
+    "already-built"
+  )
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks: [{ ...run("success", "2026-10-07T10:00:00Z"), name: "changes" }],
+    }),
+    ""
+  )
+  // Reopened PRs had their preview torn down on close, so they always deploy.
+  assert.equal(
+    await dedupe({
+      action: "reopened",
+      checks: [run("success", "2026-10-07T10:00:00Z")],
+    }),
+    ""
+  )
+})

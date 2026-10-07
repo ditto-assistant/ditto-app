@@ -70,11 +70,48 @@ jobs:
           fetch-depth: 0
           clean: true
 
+      # A run that waited behind an earlier one in the concurrency group may
+      # start after its head was replaced; the newer head's own run deploys
+      # it. A draft marked ready keeps the preview it already built for the
+      # same head. Both skips save a full deploy on the preview host (DITTO-518).
+      - name: Skip superseded heads and already-built ready events
+        id: dedupe
+        uses: actions/github-script@v7
+        with:
+          result-encoding: string
+          script: |
+            const pr = context.payload.pull_request;
+            const short = (sha) => sha.slice(0, 7);
+            const { data: live } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: pr.number,
+            });
+            if (live.state !== 'open' || live.head.sha !== pr.head.sha) {
+              core.notice(`Skipping preview: this run is for ${short(pr.head.sha)} but the PR head is ${short(live.head.sha)} (${live.state}).`);
+              return 'superseded';
+            }
+            if (context.payload.action !== 'ready_for_review') return '';
+            const runs = await github.paginate(github.rest.checks.listForRef, {
+              ...context.repo,
+              ref: pr.head.sha,
+              per_page: 100,
+            });
+            // Skipped and cancelled runs built nothing; the newest one that
+            // finished decides whether this head already has a preview.
+            const [latest] = runs
+              .filter((run) => run.name === 'build_and_preview' || run.name.endsWith('/ build_and_preview'))
+              .filter((run) => run.completed_at && !['skipped', 'cancelled', 'neutral'].includes(run.conclusion))
+              .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+            if (latest?.conclusion !== 'success') return '';
+            core.notice(`Skipping preview: ${short(pr.head.sha)} already has a successful preview build (${latest.html_url}).`);
+            return 'already-built';
+
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
         env:
           PR_ACTION: ${{ github.event.action }}
+          DEDUPE: ${{ steps.dedupe.outputs.result }}
           PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
           CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -86,6 +123,11 @@ jobs:
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ -n "$DEDUPE" ]]; then
+            echo "preview=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           if [[ "$PR_ACTION" == "edited" ]]; then
