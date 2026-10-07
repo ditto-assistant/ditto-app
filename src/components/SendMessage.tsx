@@ -1703,9 +1703,13 @@ export default function SendMessage(props: SendMessageProps) {
     () =>
       !user.isPending &&
       currentPlanTier() > 0 &&
-      !["free", "none", "canceled"].includes(
-        user.data?.subscriptionStatus ?? "none"
-      )
+      ![
+        "free",
+        "none",
+        "canceled",
+        "incomplete",
+        "incomplete_expired",
+      ].includes(user.data?.subscriptionStatus ?? "none")
   )
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())

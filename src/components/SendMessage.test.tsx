@@ -187,6 +187,7 @@ const mockUserDataUpdatedAt = createSignal(1)
 const mockUserData = {
   balance: 1000,
   planTier: 1,
+  subscriptionStatus: "none",
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
 const mockModelPreferences = {
@@ -1784,6 +1785,7 @@ beforeEach(() => {
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
+    subscriptionStatus: "none",
     openRouterKey: undefined,
     gmKey: undefined,
     openAIKey: undefined,
@@ -9878,6 +9880,38 @@ describe("SendMessage", () => {
       expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 
+    it.each(["incomplete", "incomplete_expired"])(
+      "offers subscription entry for an unfinished %s checkout",
+      (subscriptionStatus) => {
+        Object.assign(mockUserData, {
+          balance: 0,
+          planTier: 1,
+          subscriptionStatus,
+        })
+        renderSendMessage()
+        expect(
+          screen.getByText("Subscribe to keep using Ditto")
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByText("Change subscription")
+        ).not.toBeInTheDocument()
+      }
+    )
+    it.each(["active", "trialing", "past_due", "unpaid"])(
+      "offers subscription management for a %s contract",
+      (subscriptionStatus) => {
+        Object.assign(mockUserData, {
+          balance: 0,
+          planTier: 1,
+          subscriptionStatus,
+        })
+        renderSendMessage()
+        expect(screen.getByText("Change subscription")).toBeInTheDocument()
+        expect(
+          screen.queryByText("Subscribe to keep using Ditto")
+        ).not.toBeInTheDocument()
+      }
+    )
     it("does not block composer when selected model provider BYOK is enabled", () => {
       mockModelDetailsData = {
         displayName: "GLM 5.2",

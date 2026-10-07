@@ -96,7 +96,6 @@ const WebResourcePlanCard: Component<{
   const [consent, setConsent] = createSignal(false)
   const [paygConsent, setPaygConsent] = createSignal(false)
   const [paygQuote, setPaygQuote] = createSignal<PaygQuote>()
-  const [quoteError, setQuoteError] = createSignal("")
   const [paygQuoteExpired, setPaygQuoteExpired] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
@@ -114,6 +113,7 @@ const WebResourcePlanCard: Component<{
   let subscriptionForm: HTMLFormElement | undefined
   let identity = ""
   let subscriptionInitialized = false
+  let selectionRestored = false
   createEffect(() => {
     const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
     if (next !== identity) {
@@ -121,7 +121,6 @@ const WebResourcePlanCard: Component<{
       setSubscription(undefined)
       setMembers([])
       setQuote(undefined)
-      setQuoteError("")
       setConsent(false)
       setPaygConsent(false)
       setPaygQuote(undefined)
@@ -135,6 +134,7 @@ const WebResourcePlanCard: Component<{
       setSpaceConsent(false)
       setSpaceQuantity("0")
       subscriptionInitialized = false
+      selectionRestored = false
       setPlanKey(props.companyId ? "business" : "solo")
       setSeats("1")
       setInterval("month")
@@ -146,6 +146,8 @@ const WebResourcePlanCard: Component<{
         )
         if (
           saved &&
+          Number.isFinite(saved.savedAt) &&
+          Date.now() - saved.savedAt >= 0 &&
           Date.now() - saved.savedAt < 3_600_000 &&
           ["solo", "pro", "business"].includes(saved.planKey) &&
           /^\d+$/.test(saved.seats)
@@ -153,6 +155,7 @@ const WebResourcePlanCard: Component<{
           setPlanKey(saved.planKey)
           setSeats(saved.seats)
           setFlexSelected(saved.flex === true)
+          selectionRestored = true
         }
       } catch {
         /* A stored selection is optional; authoritative billing stays on the server. */
@@ -177,9 +180,12 @@ const WebResourcePlanCard: Component<{
       if (!subscriptionInitialized) {
         subscriptionInitialized = true
         if (current.price.interval) setInterval(current.price.interval)
-        if (["solo", "pro", "business"].includes(current.planKey))
+        if (
+          !selectionRestored &&
+          ["solo", "pro", "business"].includes(current.planKey)
+        )
           setPlanKey(current.planKey)
-        if (current.paidSeats > 0)
+        if (!selectionRestored && current.paidSeats > 0)
           setSeats(
             String(Math.max(current.paidSeats, target()?.minimumSeats ?? 1))
           )
@@ -202,23 +208,6 @@ const WebResourcePlanCard: Component<{
     catalog()?.plans.find((plan) => plan.planKey === planKey())
   )
   const flexible = () => catalog()?.billingModel === "flexible_credits"
-  const selectablePlans = createMemo(() =>
-    (catalog()?.plans ?? []).filter(
-      (plan) =>
-        plan.monthlyAmountCents > 0 &&
-        (flexible()
-          ? !props.companyId || ["pro", "business"].includes(plan.planKey)
-          : plan.payerScope === (props.companyId ? "company" : "personal"))
-    )
-  )
-  createEffect(() => {
-    const choices = selectablePlans()
-    if (choices.length && !choices.some((plan) => plan.planKey === planKey())) {
-      setPlanKey(choices[0]!.planKey)
-      setSeats(String(choices[0]!.minimumSeats ?? 1))
-      resetQuote()
-    }
-  })
   const paygPlan = () =>
     catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
   const paygQuery = useQuery(() => ({
@@ -388,7 +377,6 @@ const WebResourcePlanCard: Component<{
       : undefined
   }
   const resetQuote = () => {
-    setQuoteError("")
     setQuote(undefined)
     setConsent(false)
   }
@@ -453,13 +441,6 @@ const WebResourcePlanCard: Component<{
           Date.parse(currentQuote.expiresAt) <= Date.now()
         ) {
           resetQuote()
-          setQuoteError(
-            t(
-              msg(
-                "This quote expired. Preview the plan change again before confirming."
-              )
-            )
-          )
           return
         }
         if (
@@ -470,13 +451,6 @@ const WebResourcePlanCard: Component<{
           currentQuote.interval !== next.interval
         ) {
           resetQuote()
-          setQuoteError(
-            t(
-              msg(
-                "The selected plan changed. Preview the plan change again before confirming."
-              )
-            )
-          )
           return
         }
         const result = await confirmSubscriptionChange(
@@ -701,9 +675,10 @@ const WebResourcePlanCard: Component<{
       }
     } catch (error) {
       if (owner === identity) {
-        if (getErrorCode(error) === "billing_details_required")
+        if (getErrorCode(error) === "billing_details_required") {
           setNeedsBillingDetails(true)
-        else if (getErrorCode(error) === "subscription_payment_hold")
+          await prepareFunding()
+        } else if (getErrorCode(error) === "subscription_payment_hold")
           setNeedsPaymentReconciliation(true)
         else if (
           getErrorCode(error) === "funding_policy_unavailable" ||
@@ -1120,16 +1095,22 @@ const WebResourcePlanCard: Component<{
                               "border-foreground bg-muted": selected(),
                             }}
                             onClick={() => {
+                              const changingPlan = planKey() !== plan.planKey
+                              const changingSelection = deposit()
+                                ? !flexSelected()
+                                : flexSelected() || changingPlan
                               setFlexSelected(deposit())
-                              resetQuote()
+                              if (changingSelection) resetQuote()
                               if (deposit())
                                 flexSection?.scrollIntoView?.({
                                   block: "nearest",
                                   behavior: "smooth",
                                 })
                               else {
-                                setPlanKey(plan.planKey)
-                                setSeats(String(plan.minimumSeats))
+                                if (changingPlan) {
+                                  setPlanKey(plan.planKey)
+                                  setSeats(String(plan.minimumSeats))
+                                }
                                 subscriptionForm?.scrollIntoView?.({
                                   block: "nearest",
                                   behavior: "smooth",
@@ -1139,11 +1120,14 @@ const WebResourcePlanCard: Component<{
                           >
                             <strong class="text-base">{plan.name}</strong>
                             <span class="text-xl font-semibold tracking-tight">
-                              {money(
-                                deposit()
-                                  ? (plan.depositAmountCents ?? 500)
-                                  : plan.monthlyAmountCents
-                              )}
+                              {deposit() &&
+                              plan.depositAmountCents === undefined
+                                ? "—"
+                                : money(
+                                    deposit()
+                                      ? plan.depositAmountCents!
+                                      : plan.monthlyAmountCents
+                                  )}
                               <span class="ml-1 text-xs font-normal text-muted-foreground">
                                 {deposit()
                                   ? t(msg("one time"))
@@ -1165,7 +1149,9 @@ const WebResourcePlanCard: Component<{
                                       amount: money(
                                         (plan.resources.find(
                                           (resource) =>
-                                            resource.resource === "inference"
+                                            resource.resource === "inference" &&
+                                            resource.quantityUnit ===
+                                              "credit_unit"
                                         )?.included ?? 0) /
                                           (plans().creditUnitsPerUSD / 100)
                                       ),
@@ -1366,138 +1352,173 @@ const WebResourcePlanCard: Component<{
                     </Show>
                   </section>
                 </Show>
-                <form
-                  ref={(element) => {
-                    subscriptionForm = element
-                  }}
-                  class="space-y-3 border-t pt-3"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    if (needsBillingDetails()) void prepareFunding()
-                    else if (paid() && !quote()) void preview()
-                    else void purchase()
-                  }}
-                >
-                  <label
-                    class={
-                      paygPlan() && !props.companyId
-                        ? "sr-only focus-within:not-sr-only"
-                        : "block text-sm"
-                    }
+                <Show when={!flexSelected()}>
+                  <form
+                    ref={(element) => {
+                      subscriptionForm = element
+                    }}
+                    class="space-y-3 border-t pt-3"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      if (needsBillingDetails()) void prepareFunding()
+                      else if (flexSelected()) void previewPayg()
+                      else if (paid() && !quote()) void preview()
+                      else void purchase()
+                    }}
                   >
-                    <T>New plan</T>
-                    <select
-                      class="mt-1 w-full rounded-md border bg-background p-2"
-                      value={planKey()}
-                      onChange={(e) => {
-                        const selected = plans().plans.find(
-                          (plan) => plan.planKey === e.currentTarget.value
-                        )
-                        setFundingRecoveryIntent("subscription")
-                        setPlanKey(e.currentTarget.value)
-                        setSeats(String(selected?.minimumSeats ?? 1))
-                        resetQuote()
-                      }}
+                    <label
+                      class={
+                        paygPlan() && !props.companyId
+                          ? "sr-only focus-within:not-sr-only"
+                          : "block text-sm"
+                      }
                     >
-                      <For each={selectablePlans()}>
-                        {(plan) => (
-                          <option value={plan.planKey}>{plan.name}</option>
-                        )}
-                      </For>
-                    </select>
-                  </label>
-                  <Show
-                    when={
-                      !flexible() || subscription()?.price.interval === "year"
-                    }
-                  >
-                    <label class="block text-sm">
-                      <T>Billing interval</T>
+                      <T>New plan</T>
                       <select
                         class="mt-1 w-full rounded-md border bg-background p-2"
-                        value={interval()}
+                        value={planKey()}
                         onChange={(e) => {
-                          setInterval(e.currentTarget.value as "month" | "year")
-                          setEffective("renewal")
+                          const selected = plans().plans.find(
+                            (plan) => plan.planKey === e.currentTarget.value
+                          )
+                          setFundingRecoveryIntent("subscription")
+                          setPlanKey(e.currentTarget.value)
+                          setSeats(String(selected?.minimumSeats ?? 1))
                           resetQuote()
                         }}
                       >
-                        <option value="month">{t(msg("Monthly"))}</option>
-                        <Show when={!flexible()}>
-                          <option value="year">{t(msg("Annually"))}</option>
-                        </Show>
+                        <For
+                          each={plans().plans.filter(
+                            (plan) =>
+                              plan.monthlyAmountCents > 0 &&
+                              (flexible()
+                                ? !props.companyId ||
+                                  ["pro", "business"].includes(plan.planKey)
+                                : plan.payerScope ===
+                                  (props.companyId ? "company" : "personal"))
+                          )}
+                        >
+                          {(plan) => (
+                            <option value={plan.planKey}>{plan.name}</option>
+                          )}
+                        </For>
                       </select>
                     </label>
-                  </Show>
-                  <Show when={!flexible()}>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        Annual billing charges twelve monthly prices for the
-                        year. Resource allowances still reset monthly;
-                        capacities remain concurrent.
-                      </T>
-                    </p>
-                  </Show>
-                  <Show when={seatPlan()}>
-                    <label class="block text-sm">
-                      <T>Total licensed seats</T>
-                      <Input
-                        type="number"
-                        min={target()?.minimumSeats ?? 1}
-                        step="1"
-                        inputmode="numeric"
-                        value={seats()}
-                        aria-invalid={invalidSeats()}
-                        aria-describedby={
-                          invalidSeats() ? seatValidationID : undefined
-                        }
-                        onInput={(e) => {
-                          setSeats(e.currentTarget.value)
-                          resetQuote()
-                        }}
-                      />
-                    </label>
-                    <Show when={invalidSeats()}>
-                      <p
-                        role="alert"
-                        id={seatValidationID}
-                        class="text-sm text-destructive"
-                      >
+                    <Show
+                      when={
+                        !flexible() || subscription()?.price.interval === "year"
+                      }
+                    >
+                      <label class="block text-sm">
+                        <T>Billing interval</T>
+                        <select
+                          class="mt-1 w-full rounded-md border bg-background p-2"
+                          value={interval()}
+                          onChange={(e) => {
+                            setInterval(
+                              e.currentTarget.value as "month" | "year"
+                            )
+                            setEffective("renewal")
+                            resetQuote()
+                          }}
+                        >
+                          <option value="month">{t(msg("Monthly"))}</option>
+                          <Show when={!flexible()}>
+                            <option value="year">{t(msg("Annually"))}</option>
+                          </Show>
+                        </select>
+                      </label>
+                    </Show>
+                    <Show when={!flexible()}>
+                      <p class="text-xs text-muted-foreground">
                         <T>
-                          Enter at least{" "}
-                          <Var>{target()?.minimumSeats ?? 1}</Var> licensed
-                          seats.
+                          Annual billing charges twelve monthly prices for the
+                          year. Resource allowances still reset monthly;
+                          capacities remain concurrent.
                         </T>
                       </p>
                     </Show>
-                    <p class="text-xs text-muted-foreground">
-                      <Show
-                        when={flexible()}
-                        fallback={
+                    <Show when={seatPlan()}>
+                      <label class="block text-sm">
+                        <T>Total licensed seats</T>
+                        <Input
+                          type="number"
+                          min={target()?.minimumSeats ?? 1}
+                          step="1"
+                          inputmode="numeric"
+                          value={seats()}
+                          aria-invalid={invalidSeats()}
+                          aria-describedby={
+                            invalidSeats() ? seatValidationID : undefined
+                          }
+                          onInput={(e) => {
+                            setSeats(e.currentTarget.value)
+                            resetQuote()
+                          }}
+                        />
+                      </label>
+                      <Show when={invalidSeats()}>
+                        <p
+                          role="alert"
+                          id={seatValidationID}
+                          class="text-sm text-destructive"
+                        >
                           <T>
-                            Monthly usage, object storage and retained-memory
-                            capacity multiply by paid seats. Spaces, sites,
-                            endpoints and app slots stay fixed for the
-                            organization. Replacing a member does not replenish
-                            consumed resources.
+                            Enter at least{" "}
+                            <Var>{target()?.minimumSeats ?? 1}</Var> licensed
+                            seats.
                           </T>
-                        }
-                      >
+                        </p>
+                      </Show>
+                      <p class="text-xs text-muted-foreground">
                         <Show
-                          when={!target()?.perSeat}
+                          when={flexible()}
                           fallback={
                             <T>
-                              Each licensed seat costs{" "}
-                              <Var>
-                                {money(target()?.monthlyAmountCents ?? 0)}
-                              </Var>{" "}
-                              per month and includes{" "}
+                              Monthly usage, object storage and retained-memory
+                              capacity multiply by paid seats. Spaces, sites,
+                              endpoints and app slots stay fixed for the
+                              organization. Replacing a member does not
+                              replenish consumed resources.
+                            </T>
+                          }
+                        >
+                          <Show
+                            when={!target()?.perSeat}
+                            fallback={
+                              <T>
+                                Each licensed seat costs{" "}
+                                <Var>
+                                  {money(target()?.monthlyAmountCents ?? 0)}
+                                </Var>{" "}
+                                per month and includes{" "}
+                                <Var>
+                                  {money(
+                                    ((target()?.resources.find(
+                                      (resource) =>
+                                        resource.resource === "inference"
+                                    )?.included ?? 0) /
+                                      (catalog()?.creditUnitsPerUSD ?? 1)) *
+                                      100
+                                  )}
+                                </Var>{" "}
+                                of shared usage. Replacing a member does not
+                                replenish credits.
+                              </T>
+                            }
+                          >
+                            <T>
+                              <Var>{target()?.includedSeats ?? 1}</Var> seats
+                              are included. Each additional seat costs{" "}
                               <Var>
                                 {money(
-                                  ((target()?.resources.find(
-                                    (resource) =>
-                                      resource.resource === "inference"
-                                  )?.included ?? 0) /
+                                  target()?.additionalSeatAmountCents ?? 0
+                                )}
+                              </Var>{" "}
+                              per month and adds{" "}
+                              <Var>
+                                {money(
+                                  ((target()?.additionalSeatCreditUnits ?? 0) /
                                     (catalog()?.creditUnitsPerUSD ?? 1)) *
                                     100
                                 )}
@@ -1505,167 +1526,148 @@ const WebResourcePlanCard: Component<{
                               of shared usage. Replacing a member does not
                               replenish credits.
                             </T>
-                          }
-                        >
-                          <T>
-                            <Var>{target()?.includedSeats ?? 1}</Var> seats are
-                            included. Each additional seat costs{" "}
-                            <Var>
-                              {money(target()?.additionalSeatAmountCents ?? 0)}
-                            </Var>{" "}
-                            per month and adds{" "}
-                            <Var>
-                              {money(
-                                ((target()?.additionalSeatCreditUnits ?? 0) /
-                                  (catalog()?.creditUnitsPerUSD ?? 1)) *
-                                  100
-                              )}
-                            </Var>{" "}
-                            of shared usage. Replacing a member does not
-                            replenish credits.
-                          </T>
+                          </Show>
                         </Show>
-                      </Show>
-                    </p>
-                  </Show>
-                  <Show when={retainedCanceledPeriod()}>
-                    <p role="status" class="text-sm">
-                      <T>
-                        Your paid period ends on{" "}
-                        <Var>
-                          {new Date(
-                            subscription()!.periodEnd
-                          ).toLocaleDateString()}
-                        </Var>
-                        . Plan changes are unavailable until then; you can still
-                        buy credits.
-                      </T>
-                    </p>
-                  </Show>
-                  <Show when={flexible() && change()}>
-                    {(next) => (
-                      <BillingPriceSummary
-                        plan={target()!}
-                        seats={next().paidSeats}
-                        creditUnitsPerUSD={plans().creditUnitsPerUSD}
-                      />
-                    )}
-                  </Show>
-                  <Show when={paid()}>
-                    <label class="block text-sm">
-                      <T>When to change</T>
-                      <select
-                        class="mt-1 w-full rounded-md border bg-background p-2"
-                        value={effective()}
-                        onChange={(e) => {
-                          setEffective(
-                            e.currentTarget.value as "renewal" | "immediate"
-                          )
-                          resetQuote()
-                        }}
-                      >
-                        <option value="renewal">
-                          {t(msg("At the next renewal (recommended)"))}
-                        </option>
-                        <option value="immediate">
-                          {t(msg("Immediately, with an upgrade quote"))}
-                        </option>
-                      </select>
-                    </label>
-                  </Show>
-                  <Show when={overCapacity().length > 0}>
-                    <p role="status" class="text-sm">
-                      <T>
-                        Some current resources exceed the selected capacity:{" "}
-                        <Var>
-                          {overCapacity()
-                            .map((capacity) =>
-                              resourceBillingLabel(capacity.resource, t)
-                            )
-                            .join(", ")}
-                        </Var>
-                        . Review the migration and grace period before changing;
-                        data is not automatically deleted.
-                      </T>
-                    </p>
-                  </Show>
-                  <Show when={quoteError()}>
-                    <p role="alert" class="text-sm">
-                      {quoteError()}
-                    </p>
-                  </Show>
-                  <Show when={quote()}>
-                    {(quoted) => (
-                      <p role="status" class="text-sm">
-                        <T>
-                          Quoted amount due:{" "}
-                          <Var>{money(quoted().amountDueCents)}</Var>.
-                          Effective: <Var>{date(quoted().effectiveAt)}</Var>.
-                          The quoted change includes applicable tax and
-                          proration. Review and confirm within ten minutes; an
-                          expired quote requires another preview.
-                        </T>
                       </p>
-                    )}
-                  </Show>
-                  <Show when={!paid() || !!quote()}>
-                    <label class="flex items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={consent()}
-                        onChange={(e) => setConsent(e.currentTarget.checked)}
-                      />
-                      <span>
-                        <T>
-                          I have reviewed the price, resource limits and timing,
-                          and authorize this voluntary subscription change.
-                          Existing purchased credits and financial history
-                          remain with their payer. Retired plans remain
-                          unchanged until you choose to switch.
-                        </T>
-                      </span>
-                    </label>
-                  </Show>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !ready() ||
-                      !change() ||
-                      ((!!quote() || !paid()) && !consent())
-                    }
-                  >
+                    </Show>
                     <Show
-                      when={paid() && !quote()}
-                      fallback={
-                        <Show
-                          when={busy()}
-                          fallback={
-                            <Show
-                              when={needsBillingDetails()}
-                              fallback={<T>Confirm and continue</T>}
-                            >
-                              <T>Add billing details and continue</T>
-                            </Show>
-                          }
-                        >
-                          <T>Preparing payment…</T>
-                        </Show>
+                      when={
+                        flexible() &&
+                        target() &&
+                        billedSeatQuantity(seats()) !== null
                       }
                     >
-                      <T>Preview plan change</T>
+                      <BillingPriceSummary
+                        plan={target()!}
+                        seats={billedSeatQuantity(seats())!}
+                        creditUnitsPerUSD={plans().creditUnitsPerUSD}
+                      />
                     </Show>
-                  </Button>
-                  <Show when={needsBillingDetails()}>
-                    <p role="status" class="text-sm">
-                      <T>
-                        Stripe needs your billing address and card before
-                        checkout. Your selected plan will be kept when you
-                        return. Saving a card does not start a subscription or
-                        enable auto-top-up.
-                      </T>
-                    </p>
-                  </Show>
-                </form>
+                    <Show when={retainedCanceledPeriod()}>
+                      <p role="status" class="text-sm">
+                        <T>
+                          Your paid period ends on{" "}
+                          <Var>
+                            {new Date(
+                              subscription()!.periodEnd
+                            ).toLocaleDateString()}
+                          </Var>
+                          . Plan changes are unavailable until then; you can
+                          still buy credits.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show when={paid()}>
+                      <label class="block text-sm">
+                        <T>When to change</T>
+                        <select
+                          class="mt-1 w-full rounded-md border bg-background p-2"
+                          value={effective()}
+                          onChange={(e) => {
+                            setEffective(
+                              e.currentTarget.value as "renewal" | "immediate"
+                            )
+                            resetQuote()
+                          }}
+                        >
+                          <option value="renewal">
+                            {t(msg("At the next renewal (recommended)"))}
+                          </option>
+                          <option value="immediate">
+                            {t(msg("Immediately, with an upgrade quote"))}
+                          </option>
+                        </select>
+                      </label>
+                    </Show>
+                    <Show when={overCapacity().length > 0}>
+                      <p role="status" class="text-sm">
+                        <T>
+                          Some current resources exceed the selected capacity:{" "}
+                          <Var>
+                            {overCapacity()
+                              .map((capacity) =>
+                                resourceBillingLabel(capacity.resource, t)
+                              )
+                              .join(", ")}
+                          </Var>
+                          . Review the migration and grace period before
+                          changing; data is not automatically deleted.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show when={quote()}>
+                      {(quoted) => (
+                        <p role="status" class="text-sm">
+                          <T>
+                            Quoted amount due:{" "}
+                            <Var>{money(quoted().amountDueCents)}</Var>.
+                            Effective: <Var>{date(quoted().effectiveAt)}</Var>.
+                            The quoted change includes applicable tax and
+                            proration. Review and confirm within ten minutes; an
+                            expired quote requires another preview.
+                          </T>
+                        </p>
+                      )}
+                    </Show>
+                    <Show when={!paid() || !!quote()}>
+                      <label class="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={consent()}
+                          onChange={(e) => setConsent(e.currentTarget.checked)}
+                        />
+                        <span>
+                          <T>
+                            I have reviewed the price, resource limits and
+                            timing, and authorize this voluntary subscription
+                            change. Existing purchased credits and financial
+                            history remain with their payer. Retired plans
+                            remain unchanged until you choose to switch.
+                          </T>
+                        </span>
+                      </label>
+                    </Show>
+                    <Button
+                      type="submit"
+                      disabled={
+                        !ready() ||
+                        !change() ||
+                        ((!!quote() || !paid()) && !consent())
+                      }
+                    >
+                      <Show
+                        when={paid() && !quote()}
+                        fallback={
+                          <Show
+                            when={busy()}
+                            fallback={
+                              <Show
+                                when={needsBillingDetails()}
+                                fallback={<T>Confirm and continue</T>}
+                              >
+                                <T>Add billing details and continue</T>
+                              </Show>
+                            }
+                          >
+                            <T>Preparing payment…</T>
+                          </Show>
+                        }
+                      >
+                        <T>Preview plan change</T>
+                      </Show>
+                    </Button>
+                    <Show when={needsBillingDetails()}>
+                      <p role="status" class="text-sm">
+                        <T>
+                          Stripe needs your billing address and card before
+                          checkout. Your selected plan will be kept when you
+                          return. Saving a card does not start a subscription or
+                          enable auto-top-up.
+                        </T>
+                      </p>
+                    </Show>
+                  </form>
+                </Show>
               </Show>
               <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">

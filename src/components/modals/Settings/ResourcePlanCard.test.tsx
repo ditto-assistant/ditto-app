@@ -364,6 +364,110 @@ describe("resource plans and voluntary migrations", () => {
     ).toHaveAttribute("aria-pressed", "true")
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
+  it("shows only the deposit flow after choosing Flex", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    renderCard()
+    const choices = await screen.findByRole("group", {
+      name: "Choose a Ditto plan",
+    })
+    fireEvent.click(within(choices).getByRole("button", { name: /Flex/ }))
+    expect(screen.queryByLabelText("New plan")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Confirm and continue" })
+    ).not.toBeInTheDocument()
+    const previewDeposit = screen.getByRole("button", {
+      name: "Preview Flex deposit",
+    })
+    await waitFor(() => expect(previewDeposit).toBeEnabled())
+    fireEvent.click(previewDeposit)
+    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledOnce())
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.preview).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+  it("preserves a custom seat quantity and its quote when clicking the selected Pro card", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "active",
+        planKey: "pro",
+        paidSeats: 4,
+      })
+    )
+    mocks.preview.mockResolvedValue({ ...quote, planKey: "pro", paidSeats: 6 })
+    renderCard()
+    const seats = await screen.findByLabelText("Total licensed seats")
+    fireEvent.input(seats, { target: { value: "6" } })
+    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    await screen.findByText(/Quoted amount due/)
+    const choices = screen.getByRole("group", { name: "Choose a Ditto plan" })
+    fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
+    expect(seats).toHaveValue(6)
+    expect(screen.getByText(/Quoted amount due/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    ).toBeInTheDocument()
+  })
+  it("restores a paid customer's selected upgrade without replacing it with their current plan", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "active",
+        planKey: "solo",
+        paidSeats: 1,
+      })
+    )
+    sessionStorage.setItem(
+      "ditto.billingSelection:me:personal",
+      JSON.stringify({
+        savedAt: Date.now(),
+        planKey: "pro",
+        seats: "7",
+        flex: false,
+      })
+    )
+    renderCard()
+    expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(7)
+    expect(screen.getByLabelText("New plan")).toHaveValue("pro")
+    const choices = screen.getByRole("group", { name: "Choose a Ditto plan" })
+    expect(
+      within(choices).getByRole("button", { name: /Pro/ })
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+  it("does not invent a deposit price when the catalogue omits it", async () => {
+    const plans = paygPlansFixture()
+    delete plans.plans.find((plan) => plan.purchaseType === "deposit")!
+      .depositAmountCents
+    mocks.plans.mockResolvedValue(plans)
+    renderCard()
+    const choices = await screen.findByRole("group", {
+      name: "Choose a Ditto plan",
+    })
+    const flex = within(choices).getByRole("button", { name: /Flex/ })
+    expect(flex).toHaveTextContent("—")
+    expect(flex).not.toHaveTextContent("$5.00")
+  })
+  it("does not convert non-credit inference quantities into dollars", async () => {
+    const plans = paygPlansFixture()
+    const allowance = plans.plans
+      .find((plan) => plan.planKey === "solo")!
+      .resources.find((resource) => resource.resource === "inference")!
+    allowance.quantityUnit = "standard_unit"
+    allowance.included = 1_000_000_000
+    mocks.plans.mockResolvedValue(plans)
+    renderCard()
+    const choices = await screen.findByRole("group", {
+      name: "Choose a Ditto plan",
+    })
+    const plus = within(choices).getByRole("button", { name: /Plus/ })
+    expect(plus).toHaveTextContent("$0.00 of usage credits each month")
+    expect(plus).not.toHaveTextContent("$1.00 of usage credits each month")
+  })
   it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(
@@ -1072,6 +1176,24 @@ describe("resource plans and voluntary migrations", () => {
         undefined
       )
     )
+  })
+  it("opens billing setup when an extra-space preview requires billing details", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "active", planKey: "pro" })
+    )
+    mocks.spacePreview.mockRejectedValue({
+      payload: { code: "billing_details_required" },
+      status: 400,
+    })
+    renderCard()
+    fireEvent.input(await screen.findByLabelText("Total extra space slots"), {
+      target: { value: "2" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Preview extra spaces" })
+    )
+    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
+    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
   })
   it("does not sell new space add-ons to a grandfathered contract", async () => {
     renderCard()
