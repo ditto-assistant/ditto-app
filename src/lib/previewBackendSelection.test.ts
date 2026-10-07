@@ -112,6 +112,24 @@ describe("PR backend selection", () => {
       pinFrontendBackend(selection, 3220, { "3220": null })
     ).toThrow()
   })
+  it("allows teardown after the title conflicts with a committed revision pin", () => {
+    const selection = parseBackendSelection("[backend:main]")
+    const pins = {
+      "3220": { branch: "codex/campaign-reward-links", sha: "b".repeat(40) },
+    }
+    expect(() => pinFrontendBackend(selection, 3220, pins)).toThrow()
+    const cleanupSelection = pinFrontendBackend(
+      selection,
+      3220,
+      pins,
+      "destroy"
+    )
+    expect(cleanupSelection).toBe(selection)
+    expect(frontendBackendAction("destroy", cleanupSelection)).toBe("destroy")
+    expect(
+      pinFrontendBackend(selection, 3220, { "3220": null }, "destroy")
+    ).toBe(selection)
+  })
   it("reuses an exact existing branch revision for UI-only deployment", () => {
     const sha = "b8eda92b1ecb1f19943eb1dc320f13faf6f55444"
     const selection = parseBackendSelection(
@@ -218,7 +236,10 @@ describe("compatibility lane probe", () => {
       seen.push(url)
       return url.includes("share")
         ? response(
-            JSON.stringify({ serving: true, build: { commit: "a".repeat(40) } })
+            JSON.stringify({
+              serving: true,
+              build: { commit: "a".repeat(40) },
+            })
           )
         : response(JSON.stringify({ status: "ok", serving: true }))
     }) as unknown as typeof fetch)

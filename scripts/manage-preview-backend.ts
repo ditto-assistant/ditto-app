@@ -423,9 +423,10 @@ const revisionsFile = new URL(
 const selection = pinFrontendBackend(
   parseBackendSelection(process.env.PR_TITLE ?? ""),
   pr,
-  existsSync(revisionsFile)
+  action !== "destroy" && existsSync(revisionsFile)
     ? JSON.parse(readFileSync(revisionsFile, "utf8"))
-    : {}
+    : {},
+  action
 )
 const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
 

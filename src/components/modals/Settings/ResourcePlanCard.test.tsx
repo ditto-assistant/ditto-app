@@ -410,6 +410,7 @@ describe("resource plans and voluntary migrations", () => {
     )
     renderCard()
     await screen.findByRole("heading", { name: "Step 1 · Choose a plan" })
+    expect(screen.queryByText("Last reviewed")).toBeNull()
     expect(screen.queryByRole("region", { name: /pricing summary/ })).toBeNull()
     expect(
       screen.queryByRole("button", { name: "Preview Flex deposit" })
@@ -433,6 +434,10 @@ describe("resource plans and voluntary migrations", () => {
         screen.getByRole("heading", { name: "Step 1 · Choose a plan" })
       )
     )
+    expect(
+      screen.getByRole("button", { name: /Flex.*Last reviewed/ })
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("Last reviewed")).toHaveLength(1)
     await choosePlan("Pro")
     await waitFor(() =>
       expect(document.activeElement).toBe(
@@ -727,7 +732,9 @@ describe("resource plans and voluntary migrations", () => {
     )
     renderCard()
     await choosePlan("Flex")
-    const preview = screen.getByRole("button", { name: "Preview Flex deposit" })
+    const preview = screen.getByRole("button", {
+      name: "Preview Flex deposit",
+    })
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
     await screen.findByText(/Payment fee reserve:/)
@@ -1206,7 +1213,9 @@ describe("resource plans and voluntary migrations", () => {
       { userUid: "co-owner", name: "Co-owner", status: "active" },
     ]
     renderCard("org-1")
-    const owner = await screen.findByRole("checkbox", { name: "Funding owner" })
+    const owner = await screen.findByRole("checkbox", {
+      name: "Funding owner",
+    })
     expect(owner).toBeChecked()
     expect(owner).toBeDisabled()
     const coOwner = screen.getByRole("checkbox", { name: "Co-owner" })

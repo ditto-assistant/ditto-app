@@ -77,8 +77,10 @@ export function parseBackendSelection(title: string): BackendSelection {
 export function pinFrontendBackend(
   selection: BackendSelection,
   pr: number,
-  revisions: Record<string, unknown>
+  revisions: Record<string, unknown>,
+  action = "deploy"
 ): BackendSelection {
+  if (action === "destroy") return selection
   const pin = revisions[String(pr)]
   if (pin === undefined) return selection
   if (
@@ -334,7 +336,10 @@ export async function probeLane(
   try {
     const api = await laneHealthPayload(laneHost(lane, "api"), fetchImpl)
     if (api.serving !== true) {
-      return { ready: false, detail: laneHost(lane, "api") + " is not serving" }
+      return {
+        ready: false,
+        detail: laneHost(lane, "api") + " is not serving",
+      }
     }
     let commit: string | undefined
     try {

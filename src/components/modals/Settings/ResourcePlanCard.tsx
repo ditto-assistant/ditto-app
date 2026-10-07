@@ -108,6 +108,7 @@ const WebResourcePlanCard: Component<{
   const [spaceConsent, setSpaceConsent] = createSignal(false)
   const [flexSelected, setFlexSelected] = createSignal(false)
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
+  const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
   let chooseHeading: HTMLHeadingElement | undefined
   let reviewHeading: HTMLHeadingElement | undefined
   let identity = ""
@@ -140,6 +141,7 @@ const WebResourcePlanCard: Component<{
       setEffective("renewal")
       setFlexSelected(false)
       setReviewingPlan(false)
+      setHasReviewedPlan(false)
       try {
         const saved = JSON.parse(
           sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
@@ -157,6 +159,7 @@ const WebResourcePlanCard: Component<{
           setFlexSelected(saved.flex === true)
           selectionRestored = true
           setReviewingPlan(true)
+          setHasReviewedPlan(true)
         }
       } catch {
         /* A stored selection is optional; authoritative billing stays on the server. */
@@ -1087,11 +1090,19 @@ const WebResourcePlanCard: Component<{
                     >
                       {(plan) => {
                         const deposit = () => plan.purchaseType === "deposit"
+                        const lastReviewed = () =>
+                          hasReviewedPlan() &&
+                          (deposit()
+                            ? flexSelected()
+                            : !flexSelected() && planKey() === plan.planKey)
                         return (
                           <button
                             type="button"
                             disabled={busy()}
                             class="flex min-h-44 flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            classList={{
+                              "border-foreground bg-muted/30": lastReviewed(),
+                            }}
                             onClick={() => {
                               const changingPlan = planKey() !== plan.planKey
                               resetPlanReview()
@@ -1101,10 +1112,16 @@ const WebResourcePlanCard: Component<{
                                 setSeats(String(plan.minimumSeats))
                               }
                               setReviewingPlan(true)
+                              setHasReviewedPlan(true)
                               queueMicrotask(() => focusStep(reviewHeading))
                             }}
                           >
                             <strong class="text-base">{plan.name}</strong>
+                            <Show when={lastReviewed()}>
+                              <span class="text-xs text-muted-foreground">
+                                <T>Last reviewed</T>
+                              </span>
+                            </Show>
                             <span class="text-xl font-semibold tracking-tight">
                               {deposit() &&
                               plan.depositAmountCents === undefined
