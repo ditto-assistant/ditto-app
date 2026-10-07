@@ -1,7 +1,9 @@
 import {
   openWorkflowTarget,
   workflowDraftFromHref,
+  workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
+import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
 import {
   type Component,
   createEffect,
@@ -91,6 +93,21 @@ const kindIcon = (entry: V2Notification) => {
       return ShieldAlert
     default:
       return Info
+  }
+}
+
+/**
+ * The run a "workflow needs you" entry is about, read from its link. Only for
+ * that kind: other workflow notifications link to runs that ask nothing.
+ */
+const waitingRun = (
+  entry: V2Notification
+): { recipeId: string; runId: string } | undefined => {
+  if (entry.serverKind !== "workflow_needs_you" || !entry.href) return undefined
+  try {
+    return workflowRunFromHref(new URL(entry.href, window.location.href))
+  } catch {
+    return undefined
   }
 }
 
@@ -343,6 +360,13 @@ export const V2NotificationList: Component<{
         openWorkflowTarget({ draftRecipeId: draft })
         return
       }
+      // A run opens in place too: reloading the app to show one run loses
+      // whatever the person was in the middle of.
+      const run = workflowRunFromHref(target)
+      if (run) {
+        openWorkflowTarget(run)
+        return
+      }
       window.location.assign(entry.href)
     }
   }
@@ -384,7 +408,13 @@ export const V2NotificationList: Component<{
                 class="v2-notification-item"
                 classList={{
                   "is-dismissible": !!entry.serverId || !!entry.error,
-                  "has-actions": !!entry.approvalId || expanded(),
+                  // A workflow's question is a third child of the row too
+                  // (see the grid in v2.css): without this it is dealt into
+                  // the 44px dismiss column.
+                  "has-actions":
+                    !!entry.approvalId ||
+                    expanded() ||
+                    (!entry.done && !!waitingRun(entry)),
                 }}
               >
                 <button
@@ -441,6 +471,22 @@ export const V2NotificationList: Component<{
                       Don't run
                     </button>
                   </div>
+                </Show>
+                {/* A workflow's question is answered here too, for the same
+                    reason. Only while the row is unhandled: once answered the
+                    run has moved on and there is nothing left to ask. */}
+                <Show when={!entry.done && waitingRun(entry)}>
+                  {(run) => (
+                    <div class="v2-notification-actions">
+                      <NotificationRunQuestion
+                        recipeId={run().recipeId}
+                        runId={run().runId}
+                        // Answering IS reading it, as with an approval: the
+                        // row must not keep its badge for a settled question.
+                        onAnswered={() => markV2NotificationSeen(entry.id)}
+                      />
+                    </div>
+                  )}
                 </Show>
                 <Show when={expanded()}>
                   <V2ErrorNotificationDetail entry={entry} id={detailId} />

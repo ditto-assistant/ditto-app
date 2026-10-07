@@ -31,6 +31,8 @@ export interface WorkflowEditSeed {
   // A branchy workflow opens the editor straight into its inline graph
   // editor, seeded with this spec.
   advancedSpec?: RecipeWriteSpec
+  // The workflow is a guide: it runs as a conversation in a chat.
+  runsInChat?: boolean
   schedule: EditorSchedule
   existing: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
 }
@@ -162,6 +164,7 @@ export function workflowEditSeed(
 ): WorkflowEditSeed {
   const base = {
     name: automation?.name || recipe.name,
+    runsInChat: recipe.runsInChat === true,
     schedule: automation
       ? automationSchedule(automation)
       : ({ runMode: "manual" } as EditorSchedule),

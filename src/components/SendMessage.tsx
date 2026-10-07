@@ -309,6 +309,7 @@ import {
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useComposioApps } from "@/hooks/useComposioApps"
+import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
@@ -316,6 +317,7 @@ import type { MCPServer } from "@/api/mcpServers"
 import {
   activeComposerContextMentions,
   activeContextMentions,
+  addComposerMention,
   appMentionToken,
   artifactMentionToken,
   type ComposerContextMention,
@@ -325,6 +327,7 @@ import {
   mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
+  workflowMentionToken,
 } from "@/lib/contextMentions"
 import {
   findMemoryLinks,
@@ -1770,6 +1773,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
+  const savedWorkflows = useRecipesList({ enabled: mentionActive })
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
   const githubStatus = useGitHubStatus({ enabled: mentionActive })
   const googleStatus = useGoogleStatus({ enabled: mentionActive })
@@ -2000,12 +2004,43 @@ export default function SendMessage(props: SendMessageProps) {
           })
     const policy = mentionPolicy()
     retainedMentionScope = scope
-    retainedMentionItems = [...files, ...apps, ...servers, ...repos].filter(
-      (item) =>
-        mentionAllowedByPolicy(
-          { kind: item.kind, id: item.contextMention?.id ?? "" },
-          policy
-        )
+    // Saved workflows that can be started by hand right now. Picking one and
+    // sending starts it in this chat. Not in Code mode or a temporary chat:
+    // a prompt there goes to a code task, or is sent as plain text with no
+    // mentions, and neither runs a workflow.
+    const workflows: MentionOption[] =
+      savedWorkflows.status !== "success" ||
+      codeChromeActive() ||
+      temporaryComposerActive()
+        ? []
+        : (untrackedQueryData(savedWorkflows)?.recipes ?? [])
+            .filter((recipe) => recipe.status === "active")
+            .map((recipe) => {
+              const token = workflowMentionToken(recipe.name, recipe.id)
+              return {
+                key: `workflow:${recipe.id}`,
+                kind: "workflow" as const,
+                label: recipe.name,
+                detail: recipe.description || "",
+                token,
+                contextMention: {
+                  type: "workflow" as const,
+                  id: recipe.id,
+                  token,
+                },
+              }
+            })
+    retainedMentionItems = [
+      ...workflows,
+      ...files,
+      ...apps,
+      ...servers,
+      ...repos,
+    ].filter((item) =>
+      mentionAllowedByPolicy(
+        { kind: item.kind, id: item.contextMention?.id ?? "" },
+        policy
+      )
     )
     return retainedMentionItems
   })
@@ -2019,6 +2054,8 @@ export default function SendMessage(props: SendMessageProps) {
       item.token.slice(1).toLowerCase().includes(q)
     const maxPerGroup = q ? 6 : 4
     const kinds: MentionOption["kind"][] = [
+      // First: picking one is an action (it runs), where the rest add context.
+      "workflow",
       "artifact",
       "app",
       "mcp_server",
@@ -2099,19 +2136,14 @@ export default function SendMessage(props: SendMessageProps) {
     const caretPosition =
       before.length + insertedToken.length + trailingSpace.length
     if (item.contextMention) {
-      setComposerMentions((current) => [
-        ...current.filter(
-          ({ mention }) =>
-            mention.type !== item.contextMention!.type ||
-            mention.id !== item.contextMention!.id
-        ),
-        {
+      setComposerMentions((current) =>
+        addComposerMention(current, {
           mention: item.contextMention!,
           displayToken: insertedToken,
           iconUrl: item.iconUrl,
           iconKind: item.iconKind,
-        },
-      ])
+        })
+      )
     }
     setComposerText(nextMessage)
     setMentionActive(false)
@@ -4200,7 +4232,8 @@ export default function SendMessage(props: SendMessageProps) {
             (mention as { type?: unknown }).type === "mcp_server" ||
             (mention as { type?: unknown }).type === "github_repo" ||
             (mention as { type?: unknown }).type === "artifact" ||
-            (mention as { type?: unknown }).type === "memory") &&
+            (mention as { type?: unknown }).type === "memory" ||
+            (mention as { type?: unknown }).type === "workflow") &&
           typeof (mention as { id?: unknown }).id === "string" &&
           typeof (mention as { token?: unknown }).token === "string"
       )

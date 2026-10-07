@@ -1,3 +1,7 @@
+import {
+  openWorkflowTarget,
+  workflowRunFromHref,
+} from "@/components/workflows/workflowNavigation"
 import { App as CapacitorApp } from "@capacitor/app"
 import {
   FirebaseMessaging,
@@ -365,6 +369,13 @@ export default function NativeNotificationsController() {
     const target = resolveNativeNotificationHref(href, window.location)
     if (!target) return false
     if (openJobFromURL(target.url)) return true
+    // A push about a workflow run opens that run in place, where its question
+    // or approval is, instead of reloading the app.
+    const run = workflowRunFromHref(new URL(target.url))
+    if (run) {
+      openWorkflowTarget(run)
+      return true
+    }
     window.location.assign(target.path)
     return true
   }

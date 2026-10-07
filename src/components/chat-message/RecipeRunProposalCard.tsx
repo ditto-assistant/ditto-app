@@ -32,6 +32,10 @@ export const RecipeRunProposalSchema = z.object({
   kgId: z.string().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   context: z.unknown().optional(),
+  // Set when the run was started with the card: the user picked the workflow
+  // in the composer, which is their go-ahead. The card then follows that run
+  // from the start, and again after a reload.
+  runId: z.string().optional(),
 })
 
 export type RecipeRunProposal = z.infer<typeof RecipeRunProposalSchema>
@@ -70,7 +74,10 @@ export const RecipeRunProposalCard: Component<{
   // The run this card started, so "Open run" can land on its live view. A card
   // restored from history started a run in an earlier session and has no id;
   // it opens the workflow's page, where that run is listed.
-  const [runId, setRunId] = createSignal("")
+  const [runId, setRunId] = createSignal(props.proposal.runId ?? "")
+  // Started by picking it in the composer: the card is the run, so it leads
+  // with the run and leaves out the steps and the "started" line.
+  const startedWithCard = () => !!props.proposal.runId
   const openRun = () =>
     openWorkflowTarget({
       recipeId: props.proposal.recipeId,
@@ -107,11 +114,13 @@ export const RecipeRunProposalCard: Component<{
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs uppercase tracking-wide text-muted-foreground">
-            <T>Run workflow</T>
+            <Show when={startedWithCard()} fallback={<T>Run workflow</T>}>
+              <T>Workflow</T>
+            </Show>
           </p>
           <h3 class="font-medium">{props.proposal.recipeName}</h3>
 
-          <Show when={summary().length > 0}>
+          <Show when={summary().length > 0 && !startedWithCard()}>
             <ol class="mt-2 flex flex-col gap-0.5">
               <For each={summary()}>
                 {(line) => (
@@ -129,7 +138,11 @@ export const RecipeRunProposalCard: Component<{
             </p>
           </Show>
 
-          <div class="mt-3 flex gap-2" aria-live="polite">
+          <div
+            class="mt-3 flex gap-2"
+            classList={{ hidden: startedWithCard() }}
+            aria-live="polite"
+          >
             <Show
               when={state() !== "started" && state() !== "cancelled"}
               fallback={

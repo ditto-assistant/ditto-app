@@ -50,6 +50,8 @@ export function activityIslandNotificationPreviewLabel(kind: string): string {
       return "Workflow finished"
     case "workflow_draft_ready":
       return "Workflow draft ready"
+    case "workflow_needs_you":
+      return "Workflow needs you"
     case "graph_transfer_requested":
       return "Graph transfer"
     case "folder_merge_suggested":

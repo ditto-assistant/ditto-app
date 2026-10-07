@@ -1,3 +1,4 @@
+import { useStartGuide } from "./startGuide"
 import { toolActionTitle } from "@/components/recipes/stepDescription"
 import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
@@ -343,11 +344,21 @@ const WorkflowsSurface: Component = () => {
 
   // Run now lands on the live run rather than leaving the person on the list
   // with only a toast: watching it work is the point of pressing it.
-  const startRecipeRun = (id: string) =>
+  const startGuide = useStartGuide()
+  const startRecipeRun = (id: string) => {
+    // A guide runs as a conversation: starting it opens the chat on it.
+    const guide = (recipesData()?.recipes ?? []).find(
+      (r) => r.id === id && r.runsInChat
+    )
+    if (guide) {
+      startGuide(guide.name)
+      return
+    }
     runRecipe.mutate(
       { id, kgId: PERSONAL_MAIN_RECIPE_KG_ID },
       { onSuccess: (run) => openRecipeRun(id, run.id) }
     )
+  }
   const startAutomationRun = (a: Automation) =>
     runAutomation.mutate(a.id, {
       onSuccess: (run: AutomationRun) => {
@@ -430,6 +441,8 @@ const WorkflowsSurface: Component = () => {
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
     schedule?: EditorSchedule
+    // The workflow is a guide (runs as a conversation in a chat).
+    runsInChat?: boolean
     // Drafted from a chat ("Save as workflow"): linked back to it on create.
     source?: PendingWorkflowDraft["source"]
     toolsNotInTrace?: string[]
@@ -504,6 +517,7 @@ const WorkflowsSurface: Component = () => {
       // Branches/loops → open the editor straight into its inline graph editor.
       setEditorSeed({
         name: el.name,
+        runsInChat: r.runsInChat === true,
         advancedSpec: recipeToWriteSpec(r),
         schedule,
         revisePrompt: el.revisePrompt,
@@ -520,6 +534,9 @@ const WorkflowsSurface: Component = () => {
     }
     setEditorSeed({
       name: el.name,
+      // A guide stays a guide: the editor saves this flag every time, so a
+      // seed without it would turn the guide into an ordinary workflow.
+      runsInChat: r.runsInChat === true,
       steps,
       description: r.description,
       plan: r.plan ?? undefined,
@@ -1296,6 +1313,7 @@ const WorkflowsSurface: Component = () => {
                       <WorkflowTemplateGallery onPick={pickTemplate} />
                     )}
                     seedSchedule={editorSeed()?.schedule}
+                    seedRunsInChat={editorSeed()?.runsInChat}
                     existing={editorSeed()?.existing}
                     source={editorSeed()?.source}
                     toolsNotInTrace={editorSeed()?.toolsNotInTrace}

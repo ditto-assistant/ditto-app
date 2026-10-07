@@ -88,6 +88,7 @@ const WorkflowEditDialog: Component<{
                 seedDescription={s().description}
                 seedAdvancedSpec={s().advancedSpec}
                 seedSchedule={s().schedule}
+                seedRunsInChat={s().runsInChat}
                 existing={s().existing}
                 onDone={props.onClose}
               />
