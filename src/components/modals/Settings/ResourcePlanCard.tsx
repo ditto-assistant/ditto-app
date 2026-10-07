@@ -1199,7 +1199,12 @@ const WebResourcePlanCard: Component<{
                   </div>
                 </Show>
                 <Show when={!props.companyId && paygPlan()}>
-                  <section ref={flexSection} class="space-y-3 border-t pt-3">
+                  <section
+                    ref={(element) => {
+                      flexSection = element
+                    }}
+                    class="space-y-3 border-t pt-3"
+                  >
                     <h4 class="font-medium">
                       <T>Flex</T>
                     </h4>
@@ -1362,7 +1367,9 @@ const WebResourcePlanCard: Component<{
                   </section>
                 </Show>
                 <form
-                  ref={subscriptionForm}
+                  ref={(element) => {
+                    subscriptionForm = element
+                  }}
                   class="space-y-3 border-t pt-3"
                   onSubmit={(event) => {
                     event.preventDefault()
