@@ -22,6 +22,7 @@
 import { spawnSync } from "node:child_process"
 import {
   appendFileSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -46,6 +47,7 @@ import {
   isValidBackendBranch,
   parseBackendSelection,
   parseDatabaseSelection,
+  pinFrontendBackend,
   previewAPIURL,
   type PreviewKind,
   probeLane,
@@ -414,7 +416,17 @@ if (previewKind === "backroom") {
 
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
-const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
+const revisionsFile = new URL(
+  "../.github/preview-backend-revisions.json",
+  import.meta.url
+)
+const selection = pinFrontendBackend(
+  parseBackendSelection(process.env.PR_TITLE ?? ""),
+  pr,
+  existsSync(revisionsFile)
+    ? JSON.parse(readFileSync(revisionsFile, "utf8"))
+    : {}
+)
 const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
 
 const PRODUCTION_OUTPUTS = {

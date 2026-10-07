@@ -15,6 +15,7 @@ import {
   laneHost,
   mintsTestAccounts,
   parseBackendSelection,
+  pinFrontendBackend,
   previewAPIURL,
   probeLane,
   QA_LANE,
@@ -81,6 +82,35 @@ describe("PR backend selection", () => {
       parseBackendSelection("[backend:main] [backend:prod]")
     ).toThrow()
     expect(() => parseBackendSelection("[backend:main")).toThrow()
+  })
+  it("applies a checked PR-specific pin without changing other previews", () => {
+    const branch = "codex/campaign-reward-links"
+    const sha = "b8eda92b1ecb1f19943eb1dc320f13faf6f55444"
+    const selection = parseBackendSelection(`[backend:${branch}]`)
+    const pins = { "3220": { branch, sha } }
+    expect(pinFrontendBackend(selection, 3220, pins)).toEqual({
+      ...selection,
+      sha,
+    })
+    expect(
+      frontendBackendAction("deploy", pinFrontendBackend(selection, 3220, pins))
+    ).toBe("status")
+    expect(pinFrontendBackend(selection, 3205, pins)).toBe(selection)
+    expect(() =>
+      pinFrontendBackend({ kind: "alias", value: "prod" }, 3220, pins)
+    ).toThrow()
+    expect(() =>
+      pinFrontendBackend({ kind: "branch", value: "main" }, 3220, pins)
+    ).toThrow()
+    expect(() =>
+      pinFrontendBackend({ ...selection, sha: "0".repeat(40) }, 3220, pins)
+    ).toThrow()
+    expect(() =>
+      pinFrontendBackend(selection, 3220, { "3220": { branch, sha: "abc" } })
+    ).toThrow()
+    expect(() =>
+      pinFrontendBackend(selection, 3220, { "3220": null })
+    ).toThrow()
   })
   it("reuses an exact existing branch revision for UI-only deployment", () => {
     const sha = "b8eda92b1ecb1f19943eb1dc320f13faf6f55444"

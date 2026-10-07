@@ -73,6 +73,29 @@ export function parseBackendSelection(title: string): BackendSelection {
   return { kind: "branch", value, ...(sha ? { sha } : {}) }
 }
 
+/** Preview-only pins preserve a manual-QA database across frontend changes. */
+export function pinFrontendBackend(
+  selection: BackendSelection,
+  pr: number,
+  revisions: Record<string, unknown>
+): BackendSelection {
+  const pin = revisions[String(pr)]
+  if (pin === undefined) return selection
+  if (
+    !pin ||
+    typeof pin !== "object" ||
+    !("branch" in pin) ||
+    !("sha" in pin) ||
+    selection.kind !== "branch" ||
+    pin.branch !== selection.value ||
+    typeof pin.sha !== "string" ||
+    !/^[a-f0-9]{40}$/.test(pin.sha) ||
+    (selection.sha && selection.sha !== pin.sha)
+  )
+    throw new Error("Invalid or conflicting PR backend revision pin")
+  return { ...selection, sha: pin.sha }
+}
+
 /** A pinned UI-only refresh must never provision or restore a backend. */
 export function frontendBackendAction(
   action: string,
