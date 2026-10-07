@@ -532,6 +532,43 @@ describe("what a try reports", () => {
     )
   })
 
+  // A guide is a conversation, not steps that run on their own: there is
+  // nothing to try, on the quiet line (a draft from a chat, or one that needs
+  // a value first) as at the bottom.
+  it("offers no try for a guide", () => {
+    const guide = (fromChat: boolean) =>
+      render(() => (
+        <WorkflowEditor
+          fromChat={fromChat}
+          seedName="Plan a trip"
+          seedRunsInChat
+          seedInputs={[
+            {
+              name: "city",
+              label: "City",
+              type: "string",
+              required: true,
+              description: "",
+            },
+          ]}
+          seedSteps={[
+            {
+              type: "agentic",
+              name: "Follow the guide",
+              goal: "Ask where they want to go, then plan it.",
+            },
+          ]}
+          onDone={() => {}}
+        />
+      ))
+    for (const fromChat of [true, false]) {
+      const view = guide(fromChat)
+      expect(screen.queryByRole("button", { name: "Try it once" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try it" })).toBeNull()
+      view.unmount()
+    }
+  })
+
   it("says today's tries are used up, and that it can still be created", async () => {
     renderDraft()
     startTry()

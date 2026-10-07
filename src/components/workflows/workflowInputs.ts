@@ -1,4 +1,9 @@
-import type { InputParam, InputType } from "@/api/recipes"
+import type {
+  InputKindName,
+  InputOption,
+  InputParam,
+  InputType,
+} from "@/api/recipes"
 
 /**
  * The simple editor's model of a workflow's inputs ("things that change each
@@ -45,6 +50,15 @@ export interface EditorInput {
   // labels existed) gains one only then.
   labelEdited: boolean
   type: InputType
+  // How it is answered when that is more than its type says: a choice, a
+  // date, long text. Absent for a plain input.
+  kind?: InputKindName
+  // The choices as the person edits them, separated by commas.
+  optionsText: string
+  // An answer that is not one of the choices is accepted.
+  allowOther: boolean
+  // The person changed the kind, the choices or allowOther.
+  answerEdited: boolean
   required: boolean
   // The usual value as the person edits it.
   defaultText: string
@@ -57,6 +71,181 @@ export interface EditorInput {
 
 /** The plain control an input's type gets. */
 export type InputKind = "text" | "number" | "yesno" | "list" | "structured"
+
+/**
+ * What the editor's "Kind" picker offers: the plain kinds, plus the ones that
+ * say how an input is answered.
+ */
+export type InputShape = InputKind | "longtext" | "choice" | "choices" | "date"
+
+/** The picker's value for an input. */
+export function inputShape(i: Pick<EditorInput, "type" | "kind">): InputShape {
+  switch (i.kind) {
+    case "select":
+    case "radio":
+    case "combobox":
+      return "choice"
+    case "multiselect":
+      return "choices"
+    case "date":
+      return "date"
+    case "textarea":
+      return "longtext"
+    default:
+      return inputKind(i.type)
+  }
+}
+
+/** The type and kind an input has once the picker is set to `shape`. */
+export function shapeTypeAndKind(shape: InputShape): {
+  type: InputType
+  kind: InputKindName | undefined
+} {
+  switch (shape) {
+    case "longtext":
+      return { type: "string", kind: "textarea" }
+    case "choice":
+      return { type: "string", kind: "select" }
+    case "choices":
+      return { type: "array", kind: "multiselect" }
+    case "date":
+      return { type: "string", kind: "date" }
+    case "number":
+      return { type: "number", kind: undefined }
+    case "yesno":
+      return { type: "boolean", kind: undefined }
+    case "list":
+      return { type: "array", kind: undefined }
+    case "structured":
+      return { type: "object", kind: undefined }
+    default:
+      return { type: "string", kind: undefined }
+  }
+}
+
+/**
+ * The picker's option value for a shape: the plain kinds keep the type name
+ * they always had, the others use the name of their form field.
+ */
+const SHAPE_VALUES: Record<InputShape, string> = {
+  text: "string",
+  number: "number",
+  yesno: "boolean",
+  list: "array",
+  structured: "object",
+  longtext: "textarea",
+  choice: "select",
+  choices: "multiselect",
+  date: "date",
+}
+
+export const shapeValue = (shape: InputShape): string => SHAPE_VALUES[shape]
+
+export function shapeFromValue(value: string): InputShape {
+  const hit = (Object.keys(SHAPE_VALUES) as InputShape[]).find(
+    (k) => SHAPE_VALUES[k] === value
+  )
+  return hit ?? "text"
+}
+
+export const shapeHasChoices = (shape: InputShape): boolean =>
+  shape === "choice" || shape === "choices"
+
+/** Choices as the text the editor shows: what people read, comma-separated. */
+export function optionsToText(options: InputOption[] = []): string {
+  return options.map((o) => o.label?.trim() || o.value).join(", ")
+}
+
+/**
+ * The editor's text as choices. One the workflow already had keeps its value,
+ * so steps that compare against it still match; a new one is its own value.
+ * A saved choice is matched by its exact value first, then by exactly what it
+ * shows, and only then in any case, so two saved choices that differ only by
+ * case ("AI" and "ai") both survive.
+ */
+export function textToOptions(
+  text: string,
+  before: InputOption[] = []
+): InputOption[] {
+  const shown = (o: InputOption) => o.label?.trim() || o.value
+  const out: InputOption[] = []
+  for (const raw of text.split(/[,\n]/)) {
+    const word = raw.trim()
+    if (!word) continue
+    const key = word.toLocaleLowerCase()
+    const was =
+      before.find((o) => o.value === word) ??
+      before.find((o) => shown(o) === word) ??
+      before.find(
+        (o) =>
+          shown(o).toLocaleLowerCase() === key ||
+          o.value.toLocaleLowerCase() === key
+      )
+    const option: InputOption = was ?? { value: word }
+    if (out.some((o) => o.value === option.value)) continue
+    // A newly typed choice that repeats one in another case is the same one.
+    if (!was && out.some((o) => o.value.toLocaleLowerCase() === key)) continue
+    out.push(option)
+  }
+  return out
+}
+
+/**
+ * The choices an input in the editor has. Text nobody changed is the choices
+ * as they were loaded: reading it back would split a saved choice that has a
+ * comma in it into two.
+ */
+function editorOptions(
+  i: Pick<EditorInput, "optionsText" | "original">
+): InputOption[] {
+  const before = i.original?.options
+  if (before && i.optionsText === optionsToText(before)) return before
+  return textToOptions(i.optionsText, before)
+}
+
+/**
+ * The usual value's text read as the input's answer. A choice must be one of
+ * the choices (by what it shows or its value) unless another answer is
+ * allowed; a date is a calendar day.
+ */
+function parseAnswerDefault(
+  i: Pick<
+    EditorInput,
+    "type" | "kind" | "optionsText" | "allowOther" | "original"
+  >,
+  text: string
+): { ok: true; value: unknown } | { ok: false } {
+  const s = text.trim()
+  if (!s) return { ok: true, value: undefined }
+  const shape = inputShape(i)
+  if (shape === "date")
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s))
+      ? { ok: true, value: s }
+      : { ok: false }
+  if (!shapeHasChoices(shape)) return parseDefault(i.type, text)
+  const options = editorOptions(i)
+  const pick = (word: string): string | undefined => {
+    const key = word.trim().toLocaleLowerCase()
+    const hit = options.find(
+      (o) =>
+        o.value.toLocaleLowerCase() === key ||
+        (o.label?.trim() || "").toLocaleLowerCase() === key
+    )
+    return hit?.value ?? (i.allowOther && key ? word.trim() : undefined)
+  }
+  if (shape === "choice") {
+    const v = pick(s)
+    return v === undefined ? { ok: false } : { ok: true, value: v }
+  }
+  const picked = s
+    .split(",")
+    .filter((w) => w.trim())
+    .map(pick)
+  // Only separators is not a usual value: an empty list would count as one.
+  return picked.length > 0 && picked.every((v) => v !== undefined)
+    ? { ok: true, value: picked }
+    : { ok: false }
+}
 
 export function inputKind(type: InputType): InputKind {
   switch (type) {
@@ -199,6 +388,10 @@ export function toEditorInput(p: InputParam, id: number): EditorInput {
     nameFixed: true,
     labelEdited: false,
     type: p.type,
+    kind: p.kind,
+    optionsText: optionsToText(p.options),
+    allowOther: p.allowOther ?? false,
+    answerEdited: false,
     required: p.required,
     defaultText: defaultToText(p.type, p.default),
     defaultEdited: false,
@@ -214,6 +407,9 @@ export function blankEditorInput(id: number): EditorInput {
     nameFixed: false,
     labelEdited: false,
     type: "string",
+    optionsText: "",
+    allowOther: false,
+    answerEdited: false,
     required: false,
     defaultText: "",
     defaultEdited: false,
@@ -253,10 +449,11 @@ export function relabelInput(
 export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
   return inputs.map((i) => {
     const o = i.original
-    const parsed = parseDefault(i.type, i.defaultText)
+    const parsed = parseAnswerDefault(i, i.defaultText)
     // A changed type re-reads the usual value as that type: the loaded one
-    // (a list, say) would not match a schema that now says text.
-    const edited = !o || i.defaultEdited || o.type !== i.type
+    // (a list, say) would not match a schema that now says text. So does a
+    // change to how it is answered: a usual choice has to still be a choice.
+    const edited = !o || i.defaultEdited || o.type !== i.type || i.answerEdited
     const def = edited ? (parsed.ok ? parsed.value : undefined) : o.default
     if (
       o &&
@@ -264,7 +461,8 @@ export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
       o.type === i.type &&
       o.required === i.required &&
       !i.defaultEdited &&
-      !i.labelEdited
+      !i.labelEdited &&
+      !i.answerEdited
     )
       return o
     const out: InputParam = {
@@ -280,6 +478,24 @@ export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
     }
     if (def === undefined) delete out.default
     else out.default = def
+    if (!o || i.answerEdited) {
+      const shape = inputShape(i)
+      if (i.kind) out.kind = i.kind
+      else delete out.kind
+      if (shapeHasChoices(shape)) {
+        out.options = editorOptions(i)
+        if (i.allowOther) out.allowOther = true
+        else delete out.allowOther
+      } else {
+        delete out.options
+        delete out.allowOther
+      }
+      // Bounds belong to a number; a kind picked here has none.
+      if (i.type !== "number") {
+        delete out.min
+        delete out.max
+      }
+    }
     return out
   })
 }
@@ -289,6 +505,7 @@ export type InputProblem =
   | { kind: "unnamed"; index: number }
   | { kind: "duplicate"; index: number; label: string }
   | { kind: "badDefault"; index: number; label: string; type: InputType }
+  | { kind: "noChoices"; index: number; label: string }
 
 /**
  * Every problem stopping these inputs from saving, in order. Two inputs may
@@ -314,7 +531,13 @@ export function inputProblems(inputs: EditorInput[]): InputProblem[] {
       out.push({ kind: "duplicate", index, label: i.label.trim() })
     if (i.name) seenNames.add(i.name)
     if (labelKey) seenLabels.set(labelKey, derived && seenDerived !== false)
-    if (!parseDefault(i.type, i.defaultText).ok)
+    if (shapeHasChoices(inputShape(i)) && editorOptions(i).length === 0)
+      out.push({
+        kind: "noChoices",
+        index,
+        label: i.label.trim() || humanizeInputName(i.name),
+      })
+    else if (!parseAnswerDefault(i, i.defaultText).ok)
       out.push({
         kind: "badDefault",
         index,
@@ -329,7 +552,7 @@ export function inputProblems(inputs: EditorInput[]): InputProblem[] {
 
 /** The parts of a step that can read an input. */
 export interface StepRefs {
-  type: "agentic" | "script"
+  type: "agentic" | "script" | "ask"
   goal: string
   script: string
   inputMapping?: unknown
@@ -347,7 +570,8 @@ const bracketRef = (name: string) =>
 const anyDotRef = /(?:^|[^\w$])inputs\.([A-Za-z_$][\w$]*)/g
 const anyBracketRef = /(?:^|[^\w$])inputs\[(["'])([^"'\]]+)\1\]/g
 
-const stepText = (s: StepRefs) => (s.type === "agentic" ? s.goal : s.script)
+const stepText = (s: StepRefs) =>
+  s.type === "agentic" ? s.goal : s.type === "script" ? s.script : ""
 
 const mappingValues = (m: unknown): string[] =>
   m && typeof m === "object" && !Array.isArray(m)

@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { InputParam } from "@/api/recipes"
 
@@ -117,5 +117,108 @@ describe("RunInputsForm", () => {
       days_back: 7,
       channel: "#eng",
     })
+  })
+
+  it("asks a choice, several choices and a date with their own controls", () => {
+    const onRun = vi.fn()
+    const typed: InputParam[] = [
+      {
+        name: "tone",
+        label: "Tone",
+        type: "string",
+        kind: "select",
+        options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+        required: true,
+        description: "",
+      },
+      {
+        name: "areas",
+        label: "Areas",
+        type: "array",
+        kind: "multiselect",
+        options: [{ value: "ai" }, { value: "energy" }],
+        allowOther: true,
+        required: false,
+        description: "",
+      },
+      {
+        name: "day",
+        label: "Day",
+        type: "string",
+        kind: "date",
+        required: false,
+        default: "2026-10-06",
+        description: "",
+      },
+      { name: "note", type: "string", required: false, description: "" },
+    ]
+    render(() => (
+      <RunInputsForm
+        params={typed}
+        pending={false}
+        onRun={onRun}
+        onCancel={() => {}}
+      />
+    ))
+    const run = screen.getByRole("button", { name: "Run" })
+    // The choice is needed and nothing is picked yet.
+    expect(run).toHaveProperty("disabled", true)
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    expect(run).toHaveProperty("disabled", false)
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "ai" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Something else" }))
+    // "Something else" with nothing typed cannot be sent.
+    expect(run).toHaveProperty("disabled", true)
+    fireEvent.input(screen.getByLabelText("Areas — other"), {
+      target: { value: "shipping" },
+    })
+    expect(run).toHaveProperty("disabled", false)
+
+    fireEvent.click(run)
+    expect(onRun).toHaveBeenCalledWith({
+      tone: "warm",
+      areas: ["ai", "shipping"],
+      day: "2026-10-06",
+    })
+  })
+
+  // The form opens from a list row and stays mounted while the fetched
+  // workflow replaces it, so a typed input can arrive, or change its usual
+  // value, after the first render.
+  it("follows a typed input's usual value when the inputs load after it mounts", () => {
+    const onRun = vi.fn()
+    const tone = (def: string): InputParam => ({
+      name: "tone",
+      label: "Tone",
+      type: "string",
+      kind: "select",
+      options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+      required: true,
+      default: def,
+      description: "",
+    })
+    const depth: InputParam = {
+      name: "depth",
+      label: "Depth",
+      type: "string",
+      kind: "radio",
+      options: [{ value: "quick" }, { value: "deep" }],
+      required: false,
+      default: "deep",
+      description: "",
+    }
+    const [live, setLive] = createSignal<InputParam[]>([tone("warm")])
+    render(() => (
+      <RunInputsForm
+        params={live()}
+        pending={false}
+        onRun={onRun}
+        onCancel={() => {}}
+      />
+    ))
+    setLive([tone("brief"), depth])
+    fireEvent.click(screen.getByRole("button", { name: "Run" }))
+    expect(onRun).toHaveBeenCalledWith({ tone: "brief", depth: "deep" })
   })
 })

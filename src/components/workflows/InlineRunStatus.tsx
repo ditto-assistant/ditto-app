@@ -1,4 +1,4 @@
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createMemo, For, Show, untrack } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
@@ -20,8 +20,13 @@ import {
   Loader2,
 } from "@/components/v2/V2AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { foundNothing } from "@/api/recipes"
-import { useRecipeRunDetail, useRecipeRuns } from "@/hooks/useRecipes"
+import { foundNothing, pendingQuestion } from "@/api/recipes"
+import {
+  useAnswerRecipeRun,
+  useRecipeRunDetail,
+  useRecipeRuns,
+} from "@/hooks/useRecipes"
+import { RunQuestionForm } from "./RunQuestionForm"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { T, useT } from "@/i18n"
@@ -64,6 +69,11 @@ export const InlineRunStatus: Component<{
   })
   const open = () =>
     openWorkflowTarget({ recipeId: props.recipeId, runId: props.runId })
+  // A question the run is stopped on is asked right here, so answering never
+  // leaves the conversation. Keyed by its step run below: a poll does not
+  // reset what the person has typed, and a later question starts clean.
+  const question = createMemo(() => pendingQuestion(data()))
+  const answer = useAnswerRecipeRun()
   // Completed, but with nothing to show: said so, never "Done".
   const empty = () => {
     const r = data()
@@ -157,16 +167,23 @@ export const InlineRunStatus: Component<{
           >
             <Loader2 size={14} class="shrink-0 animate-spin" />
             <Show
-              when={status() === "awaiting_approval"}
+              when={status() === "awaiting_input"}
               fallback={
-                <span class="truncate">
-                  <Show when={current()} fallback={<T>Running…</T>}>
-                    {(s) => s().name}
-                  </Show>
-                </span>
+                <Show
+                  when={status() === "awaiting_approval"}
+                  fallback={
+                    <span class="truncate">
+                      <Show when={current()} fallback={<T>Running…</T>}>
+                        {(s) => s().name}
+                      </Show>
+                    </span>
+                  }
+                >
+                  <T>Waiting for your approval</T>
+                </Show>
               }
             >
-              <T>Waiting for your approval</T>
+              <T>Waiting for your answer</T>
             </Show>
           </Show>
         </span>
@@ -186,6 +203,22 @@ export const InlineRunStatus: Component<{
           </SecondaryAction>
         </span>
       </div>
+      <Show when={question()?.stepRun.id} keyed>
+        {(_stepRunId) => (
+          <RunQuestionForm
+            embedded
+            form={untrack(() => question()!.form)}
+            pending={answer.isPending}
+            onAnswer={(answers) =>
+              answer.mutate({
+                runId: props.runId,
+                recipeId: props.recipeId,
+                answers,
+              })
+            }
+          />
+        )}
+      </Show>
       {/* Only a run that finished has a result: an earlier step's output
           under a failure would read as what the run produced. */}
       <Show when={status() === "completed" && !empty() && result()}>

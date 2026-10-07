@@ -7,6 +7,7 @@ import {
   Code2,
   GitBranch,
   Layers,
+  MessageCircleQuestion,
   Plus,
   Sparkles,
   Workflow,
@@ -120,6 +121,7 @@ const KIND_ACCENT: Record<NodeKind, string> = {
   router: "hsl(38 92% 55%)",
   fanout: "hsl(271 70% 62%)",
   subrecipe: "hsl(199 89% 55%)",
+  ask: "hsl(330 70% 60%)",
 }
 const KIND_LABEL: Record<NodeKind, string> = {
   agentic: msg("AI"),
@@ -127,6 +129,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   router: msg("Route"),
   fanout: msg("Fan out"),
   subrecipe: msg("Sub-workflow"),
+  ask: msg("Question"),
 }
 const KIND_ICON: Record<
   NodeKind,
@@ -137,6 +140,7 @@ const KIND_ICON: Record<
   router: GitBranch,
   fanout: Layers,
   subrecipe: Workflow,
+  ask: MessageCircleQuestion,
 }
 
 const EDGE_KIND_LABEL: Record<EdgeKind, string> = {

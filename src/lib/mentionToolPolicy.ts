@@ -24,7 +24,12 @@ export type MentionToolPolicy =
   | { kind: "pending" }
   | { kind: "restricted"; connections: ReadonlySet<string> }
 
-export type MentionTargetKind = "artifact" | "app" | "mcp_server" | "repository"
+export type MentionTargetKind =
+  | "artifact"
+  | "app"
+  | "mcp_server"
+  | "repository"
+  | "workflow"
 
 export interface MentionTarget {
   kind: MentionTargetKind
@@ -76,6 +81,9 @@ export function mentionAllowedByPolicy(
   if (target.kind === "artifact") return true
   if (policy.kind === "unrestricted") return true
   if (policy.kind === "pending") return false
+  // An agent held to a tool list does not get to start the user's workflows:
+  // a workflow runs with its own tools, outside that list.
+  if (target.kind === "workflow") return false
   const has = (id: string) => policy.connections.has(id)
   const hasGitHub = () => GITHUB_CONNECTIONS.some(has)
   switch (target.kind) {
