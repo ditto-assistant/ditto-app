@@ -882,7 +882,10 @@ export const RecipeStepDraftSchema = z.object({
   // key correlates a draft step to synthesized edges before persisted ids exist.
   key: z.string().default(""),
   // Synthesis can emit control nodes too (router/fanout); subrecipe is excluded.
-  kind: z.enum(["agentic", "script", "router", "fanout"]).default("agentic"),
+  // A plan that asks assembles an "ask" step (its form is in `control`).
+  kind: z
+    .enum(["agentic", "script", "router", "fanout", "ask"])
+    .default("agentic"),
   goal: z.string().default(""),
   script: z.string().default(""),
   outputKey: z.string().default(""),
@@ -1022,6 +1025,57 @@ export const WorkflowBriefSchema = z.object({
   outline: outlineField,
 })
 export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
+
+// What importing an agent skill gives back (backend automationexec.SkillImport):
+// a workflow draft when the skill's job fits fixed steps, and always the skill
+// as a guide. `gains` are counted by the backend from the draft, not claimed.
+export const SkillImportSchema = z.object({
+  as: z.enum(["workflow", "guide"]),
+  skill: z.object({
+    name: z.string().default(""),
+    description: z.string().default(""),
+  }),
+  draft: RecipeSynthesisSchema.nullish(),
+  guide: z.object({
+    name: z.string().default(""),
+    description: z.string().default(""),
+    instructions: z.string().default(""),
+  }),
+  why: z.string().default(""),
+  notCarried: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  gains: z
+    .object({
+      steps: z.number().default(0),
+      fixedSteps: z.number().default(0),
+      modelCalls: z.number().default(0),
+      perItem: z.boolean().default(false),
+      questions: z.number().default(0),
+      skillWords: z.number().default(0),
+      canSchedule: z.boolean().default(false),
+    })
+    .nullish(),
+})
+export type SkillImport = z.infer<typeof SkillImportSchema>
+
+/** The most of a skill file the backend accepts. */
+export const MAX_SKILL_BYTES = 64 * 1024
+
+// Turn an agent skill (the text of a SKILL.md) into a workflow draft. Nothing
+// is saved: the result opens in the editor like a described workflow.
+export function importSkill(
+  userId: string,
+  text: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<SkillImport>> {
+  return fetchDittoAPI(`${base(userId)}/import-skill`, SkillImportSchema, {
+    method: "POST",
+    body: { text },
+    signal: opts.signal,
+  })
+}
 
 export function briefRecipe(
   userId: string,
