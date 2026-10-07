@@ -523,6 +523,12 @@ describe("RecipeRunDetail", () => {
       screen.getAllByText("Waiting for your answer").length
     ).toBeGreaterThan(0)
     expect(screen.getByText("Which tone?")).toBeTruthy()
+    // The step's row says so in words anyone can see, not only in its icon.
+    expect(
+      screen
+        .getAllByText("Needs your answer")
+        .some((el) => !el.classList.contains("sr-only"))
+    ).toBe(true)
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
     expect(mocks.answer).toHaveBeenCalledWith({

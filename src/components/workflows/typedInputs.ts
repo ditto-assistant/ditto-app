@@ -113,9 +113,30 @@ export function typedDraftFrom(p: InputParam, value: unknown): TypedDraft {
  */
 export function typedAnswer(p: InputParam, draft: TypedDraft): unknown {
   const other = draft.otherText.trim()
-  const picked = draft.values.flatMap((v) =>
-    v === GEN_UI_OTHER_VALUE ? (other ? [other] : []) : [v]
-  )
+  // Several choices share the one "Other" box, separated by commas (that is
+  // how typedDraftFrom shows several unlisted values), so they come back out
+  // as separate answers.
+  const others =
+    p.kind === "multiselect"
+      ? other
+          .split(",")
+          .map((w) => w.trim())
+          .filter(Boolean)
+      : other
+        ? [other]
+        : []
+  // A choice that is no longer one of the input's choices (they changed
+  // under an answer already picked) is not an answer.
+  const listed = hasChoices(p)
+    ? new Set((p.options ?? []).map((o) => o.value))
+    : undefined
+  const picked = [
+    ...new Set(
+      draft.values.flatMap((v) =>
+        v === GEN_UI_OTHER_VALUE ? others : listed && !listed.has(v) ? [] : [v]
+      )
+    ),
+  ]
   switch (p.kind) {
     case "multiselect":
       return picked.length > 0 ? picked : undefined
@@ -182,7 +203,10 @@ export function typedAnswerFromText(p: InputParam, text: string): unknown {
     case "multiselect": {
       const words = s.split(",").filter((w) => w.trim())
       const picked = words.map(choice)
-      return picked.every((v) => v !== undefined) ? picked : undefined
+      // Only separators ("," or ", ,") is no answer, not an empty list.
+      return picked.length > 0 && picked.every((v) => v !== undefined)
+        ? picked
+        : undefined
     }
     case "select":
     case "radio":
