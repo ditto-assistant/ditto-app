@@ -261,6 +261,7 @@ jobs:
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
+        id: unified_link
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -356,6 +357,7 @@ jobs:
       - name: QA shared session across app and consoles
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
+          PREVIEW_LINKED_APP_URL: ${{ steps.unified_link.outputs.linked_app_url }}
           FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
