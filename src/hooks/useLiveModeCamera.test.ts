@@ -565,6 +565,16 @@ describe("live camera lifecycle", () => {
     expect(media.getUserMedia).toHaveBeenCalledTimes(2)
   })
 
+  it("keeps a live camera when device enumeration is temporarily empty", async () => {
+    await hook.startCamera(opts())
+    media.enumerateDevices.mockResolvedValue([])
+    media.dispatchEvent(new Event("devicechange"))
+    await settle()
+    expect(hook.cameraOn()).toBe(true)
+    expect(sources[0].track.stop).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it("stops and notifies when a camera track ends or its device disappears", async () => {
     await hook.startCamera(opts())
     sources[0].track.dispatchEvent(new Event("ended"))

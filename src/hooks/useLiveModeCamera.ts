@@ -149,6 +149,7 @@ export function useLiveModeCamera() {
       )
       if (
         checkRemoved &&
+        videoDevices.length > 0 &&
         selectedCameraId() &&
         !videoDevices.some((device) => device.deviceId === selectedCameraId())
       ) {

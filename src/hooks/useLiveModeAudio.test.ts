@@ -391,6 +391,21 @@ describe("useLiveModeAudio", () => {
     await vi.waitFor(() => expect(vad.destroy).toHaveBeenCalledOnce())
   })
 
+  it("treats a canceled permission failure as stale capture without fallback", async () => {
+    const pending = deferred<MediaStream>()
+    getUserMedia.mockReturnValueOnce(pending.promise)
+    mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const start = audio().startCapture({ onAudioChunk: vi.fn() })
+    const rejected = expect(start).rejects.toMatchObject({ name: "AbortError" })
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+    audio().stopCapture()
+    pending.reject(new DOMException("Permission denied", "NotAllowedError"))
+    await rejected
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
   it("does not retry permission/device failures as VAD fallback", async () => {
     mockSuccessfulVad()
     const denied = new DOMException(
