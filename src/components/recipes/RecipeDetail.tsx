@@ -119,12 +119,17 @@ export const RecipeDetail: Component<{
   const detail = useRecipe(() => props.recipe.id)
   const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
   const startGuide = useStartGuide()
+  // A guide is a workflow that runs as a conversation. That is what decides
+  // how this page reads, not whether its instructions are in hand: the list
+  // row this opens from says it is a guide but has no steps yet.
+  const isGuide = () => recipe()?.runsInChat === true
   // A guide's one step holds what Ditto follows in the conversation.
-  const guideInstructions = () => {
-    const r = recipe()
-    if (!r?.runsInChat) return ""
-    return (r.steps ?? []).find((s) => s.kind === "agentic")?.goal?.trim() ?? ""
-  }
+  const guideInstructions = () =>
+    isGuide()
+      ? ((recipe().steps ?? [])
+          .find((s) => s.kind === "agentic")
+          ?.goal?.trim() ?? "")
+      : ""
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
@@ -311,32 +316,56 @@ export const RecipeDetail: Component<{
 
         {/* A guide is its instructions: shown as written, not as a step
             squeezed onto two lines. */}
-        <Show when={guideInstructions()}>
-          {(text) => (
-            <section class={sectionStack} data-testid="guide-instructions">
-              <h4 class={sectionHeading}>
-                <T>What Ditto follows</T>
-              </h4>
-              <div
-                class={cn(
-                  "max-h-96 overflow-y-auto text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0",
-                  cardBox
-                )}
+        <Show when={isGuide()}>
+          <section class={sectionStack} data-testid="guide-instructions">
+            <h4 class={sectionHeading}>
+              <T>What Ditto follows</T>
+            </h4>
+            <Show
+              when={guideInstructions()}
+              fallback={
+                // The list row has no steps: say so while they load, rather
+                // than show the page of an ordinary workflow meanwhile.
+                <Show when={detail.isPending}>
+                  <p class={helperText}>
+                    <T>Loading…</T>
+                  </p>
+                </Show>
+              }
+            >
+              {(text) => (
+                <div
+                  class={cn(
+                    "max-h-96 overflow-y-auto text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0",
+                    cardBox
+                  )}
+                >
+                  <MarkdownRenderer>{text()}</MarkdownRenderer>
+                </div>
+              )}
+            </Show>
+            <p class={helperText}>
+              {/* Runs from before it became a guide are listed below. */}
+              <Show
+                when={runsList().length === 0}
+                fallback={
+                  <T>
+                    It runs as a conversation. Start it from any chat by typing
+                    @ and its name.
+                  </T>
+                }
               >
-                <MarkdownRenderer>{text()}</MarkdownRenderer>
-              </div>
-              <p class={helperText}>
                 <T>
                   It runs as a conversation, so there are no runs to list here.
                   Start it from any chat by typing @ and its name.
                 </T>
-              </p>
-            </section>
-          )}
+              </Show>
+            </p>
+          </section>
         </Show>
 
         {/* Steps overview */}
-        <section class={cn(sectionStack, guideInstructions() && "hidden")}>
+        <section class={cn(sectionStack, isGuide() && "hidden")}>
           <h4 class={sectionHeading}>
             <T>Steps</T>
           </h4>
@@ -382,8 +411,14 @@ export const RecipeDetail: Component<{
           </div>
         </section>
 
-        {/* Run history */}
-        <section class={cn(sectionStack, guideInstructions() && "hidden")}>
+        {/* Run history. A guide starts no runs, so it has the section only
+            for runs it already had (it was an ordinary workflow before). */}
+        <section
+          class={cn(
+            sectionStack,
+            isGuide() && runsList().length === 0 && "hidden"
+          )}
+        >
           <h4 class={sectionHeading}>
             <T>Run history</T>
           </h4>

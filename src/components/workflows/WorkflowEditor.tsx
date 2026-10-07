@@ -2760,8 +2760,11 @@ export const WorkflowEditor: Component<{
               // bottom, once: this line reports it, and offers it here only
               // for what it needs first (a value to try with). A draft from a
               // chat keeps its one quiet line up here.
+              // A guide has nothing to try, here as at the bottom.
               offerTry={
-                !validationError() && (fromChat() || tryNeeds().length > 0)
+                !inChat() &&
+                !validationError() &&
+                (fromChat() || tryNeeds().length > 0)
               }
               needs={tryNeeds()}
               onNeed={(name, value) =>
