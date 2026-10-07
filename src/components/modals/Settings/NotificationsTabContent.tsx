@@ -57,6 +57,10 @@ const notificationCopy = {
     label: msg("Workflow runs"),
     hint: msg("A scheduled workflow finished a run."),
   },
+  workflow_needs_you: {
+    label: msg("Workflows waiting on you"),
+    hint: msg("A workflow stopped to ask you a question or for your approval."),
+  },
   workflow_draft_ready: {
     label: msg("Workflow drafts"),
     hint: msg("A workflow made from one of your chats is ready to review."),

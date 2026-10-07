@@ -19,6 +19,12 @@ export const mcpServerMentionToken = (name: string, id: string) => {
   return `@mcp:${namePart}-${idPart}`
 }
 
+// The name keeps a sent message readable; the id's first characters keep two
+// workflows with the same name apart. The backend reads the id from the
+// mention itself, never from this token.
+export const workflowMentionToken = (name: string, id: string) =>
+  `@workflow:${tokenSlug(name) || "workflow"}-${tokenSlug(id).replace(/[._-]/g, "").slice(0, 8)}`
+
 export interface ComposerContextMention {
   mention: PromptContextMention
   displayToken: string
@@ -28,6 +34,27 @@ export interface ComposerContextMention {
 
 export const composerMentionDisplayToken = (label: string) =>
   `@${label.trim().replace(/\s+/g, " ")}`
+
+/**
+ * The composer's mentions with one more picked. Text is matched back to a
+ * mention by what it shows, so two workflows cannot show the same thing: a
+ * second workflow with the same name as one already picked replaces it,
+ * instead of both being sent under the first one's token. Only workflows:
+ * they are the ones named by people, and so the ones that share names. An
+ * app or a file that happens to read the same as a workflow is kept.
+ */
+export const addComposerMention = (
+  current: readonly ComposerContextMention[],
+  added: ComposerContextMention
+): ComposerContextMention[] => [
+  ...current.filter(
+    ({ mention, displayToken }) =>
+      mention.type !== added.mention.type ||
+      (mention.id !== added.mention.id &&
+        !(mention.type === "workflow" && displayToken === added.displayToken))
+  ),
+  added,
+]
 
 export const activeComposerContextMentions = (
   message: string,

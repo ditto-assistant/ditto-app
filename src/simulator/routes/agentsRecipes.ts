@@ -438,6 +438,27 @@ function advance(run: RecipeRun) {
       run.stepRuns = [...run.stepRuns, stepRun]
       run.currentStep = cursor.index
     }
+    // A question step runs nothing: it shows its form and the run waits
+    // until it is answered (POST recipe-runs/:runId/answer).
+    if (step.kind === "ask") {
+      if (stepRun.status === "awaiting_input") break
+      const showKey = step.control?.showKey
+      const shown = showKey
+        ? run.stepRuns.find(
+            (s) => steps.find((st) => st.id === s.stepId)?.outputKey === showKey
+          )?.output
+        : undefined
+      Object.assign(stepRun, {
+        status: "awaiting_input",
+        input: {
+          prompt: step.control?.prompt ?? "",
+          questions: step.control?.questions ?? [],
+          ...(shown === undefined ? {} : { show: shown }),
+        },
+      })
+      run.status = "awaiting_input"
+      break
+    }
     const doneAt = cursor.stepStartedMs + STEP_MS
     if (now < doneAt) break
     const finishedAt = new Date(doneAt).toISOString()
@@ -1141,6 +1162,33 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
         return summary(run)
       }),
   })),
+
+  // The answer to the question a run is stopped on: stored as that step's
+  // output, and the run carries on from the next step.
+  route("POST", `${USER}/recipe-runs/:runId/answer`, ({ params, body }) => {
+    const run = runs.find((candidate) => candidate.id === params.runId)
+    const waiting = run?.stepRuns.find((s) => s.status === "awaiting_input")
+    if (!run || !waiting || run.status !== "awaiting_input")
+      return failure(400, "This workflow run is not waiting for an answer.")
+    // Answers are given by question name; a list answers nothing.
+    if (Array.isArray(body.answers))
+      return failure(400, "Answers must be given by question name.")
+    const at = nowISO()
+    Object.assign(waiting, {
+      status: "completed",
+      output:
+        body.answers && typeof body.answers === "object" ? body.answers : {},
+      finishedAt: at,
+    })
+    run.status = "running"
+    const cursor = cursors.get(run.id)
+    if (cursor) {
+      cursor.index += 1
+      cursor.stepStartedMs = Date.parse(at)
+    }
+    advance(run)
+    return { ...run }
+  }),
 
   route("GET", `${USER}/recipe-runs/:runId`, ({ params }) => {
     const run = runs.find((candidate) => candidate.id === params.runId)
