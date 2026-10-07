@@ -64,24 +64,32 @@ export const docsReviewRecipe: RecipeWriteSpec = {
       outputKey: "answers",
       control: {
         prompt: "A few quick questions before I write your review.",
+        // As the backend stores a plan's questions (askStep in
+        // automationexec/synthesize_assemble.go): the question is the
+        // field's label, with no description (the app reads a missing one
+        // as ""). Long text may be
+        // left blank; the rest need an answer.
         questions: [
           {
             name: "went_well",
-            description: "What went well this week?",
+            label: "What went well this week?",
+            description: "",
             type: "string",
             kind: "textarea",
             required: false,
           },
           {
             name: "got_in_the_way",
-            description: "What got in the way?",
+            label: "What got in the way?",
+            description: "",
             type: "string",
             kind: "textarea",
             required: false,
           },
           {
             name: "energy",
-            description: "How was your energy?",
+            label: "How was your energy?",
+            description: "",
             type: "string",
             kind: "radio",
             required: true,
@@ -91,7 +99,8 @@ export const docsReviewRecipe: RecipeWriteSpec = {
           },
           {
             name: "next_week",
-            description: "What matters most next week?",
+            label: "What matters most next week?",
+            description: "",
             type: "string",
             kind: "text",
             required: true,

@@ -220,11 +220,13 @@ describe("simulated skill import and the docs account", () => {
       expect(asked?.form.prompt).toBe(
         "A few quick questions before I write your review."
       )
-      expect(asked?.form.questions.map((q) => [q.name, q.required])).toEqual([
-        ["went_well", false],
-        ["got_in_the_way", false],
-        ["energy", true],
-        ["next_week", true],
+      expect(
+        asked?.form.questions.map((q) => [q.label, q.description, q.required])
+      ).toEqual([
+        ["What went well this week?", "", false],
+        ["What got in the way?", "", false],
+        ["How was your energy?", "", true],
+        ["What matters most next week?", "", true],
       ])
     } finally {
       window.history.replaceState(null, "", "/")
