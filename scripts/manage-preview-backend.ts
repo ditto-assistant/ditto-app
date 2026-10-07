@@ -121,11 +121,11 @@ function reportedDatabaseMode(
 }
 
 /**
- * ditto-prod-2's tailnet address first. Depot jobs join the omniaura tailnet
+ * ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet
  * as tag:depot, whose only grant is port 22 on this host (infra
  * tailscale/policy.hujson). A runner off the tailnet uses the public address.
  */
-const PREVIEW_HOSTS = ["100.119.209.6", "88.99.56.60"] as const
+const PREVIEW_HOSTS = ["100.95.18.117", "65.109.79.83"] as const
 let previewAddress: string | undefined
 
 function previewHostAddress(): string {

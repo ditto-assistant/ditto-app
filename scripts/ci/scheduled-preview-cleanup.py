@@ -22,10 +22,10 @@ REPOSITORIES = {"ditto-assistant/ditto-app": ("pr", "frontend"),
                 "ditto-assistant/backend": ("be", "backend")}
 MAX_CLEANUP = 10
 CLOSE_GRACE = 3600
-# ditto-prod-2's tailnet address first. Depot jobs join the omniaura tailnet as
+# ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet as
 # tag:depot, whose only grant is port 22 on this host (infra
 # tailscale/policy.hujson). A runner off the tailnet uses the public address.
-PREVIEW_HOSTS = ("100.119.209.6", "88.99.56.60")
+PREVIEW_HOSTS = ("100.95.18.117", "65.109.79.83")
 
 
 def preview_address(hosts=PREVIEW_HOSTS, port=22, timeout=5):
