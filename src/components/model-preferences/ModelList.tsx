@@ -6,6 +6,7 @@ import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
 import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
@@ -18,6 +19,7 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { autoLevelOf } from "@/lib/autoModel"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { groupIntoFamilies, type ModelFamily } from "@/lib/model-families"
@@ -187,7 +189,9 @@ export const ModelList = (props: ModelListProps) => {
         mainModel: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
           model,
-          modelPrefs.preferences?.reasoningEffort ?? ""
+          autoLevelOf(modelPrefs.preferences?.mainModel)
+            ? DEFAULT_MANUAL_REASONING
+            : (modelPrefs.preferences?.reasoningEffort ?? "")
         ),
       })
       setJustSelected(model.name)

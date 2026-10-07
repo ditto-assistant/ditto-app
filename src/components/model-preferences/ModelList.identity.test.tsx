@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { ModelList } from "./ModelList"
 
 const detailsState = vi.hoisted(() => ({
   readReturnFocus: (): HTMLElement | null | undefined => undefined,
+  preferences: { mainModel: "", reasoningEffort: "medium" },
   updatePreferences: vi.fn(),
   deferSelection: false,
   finishSelection: undefined as undefined | (() => void),
@@ -16,7 +17,7 @@ vi.mock("@/hooks/useUser", () => ({
 }))
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: { mainModel: "", reasoningEffort: "medium" },
+    preferences: detailsState.preferences,
     isPending: false,
     pendingModel: null,
     updatePreferences: detailsState.updatePreferences,
@@ -126,6 +127,13 @@ afterEach(() => {
   detailsState.finishSelection = undefined
 })
 afterEach(cleanup)
+beforeEach(() => {
+  Object.assign(detailsState.preferences, {
+    mainModel: "",
+    reasoningEffort: "medium",
+  })
+  detailsState.updatePreferences.mockReset()
+})
 
 const model = (
   name: string,
@@ -196,6 +204,28 @@ describe("ModelList identity", () => {
       expect(detailsState.updatePreferences).not.toHaveBeenCalled()
     }
   )
+  it.each([
+    { mainModel: "ditto/auto", reasoningEffort: "", expected: "medium" },
+    { mainModel: "gpt-5.6-luna", reasoningEffort: "high", expected: "high" },
+  ])(
+    "chooses the appropriate manual reasoning effort from $mainModel",
+    (prefs) => {
+      Object.assign(detailsState.preferences, prefs)
+      render(() => (
+        <ModelList
+          {...baseProps}
+          viewMode="list"
+          models={[model("gpt-5.6-sol", "GPT-5.6 Sol", "Reasoning")]}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+      expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "gpt-5.6-sol",
+        reasoningEffort: prefs.expected,
+      })
+    }
+  )
+
   it("can page shorter search results after paging a taller catalog without reloading on refetch", () => {
     const [models, setModels] = createSignal<LLMModel[]>([
       model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial"),
