@@ -1,3 +1,4 @@
+import { uploadFile } from "@/api/userContent"
 import {
   type Accessor,
   batch,
@@ -162,7 +163,7 @@ interface V2FilesDirectory {
   /** Records a by-id open in Recents once its detail has resolved. */
   noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: V2ProjectSummary) => Promise<void>
-  createDocument: () => Promise<void>
+  createDocument: (kind?: "spreadsheet") => Promise<void>
   openUploadPicker: () => void
   /** True while more rows exist behind the cursor. */
   hasMoreFiles: Accessor<boolean>
@@ -1126,17 +1127,28 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const createDocument = async (): Promise<void> => {
-    if (deferSurfaceLeave(() => void createDocument())) return
+  const createDocument = async (kind?: "spreadsheet"): Promise<void> => {
+    if (deferSurfaceLeave(() => void createDocument(kind))) return
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
     const artifact = await createArtifact.mutateAsync({
       agentId: "main",
       kg: kgID,
-      title: "Untitled document",
-      path: `documents/${crypto.randomUUID()}.md`,
+      title: kind === "spreadsheet" ? "Untitled.xlsx" : "Untitled document",
+      path:
+        kind === "spreadsheet"
+          ? `workbooks/${crypto.randomUUID()}.md`
+          : `documents/${crypto.randomUUID()}.md`,
       artifactType: "markdown",
+      ...(kind === "spreadsheet"
+        ? {
+            metadata: {
+              workbookFormat: "xlsx",
+              workbookFilename: "Untitled.xlsx",
+            },
+          }
+        : {}),
       fileType: "md",
       contentType: "text/markdown",
       content: "",
@@ -1161,25 +1173,64 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
           extension?.toLowerCase() ?? ""
         )
-      const content = isTextFile
-        ? { content: await file.text() }
-        : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
-      if (!sameScope()) return
-      await createArtifact.mutateAsync({
-        kg: kgID,
-        agentId: "main",
-        title: file.name,
-        path: file.name,
-        artifactType: file.type.startsWith("image/")
-          ? "image"
-          : isTextFile
-            ? "document"
-            : "attachment",
-        fileType: extension || file.type,
-        contentType: file.type || "application/octet-stream",
-        originalFilename: file.name,
-        ...content,
-      })
+      if (extension?.toLowerCase() === "xlsx") {
+        try {
+          const { readWorkbook, workbookLibrarySnapshot } =
+            await import("./workbookEngine")
+          const workbook = await readWorkbook(await file.arrayBuffer())
+          const principal = user()
+          if (!principal || !sameScope()) return
+          const uploaded = await uploadFile(file, "workbooks", {
+            user: principal,
+          })
+          if (uploaded instanceof Error) throw uploaded
+          if (!sameScope()) return
+          await createArtifact.mutateAsync({
+            kg: kgID,
+            agentId: "main",
+            title: file.name,
+            path: `workbooks/${crypto.randomUUID()}.md`,
+            artifactType: "markdown",
+            fileType: "md",
+            contentType: "text/markdown",
+            content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
+            metadata: {
+              workbookFormat: "xlsx",
+              workbookFileURL: uploaded.fileURL,
+              workbookFilename: file.name,
+              workbookFileID: uploaded.fileID,
+            },
+          })
+        } catch (cause) {
+          if (sameScope())
+            toast.error(
+              cause instanceof Error
+                ? cause.message
+                : "Could not upload this workbook."
+            )
+          return
+        }
+      } else {
+        const content = isTextFile
+          ? { content: await file.text() }
+          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+        if (!sameScope()) return
+        await createArtifact.mutateAsync({
+          kg: kgID,
+          agentId: "main",
+          title: file.name,
+          path: file.name,
+          artifactType: file.type.startsWith("image/")
+            ? "image"
+            : isTextFile
+              ? "document"
+              : "attachment",
+          fileType: extension || file.type,
+          contentType: file.type || "application/octet-stream",
+          originalFilename: file.name,
+          ...content,
+        })
+      }
       if (!sameScope()) return
       if (V2_FOLDER_CATEGORIES.has(category())) {
         // Inside a folder, follow the file to the folder that shows it.
