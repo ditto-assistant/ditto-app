@@ -45,6 +45,8 @@ export const ComposioConnectionSchema = z.object({
   status: ComposioConnectedAccountStatusSchema,
   alias: z.string(),
   label: z.string().optional(),
+  // The account app actions use when they do not name one.
+  isDefault: z.boolean().optional(),
   identity: z
     .object({
       email: z.string().default(""),
@@ -226,6 +228,18 @@ export function updateComposioConnectionAlias(
     `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}`,
     ComposioUpdateConnectionResponseSchema,
     { method: "PATCH", body: { alias } }
+  )
+}
+
+export function setComposioDefaultConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioUpdateConnectionResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/default`,
+    ComposioUpdateConnectionResponseSchema,
+    { method: "PUT", body: {} }
   )
 }
 
