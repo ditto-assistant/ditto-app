@@ -145,7 +145,6 @@ jobs:
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
           fi
-
           if [[ -n "$DEDUPE" ]]; then
             echo "preview=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -270,7 +269,6 @@ jobs:
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
-        id: link_backend
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -281,6 +279,15 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      - name: Link companion frontend without replacing its shared backend
+        if: steps.backend_alias.outputs.kind == 'preview'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
       # The raw Firebase origin is not an allowed browser origin for an
       # isolated backend. Point the check and the deploy action's sticky comment
       # at the canonical origin previewctl just linked, so clicking "Preview"
@@ -363,7 +370,6 @@ jobs:
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
-          PREVIEW_LINKED_APP_URL: ${{ steps.link_backend.outputs.linked_app_url }}
         run: bun scripts/tests/unified-preview-smoke.ts
 
       - name: Upload unified preview QA evidence
