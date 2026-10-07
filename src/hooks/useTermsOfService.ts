@@ -31,6 +31,13 @@ const AcceptTOSResponseSchema = z.object({
 type TermsOfService = z.infer<typeof TermsOfServiceSchema>
 type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
 
+export interface SignupEmailChoices {
+  noticeVersion: string
+  onboarding: boolean
+  newsletter: boolean
+  productUpdates: boolean
+}
+
 const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
 
 function getTOSAcceptanceStorageKey(userId: string, tosVersion: string) {
@@ -85,14 +92,20 @@ export function hasAcceptedCurrentTOS(
 function acceptTermsOfService(
   userId: string,
   tosId: number,
-  ageAcknowledged: boolean
+  ageAcknowledged: boolean,
+  emailChoices?: SignupEmailChoices
 ): Promise<Result<{ success: boolean }>> {
   return fetchDittoAPI(
     `/api/v2/terms-of-service/accept`,
     AcceptTOSResponseSchema,
     {
       method: "POST",
-      body: { userID: userId, tosID: tosId, ageAcknowledged },
+      body: {
+        userID: userId,
+        tosID: tosId,
+        ageAcknowledged,
+        ...(emailChoices ? { emailChoices } : {}),
+      },
     }
   )
 }
@@ -103,7 +116,11 @@ interface UseTermsOfServiceResult {
   tosLoading: boolean
   statusLoading: boolean
   error: string | null
-  acceptTOS: (tosId: number, ageAcknowledged: boolean) => Promise<boolean>
+  acceptTOS: (
+    tosId: number,
+    ageAcknowledged: boolean,
+    emailChoices?: SignupEmailChoices
+  ) => Promise<boolean>
 }
 
 /**
@@ -143,12 +160,19 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       uid,
       tosId,
       ageAcknowledged,
+      emailChoices,
     }: {
       uid: string
       tosId: number
       ageAcknowledged: boolean
+      emailChoices?: SignupEmailChoices
     }) => {
-      const result = await acceptTermsOfService(uid, tosId, ageAcknowledged)
+      const result = await acceptTermsOfService(
+        uid,
+        tosId,
+        ageAcknowledged,
+        emailChoices
+      )
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to accept Terms of Service")
       }
@@ -181,7 +205,8 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   // Helper function to accept TOS
   const handleAcceptTOS = async (
     tosId: number,
-    ageAcknowledged: boolean
+    ageAcknowledged: boolean,
+    emailChoices?: SignupEmailChoices
   ): Promise<boolean> => {
     const userId = user()?.uid
     if (!userId || !ageAcknowledged) return false
@@ -191,6 +216,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
         uid: userId,
         tosId,
         ageAcknowledged,
+        emailChoices,
       })
     } catch (error) {
       console.error(`Error accepting TOS: ${error}`)
