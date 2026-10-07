@@ -221,8 +221,12 @@ export function useLiveModeCamera() {
       track?.addEventListener("ended", ended)
       removeTrackListeners = () => track?.removeEventListener("ended", ended)
       if (track?.readyState === "ended") {
-        ended()
-        return
+        const error = new DOMException(
+          "Camera stopped sharing",
+          "NotReadableError"
+        )
+        options?.onError?.(error)
+        throw error
       }
       setSelectedCameraId(track?.getSettings().deviceId ?? "")
       setVideoElement(video)

@@ -212,6 +212,24 @@ describe("live camera lifecycle", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it("rejects an already-ended camera and permits a clean retry", async () => {
+    const ended = cameraStream("front")
+    ended.track.readyState = "ended"
+    media.getUserMedia.mockResolvedValueOnce(ended.stream)
+    await expect(hook.startCamera(opts())).rejects.toMatchObject({
+      name: "NotReadableError",
+    })
+    expect(onError).toHaveBeenCalledOnce()
+    expect(ended.track.stop).toHaveBeenCalledOnce()
+    expect(hook.cameraOn()).toBe(false)
+    expect(hook.cameraBusy()).toBe(false)
+    expect(hook.getVideoElement()).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    await hook.startCamera(opts())
+    expect(hook.cameraOn()).toBe(true)
+    expect(hook.getVideoElement()).not.toBeNull()
+  })
+
   it("cancels a hung playback/readiness wait immediately after stopping", async () => {
     play = () => new Promise(() => {})
     const pending = hook.startCamera(opts())
