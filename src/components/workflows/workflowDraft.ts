@@ -68,7 +68,10 @@ export function synthesisToWorkflowDraft(
     d.edges.length > 0 ||
     // A step that only runs when a condition holds is still one step in a
     // straight list: the simple editor carries its condition through a save.
-    d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
+    // So is a question step, which it shows as a card (QuestionStepCard).
+    d.steps.some(
+      (s) => s.kind !== "agentic" && s.kind !== "script" && s.kind !== "ask"
+    )
   // autoApproveTools is kept: a step that calls a gated tool without it is
   // rejected on save (a code step cannot stop to ask). The editor shows the
   // list above Create, per step, with a way to take a tool back; pressing
@@ -108,7 +111,8 @@ export function synthesisToWorkflowDraft(
   // A drafted linear flow threads data through outputKey/inputMapping and may
   // promise an answer shape, so the simple steps keep all of it.
   const steps: SimpleSeedStep[] = d.steps.map((s) => ({
-    type: s.kind === "script" ? "script" : "agentic",
+    type: s.kind === "script" || s.kind === "ask" ? s.kind : "agentic",
+    control: s.kind === "ask" ? s.control : undefined,
     goal: s.goal,
     script: s.script,
     name: s.name || undefined,
