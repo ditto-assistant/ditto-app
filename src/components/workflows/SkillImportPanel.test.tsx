@@ -76,6 +76,41 @@ describe("importing a skill", () => {
     expect(seed.runsInChat).toBeUndefined()
   })
 
+  // A list of steps cannot hold a branch or a loop: flattening one would
+  // drop its edges and control steps.
+  it("seeds the graph editor with a workflow that branches", () => {
+    const branchy = SkillImportSchema.parse({
+      ...asWorkflow,
+      draft: {
+        ...asWorkflow.draft,
+        steps: [
+          { name: "Look", key: "look", kind: "script", script: "return 1" },
+          {
+            name: "Is it urgent?",
+            key: "check",
+            kind: "router",
+            goal: "Decide whether it is urgent.",
+          },
+          { name: "Write it", key: "write", kind: "agentic", goal: "Write." },
+        ],
+        edges: [
+          { from: "look", to: "check", kind: "seq" },
+          { from: "check", to: "write", kind: "branch" },
+        ],
+      },
+    })
+    const seed = skillImportSeed(branchy, "workflow")
+    expect(seed.steps).toBeUndefined()
+    expect(seed.advancedSpec?.steps?.map((s) => s.kind)).toEqual([
+      "script",
+      "router",
+      "agentic",
+    ])
+    expect(seed.advancedSpec?.edges).toHaveLength(2)
+    // Kept as a guide instead, it is still one step in a chat.
+    expect(skillImportSeed(branchy, "guide").runsInChat).toBe(true)
+  })
+
   it("seeds a guide as one AI step that runs in chat", () => {
     for (const seed of [
       skillImportSeed(asGuide, "guide"),
@@ -168,5 +203,78 @@ describe("importing a skill", () => {
       "disabled",
       true
     )
+  })
+
+  const importIt = async (text = "# Weekly review") => {
+    fireEvent.input(screen.getByLabelText("The skill"), {
+      target: { value: text },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Import" }))
+  }
+  const chooseFile = (file: File) => {
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(input, "files", { value: [file], configurable: true })
+    fireEvent.change(input)
+  }
+
+  it("says a workflow with no AI step uses no AI", async () => {
+    mocks.importSkill.mockResolvedValue({
+      ok: { ...asWorkflow, gains: { ...asWorkflow.gains!, modelCalls: 0 } },
+    })
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    await importIt()
+    expect(await screen.findByText(/AI is not used in a run\./)).toBeTruthy()
+    expect(screen.queryByText(/AI is used 0 times/)).toBeNull()
+  })
+
+  it("drops the result of an import that was cancelled", async () => {
+    let finish: (value: unknown) => void = () => {}
+    mocks.importSkill.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    await importIt()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    finish({ ok: asWorkflow })
+    await Promise.resolve()
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    expect(screen.queryByText(/is ready as a workflow/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Import" })).toHaveProperty(
+      "disabled",
+      false
+    )
+  })
+
+  it("clears the last import when the chosen file is too large", async () => {
+    mocks.importSkill.mockResolvedValue({ ok: asWorkflow })
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    await importIt()
+    await screen.findByText(/is ready as a workflow/)
+    const big = new File(["x"], "SKILL.md", { type: "text/markdown" })
+    Object.defineProperty(big, "size", { value: 64 * 1024 + 1 })
+    chooseFile(big)
+    expect(screen.getByRole("alert").textContent).toMatch(/too large/)
+    expect(screen.queryByText(/is ready as a workflow/)).toBeNull()
+    expect(screen.getByLabelText("The skill")).toHaveProperty("value", "")
+  })
+
+  it("reports a file it could not read and leaves nothing stale to import", async () => {
+    const { notifyError } = await import("@/lib/errors")
+    render(() => <SkillImportPanel onOpen={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    fireEvent.input(screen.getByLabelText("The skill"), {
+      target: { value: "# An older skill" },
+    })
+    const broken = new File(["x"], "SKILL.md", { type: "text/markdown" })
+    broken.text = () => Promise.reject(new Error("unreadable"))
+    chooseFile(broken)
+    await waitFor(() => expect(notifyError).toHaveBeenCalled())
+    expect(screen.getByLabelText("The skill")).toHaveProperty("value", "")
   })
 })

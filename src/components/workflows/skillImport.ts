@@ -1,4 +1,9 @@
-import type { InputParam, SkillImport, WorkflowPlan } from "@/api/recipes"
+import type {
+  InputParam,
+  RecipeWriteSpec,
+  SkillImport,
+  WorkflowPlan,
+} from "@/api/recipes"
 import type { SimpleSeedStep } from "./simpleStepSpec"
 import { synthesisToWorkflowDraft } from "./workflowDraft"
 
@@ -6,6 +11,9 @@ import { synthesisToWorkflowDraft } from "./workflowDraft"
 export interface SkillImportSeed {
   name: string
   steps?: SimpleSeedStep[]
+  // A workflow that branches or loops opens in the graph editor on this spec:
+  // a plain list of steps cannot hold its edges and control steps.
+  advancedSpec?: RecipeWriteSpec
   inputs?: InputParam[]
   description?: string
   plan?: WorkflowPlan
@@ -25,6 +33,7 @@ export function skillImportSeed(
   const draft = as === "workflow" ? result.draft : undefined
   if (draft && draft.steps.length > 0) {
     const d = synthesisToWorkflowDraft(draft, result.skill.name)
+    if (d.needsGraph) return { name: d.name, advancedSpec: d.spec }
     return {
       name: d.name,
       steps: d.steps,

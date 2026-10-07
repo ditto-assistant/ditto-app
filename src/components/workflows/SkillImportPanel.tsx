@@ -43,15 +43,31 @@ export const SkillImportPanel: Component<{
   const [result, setResult] = createSignal<SkillImport | null>(null)
   let fileInput: HTMLInputElement | undefined
 
+  // Which import is the current one. Cancelling, or starting another, moves
+  // it on, so an answer that arrives late for an earlier one is dropped.
+  let attempt = 0
+
+  // Choosing a file replaces what was there, also when the file cannot be
+  // used: the old text and its result are not what the person just picked.
   const readFile = async (file: File | undefined) => {
     if (!file) return
+    attempt++
+    setBusy(false)
+    setResult(null)
+    setText("")
     if (file.size > MAX_SKILL_BYTES) {
       setTooBig(true)
       return
     }
     setTooBig(false)
-    setResult(null)
-    setText(await file.text())
+    try {
+      setText(await file.text())
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't read the file")),
+        where: "Workflows › import a skill",
+      })
+    }
   }
   const onText = (value: string) => {
     setText(value)
@@ -63,7 +79,9 @@ export const SkillImportPanel: Component<{
     const uid = user()?.uid
     if (!uid || !text().trim() || tooBig() || busy()) return
     setBusy(true)
+    const mine = ++attempt
     const res = await importSkill(uid, text())
+    if (mine !== attempt) return
     setBusy(false)
     if (res.err || !res.ok) {
       notifyError(res.err, t, {
@@ -88,9 +106,11 @@ export const SkillImportPanel: Component<{
         )
       case "model": {
         const uses =
-          line.n === 1
-            ? t(msg("AI is used once per run"))
-            : t(msg("AI is used {{n}} times per run"), { n: line.n })
+          line.n === 0
+            ? t(msg("AI is not used in a run"))
+            : line.n === 1
+              ? t(msg("AI is used once per run"))
+              : t(msg("AI is used {{n}} times per run"), { n: line.n })
         const each = line.perItem
           ? t(msg(", plus once for each item it goes through"))
           : ""
@@ -179,6 +199,9 @@ export const SkillImportPanel: Component<{
           </SecondaryAction>
           <TextAction
             onClick={() => {
+              // Also gives up an import still on its way.
+              attempt++
+              setBusy(false)
               setOpen(false)
               setResult(null)
             }}
