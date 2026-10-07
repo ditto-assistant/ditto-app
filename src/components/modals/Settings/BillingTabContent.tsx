@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
+import NewsletterOfferCard from "./NewsletterOfferCard"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
@@ -261,6 +262,7 @@ const WebBillingTabContent: Component<{
           : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
+      <NewsletterOfferCard />
       <ReferralInviteNote />
       <ResourcePlanCard
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
@@ -624,6 +626,7 @@ const WebBillingTabContent: Component<{
 const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const content = (
     <>
+      <NewsletterOfferCard />
       <ReferralInviteNote />
       <Show
         when={isNativeIOSPlatform()}
