@@ -2004,9 +2004,10 @@ export default function SendMessage(props: SendMessageProps) {
     const policy = mentionPolicy()
     retainedMentionScope = scope
     // Saved workflows that can be started by hand right now. Picking one and
-    // sending starts it in this chat.
+    // sending starts it in this chat. Not in Code mode: a prompt there goes
+    // to a code task, which runs no workflow.
     const workflows: MentionOption[] =
-      savedWorkflows.status !== "success"
+      savedWorkflows.status !== "success" || codeChromeActive()
         ? []
         : (untrackedQueryData(savedWorkflows)?.recipes ?? [])
             .filter((recipe) => recipe.status === "active")
