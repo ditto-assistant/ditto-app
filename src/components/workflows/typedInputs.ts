@@ -56,6 +56,12 @@ export function toGenUIInput(
 export interface TypedDraft {
   values: string[]
   otherText: string
+  /**
+   * Several unlisted values the "Other" text was made from. The field has one
+   * box for them, so they are shown joined; while that text is as it was
+   * made, these are the answers, each whole (one may have a comma in it).
+   */
+  others?: string[]
 }
 
 export const emptyTypedDraft: TypedDraft = { values: [], otherText: "" }
@@ -85,8 +91,25 @@ export function typedDraftFrom(p: InputParam, value: unknown): TypedDraft {
   if (other.length === 0 || !p.allowOther) return { values, otherText: "" }
   return {
     values: [...values, GEN_UI_OTHER_VALUE],
-    otherText: other.join(", "),
+    otherText: other.join(OTHERS_JOIN),
+    ...(other.length > 1 ? { others: other } : {}),
   }
+}
+
+const OTHERS_JOIN = ", "
+
+/**
+ * The draft as the input can still take it: a picked choice the input no
+ * longer lists (its choices changed under the answer) is no longer picked.
+ * The field is given this, so it never shows a choice that would not be sent.
+ */
+export function liveTypedDraft(p: InputParam, draft: TypedDraft): TypedDraft {
+  if (!hasChoices(p)) return draft
+  const listed = new Set((p.options ?? []).map((o) => o.value))
+  const values = draft.values.filter(
+    (v) => v === GEN_UI_OTHER_VALUE || listed.has(v)
+  )
+  return values.length === draft.values.length ? draft : { ...draft, values }
 }
 
 /**
@@ -95,15 +118,14 @@ export function typedDraftFrom(p: InputParam, value: unknown): TypedDraft {
  */
 export function typedAnswer(p: InputParam, draft: TypedDraft): unknown {
   const other = draft.otherText.trim()
-  // Several choices share the one "Other" box, separated by commas (that is
-  // how typedDraftFrom shows several unlisted values), so they come back out
-  // as separate answers.
+  // What is typed in the "Other" box is one answer, commas and all. Several
+  // unlisted values shown there together (see typedDraftFrom) come back out
+  // as they went in, as long as the text was left as it was.
   const others =
-    p.kind === "multiselect"
-      ? other
-          .split(",")
-          .map((w) => w.trim())
-          .filter(Boolean)
+    p.kind === "multiselect" &&
+    draft.others &&
+    draft.otherText === draft.others.join(OTHERS_JOIN)
+      ? draft.others
       : other
         ? [other]
         : []

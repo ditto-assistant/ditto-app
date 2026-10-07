@@ -46,6 +46,7 @@ import { GenUIField } from "./GenUIFields"
 import {
   emptyTypedDraft,
   isTypedInput,
+  liveTypedDraft,
   toGenUIInput,
   typedAnswer,
   type TypedDraft,
@@ -182,7 +183,7 @@ export const WorkflowCard: Component<{
   // field a card asks with, and holds its answer here.
   const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
   const draftFor = (p: InputParam): TypedDraft =>
-    drafts()[p.name] ?? emptyTypedDraft
+    liveTypedDraft(p, drafts()[p.name] ?? emptyTypedDraft)
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
     setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
   // Why a field's answer cannot be used, said under it: Run stays off until
