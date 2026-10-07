@@ -346,6 +346,7 @@ test("keyboard, composer, viewport and native changes select the iOS keyboard su
     "scripts/tests/start-simulator-preview.ts",
     "scripts/ci/keyboard-change-scope.sh",
     ".depot/workflows/ci.yml",
+    ".github/workflows/ci.yml",
   ]) {
     assert.equal(classify([file]), "keyboard=true", file)
     assert.equal(classify(["docs/readme.md", file]), "keyboard=true", file)

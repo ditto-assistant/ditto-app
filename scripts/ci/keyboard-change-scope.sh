@@ -14,7 +14,7 @@ while IFS= read -r file; do
   [[ -n "$file" ]] || continue
   count=$((count + 1))
   case "$file" in
-    src/*[Kk]eyboard*|src/*[Ss]afe[Aa]rea*|src/*[Ss]afe-area*|src/*[Ff]ilePreview*|src/lib/platform*|src/components/SendMessage*|src/components/v2/V2Chat*|src/components/v2/v2.css|src/styles/*|index.html|vite.config.*|scripts/tests/*ios*|scripts/tests/*keyboard*|scripts/tests/simulator-file-preview-safe-area.ts|scripts/tests/start-simulator-preview.ts|scripts/tests/run-browser-test.ts|scripts/ci/keyboard-change-scope.sh)
+    src/*[Kk]eyboard*|src/*[Ss]afe[Aa]rea*|src/*[Ss]afe-area*|src/*[Ff]ilePreview*|src/lib/platform*|src/components/SendMessage*|src/components/v2/V2Chat*|src/components/v2/v2.css|src/styles/*|index.html|vite.config.*|scripts/tests/*ios*|scripts/tests/*keyboard*|scripts/tests/simulator-file-preview-safe-area.ts|scripts/tests/start-simulator-preview.ts|scripts/tests/run-browser-test.ts|scripts/ci/keyboard-change-scope.sh|.depot/workflows/ci.yml|.github/workflows/ci.yml)
       keyboard=true
       ;;
   esac
