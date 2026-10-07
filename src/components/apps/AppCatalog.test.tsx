@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   disconnect: vi.fn(),
   updateAlias: vi.fn(),
   setDefault: vi.fn(),
+  setDefaultPending: undefined as
+    | undefined
+    | { slug: string; connectionId: string },
   confirm: vi.fn(),
   refetch: vi.fn(),
   fetchNextPage: vi.fn(),
@@ -232,8 +235,12 @@ vi.mock("@/hooks/useComposioApps", () => ({
     mutate: mocks.updateAlias,
   }),
   useSetComposioDefaultConnection: () => ({
-    isPending: false,
-    variables: undefined,
+    get isPending() {
+      return mocks.setDefaultPending !== undefined
+    },
+    get variables() {
+      return mocks.setDefaultPending
+    },
     mutate: mocks.setDefault,
   }),
 }))
@@ -254,6 +261,7 @@ describe("AppCatalog", () => {
     mocks.disconnect.mockReset()
     mocks.updateAlias.mockReset()
     mocks.setDefault.mockReset()
+    mocks.setDefaultPending = undefined
     mocks.confirm.mockReset()
     mocks.refetch.mockReset()
     mocks.fetchNextPage.mockReset()
@@ -501,6 +509,32 @@ describe("AppCatalog", () => {
         { slug: "gmail", connectionId: "ca_personal" },
         expect.objectContaining({ onSuccess: expect.any(Function) })
       )
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("allows one default change at a time per app", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], isDefault: true },
+        { id: "ca_second", status: "ACTIVE", alias: "second" },
+        { id: "ca_third", status: "ACTIVE", alias: "third" },
+      ],
+    }
+    mocks.setDefaultPending = { slug: "gmail", connectionId: "ca_second" }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      expect(
+        screen.getByRole("button", { name: "Make third the default account" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Make second the default account" })
+      ).toBeDisabled()
     } finally {
       apps[gmailIndex] = previous
     }

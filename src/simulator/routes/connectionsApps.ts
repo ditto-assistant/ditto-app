@@ -213,9 +213,9 @@ export const appConnectionRoutes: SimulatorRoute[] = [
   route(
     "PUT",
     "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId/default",
-    ({ params }) => {
+    ({ params }) =>
       setSimulatorComposioDefault(params.slug, params.connectionId)
-      return { success: true }
-    }
+        ? { success: true }
+        : failure(404, "The app or connection was not found.")
   ),
 ]

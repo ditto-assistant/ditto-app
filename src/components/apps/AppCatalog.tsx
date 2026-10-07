@@ -1867,6 +1867,11 @@ const AccountManagerDialog: Component<{
                   connection.isDefault !== true
                 }
                 settingDefault={props.settingDefaultId === connection.id}
+                defaultBusy={
+                  // One default change at a time per app: overlapping
+                  // requests could land out of order.
+                  props.settingDefaultId !== undefined
+                }
                 onSave={(alias) => props.onUpdateAlias(connection, alias)}
                 onDisconnect={() => props.onDisconnect(connection)}
                 onMakeDefault={() => props.onMakeDefault(connection)}
@@ -1927,6 +1932,7 @@ const ConnectionAccountRow: Component<{
   isDefault: boolean
   canMakeDefault: boolean
   settingDefault: boolean
+  defaultBusy: boolean
   onSave: (alias: string) => void
   onDisconnect: () => void
   onMakeDefault: () => void
@@ -1986,7 +1992,7 @@ const ConnectionAccountRow: Component<{
             variant="ghost"
             size="sm"
             class="h-auto min-h-11 max-w-full whitespace-normal py-2 text-muted-foreground"
-            disabled={props.settingDefault}
+            disabled={props.defaultBusy || props.disconnecting}
             aria-label={t(msg("Make {{account}} the default account"), {
               account: accountName(),
             })}

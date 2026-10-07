@@ -15,12 +15,20 @@ export function setSimulatorComposioAlias(
 
 /** Chosen default account per app slug (PUT …/connections/:id/default). */
 const composioDefaults = new Map<string, string>()
+/** Active connection IDs per app slug, as last served by the catalog. */
+const composioActiveConnections = new Map<string, Set<string>>()
 
+/**
+ * Stores the default only for an active connection of that app, like the
+ * backend (which answers 404 otherwise). Returns whether it was stored.
+ */
 export function setSimulatorComposioDefault(
   slug: string,
   connectionId: string
-): void {
+): boolean {
+  if (!composioActiveConnections.get(slug)?.has(connectionId)) return false
   composioDefaults.set(slug, connectionId)
+  return true
 }
 
 export function withSimulatorComposioAliases<
@@ -33,6 +41,10 @@ export function withSimulatorComposioAliases<
   // active account.
   const active = app.connections.filter(
     (connection) => (connection.status ?? "ACTIVE") === "ACTIVE"
+  )
+  composioActiveConnections.set(
+    app.slug,
+    new Set(active.map((connection) => connection.id))
   )
   const stored = composioDefaults.get(app.slug)
   const defaultId = active.some((connection) => connection.id === stored)
