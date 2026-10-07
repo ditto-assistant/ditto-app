@@ -351,7 +351,9 @@ const parseParagraph = (
     if (localName(element) === "hyperlink") {
       const rel = relationships.get(attr(element, "id") ?? "")
       appendRuns(element, rel?.external ? safeHref(rel.target) : undefined)
-    } else if (localName(element) === "r") {
+    } else if (localName(element) !== "pPr") {
+      // Content controls and other inline wrappers can contain visible runs.
+      // Reading only direct runs silently drops their text from AI context.
       appendRuns(element)
     }
   }
@@ -386,6 +388,7 @@ const parseParagraph = (
       runs.every((run) => !run.href) &&
       !elements(paragraph, "br").length &&
       !elements(paragraph, "tab").length &&
+      !elements(paragraph, "sdt").length &&
       !elements(paragraph, "fldSimple").length &&
       !elements(paragraph, "instrText").length,
     ...(headingMatch ? { headingLevel: Number(headingMatch[1]) } : {}),
@@ -493,6 +496,15 @@ const parseModel = (
     )
   }
 
+  const settings = entries["word/settings.xml"]
+  const protectedDocument = settings
+    ? elements(
+        decodeXml(settings, "word/settings.xml"),
+        "documentProtection"
+      ).some((protection) =>
+        /^(1|true|on)$/i.test(attr(protection, "enforcement") ?? "")
+      )
+    : false
   const documentXml = new XMLSerializer().serializeToString(document)
   const unsupported = [
     [/<w:(?:ins|del)\b/i, "tracked changes"],
@@ -541,12 +553,17 @@ const parseModel = (
     blocks,
     headers,
     footers,
-    editable: !unsupported,
-    ...(unsupported
+    editable: !unsupported && !protectedDocument,
+    ...(protectedDocument
       ? {
-          editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          editLimitation:
+            "This Word document enforces editing protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file.",
         }
-      : {}),
+      : unsupported
+        ? {
+            editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          }
+        : {}),
     warnings,
     plainText,
     expandedBytes: 0,

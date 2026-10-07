@@ -782,7 +782,8 @@ export default function V2FilePreview(props: {
     onCleanup(() => window.clearTimeout(timer))
   })
 
-  const assistantScopeKey = () =>
+  // Metadata/refetch updates keep the same editing session and its Undo state.
+  const assistantScopeKey = createMemo(() =>
     JSON.stringify([
       draftScope(),
       getAPIBaseURL(),
@@ -790,6 +791,7 @@ export default function V2FilePreview(props: {
       isEditing(),
       canEditContent(),
     ])
+  )
   const assistantRequestDisabled = () =>
     !assistantBridge() ||
     !canEditContent() ||

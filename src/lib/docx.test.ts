@@ -160,6 +160,30 @@ describe("parseDocx", () => {
     ).toThrow(/Macro-enabled/)
   })
 
+  it.each(["1", "true", "on"])(
+    "respects enforced document protection (%s) with alternate XML prefixes",
+    (enforcement) => {
+      const bytes = fixture({
+        "word/settings.xml": strToU8(
+          `<x:settings xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:documentProtection x:edit="readOnly" x:enforcement="${enforcement}"/></x:settings>`
+        ),
+      })
+      expect(parseDocx(bytes).editable).toBe(false)
+      expect(() => editDocxParagraphs(bytes, [])).toThrow(/protection/)
+    }
+  )
+  it.each(["0", "false", "off"])(
+    "allows editing when document protection is disabled (%s)",
+    (enforcement) => {
+      const bytes = fixture({
+        "word/settings.xml": strToU8(
+          `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:documentProtection w:edit="readOnly" w:enforcement="${enforcement}"/></w:settings>`
+        ),
+      })
+      expect(parseDocx(bytes).editable).toBe(true)
+    }
+  )
+
   it("makes unsupported complex content explicitly view-only", () => {
     const tracked = documentXml
       .replace("<w:body>", "<w:body><w:ins>")

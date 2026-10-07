@@ -110,6 +110,19 @@ vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
 }))
 
+vi.mock("@/hooks/useDocumentAssistant", () => ({
+  useDocumentAssistant: () => ({
+    busy: () => false,
+    error: () => null,
+    result: () => null,
+    messages: () => [],
+    submit: vi.fn(async () => null),
+    stop: vi.fn(),
+    dismissResult: vi.fn(),
+    recordOutcome: vi.fn(),
+  }),
+}))
+
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
@@ -708,6 +721,25 @@ describe("V2FilePreview", () => {
     ).toBeVisible()
   })
 
+  it("keeps the live editor mounted while an edit autosaves", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    await replaceEditorHTML(editor, "<h1>Revised brief</h1>")
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+
+    await vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+    expect(editor).toHaveTextContent("Revised brief")
+  })
+
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
     mocks.read.data = {
@@ -866,6 +898,63 @@ describe("V2FilePreview", () => {
     expect(
       screen.getByRole("button", { name: "Show visual editor" })
     ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("keeps the document assistant open when the same file refetches after saving", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+    setRead({
+      ...mocks.read,
+      data: {
+        artifact: { ...artifact, updatedAt: "2026-07-26T12:01:00Z" },
+        content: "# Brief",
+        revision: 4,
+      },
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+  })
+
+  it("closes the document assistant when the active graph changes", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    renderPreview()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+    setGraph("app_other_owner")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeNull()
+    )
   })
 
   it("saves the visual Markdown draft on Cmd+S", async () => {

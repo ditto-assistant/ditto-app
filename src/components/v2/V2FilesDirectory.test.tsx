@@ -397,6 +397,53 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("creates ordinary documents using the backend Markdown artifact contract", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    mocks.createArtifact.mockResolvedValueOnce({ ...artifact, agentId: "main" })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactType: "markdown",
+        contentType: "text/markdown",
+        fileType: "md",
+        content: "",
+      })
+    )
+  })
+  it("gives each new document a unique storage path", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    mocks.createArtifact
+      .mockClear()
+      .mockResolvedValue({ ...artifact, agentId: "main" })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    await directory.createDocument()
+    const paths = mocks.createArtifact.mock.calls.map(([input]) => input.path)
+    expect(paths).toHaveLength(2)
+    expect(new Set(paths).size).toBe(2)
+    expect(
+      paths.every(
+        (path) => path.startsWith("documents/") && path.endsWith(".md")
+      )
+    ).toBe(true)
+  })
   it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
     const image = {
       ...artifact,
