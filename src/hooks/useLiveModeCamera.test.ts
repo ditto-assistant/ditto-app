@@ -616,6 +616,22 @@ describe("live camera lifecycle", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it("drops a failed frame delivery without stopping a healthy camera", async () => {
+    await hook.startCamera(opts())
+    onFrame.mockImplementationOnce(() => {
+      throw new Error("Transient delivery failure")
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(hook.cameraOn()).toBe(true)
+    expect(sources[0].track.stop).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onFrame).toHaveBeenCalledTimes(2)
+    hook.stopCamera()
+    expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("releases resources and removes device-change listeners on unmount", async () => {
     const removed = vi.spyOn(media, "removeEventListener")
     await hook.startCamera(opts())

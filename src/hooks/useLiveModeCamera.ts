@@ -248,17 +248,22 @@ export function useLiveModeCamera() {
         )
         canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
         canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+        let base64: string
         try {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-          const base64 = canvas
-            .toDataURL("image/jpeg", JPEG_QUALITY)
-            .split(",")[1]
-          options.onFrame(base64, "image/jpeg")
+          base64 = canvas.toDataURL("image/jpeg", JPEG_QUALITY).split(",")[1]
         } catch (error) {
           // Do not leave a broken capture timer running or the camera indicator on.
           lostCamera(
             error instanceof Error ? error : new Error("Camera capture failed")
           )
+          return
+        }
+        try {
+          options.onFrame(base64, "image/jpeg")
+        } catch {
+          // Frames are disposable. Delivery owns transport recovery; keep the
+          // healthy preview/track alive and try the next frame without replay.
         }
       }, CAPTURE_INTERVAL_MS)
       void refreshCameras(expectedGeneration)
