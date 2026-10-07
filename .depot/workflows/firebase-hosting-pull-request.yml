@@ -118,12 +118,12 @@ jobs:
         with:
           bun-version: 1.3.14
 
-      # The workflow merge ref owns transport even when the PR head predates
+      # The trusted workflow base owns transport even when the PR head predates
       # the host migration. Install outside the candidate checkout (DITTO-417).
       - name: Checkout trusted preview transport
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           path: .preview-control
           persist-credentials: false
       - name: Install job-local preview SSH route and host pin
