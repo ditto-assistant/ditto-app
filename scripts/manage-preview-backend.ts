@@ -535,7 +535,7 @@ const request = {
     : {}),
 }
 const manifest = callPreviewHost(request)
-verifyPinnedBackend(selection, manifest)
+if (action !== "destroy") verifyPinnedBackend(selection, manifest)
 if (action === "link" && request.services)
   verifyUnifiedLink(pr, request.services, manifest)
 if (action === "deploy") {
