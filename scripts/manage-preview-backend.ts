@@ -488,6 +488,14 @@ if (selection.kind === "preview") {
         "-app.heyditto.ai and companion " +
         url
     )
+    summarize(
+      "Verified shared backend " +
+        String(linked.sha) +
+        "; isolated database " +
+        String(linked.database) +
+        "; generation " +
+        String(linked.generation)
+    )
   } else {
     throw new Error("Unsupported shared-preview action")
   }
