@@ -219,7 +219,7 @@ describe("live camera lifecycle", () => {
     await expect(hook.startCamera(opts())).rejects.toMatchObject({
       name: "NotReadableError",
     })
-    expect(onError).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
     expect(ended.track.stop).toHaveBeenCalledOnce()
     expect(hook.cameraOn()).toBe(false)
     expect(hook.cameraBusy()).toBe(false)

@@ -2193,6 +2193,22 @@ describe("LiveModeProvider websocket setup", () => {
 })
 
 describe("Live camera connection safety", () => {
+  it("reports a rejected camera acquisition once", async () => {
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    mocks.camera.startCamera.mockRejectedValueOnce(
+      new DOMException("Camera stopped sharing", "NotReadableError")
+    )
+    await live.toggleCamera()
+    expect(toast.error).toHaveBeenCalledOnce()
+  })
+
   it("explains why an unidentified camera cannot flip while sharing stays on", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()
