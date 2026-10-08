@@ -375,6 +375,7 @@ export const AutomationForm: Component<{
       (g) => g.kgID === kgId
     )
     if (found) setSavedCompanyScope({ kgId, companyID: found.companyID })
+    else setSavedCompanyScope(undefined)
   })
   const modelCompanyID = () =>
     graph().ready && graph().kgID === boundKgId()
@@ -1254,7 +1255,41 @@ export const AutomationForm: Component<{
                     <p class="text-xs text-muted-foreground">
                       <Show
                         when={modelScopeReady() && !!modelBilling.snapshot()}
-                        fallback={<T>Checking workspace access…</T>}
+                        fallback={
+                          <Show
+                            when={
+                              !accessibleGraphs.isPending &&
+                              !accessibleGraphs.isError &&
+                              !modelScopeReady()
+                            }
+                            fallback={
+                              <Show
+                                when={
+                                  accessibleGraphs.isError ||
+                                  modelBilling.query.isError
+                                }
+                                fallback={<T>Checking workspace access…</T>}
+                              >
+                                <T>
+                                  Could not check model access. Please try
+                                  again.
+                                </T>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => {
+                                    void accessibleGraphs.refetch()
+                                    void modelBilling.query.refetch()
+                                  }}
+                                >
+                                  <T>Retry</T>
+                                </Button>
+                              </Show>
+                            }
+                          >
+                            <T>Workspace access is no longer available.</T>
+                          </Show>
+                        }
                       >
                         <T>Manual model selection requires Pro or Business.</T>
                       </Show>

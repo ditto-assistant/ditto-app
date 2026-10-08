@@ -7,11 +7,19 @@ const billing = vi.hoisted(() => ({
   restricted: false,
   unresolved: false,
   hook: vi.fn(),
+  error: false,
+  refetch: vi.fn(),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: (...args: unknown[]) => {
     billing.hook(...args)
     return {
+      query: {
+        get isError() {
+          return billing.error
+        },
+        refetch: billing.refetch,
+      },
       snapshot: () =>
         billing.unresolved
           ? undefined
@@ -28,6 +36,8 @@ beforeEach(() => {
   billing.hook.mockClear()
   billing.restricted = false
   billing.unresolved = false
+  billing.error = false
+  billing.refetch.mockClear()
 })
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -117,6 +127,34 @@ describe("RecipeForm step model", () => {
     expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
     expect(screen.queryByText("Auto (default)")).toBeNull()
   })
+  it.each([false, true])(
+    "shows unresolved model access recovery without a false paywall (%s)",
+    (failed) => {
+      billing.unresolved = true
+      billing.error = failed
+      renderStep("openai/gpt-6-luna")
+      fireEvent.click(screen.getByRole("button", { name: "Change" }))
+      expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      )
+      expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
+      expect(
+        screen.queryByText("Manual model selection requires Pro or Business.")
+      ).toBeNull()
+      expect(
+        screen.getByText(
+          failed
+            ? "Could not check model access. Please try again."
+            : "Checking model access…"
+        )
+      ).toBeTruthy()
+      if (failed) {
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+        expect(billing.refetch).toHaveBeenCalledOnce()
+      }
+    }
+  )
   it("shows Auto and hides manual providers for an Auto-only personal contract", () => {
     billing.restricted = true
     renderStep("openai/gpt-6-luna")

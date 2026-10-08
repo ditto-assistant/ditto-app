@@ -41,9 +41,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const personalBilling = useResourceBilling()
   const ownerFunded = () => resourceBilling.snapshot()?.ownerFunded === true
   const legacyFunded = () =>
-    resourceBilling.query.isSuccess &&
-    resourceBilling.snapshot()?.status === "legacy" &&
-    !ownerFunded()
+    resourceBilling.snapshot()?.status === "legacy" && !ownerFunded()
   const credits = useCompanyCredits(id, legacyFunded)
   const usage = useCompanyUsage(id, "leg", legacyFunded)
   const transfer = useTransferCompanyCredits()
@@ -145,6 +143,29 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </div>
         </Show>
       </div>
+      <Show
+        when={
+          isOwner() &&
+          !ownerFunded() &&
+          !personalBilling.snapshot() &&
+          !resourceBilling.query.isError
+        }
+      >
+        <Show
+          when={personalBilling.query.isError}
+          fallback={
+            <p role="status">
+              <T>Loading organization billing status</T>
+            </p>
+          }
+        >
+          <ErrorState
+            title={t(msg("Couldn't load organization billing status"))}
+            message={t(msg("Try again before changing billing settings."))}
+            onRetry={() => void personalBilling.query.refetch()}
+          />
+        </Show>
+      </Show>
       <Show
         when={
           ownerFunded() ||

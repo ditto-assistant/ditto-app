@@ -132,7 +132,10 @@ const OrgSpendControlsCard: Component<{
       (defaultDirty() && !defaultAutomatic() && member === null)
     )
       return undefined
-    const limits = editedMembers().flatMap<{
+    const currentEditedMembers = editedMembers().filter((uid) =>
+      snapshot()?.members.some((member) => member.userUID === uid)
+    )
+    const limits = currentEditedMembers.flatMap<{
       userUID: string
       limitCreditUnits: number | null
     }>((userUID) => {
@@ -146,7 +149,7 @@ const OrgSpendControlsCard: Component<{
       )
       return limitCreditUnits === null ? [] : [{ userUID, limitCreditUnits }]
     })
-    if (limits.length !== editedMembers().length) return undefined
+    if (limits.length !== currentEditedMembers.length) return undefined
     return {
       ...(orgDirty()
         ? orgAutomatic()

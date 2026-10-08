@@ -7476,5 +7476,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Auto stays enabled on your plan.": "Auto permanece activado en tu plan.",
+  "Could not check model access. Please try again.": "No se pudo comprobar el acceso a los modelos. Inténtalo de nuevo.",
+  "Workspace access is no longer available.": "El acceso al espacio de trabajo ya no está disponible."
 }

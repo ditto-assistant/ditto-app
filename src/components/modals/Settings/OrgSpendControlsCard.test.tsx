@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OrgSpendControls } from "@/api/orgSpendControls"
 import OrgSpendControlsCard from "./OrgSpendControlsCard"
@@ -20,11 +21,14 @@ vi.mock("@/hooks/useCompanies", () => ({
     data: { members: [{ userUid: "member", name: "Alex" }] },
   }),
 }))
+let spendSnapshotAccessor = () => mocks.snapshot
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     isSuccess: !mocks.error,
     isError: mocks.error,
-    data: mocks.snapshot,
+    get data() {
+      return spendSnapshotAccessor()
+    },
     refetch: mocks.refetch,
   }),
 }))
@@ -50,6 +54,7 @@ function card(canManage = true, creditUnitsPerUSD = 1_000_000_000) {
 }
 describe("owner-funded org spend controls", () => {
   beforeEach(() => {
+    spendSnapshotAccessor = () => mocks.snapshot
     mocks.error = false
     mocks.save.mockReset().mockResolvedValue({})
     mocks.refetch.mockReset()
@@ -76,6 +81,32 @@ describe("owner-funded org spend controls", () => {
         },
       ],
     }
+  })
+  it("drops removed members from pending edits while preserving a valid org change", async () => {
+    const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
+    spendSnapshotAccessor = snapshot
+    card()
+    fireEvent.input(screen.getByLabelText(/Monthly limit for/), {
+      target: { value: "" },
+    })
+    expect(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    ).toBeDisabled()
+    setSnapshot({ ...mocks.snapshot!, members: [] })
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "75" },
+    })
+    const save = screen.getByRole("button", {
+      name: "Save org spending limits",
+    })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 75000000000,
+        memberLimits: [],
+      })
+    )
   })
   it("explains an invalid org cap and clears the error after correction", () => {
     card()

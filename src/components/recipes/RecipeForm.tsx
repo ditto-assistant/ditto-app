@@ -2942,6 +2942,8 @@ const StepModelField: Component<{
             // No model chosen is Auto too, so the switch has no "off" to
             // write: a step leaves Auto when a model is picked below.
             offByPickingModel
+            lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
+            disabled={!modelBilling.snapshot()}
             onChange={(level) => {
               if (level) props.onSelect(autoModelId(level))
             }}
@@ -2953,7 +2955,26 @@ const StepModelField: Component<{
             when={!autoOnly()}
             fallback={
               <p class="text-xs text-muted-foreground">
-                <T>Manual model selection requires Pro or Business.</T>
+                <Show
+                  when={modelBilling.snapshot()}
+                  fallback={
+                    <Show
+                      when={modelBilling.query.isError}
+                      fallback={<T>Checking model access…</T>}
+                    >
+                      <T>Could not check model access. Please try again.</T>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void modelBilling.query.refetch()}
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <T>Manual model selection requires Pro or Business.</T>
+                </Show>
               </p>
             }
           >

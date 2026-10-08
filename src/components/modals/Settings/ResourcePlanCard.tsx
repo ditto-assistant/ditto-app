@@ -525,7 +525,10 @@ const WebResourcePlanCard: Component<{
           setNeedsBillingDetails(true)
         else if (getErrorCode(error) === "subscription_payment_hold")
           setNeedsPaymentReconciliation(true)
-        else if (getErrorCode(error) === "funding_policy_unavailable")
+        else if (
+          getErrorCode(error) === "funding_policy_unavailable" ||
+          getErrorCode(error) === "unsupported_payment_rail"
+        )
           setFundingUnavailable(true)
         else
           notifyError(error, t, {

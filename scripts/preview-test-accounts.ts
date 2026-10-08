@@ -991,7 +991,13 @@ export function renderComment(input: CommentInput): string {
   const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
     const memories = o.memoriesUnavailable
-      ? "unavailable: reviewed memory cost profile unavailable"
+      ? "unavailable: " +
+        (
+          o.memoriesUnavailableReason ??
+          "reviewed memory cost profile unavailable"
+        )
+          .replace(/\|/g, "\\|")
+          .replace(/[\r\n]+/g, " ")
       : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
         ? "none"
         : (o.memoriesInserted ?? 0) +

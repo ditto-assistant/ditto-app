@@ -32,15 +32,19 @@ vi.mock("./OrgSpendControlsCard", () => ({
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: (companyId?: () => string) => ({
     snapshot: () =>
-      !companyId && mocks.personalBilling
-        ? mocks.personalBilling
-        : mocks.billing,
+      !companyId && mocks.personalUnavailable
+        ? undefined
+        : !companyId && mocks.personalBilling
+          ? mocks.personalBilling
+          : mocks.billing,
     query: {
       get isSuccess() {
-        return mocks.billing !== undefined
+        return mocks.billing !== undefined && !mocks.billingError
       },
       get isError() {
-        return mocks.billingError
+        return !companyId && mocks.personalUnavailable
+          ? mocks.personalError
+          : mocks.billingError
       },
       refetch: mocks.refetchBilling,
     },
@@ -50,6 +54,8 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
   personalBilling: undefined as BillingResources | undefined,
+  personalUnavailable: false,
+  personalError: false,
   billingError: false,
   refetchBilling: vi.fn(),
   transfer: vi.fn(),
@@ -211,6 +217,9 @@ describe("OrgUsageSection", () => {
   beforeEach(() => {
     mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.billingError = false
+    mocks.personalUnavailable = false
+    mocks.personalError = false
+    mocks.personalBilling = undefined
     vi.clearAllMocks()
     mocks.companies = []
     authUserAccessor = () => ({ uid: "me" })
@@ -245,6 +254,38 @@ describe("OrgUsageSection", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
     expect(mocks.refetchBilling).toHaveBeenCalledOnce()
   })
+  it("keeps the authoritative legacy balance and transfer visible after a background billing refresh fails", () => {
+    mocks.billingError = true
+    mocks.companies = [acme]
+    renderSection()
+    expect(screen.getByText(/1,750,000/)).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Transfer credits to org" })
+    ).toBeTruthy()
+  })
+  it.each([false, true])(
+    "shows personal owner billing %s recovery before hiding spend controls",
+    (failed) => {
+      mocks.personalUnavailable = true
+      mocks.personalError = failed
+      mocks.companies = [acme]
+      renderSection()
+      expect(
+        screen.getByText(
+          failed
+            ? "Couldn't load organization billing status"
+            : "Loading organization billing status"
+        )
+      ).toBeTruthy()
+      expect(screen.queryByTestId("org-spend-manager")).toBeNull()
+      if (failed) {
+        fireEvent.click(
+          screen.getByRole("button", { name: /retry|try again/i })
+        )
+        expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+      }
+    }
+  )
   it("does not render legacy transfer controls for an unfunded flexible org", () => {
     mocks.billing = resourcesFixture({
       status: "unfunded",

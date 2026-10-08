@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const fetch = vi.hoisted(() => vi.fn())
+const platform = vi.hoisted(() => ({ native: false }))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => platform.native }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetch }))
 import {
   DEFAULT_TOKEN_TOPUP_USD,
@@ -11,6 +13,7 @@ import {
 describe("face-value web credit funding", () => {
   const assign = vi.fn()
   beforeEach(() => {
+    platform.native = false
     fetch
       .mockReset()
       .mockResolvedValue({ url: "https://checkout.stripe.com/test" })
@@ -59,6 +62,12 @@ describe("face-value web credit funding", () => {
       method: "POST",
       body: { returnUrl: "https://app.example.com/settings/usage" },
     })
+  })
+  it("rejects the web helper on native before payment preparation or navigation", async () => {
+    platform.native = true
+    await expect(startTokenCheckout()).rejects.toThrow("native credit funding")
+    expect(fetch).not.toHaveBeenCalled()
+    expect(assign).not.toHaveBeenCalled()
   })
   it("uses face value without a bonus", () => {
     expect(MIN_TOKEN_TOPUP_USD).toBe(25)

@@ -229,19 +229,19 @@ export function useChatApps(
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ): Promise<ConnectStep> => {
-    if (!resourceBilling.snapshot()) {
+    let billingSnapshot = resourceBilling.snapshot()
+    if (!billingSnapshot) {
       const result = await resourceBilling.query.refetch()
       if (signal?.aborted) return { kind: "error" }
       if (!result.data) {
         toast.error(t(msg("Unable to load billing status. Try again.")))
         return { kind: "error" }
       }
-      if (flexiblePlanRestricts(result.data, "paidChatConnections")) {
-        toast.error(t(msg("Chat connections require a paid plan")))
-        return { kind: "error" }
-      }
+      billingSnapshot = result.data
     }
-    if (requiresPaidPlan()) {
+    // The backend gates every connect/reconnect before resolving the provider.
+    // Existing connections remain readable/disconnectable, but do not bypass that gate.
+    if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
       toast.error(t(msg("Chat connections require a paid plan")))
       if (options.openBillingOnPaidPlanRequired) {
         requestSettings()

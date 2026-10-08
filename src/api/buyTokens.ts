@@ -1,3 +1,4 @@
+import { isNativePlatform } from "@/lib/platform"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
@@ -29,6 +30,8 @@ export function estimateTokenTopUpTokens(usd: number): number {
 export async function startTokenCheckout(
   usd: number = DEFAULT_TOKEN_TOPUP_USD
 ): Promise<boolean> {
+  if (isNativePlatform())
+    throw new Error("Use native credit funding on this platform.")
   const normalizedUsd = normalizeTokenTopUpUsd(usd)
   if (import.meta.env.VITE_SIMULATOR) {
     const { showDemoHandoff } = await import("@/simulator/demoHandoff")

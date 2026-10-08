@@ -7492,5 +7492,7 @@
   "Enter a valid org limit at this account's credit precision.": "Enter a valid org limit at this account's credit precision.",
   "Loading organization billing status": "Loading organization billing status",
   "Unable to load billing status. Try again.": "Unable to load billing status. Try again.",
-  "Ditto doesn't have a bot for this app yet.": "Ditto doesn't have a bot for this app yet."
+  "Ditto doesn't have a bot for this app yet.": "Ditto doesn't have a bot for this app yet.",
+  "Auto stays enabled on your plan.": "Auto stays enabled on your plan.",
+  "Workspace access is no longer available.": "Workspace access is no longer available."
 }

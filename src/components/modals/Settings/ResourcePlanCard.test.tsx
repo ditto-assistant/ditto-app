@@ -529,6 +529,43 @@ describe("resource plans and voluntary migrations", () => {
       expect(mocks.assign).toHaveBeenCalledWith("org-1", "co-owner", true)
     )
   })
+  it.each(["preview", "confirm"])(
+    "offers payment-rail recovery for an extra-space %s",
+    async (stage) => {
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          legacy: false,
+          status: "active",
+          planKey: "pro",
+          extraSpaceSlots: 0,
+        })
+      )
+      const error = { payload: { code: "unsupported_payment_rail" } }
+      if (stage === "preview") mocks.spacePreview.mockRejectedValue(error)
+      else mocks.spaceConfirm.mockRejectedValue(error)
+      renderCard()
+      fireEvent.input(await screen.findByLabelText("Total extra space slots"), {
+        target: { value: "2" },
+      })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Preview extra spaces" })
+      )
+      if (stage === "confirm") {
+        await screen.findByRole("button", { name: "Confirm extra spaces" })
+        fireEvent.click(
+          screen.getByLabelText(
+            /I authorize this recurring space add-on change/
+          )
+        )
+        fireEvent.click(
+          screen.getByRole("button", { name: "Confirm extra spaces" })
+        )
+      }
+      expect(
+        await screen.findByText(/Subscription purchases are paused/)
+      ).toBeTruthy()
+    }
+  )
   it("requires a payer-bound preview and separate consent before buying extra spaces", async () => {
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
