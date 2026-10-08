@@ -2,5 +2,9 @@
   "3220": {
     "branch": "codex/campaign-reward-links",
     "sha": "0d1d5182bcb639a02871d501b74fd41173e12099"
+  },
+  "3237": {
+    "branch": "codex/newsletter-discount",
+    "sha": "d7609d5b88909eab61da65d0a1c33b1eb6e30ef4"
   }
 }
