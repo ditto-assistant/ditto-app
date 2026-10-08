@@ -3250,7 +3250,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             part.toolCallResponse?.id === id && part.type.includes("result")
         )
         if (existing) {
-          existing.toolCallResponse = response
+          existing.toolCallResponse = {
+            ...existing.toolCallResponse,
+            ...response,
+          }
         } else {
           state.output.push({
             type: "tool_result",

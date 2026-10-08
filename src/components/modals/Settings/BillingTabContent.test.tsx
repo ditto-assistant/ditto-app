@@ -12,6 +12,7 @@ import BillingTabContent from "./BillingTabContent"
 const mocks = vi.hoisted(() => ({
   monthlyAmount: 10,
   resourceCatalogEnabled: undefined as boolean | undefined,
+  userPending: false,
   additionalTiers: [] as Array<{
     description: string
     mostPopular: boolean
@@ -103,7 +104,7 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: mocks.userData,
     isLoading: false,
-    isPending: false,
+    isPending: mocks.userPending,
     status: "success",
   }),
 }))
@@ -142,6 +143,7 @@ describe("BillingTabContent", () => {
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
     mocks.resourceCatalogEnabled = false
+    mocks.userPending = false
     mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
@@ -162,6 +164,14 @@ describe("BillingTabContent", () => {
     ).toBeNull()
     expect(mocks.createCheckout).not.toHaveBeenCalled()
   })
+  it("keeps billing status and balance loading while the resource catalog is ready", () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userPending = true
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("Status")).toBeTruthy()
+    expect(screen.getByText("Balance")).toBeTruthy()
+  })
+
   it("renders web Stripe billing outside native builds", () => {
     render(() => <BillingTabContent />)
 

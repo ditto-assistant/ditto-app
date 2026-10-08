@@ -135,7 +135,20 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
   /* --- Sections -------------------------------------------------------- */
   card.sections.forEach((section, i) => {
     rootChildren.push(`section-${i}`)
-    components.push(...expandSection(section, i, data))
+    // Billing uses the local control. The generic preview may show facts, but
+    // options, files and links must not create model-bound interactions.
+    const displaySection =
+      card.billingControl && section.type !== "text"
+        ? {
+            ...section,
+            type: "facts" as const,
+            items: section.items.map((item) => ({
+              ...item,
+              value: item.value || item.description,
+            })),
+          }
+        : section
+    components.push(...expandSection(displaySection, i, data))
   })
 
   /* --- Setting control -------------------------------------------------- */
@@ -153,7 +166,7 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
       })
     )
   }
-  if (card.settingControl) {
+  if (card.settingControl && !card.billingControl) {
     const control = card.settingControl
     data.setting = { [control.key]: control.current }
     const id = "settingControl"
@@ -206,7 +219,7 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
   }
 
   /* --- Actions ---------------------------------------------------------- */
-  if (card.actions.length > 0) {
+  if (card.actions.length > 0 && !card.billingControl) {
     const actionIds = card.actions.map((action, i) => {
       const id = `action-${i}`
       push({

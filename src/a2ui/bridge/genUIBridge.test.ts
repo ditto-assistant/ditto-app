@@ -69,6 +69,54 @@ function assertRefsResolve(components: Record<string, unknown>[]) {
 }
 
 describe("genUIToA2UI", () => {
+  it("keeps billing facts visible without any generic interactive controls", () => {
+    const { components, data } = genUIToA2UI({
+      ...base,
+      billingControl: { kind: "billing", view: "plans" },
+      sections: [
+        {
+          type: "options",
+          title: "Plans",
+          body: "Choose locally",
+          items: [item()],
+        },
+        {
+          type: "checklist",
+          title: "Files",
+          body: "",
+          items: [item({ fileId: "file-1" })],
+        },
+      ],
+      settingControl: {
+        key: "main_model",
+        label: "Model",
+        current: "auto",
+        options: [{ value: "auto", label: "Auto", description: "Automatic" }],
+      },
+      actions: [
+        {
+          id: "buy",
+          label: "Buy",
+          kind: "respond",
+          response: "Buy",
+          style: "primary",
+        },
+      ],
+    })
+    expect(components.some((component) => "action" in component)).toBe(false)
+    expect(
+      components.some((component) =>
+        ["Button", "Select", "RadioGroup", "ChoicePanel"].includes(
+          component.component
+        )
+      )
+    ).toBe(false)
+    expect(data.facts0).toEqual([
+      { label: "Launch brief.pdf", value: "2.4 MB" },
+    ])
+    assertCatalogValid(components as never)
+    assertRefsResolve(components as never)
+  })
   it("produces a valid, self-consistent tree for a minimal card", () => {
     const { components } = genUIToA2UI({
       ...base,

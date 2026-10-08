@@ -1808,7 +1808,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // Read their backend-authored provenance only from the response
           // transport; generated output and script source are never proof.
           originToolName:
-            originToolName ?? part.toolCallResponse?.originToolName,
+            part.toolCallResponse?.originToolName ?? originToolName,
           toolCallId: part.toolCallResponse?.id,
           placement: "chat",
           attentionDeckEnabled: props.genUIEnabled === true,

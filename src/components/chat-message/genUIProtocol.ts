@@ -291,7 +291,10 @@ export const GenUIBillingControlSchema = z
   .object({
     kind: z.literal("billing"),
     view: z.enum(["overview", "plans", "topup"]),
-    companyId: z.string().uuid().optional(),
+    companyId: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
+      .optional(),
   })
   .strict()
 

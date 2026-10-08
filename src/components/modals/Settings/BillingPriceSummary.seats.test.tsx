@@ -4,6 +4,26 @@ import BillingPriceSummary from "./BillingPriceSummary"
 import { paygPlansFixture } from "./resourceBilling.test.fixtures"
 
 describe("monthly seat-credit pricing", () => {
+  it("summarizes Flex as a one-time deposit even when monthly fields are present", () => {
+    const plan = paygPlansFixture().plans[0]!
+    plan.name = "Flex"
+    plan.purchaseType = "deposit"
+    plan.depositAmountCents = 500
+    plan.monthlyAmountCents = 9999
+    render(() => (
+      <BillingPriceSummary
+        plan={plan}
+        seats={1}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    const summary = screen.getByRole("region", {
+      name: "Flex pricing summary",
+    })
+    expect(summary).toHaveTextContent("No monthly fee")
+    expect(summary).toHaveTextContent("Initial credit purchase$5.00")
+    expect(summary).not.toHaveTextContent("$99.99")
+  })
   it.each([
     { perSeat: true, credits: "$360.00" },
     { perSeat: false, credits: "$80.00" },

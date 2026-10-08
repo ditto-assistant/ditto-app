@@ -1328,7 +1328,7 @@ describe("remote stream ingestion", () => {
       ).toEqual(result)
       if (source === "remote") {
         const updated = {
-          ...result,
+          id: result.id,
           output: '{"kind":"billing_control","updated":true}',
         }
         get().addRemoteToolResult("main", updated)
@@ -1337,7 +1337,7 @@ describe("remote stream ingestion", () => {
             .streamingAssistant()!
             .output.find((part) => part.toolCallResponse?.id === result.id)
             ?.toolCallResponse
-        ).toEqual(updated)
+        ).toEqual({ ...result, ...updated })
       }
     }
   )

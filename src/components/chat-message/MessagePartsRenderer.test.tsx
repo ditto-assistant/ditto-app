@@ -533,10 +533,13 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
   })
 
-  it.each([true, false])(
-    "renders code-mode billing results with GenUI enabled=%s",
-    (enabled) => {
-      const id = "code:run-billing:1"
+  it.each([
+    [true, "code:run-billing:1"],
+    [false, "code:run-billing:1"],
+    [true, "run-billing"],
+  ] as const)(
+    "renders code-mode billing results with GenUI enabled=%s and result ID=%s",
+    (enabled, id) => {
       const output = JSON.stringify({
         kind: "billing_control",
         version: "1",

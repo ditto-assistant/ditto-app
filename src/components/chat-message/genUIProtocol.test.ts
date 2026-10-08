@@ -105,6 +105,10 @@ describe("trusted billing wire control", () => {
         companyId: "https://attacker.test",
       }).success
     ).toBe(false)
+    expect(
+      GenUIBillingControlSchema.parse({ ...control, companyId: "org" })
+        .companyId
+    ).toBe("org")
   })
   it("materializes the trusted billing control through the fixed A2UI topology", () => {
     const billingEnvelope = cloneEnvelope()

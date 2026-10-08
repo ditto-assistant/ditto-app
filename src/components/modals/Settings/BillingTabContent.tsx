@@ -273,6 +273,7 @@ const WebBillingTabContent: Component<{
       />
       <Show
         when={
+          userQuery.isPending ||
           !hasResourceCatalog() ||
           (hasPaidSubscription() && canManageStripeSubscription()) ||
           isRevenueCatManagedSubscription() ||
