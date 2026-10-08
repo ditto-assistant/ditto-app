@@ -996,6 +996,7 @@ export function renderComment(input: CommentInput): string {
           o.memoriesUnavailableReason ??
           "reviewed memory cost profile unavailable"
         )
+          .replace(/\\/g, "\\\\")
           .replace(/\|/g, "\\|")
           .replace(/[\r\n]+/g, " ")
       : o.memoriesInserted === undefined && o.memoriesSkipped === undefined

@@ -148,7 +148,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           isOwner() &&
           !ownerFunded() &&
           !personalBilling.snapshot() &&
-          !resourceBilling.query.isError
+          !(resourceBilling.query.isError && !resourceBilling.snapshot())
         }
       >
         <Show

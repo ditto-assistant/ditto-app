@@ -268,6 +268,7 @@ describe("OrgUsageSection", () => {
     (failed) => {
       mocks.personalUnavailable = true
       mocks.personalError = failed
+      mocks.billingError = failed
       mocks.companies = [acme]
       renderSection()
       expect(

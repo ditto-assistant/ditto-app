@@ -168,11 +168,13 @@ describe("sticky comment", () => {
           memoriesInserted: 0,
           memoriesSkipped: 0,
           memoriesUnavailable: true,
-          memoriesUnavailableReason: "storage exhausted | retry\n later",
+          memoriesUnavailableReason: "storage\\path exhausted | retry\n later",
         },
       ],
     })
-    expect(body).toContain("unavailable: storage exhausted \\| retry  later")
+    expect(body).toContain(
+      "unavailable: storage\\\\path exhausted \\| retry  later"
+    )
     expect(body).toContain("ready")
     expect(decodeCommentState(body)?.outcomes?.[0]).toMatchObject({
       status: "ready",
