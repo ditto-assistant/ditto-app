@@ -1228,15 +1228,20 @@ describe("resource plans and voluntary migrations", () => {
         await screen.findByRole("button", { name: "Preview plan change" })
       )
       const retry = await screen.findByRole("button", { name: "Try again" })
-      expect(
-        screen.getByRole("button", { name: "Preview plan change" })
-      ).toBeDisabled()
+      const previewButton = screen.getByRole("button", {
+        name: "Preview plan change",
+      })
+      // Missing billing details must keep the existing noncharging setup path usable.
+      // Funding-policy failures remain latched until a fresh server preflight succeeds.
+      if (code === "billing_details_required")
+        expect(previewButton).toBeEnabled()
+      else expect(previewButton).toBeDisabled()
       fireEvent.click(retry)
       await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
       await waitFor(() => expect(retry).toBeEnabled())
-      expect(
-        screen.getByRole("button", { name: "Preview plan change" })
-      ).toBeDisabled()
+      if (code === "billing_details_required")
+        expect(previewButton).toBeEnabled()
+      else expect(previewButton).toBeDisabled()
       fireEvent.click(retry)
       const confirm = await screen.findByRole("button", {
         name: "Confirm and continue",
@@ -1289,9 +1294,7 @@ describe("resource plans and voluntary migrations", () => {
       })
     )
     renderCard()
-    fireEvent.change(await screen.findByLabelText("New plan"), {
-      target: { value: "pro" },
-    })
+    await choosePlan("Pro")
     expect(
       await screen.findByText(/Some current resources exceed/)
     ).toHaveTextContent("Storage (GB)")
