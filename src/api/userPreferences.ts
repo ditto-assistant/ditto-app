@@ -1,3 +1,4 @@
+import type { User as FirebaseUser } from "firebase/auth"
 import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
@@ -119,7 +120,8 @@ export type ReasoningEffort =
  */
 export function updateUserPreferences(
   preferences: UserPreferencesUpdate,
-  kgId?: string
+  kgId?: string,
+  user?: FirebaseUser
 ) {
   return fetchDittoAPIOrThrow(
     (userId) =>
@@ -128,6 +130,7 @@ export function updateUserPreferences(
     {
       method: "PATCH",
       body: preferences,
+      ...(user ? { user } : {}),
     }
   )
 }

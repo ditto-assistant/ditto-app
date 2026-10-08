@@ -2,13 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { expect, it, vi } from "vitest"
-const mocks = vi.hoisted(() => ({ update: vi.fn() }))
+const mocks = vi.hoisted(() => ({ update: vi.fn(), actor: { uid: "member" } }))
 vi.mock("@/api/fusion", async (original) => ({
   ...(await original<typeof import("@/api/fusion")>()),
   updateFusionSelection: mocks.update,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "member" }) }),
+  useAuth: () => ({ user: () => mocks.actor }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
@@ -37,14 +37,18 @@ it("captures the authorizing space before async mutation work and keeps the acto
   ))
   fireEvent.click(screen.getByRole("button", { name: "Enable Fusion" }))
   setScope("org-two-space")
+  const originalActor = mocks.actor
+  mocks.actor = { uid: "incoming" }
   await waitFor(() =>
     expect(mocks.update).toHaveBeenCalledWith(
       { models: ["provider/model"], enabled: true },
-      "org-one-space"
+      "org-one-space",
+      originalActor
     )
   )
   expect(client.getQueryData(["fusion-models", "member"])).toEqual({
     models: ["provider/model"],
     enabled: true,
   })
+  expect(client.getQueryData(["fusion-models", "incoming"])).toBeUndefined()
 })

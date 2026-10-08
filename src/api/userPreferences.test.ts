@@ -61,6 +61,14 @@ function makePreferencesUpdate(
 // ============================================================================
 
 describe("updateUserPreferences", () => {
+  it("passes the captured Firebase principal to the UID-bound transport", async () => {
+    const actor = { uid: "captured-member" } as import("firebase/auth").User
+    const preferences = { reasoningEffort: "" } as const
+    await updateUserPreferences(preferences, "org-space", actor)
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url(actor.uid)).toBe("/api/v2/users/captured-member?kgId=org-space")
+    expect(options).toEqual({ method: "PATCH", body: preferences, user: actor })
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })

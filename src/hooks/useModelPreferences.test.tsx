@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { User } from "@/api/getUser"
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => {
   }
 
   return {
+    actor: { uid: "user-1" },
     userQueryState,
     userQuery: {
       get data() {
@@ -44,7 +45,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
+    user: () => mocks.actor,
   }),
 }))
 
@@ -98,6 +99,7 @@ describe("useModelPreferences", () => {
         mutations: { retry: false },
       },
     })
+    mocks.actor = { uid: "user-1" }
     mocks.userQueryState.data = undefined
     mocks.userQueryState.isLoading = true
     mocks.userQueryState.isPending = true
@@ -112,11 +114,14 @@ describe("useModelPreferences", () => {
     queryClient.clear()
   })
 
-  function renderPreferences(autoOnly?: () => boolean) {
+  function renderPreferences(
+    autoOnly?: () => boolean,
+    kgId?: () => string | undefined
+  ) {
     let preferences!: ReturnType<typeof useModelPreferences>
 
     const Harness = () => {
-      preferences = useModelPreferences(undefined, autoOnly)
+      preferences = useModelPreferences(kgId, autoOnly)
       return null
     }
 
@@ -129,6 +134,32 @@ describe("useModelPreferences", () => {
     return () => preferences
   }
 
+  it("pins preference transport and cache updates to the actor and workspace captured before switching", async () => {
+    const originalActor = mocks.actor
+    const incoming = makeUser("incoming-model")
+    queryClient.setQueryData(["user", "user-1"], makeUser("original-model"))
+    queryClient.setQueryData(["user", "incoming"], incoming)
+    mocks.updateUserPreferences.mockResolvedValue(makeUser("updated-model"))
+    let kgId = "org-one-space"
+    const preferences = renderPreferences(undefined, () => kgId)
+    preferences().updatePreferences({ mainModel: "updated-model" as never })
+    mocks.actor = { uid: "incoming" }
+    kgId = "org-two-space"
+    await waitFor(() =>
+      expect(mocks.updateUserPreferences).toHaveBeenCalledWith(
+        { preferredModels: { mainModel: "updated-model" } },
+        "org-one-space",
+        originalActor
+      )
+    )
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<User>(["user", "user-1"])?.preferences
+          .preferredModels.mainModel
+      ).toBe("updated-model")
+    )
+    expect(queryClient.getQueryData(["user", "incoming"])).toEqual(incoming)
+  })
   it("uses defaults before the first user profile payload arrives", () => {
     const preferences = renderPreferences()
 

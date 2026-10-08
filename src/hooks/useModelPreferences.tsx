@@ -1,3 +1,4 @@
+import type { User as FirebaseUser } from "firebase/auth"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
 import { normalizeUserHandle, type User } from "@/api/getUser"
@@ -90,9 +91,11 @@ export function useModelPreferences(
   // Update preferences mutation with optimistic updates on user cache
   const mutation = useMutation(() => ({
     mutationFn: async (
-      newPreferences: Partial<ModelPreferences> & { billingKGID?: string }
+      newPreferences: Partial<ModelPreferences> & {
+        billingKGID?: string
+        actor: FirebaseUser
+      }
     ) => {
-      if (!user()?.uid) throw new Error("No user")
       const userPreferencesUpdate: UserPreferencesUpdate = {}
       if (newPreferences.mainModel) {
         userPreferencesUpdate.preferredModels = {
@@ -104,18 +107,17 @@ export function useModelPreferences(
       }
       // Update backend if there's anything to update
       if (Object.keys(userPreferencesUpdate).length > 0) {
-        return newPreferences.billingKGID
-          ? await updateUserPreferences(
-              userPreferencesUpdate,
-              newPreferences.billingKGID
-            )
-          : await updateUserPreferences(userPreferencesUpdate)
+        return await updateUserPreferences(
+          userPreferencesUpdate,
+          newPreferences.billingKGID,
+          newPreferences.actor
+        )
       }
       return null
     },
     // KG selects the authorizing payer; preferences remain actor-global on the server.
     onMutate: async (newPreferences) => {
-      const userId = user()?.uid
+      const userId = newPreferences.actor.uid
 
       // Cancel any outgoing refetches on user query
       await queryClient.cancelQueries({
@@ -146,10 +148,10 @@ export function useModelPreferences(
         }
       })
 
-      return { previousUser }
+      return { previousUser, userId }
     },
-    onSuccess: (data) => {
-      const userId = user()?.uid
+    onSuccess: (data, newPreferences) => {
+      const userId = newPreferences.actor.uid
       if (data && userId) {
         queryClient.setQueryData(
           ["user", userId],
@@ -160,14 +162,14 @@ export function useModelPreferences(
     onError: (error, _newPreferences, context) => {
       // Rollback to previous user on error
       if (context?.previousUser) {
-        queryClient.setQueryData(["user", user()?.uid], context.previousUser)
+        queryClient.setQueryData(["user", context.userId], context.previousUser)
       }
       console.error("Preference update error:", error)
     },
-    onSettled: () => {
+    onSettled: (_data, _error, newPreferences) => {
       // Invalidate user query to ensure consistency
       queryClient.invalidateQueries({
-        queryKey: ["user", user()?.uid],
+        queryKey: ["user", newPreferences.actor.uid],
       })
     },
   }))
@@ -178,9 +180,12 @@ export function useModelPreferences(
       return preferences() // Call the memo accessor
     },
     updatePreferences: (newPreferences: Partial<ModelPreferences>) => {
+      const actor = user()
+      if (!actor) return
       const billingKGID = kgId?.()
       mutation.mutate({
         ...newPreferences,
+        actor,
         ...(billingKGID ? { billingKGID } : {}),
       })
     },

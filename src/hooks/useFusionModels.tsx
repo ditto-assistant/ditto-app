@@ -1,4 +1,5 @@
 import { type Accessor } from "solid-js"
+import type { User } from "firebase/auth"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   type FusionSelection,
@@ -9,6 +10,8 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createQueryProjection } from "@/lib/createQueryProjection"
+
+type FusionMutation = FusionSelection & { billingKGID?: string; actor: User }
 
 const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
 
@@ -46,37 +49,41 @@ export function useFusionModels(
   const isModelInFusion = (slug: string): boolean =>
     selection().models.includes(slug)
 
-  const fusionQueryKey = () => ["fusion-models", user()?.uid]
-
   const mutation = useMutation(() => ({
-    mutationFn: (next: FusionSelection & { billingKGID?: string }) =>
+    mutationFn: (next: FusionMutation) =>
       updateFusionSelection(
         { models: next.models, enabled: next.enabled },
-        next.billingKGID
+        next.billingKGID,
+        next.actor
       ),
-    onMutate: async (next: FusionSelection & { billingKGID?: string }) => {
-      const key = fusionQueryKey()
+    onMutate: async (next: FusionMutation) => {
+      const key = ["fusion-models", next.actor.uid]
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<FusionSelection>(key)
       queryClient.setQueryData<FusionSelection>(key, {
         models: next.models,
         enabled: next.enabled,
       })
-      return { previous }
+      return { previous, key }
     },
     onError: (error, _next, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(fusionQueryKey(), context.previous)
+        queryClient.setQueryData(context.key, context.previous)
       }
       console.error("Fusion selection update error:", error)
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: fusionQueryKey() })
+    onSettled: (_result, _error, next) => {
+      queryClient.invalidateQueries({
+        queryKey: ["fusion-models", next.actor.uid],
+      })
     },
   }))
 
-  const persist = (next: FusionSelection) =>
-    mutation.mutate({ ...next, billingKGID: kgId?.() })
+  const persist = (next: FusionSelection) => {
+    const actor = user()
+    if (!actor) return
+    mutation.mutate({ ...next, billingKGID: kgId?.(), actor })
+  }
 
   /** Persist a full new selection. */
   const setModels = (slugs: string[]) => {
