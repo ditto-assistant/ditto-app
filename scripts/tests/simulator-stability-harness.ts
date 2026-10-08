@@ -1641,6 +1641,61 @@ async function runSettingsFriendsQueryStability(page: Page) {
   }
 }
 
+/** This transfer-layout scenario exercises an existing legacy org wallet. */
+async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: false,
+            status: "legacy",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "company",
+            payerId: "sim-company",
+            planVersion: "",
+            planKey: "",
+            planName: "",
+            paidSeats: 0,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            ownerFunded: false,
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+    return await scenario()
+  } finally {
+    await cleanup()
+  }
+}
+
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
   // Usage nests the whole settings surface inside its own `.v2-usage-page`
@@ -7875,7 +7930,10 @@ async function main() {
     {
       id: "settings-usage-reset-refetch-preserves-drafts-selection-layout",
       page: friendsPage,
-      run: () => runSettingsUsageQueryStability(friendsPage),
+      run: () =>
+        withLegacyOrgBilling(friendsPage, () =>
+          runSettingsUsageQueryStability(friendsPage)
+        ),
     },
     {
       id: "settings-interface-user-reset-preserves-radio-focus-scroll",
