@@ -83,6 +83,16 @@ describe("campaign reward confirmation", () => {
       recipient
     )
     expect(mocks.clear).not.toHaveBeenCalled()
+    const filter = mocks.invalidate.mock.calls.at(-1)![0].predicate
+    expect(
+      filter({ queryKey: ["billingResources", "recipient", "personal"] })
+    ).toBe(true)
+    expect(filter({ queryKey: ["user", "recipient"] })).toBe(true)
+    expect(filter({ queryKey: ["conversations", "recipient"] })).toBe(false)
+    expect(
+      filter({ queryKey: ["billingResources", "other", "personal"] })
+    ).toBe(false)
+
     expect(
       screen.getByText(/without charging. Any paid upgrade stays in place/)
     ).toBeInTheDocument()

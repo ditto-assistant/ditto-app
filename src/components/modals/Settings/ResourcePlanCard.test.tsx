@@ -703,6 +703,30 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
 
+  it("uses the current subscription and seats when a restored plan has left the catalog", async () => {
+    sessionStorage.setItem(
+      "ditto.billingSelection:me:personal",
+      JSON.stringify({ planKey: "solo", seats: "1", savedAt: Date.now() })
+    )
+    const plans = paygPlansFixture()
+    plans.plans = plans.plans.filter((plan) => plan.planKey !== "solo")
+    mocks.plans.mockResolvedValue(plans)
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "active",
+        planKey: "pro",
+        paidSeats: 6,
+      })
+    )
+    renderCard()
+    await waitFor(() =>
+      expect(screen.getByLabelText("Total licensed seats")).toHaveValue(6)
+    )
+    expect(
+      screen.getByRole("region", { name: "Pro pricing summary" })
+    ).toBeTruthy()
+  })
   it.each([false, true])(
     "offers a consented Flex deposit with simulator handoff=%s",
     async (simulator) => {

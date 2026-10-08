@@ -36,6 +36,7 @@ describe("private campaign claim link", () => {
       throw new Error("disabled")
     })
     expect(readCampaignRewardToken()).toBe(token)
-    expect(window.location.hash).toBe("")
+    expect(window.location.hash).toBe(`#${token}`)
+    expect(readCampaignRewardToken()).toBe(token)
   })
 })

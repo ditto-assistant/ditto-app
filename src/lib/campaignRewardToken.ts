@@ -6,16 +6,19 @@ const TOKEN = /^[0-9a-f]{64}$/
 export function readCampaignRewardToken() {
   const fragment = window.location.hash.slice(1)
   if (TOKEN.test(fragment)) {
+    let stored = false
     try {
       sessionStorage.setItem(KEY, fragment)
+      stored = true
     } catch {
       /* In-page use still works. */
     }
-    window.history.replaceState(
-      window.history.state,
-      "",
-      window.location.pathname + window.location.search
-    )
+    if (stored)
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.search
+      )
     return fragment
   }
   try {

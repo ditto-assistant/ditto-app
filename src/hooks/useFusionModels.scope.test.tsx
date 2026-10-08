@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { expect, it, vi } from "vitest"
-const mocks = vi.hoisted(() => ({ update: vi.fn(), actor: { uid: "member" } }))
+const mocks = vi.hoisted(() => ({
+  update: vi.fn(),
+  actor: { uid: "member" } as { uid: string } | null,
+}))
 vi.mock("@/api/fusion", async (original) => ({
   ...(await original<typeof import("@/api/fusion")>()),
   updateFusionSelection: mocks.update,
@@ -51,4 +54,25 @@ it("captures the authorizing space before async mutation work and keeps the acto
     enabled: true,
   })
   expect(client.getQueryData(["fusion-models", "incoming"])).toBeUndefined()
+})
+
+it("does not report an unauthenticated Fusion toggle as applied", () => {
+  mocks.actor = null
+  mocks.update.mockClear()
+  const client = new QueryClient()
+  let toggle: (slug: string) => boolean = () => true
+  function Controls() {
+    const fusion = useFusionModels()
+    toggle = fusion.toggleModel
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Controls />
+    </QueryClientProvider>
+  ))
+  expect(toggle("another/model")).toBe(false)
+  expect(toggle("provider/model")).toBe(false)
+  expect(mocks.update).not.toHaveBeenCalled()
+  expect(client.getQueryData(["fusion-models", "member"])).toBeUndefined()
 })

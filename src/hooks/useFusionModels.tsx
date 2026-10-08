@@ -81,14 +81,14 @@ export function useFusionModels(
 
   const persist = (next: FusionSelection) => {
     const actor = user()
-    if (!actor) return
+    if (!actor || !canWrite()) return false
     mutation.mutate({ ...next, billingKGID: kgId?.(), actor })
+    return true
   }
 
   /** Persist a full new selection. */
   const setModels = (slugs: string[]) => {
-    if (!canWrite()) return false
-    persist({
+    return persist({
       models: slugs.slice(0, MAX_FUSION_MODELS),
       enabled: enabled(),
     })
@@ -96,8 +96,7 @@ export function useFusionModels(
 
   /** Flip the enabled flag while leaving the saved set intact. */
   const setEnabled = (value: boolean) => {
-    if (!canWrite()) return false
-    persist({ models: models(), enabled: value })
+    return persist({ models: models(), enabled: value })
   }
 
   /**
@@ -109,20 +108,18 @@ export function useFusionModels(
    *   caller should surface a toast in that case).
    */
   const toggleModel = (slug: string): boolean | undefined => {
-    if (!canWrite()) return undefined
+    if (!canPersist()) return undefined
     const current = models()
     if (current.includes(slug)) {
-      persist({
+      return persist({
         models: current.filter((m) => m !== slug),
         enabled: enabled(),
       })
-      return true
     }
     if (current.length >= MAX_FUSION_MODELS) {
       return false
     }
-    persist({ models: [...current, slug], enabled: enabled() })
-    return true
+    return persist({ models: [...current, slug], enabled: enabled() })
   }
 
   return {
@@ -133,6 +130,7 @@ export function useFusionModels(
     setEnabled,
     setModels,
     toggleModel,
+    canPersist: () => !!user() && canWrite(),
     get isPending() {
       return mutation.isPending
     },

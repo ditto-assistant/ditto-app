@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { T, Var } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { readCampaignRewardToken } from "@/lib/campaignRewardToken"
+import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
 import { getErrorMessage } from "@/types/errors"
 
 export default function CampaignReward() {
@@ -62,7 +63,7 @@ export default function CampaignReward() {
       setClaimed({ uid: account.uid, reward: result.ok.reward })
       // Keep the link in this tab so returning can fetch the server's redeemed
       // receipt. It grants nothing automatically and stays bound to its recipient.
-      void queryClient.invalidateQueries()
+      void invalidateBillingQueries(queryClient, account.uid)
     } catch (cause) {
       if (user()?.uid === account.uid) setError(getErrorMessage(cause))
     } finally {

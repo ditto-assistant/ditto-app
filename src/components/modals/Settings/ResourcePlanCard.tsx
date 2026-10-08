@@ -228,8 +228,20 @@ const WebResourcePlanCard: Component<{
   createEffect(() => {
     const choices = selectablePlans()
     if (choices.length && !choices.some((plan) => plan.planKey === planKey())) {
-      setPlanKey(choices[0]!.planKey)
-      setSeats(String(choices[0]!.minimumSeats ?? 1))
+      selectionRestored = false
+      const current = subscription()
+      const currentPlan = choices.find(
+        (plan) => plan.planKey === current?.planKey
+      )
+      const fallback = currentPlan ?? choices[0]!
+      setPlanKey(fallback.planKey)
+      setSeats(
+        String(
+          currentPlan && current && current.paidSeats > 0
+            ? current.paidSeats
+            : (fallback.minimumSeats ?? 1)
+        )
+      )
       resetQuote()
     }
   })

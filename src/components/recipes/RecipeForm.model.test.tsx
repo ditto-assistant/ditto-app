@@ -181,7 +181,8 @@ describe("RecipeForm step model", () => {
       "aria-disabled",
       "true"
     )
-    expect(screen.getByRole("radio", { name: "Balanced" })).toBeDisabled()
+    expect(screen.queryByRole("radio", { name: "Balanced" })).toBeNull()
+    expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
     expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
     expect(
       screen.queryByText("Manual model selection requires Pro or Business.")
