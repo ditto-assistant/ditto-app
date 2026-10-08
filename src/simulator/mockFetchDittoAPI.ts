@@ -3111,7 +3111,7 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (path === "/api/v5/models/fusion") {
+  if (path.split("?")[0] === "/api/v5/models/fusion") {
     if (method === "GET") {
       return {
         handled: true,
