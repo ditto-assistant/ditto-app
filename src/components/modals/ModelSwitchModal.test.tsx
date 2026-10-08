@@ -99,7 +99,11 @@ vi.mock("@/components/model-preferences/AutoModelControl", () => ({
       data-pick-model={String(!!props.offByPickingModel)}
       data-disabled={String(!!props.disabled)}
     >
-      <button type="button" disabled={props.disabled} onClick={() => props.onChange("balanced")}>
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={() => props.onChange("balanced")}
+      >
         auto balanced
       </button>
       <button
