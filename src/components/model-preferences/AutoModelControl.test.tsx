@@ -12,6 +12,22 @@ vi.mock("@/lib/haptics", () => ({
 afterEach(cleanup)
 
 describe("AutoModelControl", () => {
+  it("keeps the selected disabled radio focusable without permitting writes", () => {
+    const onChange = vi.fn()
+    render(() => (
+      <AutoModelControl level="quick" disabled onChange={onChange} />
+    ))
+    const selected = screen.getByRole("radio", { name: "Quick" })
+    expect(selected).toHaveAttribute("aria-disabled", "true")
+    expect(selected).not.toBeDisabled()
+    expect(selected).toHaveAttribute("tabindex", "0")
+    selected.focus()
+    expect(selected).toHaveFocus()
+    fireEvent.keyDown(selected, { key: "ArrowRight" })
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(selected).toHaveFocus()
+  })
   it("turns on at the quick level, the fastest and cheapest", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level={undefined} onChange={onChange} />)

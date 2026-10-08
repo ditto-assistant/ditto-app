@@ -18,7 +18,7 @@ const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
  * Suspense, including on cached mounts and background refreshes. Mutations update the
  * `["fusion-models", userId]` cache, mirroring `useModelPreferences`.
  */
-export function useFusionModels(canWrite: () => boolean = () => true) {
+export function useFusionModels(canWrite: () => boolean) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 

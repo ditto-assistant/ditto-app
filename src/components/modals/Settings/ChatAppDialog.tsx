@@ -237,10 +237,10 @@ export const ChatAppDialog: Component<{
                 }
               >
                 <Match when={app().bot === "slack"}>
-                  <SlackBotPanel />
+                  <SlackBotPanel paidPlanRequired={props.paidPlanRequired} />
                 </Match>
                 <Match when={app().bot === "discord"}>
-                  <DiscordBotPanel />
+                  <DiscordBotPanel paidPlanRequired={props.paidPlanRequired} />
                 </Match>
               </Switch>
             </Show>

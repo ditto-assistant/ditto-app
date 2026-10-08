@@ -439,6 +439,28 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.preview).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
+  it("allows an authoritative first Flex deposit during a retained canceled period", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "canceled",
+        periodEnd: "2099-01-01T00:00:00Z",
+      })
+    )
+    renderCard()
+    const preview = await screen.findByRole("button", {
+      name: "Preview Flex deposit",
+    })
+    await waitFor(() => expect(preview).toBeEnabled())
+    fireEvent.click(preview)
+    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledOnce())
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.preview).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("button", { name: "Continue to Flex Checkout" })
+    ).toBeDisabled()
+  })
   it("allows new Checkout after a canceled paid period has expired", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     mocks.subscription.mockResolvedValue(
@@ -734,6 +756,10 @@ describe("resource plans and voluntary migrations", () => {
     )
     renderCard()
     const input = await screen.findByLabelText("Total extra space slots")
+    fireEvent.input(input, { target: { value: "" } })
+    expect(
+      screen.getByRole("button", { name: "Preview extra spaces" })
+    ).toBeDisabled()
     fireEvent.input(input, { target: { value: "2" } })
     fireEvent.click(
       screen.getByRole("button", { name: "Preview extra spaces" })
@@ -835,6 +861,25 @@ describe("resource plans and voluntary migrations", () => {
         undefined
       )
     )
+  })
+  it("requires fresh quote and consent after an unhandled confirmation failure", async () => {
+    mocks.confirm.mockRejectedValue(new Error("Quote already consumed"))
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    await screen.findByText(/Quoted amount due/)
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    )
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+    expect(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    ).toBeEnabled()
+    expect(
+      screen.queryByRole("button", { name: "Confirm and continue" })
+    ).toBeNull()
   })
   it("requires a fresh quote after changing the target or timing", async () => {
     renderCard()

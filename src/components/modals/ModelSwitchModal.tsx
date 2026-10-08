@@ -138,7 +138,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const autoModel = useAutoModel(() =>
     activeGraph().companyID ? activeGraph().kgID : undefined
   )
-  const fusion = useFusionModels()
+  const fusion = useFusionModels(() => !autoOnly())
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()

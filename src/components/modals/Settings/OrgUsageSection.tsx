@@ -42,8 +42,14 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const ownerFunded = () => resourceBilling.snapshot()?.ownerFunded === true
   const legacyFunded = () =>
     resourceBilling.snapshot()?.status === "legacy" && !ownerFunded()
-  const credits = useCompanyCredits(id, legacyFunded)
-  const usage = useCompanyUsage(id, "leg", legacyFunded)
+  const legacyReadAvailable = () =>
+    legacyFunded() ||
+    (resourceBilling.query.isError &&
+      !resourceBilling.snapshot() &&
+      !hasErrorStatus(resourceBilling.query.error, 401) &&
+      !hasErrorStatus(resourceBilling.query.error, 403))
+  const credits = useCompanyCredits(id, legacyReadAvailable)
+  const usage = useCompanyUsage(id, "leg", legacyReadAvailable)
   const transfer = useTransferCompanyCredits()
   const [amount, setAmount] = createSignal("")
   const [retainedCredits, setRetainedCredits] =
@@ -84,7 +90,10 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
       resourceBilling.snapshot()?.fundingOwnerUID === user()?.uid)
   const canManageBilling = () =>
     resourceBilling.query.isSuccess &&
-    (canManageFunding() || (!ownerFunded() && props.company.role === "admin"))
+    (canManageFunding() ||
+      (!ownerFunded() &&
+        resourceBilling.snapshot()?.billingModel === "flexible_credits" &&
+        props.company.role === "admin"))
   const myAllowance = createMemo(() =>
     retainedCredits()
       ? (retainedCredits()?.allowances ?? []).find(
@@ -100,6 +109,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const rows = createMemo(() => retainedUsage()?.rows ?? [])
 
   const doTransfer = async () => {
+    if (!legacyFunded() || !canManageFunding()) return
     const tokens = Number(amount().replace(/[_,\s]/g, ""))
     if (!Number.isInteger(tokens) || tokens <= 0) {
       toast.error(t(msg("Enter a whole number of credits")))
@@ -134,7 +144,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             {props.company.role}
           </span>
         </div>
-        <Show when={legacyFunded() && retainedCredits()}>
+        <Show when={legacyReadAvailable() && retainedCredits()}>
           <div class="text-sm">
             <T>
               Balance: <Var>{fmt(retainedCredits()?.balanceTokens ?? 0)}</Var>{" "}
@@ -206,7 +216,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           onRetry={() => void resourceBilling.query.refetch()}
         />
       </Show>
-      <Show when={legacyFunded()}>
+      <Show when={legacyReadAvailable()}>
         <Show when={credits.isPending && !retainedCredits()}>
           <p role="status" class="mt-2 text-sm text-muted-foreground">
             <T>Loading balance…</T>
@@ -328,7 +338,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             <T>No inference usage recorded for this organization yet.</T>
           </p>
         </Show>
-        <Show when={isOwner()}>
+        <Show when={legacyFunded() && isOwner()}>
           <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
             <Input
               type="text"
@@ -344,7 +354,11 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             <Button
               type="button"
               size="sm"
-              disabled={transfer.isPending || amount().trim() === ""}
+              disabled={
+                !canManageFunding() ||
+                transfer.isPending ||
+                amount().trim() === ""
+              }
               onClick={doTransfer}
             >
               <Show

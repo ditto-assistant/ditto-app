@@ -183,7 +183,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     }}
                     type="button"
                     role="radio"
-                    disabled={props.disabled}
+                    aria-disabled={props.disabled ? "true" : undefined}
                     aria-checked={level() === option}
                     tabIndex={level() === option ? 0 : -1}
                     onClick={() => {

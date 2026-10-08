@@ -13,7 +13,7 @@ import { ModelDetails } from "./ModelDetails"
 export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
-  const fusion = useFusionModels()
+  const fusion = useFusionModels(() => false)
   const [detailsOpen, setDetailsOpen] = createSignal(false)
   let detailsTrigger: HTMLButtonElement | undefined
   const selectedModelId = createMemo(

@@ -243,7 +243,7 @@ describe("OrgUsageSection", () => {
       )
     expect(opts.enabled()).toBe(false)
   })
-  it("shows a retry when org billing cannot resolve, without enabling legacy queries", () => {
+  it("retains independent read-only legacy balance and usage when billing fails", () => {
     mocks.billing = undefined
     mocks.billingError = true
     mocks.companies = [acme]
@@ -253,6 +253,31 @@ describe("OrgUsageSection", () => {
     ).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
     expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(screen.getByText(/1,750,000/)).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "Transfer credits to org" })
+    ).toBeNull()
+    const options = mocks.queryOptions.mock.calls.map(([opts]) => opts)
+    expect(
+      options
+        .find(
+          (opts) =>
+            typeof opts.url === "function" && opts.url().includes("/usage")
+        )
+        .enabled()
+    ).toBe(true)
+    expect(screen.getByTestId("org-plan-manager")).toHaveAttribute(
+      "data-manage",
+      "false"
+    )
+  })
+  it("keeps legacy org admins read-only while allowing flexible org admins", () => {
+    mocks.companies = [{ ...acme, role: "admin" }]
+    renderSection()
+    expect(screen.getByTestId("org-plan-manager")).toHaveAttribute(
+      "data-manage",
+      "false"
+    )
   })
   it("keeps a legacy-funded org on its own controls when its owner has flexible Pro", () => {
     mocks.personalBilling = resourcesFixture({

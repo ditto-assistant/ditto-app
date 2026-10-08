@@ -30,6 +30,8 @@ import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelCuration } from "@/hooks/useModelCuration"
@@ -93,7 +95,12 @@ export const ModelPreferencesModal: Component = () => {
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel()
-  const fusion = useFusionModels()
+  const billing = useResourceBilling()
+  const fusion = useFusionModels(
+    () =>
+      billing.snapshot() !== undefined &&
+      !flexiblePlanRestricts(billing.snapshot(), "manualModels")
+  )
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {

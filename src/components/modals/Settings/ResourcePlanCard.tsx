@@ -226,7 +226,7 @@ const WebResourcePlanCard: Component<{
     (!props.companyId ||
       !resources.snapshot()?.ownerFunded ||
       resources.snapshot()?.fundingOwnerUID === user()?.uid)
-  const ready = () =>
+  const purchaseReady = () =>
     !!catalog()?.enabled &&
     !!subscription()?.available &&
     !(props.companyId && flexible() && !resources.snapshot()?.ownerFunded) &&
@@ -237,8 +237,8 @@ const WebResourcePlanCard: Component<{
     !needsBillingDetails() &&
     !fundingUnavailable() &&
     !needsPaymentReconciliation() &&
-    !resources.snapshot()?.wallet.paymentHold &&
-    !retainedCanceledPeriod()
+    !resources.snapshot()?.wallet.paymentHold
+  const ready = () => purchaseReady() && !retainedCanceledPeriod()
   const retainedCanceledPeriod = () =>
     subscription()?.status === "canceled" &&
     Date.parse(subscription()!.periodEnd) > Date.now()
@@ -259,9 +259,12 @@ const WebResourcePlanCard: Component<{
           new Date(current.periodEnd).getTime() <= Date.now()))
     )
   }
+  const paygEligible = () =>
+    !subscription()?.legacy &&
+    (noRecurringContract() || retainedCanceledPeriod())
   const paygActionReady = () =>
-    ready() &&
-    noRecurringContract() &&
+    purchaseReady() &&
+    paygEligible() &&
     paygQuery.isSuccess &&
     paygQuery.data.available &&
     !paygQuery.data.activated
@@ -474,11 +477,13 @@ const WebResourcePlanCard: Component<{
           getErrorCode(error) === "unsupported_payment_rail"
         )
           setFundingUnavailable(true)
-        else
+        else {
+          resetQuote()
           notifyError(error, t, {
             operation: t(msg("Unable to change the subscription")),
             where: "Settings › Billing",
           })
+        }
       }
     } finally {
       if (owner === identity) setBusy(false)
@@ -530,7 +535,8 @@ const WebResourcePlanCard: Component<{
       if (fresh.wallet.paymentHold) return
       setNeedsPaymentReconciliation(false)
       if (!needsBillingDetails() && !fundingUnavailable()) return
-      if (retainedCanceledPeriod()) return
+      if (retainedCanceledPeriod() && fundingRecoveryIntent() !== "deposit")
+        return
       if (paid()) {
         const next = change()
         if (!next) return
@@ -553,7 +559,7 @@ const WebResourcePlanCard: Component<{
         fundingRecoveryIntent() === "deposit" &&
         !props.companyId &&
         paygPlan() &&
-        noRecurringContract()
+        paygEligible()
       ) {
         const result = await previewPaygDeposit()
         if (owner !== identity || fundingRecoveryIntent() !== "deposit") return
@@ -615,15 +621,13 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) setBusy(false)
     }
   }
+  const validSpaceQuantity = () =>
+    Number.isSafeInteger(Number(spaceQuantity())) &&
+    Number(spaceQuantity()) >= 0 &&
+    /^\d+$/.test(spaceQuantity())
   const changeSpaces = async () => {
+    if (!ready() || !validSpaceQuantity()) return
     const quantity = Number(spaceQuantity())
-    if (
-      !ready() ||
-      !Number.isSafeInteger(quantity) ||
-      quantity < 0 ||
-      !/^\d+$/.test(spaceQuantity())
-    )
-      return
     const owner = identity
     setBusy(true)
     try {
@@ -1269,7 +1273,11 @@ const WebResourcePlanCard: Component<{
                     </Show>
                     <Button
                       type="submit"
-                      disabled={!ready() || (!!spaceQuote() && !spaceConsent())}
+                      disabled={
+                        !ready() ||
+                        !validSpaceQuantity() ||
+                        (!!spaceQuote() && !spaceConsent())
+                      }
                     >
                       <Show
                         when={spaceQuote()}
@@ -1366,7 +1374,7 @@ const WebResourcePlanCard: Component<{
                     </Show>
                     <Show
                       when={
-                        noRecurringContract() &&
+                        paygEligible() &&
                         (!paygQuery.isSuccess || !paygQuery.data.activated) &&
                         !paygQuery.isError
                       }
