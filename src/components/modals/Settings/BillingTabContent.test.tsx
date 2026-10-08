@@ -364,6 +364,27 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Manage subscription")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
   })
+  it.each(["canceled", "free"])(
+    "keeps Stripe portal accessible for %s customers after catalog rollout",
+    async (status) => {
+      mocks.resourceCatalogEnabled = true
+      mocks.userData = {
+        balance: 0,
+        billingProvider: "stripe",
+        cancelAtPeriodEnd: false,
+        planTier: 0,
+        stripeCustomerID: "cus_retained",
+        subscriptionStatus: status,
+      }
+      render(() => <BillingTabContent />)
+      const portal = screen.getByRole("button", {
+        name: /manage subscription/i,
+      })
+      expect(portal).toBeEnabled()
+      fireEvent.click(portal)
+      await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
+    }
+  )
 
   it("does not open Stripe management for RevenueCat subscriptions on web", () => {
     mocks.userData = {

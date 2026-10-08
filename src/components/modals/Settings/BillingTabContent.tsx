@@ -275,7 +275,7 @@ const WebBillingTabContent: Component<{
         when={
           userQuery.isPending ||
           !hasResourceCatalog() ||
-          (hasPaidSubscription() && canManageStripeSubscription()) ||
+          canManageStripeSubscription() ||
           isRevenueCatManagedSubscription() ||
           showTestFlightFields() ||
           showTestFlightBalance() ||
