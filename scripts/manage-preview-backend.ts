@@ -47,6 +47,7 @@ import {
   isValidBackendBranch,
   parseBackendSelection,
   parseDatabaseSelection,
+  parseFrontendBackendRevisions,
   pinFrontendBackend,
   previewAPIURL,
   type PreviewKind,
@@ -424,7 +425,7 @@ const selection = pinFrontendBackend(
   parseBackendSelection(process.env.PR_TITLE ?? ""),
   pr,
   action !== "destroy" && existsSync(revisionsFile)
-    ? JSON.parse(readFileSync(revisionsFile, "utf8"))
+    ? parseFrontendBackendRevisions(readFileSync(revisionsFile, "utf8"))
     : {},
   action
 )

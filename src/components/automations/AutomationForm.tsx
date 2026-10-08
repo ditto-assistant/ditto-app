@@ -1252,7 +1252,9 @@ export const AutomationForm: Component<{
                   // No model chosen is Auto too, so the switch has no "off"
                   // to write: a run leaves Auto when a model is picked below.
                   offByPickingModel
-                  lockedToAuto={autoOnly()}
+                  lockedToAuto={
+                    modelScopeReady() && !!modelBilling.snapshot() && autoOnly()
+                  }
                   onChange={(level) => {
                     if (level) set("model", autoModelId(level))
                   }}

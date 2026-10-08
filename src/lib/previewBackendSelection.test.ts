@@ -15,6 +15,7 @@ import {
   laneHost,
   mintsTestAccounts,
   parseBackendSelection,
+  parseFrontendBackendRevisions,
   pinFrontendBackend,
   previewAPIURL,
   probeLane,
@@ -24,6 +25,19 @@ import {
 } from "../../scripts/preview-backend"
 
 describe("PR backend selection", () => {
+  it.each(["null", "[]", "3", '"bad"', "{"])(
+    "rejects malformed revision map %s before choosing a backend",
+    (text) => {
+      expect(() => parseFrontendBackendRevisions(text)).toThrow(
+        /preview-backend-revisions/
+      )
+    }
+  )
+  it("accepts an object revision map", () => {
+    expect(parseFrontendBackendRevisions('{"3220":{"branch":"main"}}')).toEqual(
+      { "3220": { branch: "main" } }
+    )
+  })
   it("preserves branch case and slash names", () => {
     expect(
       parseBackendSelection("feat: test [backend:codex/My-Feature]")

@@ -73,6 +73,23 @@ export function parseBackendSelection(title: string): BackendSelection {
   return { kind: "branch", value, ...(sha ? { sha } : {}) }
 }
 
+/** Invalid revision-file shapes must fail before a backend is selected. */
+export function parseFrontendBackendRevisions(
+  text: string
+): Record<string, unknown> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error("Invalid JSON in .github/preview-backend-revisions.json")
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error(
+      ".github/preview-backend-revisions.json must contain a JSON object"
+    )
+  return parsed as Record<string, unknown>
+}
+
 /** Preview-only pins preserve a manual-QA database across frontend changes. */
 export function pinFrontendBackend(
   selection: BackendSelection,
