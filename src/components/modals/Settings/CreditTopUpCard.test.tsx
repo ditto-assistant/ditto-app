@@ -311,6 +311,20 @@ describe("CreditTopUpCard", () => {
     expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
   })
 
+  it("keeps organization iOS top-ups out of the personal Apple purchase flow", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    render(() => <CreditTopUpCard companyId="org-1" />)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Org credit purchases are available in the web billing controls."
+    )
+    expect(
+      screen.queryByRole("button", { name: /Purchase with Apple/i })
+    ).toBeNull()
+    expect(mocks.purchaseRevenueCatCreditProduct).not.toHaveBeenCalled()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+  })
+
   it("purchases native iOS credit packs through RevenueCat and refreshes balance", async () => {
     mocks.isNative = true
     mocks.isNativeIOS = true

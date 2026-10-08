@@ -7533,5 +7533,6 @@
   "Billing controls refresh account prices and permissions. Payments require local confirmation.": "Billing controls refresh account prices and permissions. Payments require local confirmation.",
   "Org plan changes are available in web billing controls.": "Org plan changes are available in web billing controls.",
   "Checking organization billing permissions…": "Checking organization billing permissions…",
-  "Organization billing permissions could not be verified. Refresh billing to try again.": "Organization billing permissions could not be verified. Refresh billing to try again."
+  "Organization billing permissions could not be verified. Refresh billing to try again.": "Organization billing permissions could not be verified. Refresh billing to try again.",
+  "Org credit purchases are available in the web billing controls.": "Org credit purchases are available in the web billing controls."
 }

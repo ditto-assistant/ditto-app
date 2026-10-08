@@ -816,6 +816,13 @@ const CreditTopUpCard: Component<{
             </Button>
           </Match>
 
+          <Match when={isNativeIOS && !!props.companyId}>
+            <p role="status">
+              <T>
+                Org credit purchases are available in the web billing controls.
+              </T>
+            </p>
+          </Match>
           <Match when={isNativeIOS}>
             <NativeCreditTopUpSection />
           </Match>
