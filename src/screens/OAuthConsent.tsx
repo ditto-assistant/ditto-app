@@ -122,6 +122,23 @@ export function oauthClientDisplayName(
   id: string,
   redirectUri?: string
 ): string {
+  // ChatGPT's URL client IDs identify the app, not a person. Match the
+  // canonical metadata route without mistaking lookalike origins for ChatGPT.
+  try {
+    const client = new URL(id)
+    if (
+      client.origin === "https://chatgpt.com" &&
+      !client.username &&
+      !client.password &&
+      !client.search &&
+      !client.hash &&
+      /^\/oauth\/codex\/[A-Za-z0-9_-]+\/client\.json$/.test(client.pathname)
+    ) {
+      return "ChatGPT (Codex)"
+    }
+  } catch {
+    // Opaque registered client IDs retain the existing fallback.
+  }
   if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
     return "Claude"
   }
