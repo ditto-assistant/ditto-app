@@ -81,6 +81,12 @@ describe("genUIToA2UI", () => {
           items: [
             item(),
             item({
+              id: "intentional-empty",
+              label: "Empty value",
+              value: "",
+              description: "Explanation",
+            }),
+            item({
               id: "empty",
               label: "Unspecified",
               value: undefined,
@@ -121,6 +127,7 @@ describe("genUIToA2UI", () => {
     ).toBe(false)
     expect(data.facts0).toEqual([
       { label: "Launch brief.pdf", value: "2.4 MB" },
+      { label: "Empty value", value: "" },
       { label: "Unspecified", value: "—" },
     ])
     assertCatalogValid(components as never)
