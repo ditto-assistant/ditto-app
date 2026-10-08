@@ -540,6 +540,9 @@ const manifest = callPreviewHost(request)
 if (action !== "destroy") verifyPinnedBackend(selection, manifest)
 if (action === "link" && request.services)
   verifyUnifiedLink(pr, request.services, manifest)
+// The frontend build still needs a healthy, exact API and mint outputs when
+// its backend request was downgraded to status. Validate readiness here even
+// for pinned reuse; this does not provision or restore the backend database.
 if (action === "deploy") {
   const expected = previewAPIURL(pr)
   if (manifest.status !== "ready" || manifest.api_url !== expected) {

@@ -71,14 +71,16 @@ export default function CampaignReward() {
   }
   async function refresh() {
     const account = user()
-    if (!account || pending()) return
+    if (!account || pending() || switching()) return
     setError("")
     try {
       await account.reload()
       await account.getIdToken(true)
+      if (user()?.uid !== account.uid || switching()) return
       await refetch()
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      if (user()?.uid === account.uid && !switching())
+        setError(getErrorMessage(cause))
     }
   }
   return (
@@ -147,7 +149,11 @@ export default function CampaignReward() {
                   <p role="alert" class="text-sm text-destructive">
                     {failure()}
                   </p>
-                  <Button variant="outline" onClick={() => void refresh()}>
+                  <Button
+                    variant="outline"
+                    disabled={pending() || switching()}
+                    onClick={() => void refresh()}
+                  >
                     <T>Refresh after verifying email</T>
                   </Button>
                 </Show>

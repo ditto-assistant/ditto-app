@@ -1103,6 +1103,7 @@ export default function SendMessage(props: SendMessageProps) {
     () => flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   )
   const storedFusion = useFusionModels(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     () => !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   )
   const fusion = {

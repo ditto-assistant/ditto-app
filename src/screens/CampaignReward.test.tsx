@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   invalidate: vi.fn(),
   clear: vi.fn(),
+  setSwitching: null as ((pending: boolean) => void) | null,
   account: null as (() => User | null) | null,
 }))
 vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
@@ -32,7 +33,12 @@ vi.mock("@/lib/campaignRewardToken", () => ({
   clearCampaignRewardToken: mocks.clear,
 }))
 vi.mock("@/components/ActingAccountChooser", () => ({
-  ActingAccountChooser: () => <p>Claiming as selected account</p>,
+  ActingAccountChooser: (props: {
+    onPendingChange: (pending: boolean) => void
+  }) => {
+    mocks.setSwitching = props.onPendingChange
+    return <p>Claiming as selected account</p>
+  },
 }))
 import CampaignReward from "./CampaignReward"
 
@@ -49,6 +55,7 @@ const recipient = { uid: "recipient", email: "creator@example.test" } as User
 describe("campaign reward confirmation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.setSwitching = null
     mocks.preview.mockResolvedValue({ ok: { reward: offer } })
     mocks.redeem.mockResolvedValue({
       ok: {
@@ -151,6 +158,46 @@ describe("campaign reward confirmation", () => {
     expect(
       await screen.findByRole("button", { name: "Claim reward" })
     ).toBeTruthy()
+  })
+  it("blocks reward refresh while the acting account is switching", async () => {
+    const reload = vi.fn().mockResolvedValue(undefined)
+    mocks.account = createSignal<User | null>({
+      ...recipient,
+      reload,
+      getIdToken: vi.fn().mockResolvedValue("disposable-token"),
+    } as User)[0]
+    mocks.preview.mockRejectedValueOnce(new Error("Preview unavailable"))
+    render(() => <CampaignReward />)
+    const refresh = await screen.findByRole("button", {
+      name: "Refresh after verifying email",
+    })
+    mocks.setSwitching!(true)
+    expect(refresh).toBeDisabled()
+    fireEvent.click(refresh)
+    expect(reload).not.toHaveBeenCalled()
+  })
+  it("ignores an outgoing account's failed refresh after switching", async () => {
+    let rejectReload!: (error: Error) => void
+    const [account, setAccount] = createSignal<User | null>({
+      ...recipient,
+      reload: () =>
+        new Promise<void>((_, reject) => {
+          rejectReload = reject
+        }),
+      getIdToken: vi.fn(),
+    } as User)
+    mocks.account = account
+    mocks.preview.mockRejectedValueOnce(new Error("Preview unavailable"))
+    render(() => <CampaignReward />)
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Refresh after verifying email",
+      })
+    )
+    setAccount({ uid: "incoming", email: "incoming@example.test" } as User)
+    rejectReload(new Error("Outgoing account failed"))
+    await screen.findByRole("button", { name: "Claim reward" })
+    expect(screen.queryByText("Outgoing account failed")).toBeNull()
   })
   it("shows rejected claims and retains the token for retry", async () => {
     mocks.redeem.mockRejectedValueOnce(new Error("Please sign in again"))

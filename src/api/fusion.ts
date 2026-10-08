@@ -24,10 +24,11 @@ export type FusionSelection = z.infer<typeof FusionSelectionSchema>
  * {@link MAX_FUSION_MODELS}; the UI also enforces the cap client-side.
  */
 export async function updateFusionSelection(
-  selection: FusionSelection
+  selection: FusionSelection,
+  kgId?: string
 ): Promise<FusionSelection> {
   return await fetchDittoAPIOrThrow(
-    "/api/v5/models/fusion",
+    `/api/v5/models/fusion${kgId ? `?kgId=${encodeURIComponent(kgId)}` : ""}`,
     FusionSelectionSchema,
     {
       method: "PUT",

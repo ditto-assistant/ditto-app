@@ -28,7 +28,7 @@ it("blocks every Fusion writer while entitlement is unresolved or restricted and
   render(() => (
     <QueryClientProvider client={client}>
       {(() => {
-        fusion = useFusionModels(canWrite)
+        fusion = useFusionModels(undefined, canWrite)
         return null
       })()}
     </QueryClientProvider>

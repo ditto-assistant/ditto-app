@@ -1,3 +1,4 @@
+import { type Accessor } from "solid-js"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   type FusionSelection,
@@ -18,7 +19,10 @@ const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
  * Suspense, including on cached mounts and background refreshes. Mutations update the
  * `["fusion-models", userId]` cache, mirroring `useModelPreferences`.
  */
-export function useFusionModels(canWrite: () => boolean) {
+export function useFusionModels(
+  kgId: Accessor<string | undefined> | undefined,
+  canWrite: () => boolean
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -45,12 +49,19 @@ export function useFusionModels(canWrite: () => boolean) {
   const fusionQueryKey = () => ["fusion-models", user()?.uid]
 
   const mutation = useMutation(() => ({
-    mutationFn: (next: FusionSelection) => updateFusionSelection(next),
-    onMutate: async (next: FusionSelection) => {
+    mutationFn: (next: FusionSelection & { billingKGID?: string }) =>
+      updateFusionSelection(
+        { models: next.models, enabled: next.enabled },
+        next.billingKGID
+      ),
+    onMutate: async (next: FusionSelection & { billingKGID?: string }) => {
       const key = fusionQueryKey()
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<FusionSelection>(key)
-      queryClient.setQueryData<FusionSelection>(key, next)
+      queryClient.setQueryData<FusionSelection>(key, {
+        models: next.models,
+        enabled: next.enabled,
+      })
       return { previous }
     },
     onError: (error, _next, context) => {
@@ -64,10 +75,13 @@ export function useFusionModels(canWrite: () => boolean) {
     },
   }))
 
+  const persist = (next: FusionSelection) =>
+    mutation.mutate({ ...next, billingKGID: kgId?.() })
+
   /** Persist a full new selection. */
   const setModels = (slugs: string[]) => {
     if (!canWrite()) return false
-    mutation.mutate({
+    persist({
       models: slugs.slice(0, MAX_FUSION_MODELS),
       enabled: enabled(),
     })
@@ -76,7 +90,7 @@ export function useFusionModels(canWrite: () => boolean) {
   /** Flip the enabled flag while leaving the saved set intact. */
   const setEnabled = (value: boolean) => {
     if (!canWrite()) return false
-    mutation.mutate({ models: models(), enabled: value })
+    persist({ models: models(), enabled: value })
   }
 
   /**
@@ -91,7 +105,7 @@ export function useFusionModels(canWrite: () => boolean) {
     if (!canWrite()) return undefined
     const current = models()
     if (current.includes(slug)) {
-      mutation.mutate({
+      persist({
         models: current.filter((m) => m !== slug),
         enabled: enabled(),
       })
@@ -100,7 +114,7 @@ export function useFusionModels(canWrite: () => boolean) {
     if (current.length >= MAX_FUSION_MODELS) {
       return false
     }
-    mutation.mutate({ models: [...current, slug], enabled: enabled() })
+    persist({ models: [...current, slug], enabled: enabled() })
     return true
   }
 
