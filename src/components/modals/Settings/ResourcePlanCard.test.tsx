@@ -338,9 +338,7 @@ describe("resource plans and voluntary migrations", () => {
   it("hides a proposed price when the requested seats cannot form a valid change", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     renderCard()
-    fireEvent.change(await screen.findByLabelText("New plan"), {
-      target: { value: "pro" },
-    })
+    await choosePlan("Pro")
     expect(
       screen.getByRole("region", { name: "Pro pricing summary" })
     ).toBeTruthy()

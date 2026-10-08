@@ -1512,19 +1512,15 @@ const WebResourcePlanCard: Component<{
                         </Show>
                       </p>
                     </Show>
-                    <Show
-                      when={
-                        flexible() &&
-                        target() &&
-                        billedSeatQuantity(seats()) !== null
-                      }
-                    >
-                      <BillingPriceSummary
-                        compact={guidedSelection()}
-                        plan={target()!}
-                        seats={billedSeatQuantity(seats())!}
-                        creditUnitsPerUSD={plans().creditUnitsPerUSD}
-                      />
+                    <Show when={flexible() && change()}>
+                      {(next) => (
+                        <BillingPriceSummary
+                          compact
+                          plan={target()!}
+                          seats={next().paidSeats}
+                          creditUnitsPerUSD={plans().creditUnitsPerUSD}
+                        />
+                      )}
                     </Show>
                     <Show when={retainedCanceledPeriod()}>
                       <p role="status" class="text-sm">
