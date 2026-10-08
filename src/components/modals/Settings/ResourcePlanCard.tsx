@@ -1355,18 +1355,14 @@ const WebResourcePlanCard: Component<{
                       </T>
                     </p>
                   </Show>
-                  <Show
-                    when={
-                      flexible() &&
-                      target() &&
-                      billedSeatQuantity(seats()) !== null
-                    }
-                  >
-                    <BillingPriceSummary
-                      plan={target()!}
-                      seats={billedSeatQuantity(seats())!}
-                      creditUnitsPerUSD={plans().creditUnitsPerUSD}
-                    />
+                  <Show when={flexible() && change()}>
+                    {(next) => (
+                      <BillingPriceSummary
+                        plan={target()!}
+                        seats={next().paidSeats}
+                        creditUnitsPerUSD={plans().creditUnitsPerUSD}
+                      />
+                    )}
                   </Show>
                   <Show when={paid()}>
                     <label class="block text-sm">

@@ -277,9 +277,11 @@ describe("CreditTopUpCard", () => {
   it("keeps org checkout available when the personal profile query fails", () => {
     mocks.userQuery.isError = true
     const view = render(() => <CreditTopUpCard companyId="funded-org" />)
+    expect(screen.queryByText("Balance unavailable")).toBeNull()
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
     view.unmount()
     render(() => <CreditTopUpCard />)
+    expect(screen.getByText("Balance unavailable")).toBeTruthy()
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
   })
   it("uses the org scope for a local credit purchase without displaying the owner's balance", async () => {

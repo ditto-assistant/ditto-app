@@ -656,7 +656,7 @@ const CreditTopUpCard: Component<{
         />
       </Show>
 
-      <Show when={userQuery.isError}>
+      <Show when={!props.companyId && userQuery.isError}>
         <V2SettingsRow
           tone="warning"
           role="alert"

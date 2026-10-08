@@ -281,6 +281,25 @@ describe("resource plans and voluntary migrations", () => {
       ).toBeEnabled()
     }
   )
+  it("hides a proposed price when the requested seats cannot form a valid change", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    renderCard()
+    fireEvent.change(await screen.findByLabelText("New plan"), {
+      target: { value: "pro" },
+    })
+    expect(
+      screen.getByRole("region", { name: "Pro pricing summary" })
+    ).toBeTruthy()
+    fireEvent.input(screen.getByLabelText("Total licensed seats"), {
+      target: { value: "0" },
+    })
+    expect(
+      screen.queryByRole("region", { name: "Pro pricing summary" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Preview plan change" })
+    ).toBeDisabled()
+  })
   it("reviews the Pro base and shared allowance when adding seats without creating another usage charge", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(
