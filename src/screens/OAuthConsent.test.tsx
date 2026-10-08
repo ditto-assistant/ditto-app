@@ -154,9 +154,36 @@ describe("OAuth multi-agent consent UI", () => {
     mocks.agentsFetch.mockReset()
     mocks.agentsFetch.mockResolvedValue(consentAgents)
     mocks.params.scope = "memory:read memory:write offline_access"
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
     mocks.params._api_base = ""
   })
   afterEach(cleanup)
+
+  it.each([false, true])(
+    "names a new Codex connection and preserves its client ID (edited=%s)",
+    async (edited) => {
+      const clientId =
+        "https://chatgpt.com/oauth/codex/C9fcT1FZX9p0/client.json"
+      mocks.params.client_id = clientId
+      mocks.params.redirect_uri = "http://127.0.0.1:49152/callback/C9fcT1FZX9p0"
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        screen.getByText("ChatGPT (Codex)", { selector: "strong" })
+      ).toBeVisible()
+      const name = screen.getByRole("textbox", { name: "Connection name" })
+      expect(name).toHaveValue("ChatGPT (Codex)")
+      if (edited) {
+        fireEvent.input(name, { target: { value: "My coding connection" } })
+      }
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        client_id: clientId,
+        connection_name: edited ? "My coding connection" : "ChatGPT (Codex)",
+      })
+    }
+  )
 
   it("defaults to Main and submits selected agents with one explicit write destination", async () => {
     render(withQuery(() => <OAuthConsent />))
@@ -334,6 +361,8 @@ describe("OAuth spending consent UI", () => {
       err: new Error("Test stops before redirect"),
     })
     mocks.params.scope = "credits:spend"
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
     mocks.params.resource = ""
     mocks.profile = null
     mocks.params._api_base = ""
@@ -423,6 +452,34 @@ describe("OAuth spending consent UI", () => {
         "https://claude.ai/oauth/mcp-oauth-client-metadata"
       )
     ).toBe("Claude")
+  })
+  it("recognizes canonical ChatGPT Codex metadata URLs", () => {
+    for (const token of ["C9fcT1FZX9p0", "another-client_123"]) {
+      expect(
+        oauthClientDisplayName(
+          `https://chatgpt.com/oauth/codex/${token}/client.json`,
+          "http://localhost:53123/callback"
+        )
+      ).toBe("ChatGPT (Codex)")
+    }
+  })
+  it.each([
+    "http://chatgpt.com/oauth/codex/token/client.json",
+    "https://chatgpt.com.evil.example/oauth/codex/token/client.json",
+    "https://evil.example/chatgpt.com/oauth/codex/token/client.json",
+    "https://chatgpt.com@evil.example/oauth/codex/token/client.json",
+    "https://user@chatgpt.com/oauth/codex/token/client.json",
+    "https://chatgpt.com:8443/oauth/codex/token/client.json",
+    "https://chatgpt.com/oauth/codex/client.json",
+    "https://chatgpt.com/oauth/codex/token/other.json",
+    "https://chatgpt.com/oauth/other/token/client.json",
+    "https://chatgpt.com/oauth/codex/token/client.json?user=someone",
+    "https://chatgpt.com/oauth/codex/token/client.json#someone",
+    "not a URL",
+  ])("keeps unrecognized client IDs unchanged: %s", (id) => {
+    expect(oauthClientDisplayName(id, "http://localhost:53123/callback")).toBe(
+      id
+    )
   })
   it("classifies scopes into sign-ins and agent connections", () => {
     expect(usesAgentConnection("openid email profile org offline_access")).toBe(
