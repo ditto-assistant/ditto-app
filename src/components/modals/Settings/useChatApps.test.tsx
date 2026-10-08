@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   listConnectors: vi.fn(),
   listConnections: vi.fn(),
   requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -23,7 +24,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
-  setSettingsSurfaceTab: vi.fn(),
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 
 vi.mock("@/api/connectors", () => ({
@@ -133,6 +134,12 @@ describe("useChatApps error handling", () => {
       expect(mocks.connectProvider).not.toHaveBeenCalled()
       expect(chatApps!.requiresPaidPlan()).toBe(true)
       expect(mocks.requestSettings).toHaveBeenCalledTimes(inSettings ? 1 : 0)
+      if (inSettings) {
+        expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+        expect(
+          mocks.setSettingsSurfaceTab.mock.invocationCallOrder[0]
+        ).toBeLessThan(mocks.requestSettings.mock.invocationCallOrder[0]!)
+      }
     }
   )
 

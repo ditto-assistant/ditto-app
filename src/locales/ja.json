@@ -7476,5 +7476,7 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Enter at least {0} licensed seats.": "ライセンス席数は {0} 以上で入力してください。",
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "お支払い済みの期間は {0} に終了します。それまではプランを変更できませんが、クレジットの購入は引き続き可能です。"
 }

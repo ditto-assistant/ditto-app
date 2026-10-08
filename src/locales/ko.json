@@ -7476,5 +7476,7 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Enter at least {0} licensed seats.": "라이선스 좌석을 {0}개 이상 입력하세요.",
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "결제된 이용 기간은 {0}에 종료됩니다. 그때까지 요금제 변경은 불가능하지만 크레딧은 계속 구매할 수 있습니다."
 }

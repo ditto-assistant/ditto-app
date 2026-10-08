@@ -45,7 +45,7 @@ export const BillingPlansSchema = z.object({
   enabled: z.boolean(),
   planVersion: z.string().optional(),
   billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
-  creditUnitsPerUSD: z.number().positive(),
+  creditUnitsPerUSD: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   plans: z.array(BillingPlanSchema),
 })
 export const BillingResourcesSchema = z.object({
@@ -57,7 +57,7 @@ export const BillingResourcesSchema = z.object({
     "unfunded",
     "payment_required",
   ]),
-  creditUnitsPerUSD: z.number().positive(),
+  creditUnitsPerUSD: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   payerScope: z.enum(["personal", "company"]),
   payerId: z.string(),
   planVersion: z.string(),

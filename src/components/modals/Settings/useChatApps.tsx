@@ -244,8 +244,8 @@ export function useChatApps(
     if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
       toast.error(t(msg("Chat connections require a paid plan")))
       if (options.openBillingOnPaidPlanRequired) {
-        requestSettings()
         setSettingsSurfaceTab("usage")
+        requestSettings()
       }
       return { kind: "error" }
     }

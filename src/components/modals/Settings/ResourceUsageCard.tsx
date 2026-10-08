@@ -82,8 +82,7 @@ const ResourceUsageCard: Component<{
   const [dirty, setDirty] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [draftSettings, setDraftSettings] = createSignal("")
-  const settingsKey = () => {
-    const current = billing.snapshot()
+  const settingsKey = (current = billing.snapshot()) => {
     return current
       ? JSON.stringify([
           current.payerScope,
@@ -176,15 +175,29 @@ const ResourceUsageCard: Component<{
         props.companyId
       )
       if (owner !== payer) return
-      await billing.query.refetch()
+      const result = await billing.query.refetch()
       if (owner !== payer) return
-      if (
-        budget() === savedBudget &&
-        overage() === savedOverage &&
-        hosting() === savedHosting
-      ) {
-        setHostingDirty(false)
-        setDirty(false)
+      const refreshed = result?.data
+      const savedAsSent =
+        !!refreshed &&
+        refreshed.payerScope === current.payerScope &&
+        refreshed.payerId === current.payerId &&
+        refreshed.creditUnitsPerUSD === current.creditUnitsPerUSD &&
+        refreshed.wallet.overageEnabled === savedOverage &&
+        refreshed.wallet.spendingBudgetCreditUnits === units &&
+        (!saveHosting ||
+          (refreshed.wallet.hostingSpendEnabled ?? false) ===
+            (savedHosting && savedOverage && units > 0))
+      if (savedAsSent) {
+        setDraftSettings(settingsKey(refreshed))
+        if (
+          budget() === savedBudget &&
+          overage() === savedOverage &&
+          hosting() === savedHosting
+        ) {
+          setHostingDirty(false)
+          setDirty(false)
+        }
       }
     } catch (error) {
       if (owner === payer)
@@ -608,7 +621,7 @@ const ResourceUsageCard: Component<{
                               )}
                         </span>
                       </div>
-                      <Show when={capacity.limit >= 0}>
+                      <Show when={capacity.limit > 0}>
                         <progress
                           class="h-2 w-full"
                           aria-label={resourceBillingLabel(

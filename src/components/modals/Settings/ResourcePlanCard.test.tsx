@@ -394,11 +394,21 @@ describe("resource plans and voluntary migrations", () => {
     const seats = await screen.findByLabelText("Total licensed seats")
     fireEvent.input(seats, { target: { value: "1" } })
     expect(seats).toHaveValue(1)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter at least 4 licensed seats."
+    )
+    fireEvent.input(seats, { target: { value: "" } })
+    expect(seats).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter at least 4 licensed seats."
+    )
     expect(
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeDisabled()
     fireEvent.input(seats, { target: { value: "12" } })
     expect(seats).toHaveValue(12)
+    expect(screen.queryByText("Enter at least 4 licensed seats.")).toBeNull()
+    expect(seats).toHaveAttribute("aria-invalid", "false")
     fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
     await waitFor(() =>
       expect(mocks.preview).toHaveBeenCalledWith(
@@ -406,6 +416,66 @@ describe("resource plans and voluntary migrations", () => {
         undefined
       )
     )
+  })
+  it("explains a canceled retained period without opening either financial path", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "canceled",
+        periodEnd: "2099-01-01T00:00:00Z",
+      })
+    )
+    renderCard()
+    expect(
+      await screen.findByText(/Your paid period ends on/)
+    ).toHaveTextContent("you can still buy credits")
+    const button = screen.getByRole("button", { name: "Preview plan change" })
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.preview).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+  it("allows new Checkout after a canceled paid period has expired", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "canceled",
+        periodEnd: "2000-01-01T00:00:00Z",
+      })
+    )
+    mocks.checkout.mockResolvedValue({
+      url: "https://checkout.stripe.com/test",
+    })
+    renderCard()
+    fireEvent.click(await screen.findByRole("checkbox"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    )
+    await waitFor(() => expect(mocks.checkout).toHaveBeenCalledOnce())
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+  it("warns about used capacities missing from the selected plan", async () => {
+    const plans = plansFixture()
+    for (const plan of plans.plans) plan.capacities = []
+    mocks.plans.mockResolvedValue(plans)
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        capacities: [
+          {
+            resource: "teleport_capsule",
+            used: 2,
+            reserved: 1,
+            limit: 10,
+          },
+        ],
+      })
+    )
+    renderCard()
+    expect(
+      await screen.findByText(/Some current resources exceed/)
+    ).toHaveTextContent("Teleport capsules")
   })
   it("uses the demo handoff for a first subscription instead of navigating", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")

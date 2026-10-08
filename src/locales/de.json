@@ -7476,5 +7476,7 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Enter at least {0} licensed seats.": "Geben Sie mindestens {0} lizenzierte Plätze an.",
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "Ihr bezahlter Zeitraum endet am {0}. Tarifänderungen sind erst danach möglich; Sie können weiterhin Guthaben kaufen."
 }

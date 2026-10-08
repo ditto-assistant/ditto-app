@@ -29913,6 +29913,14 @@
     "Your workflow draft is ready": {
       "hash": "d4ae4ea8ee962197",
       "source": "Your workflow draft is ready"
+    },
+    "Enter at least {0} licensed seats.": {
+      "hash": "1318067a102f0a97",
+      "source": "Enter at least {0} licensed seats."
+    },
+    "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": {
+      "hash": "deb272052eeb100d",
+      "source": "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits."
     }
   }
 }

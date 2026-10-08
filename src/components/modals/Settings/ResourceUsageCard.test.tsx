@@ -330,6 +330,60 @@ describe("resource spending controls", () => {
     expect(budget.value).toBe("20")
     expect(screen.getByRole("checkbox")).toBeChecked()
   })
+  it("rebases its own saved settings while preserving a newer budget edit", async () => {
+    const initial = resourcesFixture()
+    const [snapshot, setSnapshot] = createSignal(initial)
+    mocks.snapshotAccessor = snapshot
+    let finish!: () => void
+    mocks.save.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    mocks.refetch.mockImplementation(async () => {
+      const saved = {
+        ...initial,
+        wallet: {
+          ...initial.wallet,
+          spendingBudgetCreditUnits: 10_000_000_000,
+        },
+      }
+      setSnapshot(saved)
+      return { data: saved }
+    })
+    render(() => <ResourceUsageCard />)
+    const budget = screen.getByLabelText("Monthly paid usage budget (USD)")
+    fireEvent.input(budget, { target: { value: "10" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
+    fireEvent.input(budget, { target: { value: "20" } })
+    finish()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save usage budget" })
+      ).toBeEnabled()
+    )
+    expect(budget).toHaveValue("20")
+    expect(screen.queryByText("Spending settings changed elsewhere")).toBeNull()
+  })
+  it("omits progress for zero capacity and retains positive capacity progress", () => {
+    const snapshot = resourcesFixture()
+    snapshot.capacities = [
+      { resource: "space", limit: 0, used: 0, reserved: 0 },
+      {
+        resource: "published_site",
+        limit: 2,
+        used: 1,
+        reserved: 0,
+      },
+    ]
+    mocks.snapshot = snapshot
+    render(() => <ResourceUsageCard />)
+    expect(screen.queryByRole("progressbar", { name: "Spaces" })).toBeNull()
+    expect(
+      screen.getByRole("progressbar", { name: "Published sites" })
+    ).toHaveAttribute("max", "2")
+  })
   it("revokes existing hosting consent when paid overage is disabled", async () => {
     const current = resourcesFixture()
     mocks.snapshot = resourcesFixture({

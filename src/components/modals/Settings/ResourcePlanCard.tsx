@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   on,
   Show,
@@ -231,12 +232,17 @@ const WebResourcePlanCard: Component<{
     !needsBillingDetails() &&
     !fundingUnavailable() &&
     !needsPaymentReconciliation() &&
-    !resources.snapshot()?.wallet.paymentHold
+    !resources.snapshot()?.wallet.paymentHold &&
+    !retainedCanceledPeriod()
+  const retainedCanceledPeriod = () =>
+    subscription()?.status === "canceled" &&
+    Date.parse(subscription()!.periodEnd) > Date.now()
   const paid = () =>
     !!subscription() &&
-    !["free", "canceled", "unavailable", "none"].includes(
-      subscription()!.status
-    )
+    (retainedCanceledPeriod() ||
+      !["free", "canceled", "unavailable", "none"].includes(
+        subscription()!.status
+      ))
   const noRecurringContract = () => {
     const current = subscription()
     return (
@@ -326,6 +332,11 @@ const WebResourcePlanCard: Component<{
     } finally {
       if (owner === identity) setBusy(false)
     }
+  }
+  const seatValidationID = createUniqueId()
+  const invalidSeats = () => {
+    const count = billedSeatQuantity(seats())
+    return seatPlan() && (!count || count < (target()?.minimumSeats ?? 1))
   }
   const change = (): SubscriptionChange | undefined => {
     const next = target()
@@ -593,11 +604,13 @@ const WebResourcePlanCard: Component<{
         (capacity) => capacity.resource === current.resource
       )
       return (
-        limit &&
+        !!next &&
         !(paygPlan() && current.resource === "managed_object_bytes") &&
-        limit.limit >= 0 &&
-        current.used + current.reserved >
-          limit.limit * multiplier(limit.perSeat)
+        (limit === undefined
+          ? current.used + current.reserved > 0
+          : limit.limit >= 0 &&
+            current.used + current.reserved >
+              limit.limit * multiplier(limit.perSeat))
       )
     })
   })
@@ -1363,12 +1376,29 @@ const WebResourcePlanCard: Component<{
                         step="1"
                         inputmode="numeric"
                         value={seats()}
+                        aria-invalid={invalidSeats()}
+                        aria-describedby={
+                          invalidSeats() ? seatValidationID : undefined
+                        }
                         onInput={(e) => {
                           setSeats(e.currentTarget.value)
                           resetQuote()
                         }}
                       />
                     </label>
+                    <Show when={invalidSeats()}>
+                      <p
+                        role="alert"
+                        id={seatValidationID}
+                        class="text-sm text-destructive"
+                      >
+                        <T>
+                          Enter at least{" "}
+                          <Var>{target()?.minimumSeats ?? 1}</Var> licensed
+                          seats.
+                        </T>
+                      </p>
+                    </Show>
                     <p class="text-xs text-muted-foreground">
                       <Show
                         when={flexible()}
@@ -1425,6 +1455,20 @@ const WebResourcePlanCard: Component<{
                           </T>
                         </Show>
                       </Show>
+                    </p>
+                  </Show>
+                  <Show when={retainedCanceledPeriod()}>
+                    <p role="status" class="text-sm">
+                      <T>
+                        Your paid period ends on{" "}
+                        <Var>
+                          {new Date(
+                            subscription()!.periodEnd
+                          ).toLocaleDateString()}
+                        </Var>
+                        . Plan changes are unavailable until then; you can still
+                        buy credits.
+                      </T>
                     </p>
                   </Show>
                   <Show when={paid()}>
