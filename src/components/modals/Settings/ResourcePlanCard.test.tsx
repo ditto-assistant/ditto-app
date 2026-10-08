@@ -1786,11 +1786,12 @@ describe("resource plans and voluntary migrations", () => {
     "requires the selected new subscription preflight (matching=$matching)",
     async ({ matches, payer }) => {
       const recovered = matches && payer === "me"
+      mocks.plans.mockResolvedValue(paygPlansFixture())
       mocks.subscription.mockResolvedValue(
         subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
       )
       mocks.checkout.mockRejectedValue({ code: "funding_policy_unavailable" })
-      const version = plansFixture().plans.find(
+      const version = paygPlansFixture().plans.find(
         (plan) => plan.planKey === "solo"
       )!.planVersion
       mocks.checkoutPreview.mockResolvedValue({
@@ -1801,10 +1802,11 @@ describe("resource plans and voluntary migrations", () => {
         planKey: matches ? "solo" : "pro",
         interval: "month",
         paidSeats: 1,
-        amountCents: 2000,
+        amountCents: 1900,
         currency: "usd",
       })
       renderCard()
+      await choosePlan("Plus")
       const checkbox = await screen.findByRole("checkbox")
       fireEvent.click(checkbox)
       fireEvent.click(

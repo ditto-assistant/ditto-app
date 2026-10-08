@@ -1153,6 +1153,9 @@ const WebResourcePlanCard: Component<{
                               } catch {
                                 /* Billing remains authoritative if optional storage is unavailable. */
                               }
+                              setFundingRecoveryIntent(
+                                deposit() ? "deposit" : "subscription"
+                              )
                               setFlexSelected(deposit())
                               if (!deposit() && changingPlan) {
                                 setPlanKey(plan.planKey)
