@@ -135,14 +135,18 @@ const ResourceUsageCard: Component<{
     const savedBudget = budget()
     const savedOverage = overage()
     const savedHosting = hosting()
-    const saveHosting = hostingDirty() && hostingControlVisible()
+    const saveHosting =
+      hostingControlVisible() &&
+      (hostingDirty() || !savedOverage || units === 0)
     setBusy(true)
     try {
       await updateResourceSpending(
         {
           overageEnabled: savedOverage,
           spendingBudgetCreditUnits: units,
-          ...(saveHosting ? { hostingSpendEnabled: savedHosting } : {}),
+          ...(saveHosting
+            ? { hostingSpendEnabled: savedHosting && savedOverage && units > 0 }
+            : {}),
         },
         props.companyId
       )

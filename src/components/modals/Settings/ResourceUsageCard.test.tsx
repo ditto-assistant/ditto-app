@@ -260,6 +260,30 @@ describe("resource spending controls", () => {
     expect(budget.value).toBe("20")
     expect(screen.getByRole("checkbox")).toBeChecked()
   })
+  it("revokes existing hosting consent when paid overage is disabled", async () => {
+    const current = resourcesFixture()
+    mocks.snapshot = resourcesFixture({
+      wallet: {
+        ...current.wallet,
+        overageEnabled: true,
+        spendingBudgetCreditUnits: 10_000_000_000,
+        hostingSpendEnabled: true,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    fireEvent.click(screen.getByLabelText(/Allow paid overage after/))
+    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        {
+          overageEnabled: false,
+          spendingBudgetCreditUnits: 10_000_000_000,
+          hostingSpendEnabled: false,
+        },
+        undefined
+      )
+    )
+  })
   it("does not submit or validate a hosting control hidden by a status change", async () => {
     const current = resourcesFixture()
     const [snapshot, setSnapshot] = createSignal(

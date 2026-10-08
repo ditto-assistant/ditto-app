@@ -388,7 +388,7 @@ export const AutomationForm: Component<{
     savedCompanyScope()?.kgId === boundKgId()
   const modelBilling = useResourceBilling(modelCompanyID)
   const autoOnly = () =>
-    modelScopeReady() &&
+    !modelScopeReady() ||
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   const selectedModelName = () =>
     autoOnly() && f.model && !isAutoModel(f.model) ? "" : f.model

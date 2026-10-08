@@ -572,6 +572,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
       return
     }
 
+    setFundingUnavailable(false)
     setIsStartingWebCheckout(true)
     try {
       // false: the simulator opened the demo handoff instead of leaving.
@@ -765,8 +766,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
                   isBusy() ||
                   !!webTopUpError() ||
                   !isUserReady() ||
-                  needsBillingDetails() ||
-                  fundingUnavailable()
+                  needsBillingDetails()
                 }
                 onClick={handleWebCheckout}
               >

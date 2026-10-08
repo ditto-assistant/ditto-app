@@ -76,11 +76,13 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   })
   const isOwner = () => props.company.role === "owner"
   const canManageFunding = () =>
+    resourceBilling.query.isSuccess &&
     isOwner() &&
     (!ownerFunded() ||
       resourceBilling.snapshot()?.fundingOwnerUID === user()?.uid)
   const canManageBilling = () =>
-    canManageFunding() || (!ownerFunded() && props.company.role === "admin")
+    resourceBilling.query.isSuccess &&
+    (canManageFunding() || (!ownerFunded() && props.company.role === "admin"))
   const myAllowance = createMemo(() =>
     retainedCredits()
       ? (retainedCredits()?.allowances ?? []).find(

@@ -32,7 +32,12 @@ vi.mock("./OrgSpendControlsCard", () => ({
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () => mocks.billing,
-    query: { refetch: vi.fn() },
+    query: {
+      get isSuccess() {
+        return mocks.billing !== undefined
+      },
+      refetch: vi.fn(),
+    },
   }),
 }))
 
@@ -177,11 +182,21 @@ describe("OrgUsageSection", () => {
     }
   )
   beforeEach(() => {
-    mocks.billing = undefined
+    mocks.billing = resourcesFixture({ status: "legacy" })
     vi.clearAllMocks()
     mocks.companies = []
     authUserAccessor = () => ({ uid: "me" })
     companiesAccessor = () => mocks.companies
+  })
+  it("keeps organization financial controls read-only while funding status is unavailable", () => {
+    mocks.billing = undefined
+    mocks.companies = [acme]
+    renderSection()
+    expect(screen.getByTestId("org-plan-manager")).toHaveAttribute(
+      "data-manage",
+      "false"
+    )
+    expect(screen.queryByTestId("org-spend-manager")).toBeNull()
   })
   it("disables the hidden legacy usage query for an owner-funded org", () => {
     mocks.billing = resourcesFixture({ ownerFunded: true })
