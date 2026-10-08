@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FilterValues } from "@/hooks/useAllServices"
 import type { LLMModel } from "@/api/services"
 import type { ModelCurationResponse } from "@/api/modelCuration"
+import { DEFAULT_PREFERENCES } from "@/constants"
+import type { ModelPreferences } from "@/types/llm"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 interface CatalogState {
@@ -45,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   } as FilterValues,
   readFilters: undefined as undefined | (() => FilterValues),
   writeFilters: undefined as undefined | ((filters: FilterValues) => void),
+  readPreferences: undefined as undefined | (() => ModelPreferences),
+  updatePreferences: vi.fn(),
   readFusion: (): boolean => false,
   desktop: false,
   setEnabled: vi.fn(),
@@ -88,6 +92,15 @@ vi.mock("@/hooks/useAllServices", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    get preferences() {
+      return mocks.readPreferences!()
+    },
+    updatePreferences: mocks.updatePreferences,
+  }),
+}))
+
 vi.mock("@/hooks/useFusionModels", () => ({
   useFusionModels: () => ({
     enabled: () => mocks.readFusion(),
@@ -109,6 +122,8 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 vi.mock("@/hooks/useRegionStatus", () => ({
   useRegionStatus: () => ({ regionNotice: null }),
 }))
+
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: 10 },
@@ -240,6 +255,14 @@ describe("Models settings controls", () => {
   beforeEach(() => {
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
+    const [preferences, setPreferences] = createSignal<ModelPreferences>({
+      ...DEFAULT_PREFERENCES,
+    })
+    mocks.readPreferences = preferences
+    mocks.updatePreferences.mockImplementation(
+      (next: Partial<ModelPreferences>) =>
+        setPreferences((current) => ({ ...current, ...next }))
+    )
     mocks.filters = {
       search: "",
       speed: null,
@@ -331,6 +354,89 @@ describe("Models settings controls", () => {
       expect(mocks.setEnabled).not.toHaveBeenCalled()
     }
   )
+
+  it.each([false, true])(
+    "keeps Auto available outside Options through catalog and view changes (desktop=%s)",
+    (desktop) => {
+      mocks.desktop = desktop
+      render(() => <ModelPreferencesModal />)
+      const auto = screen.getByRole("switch", { name: "Auto" })
+      const options = screen.getByRole("button", { name: "Model options" })
+      expect(auto).toBeVisible()
+      expect(auto).toHaveAttribute("aria-checked", "false")
+      expect(options).toHaveAttribute("aria-expanded", "false")
+      expect(auto.closest("#model-setup-options")).toBeNull()
+
+      fireEvent.click(options)
+      fireEvent.click(options)
+      fireEvent.click(screen.getByRole("button", { name: "Card view" }))
+      mocks.writeFilters!({
+        ...mocks.filters,
+        search: "no matches",
+        catalogProvider: "engy",
+      })
+      mocks.writeCatalog!({
+        models: [],
+        loading: true,
+        error: false,
+        hasNext: false,
+        fetchingNext: false,
+      })
+      expect(screen.getByRole("switch", { name: "Auto" })).toBe(auto)
+      expect(auto).toBeVisible()
+      mocks.writeCatalog!({
+        models: [],
+        loading: false,
+        error: true,
+        hasNext: false,
+        fetchingNext: false,
+      })
+      expect(screen.getByRole("switch", { name: "Auto" })).toBe(auto)
+      expect(auto).toBeVisible()
+    }
+  )
+
+  it("saves Auto levels, restores the choice on remount, and turns it off", () => {
+    const view = render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto",
+      reasoningEffort: "",
+    })
+    fireEvent.click(screen.getByRole("radio", { name: "Balanced" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto-balanced",
+      reasoningEffort: "",
+    })
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto-thorough",
+      reasoningEffort: "",
+    })
+
+    view.unmount()
+    render(() => <ModelPreferencesModal />)
+    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: DEFAULT_PREFERENCES.mainModel,
+      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+    })
+    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    )
+    expect(
+      screen.queryByRole("radiogroup", { name: "How Auto chooses" })
+    ).toBeNull()
+  })
 
   it("renders each named action as one semantic button without nested buttons", () => {
     const { container } = render(() => <ModelPreferencesModal />)

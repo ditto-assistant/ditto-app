@@ -28,6 +28,7 @@ import {
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
+import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -54,6 +55,8 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
+import { track } from "@/lib/analytics"
+import { AutoModelControl } from "./AutoModelControl"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
@@ -89,6 +92,7 @@ export const ModelPreferencesModal: Component = () => {
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
+  const autoModel = useAutoModel()
   const fusion = useFusionModels()
   const curation = useModelCuration({ fallbackOnError: false })
 
@@ -358,6 +362,14 @@ export const ModelPreferencesModal: Component = () => {
             </span>
           </Button>
         </div>
+        <AutoModelControl
+          class="mt-2"
+          level={autoModel.level()}
+          onChange={(level) => {
+            track("settings", { action: "update", context: "model" })
+            autoModel.setLevel(level)
+          }}
+        />
         <div
           id="model-setup-options"
           hidden={!setupOpen()}
