@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { isNativePlatform } from "@/lib/platform"
-import { recoveryPdf, recoveryQr } from "@/lib/vaultRecoveryKit"
+import { recoveryPdf, recoveryPng, recoveryQr } from "@/lib/vaultRecoveryKit"
 
 export default function RecoveryKit(props: { code: string }) {
   const t = useT()
@@ -45,7 +45,7 @@ export default function RecoveryKit(props: { code: string }) {
           ? new Blob([new Uint8Array(await recoveryPdf(code, image))], {
               type: "application/pdf",
             })
-          : await (await fetch(image)).blob()
+          : recoveryPng(image)
       if (current !== generation) return
       const filename = `ditto-recovery-kit.${format}`
       if (!isNativePlatform()) {

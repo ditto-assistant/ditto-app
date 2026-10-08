@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({
   native: vi.fn(),
   toastError: vi.fn(),
 }))
-vi.mock("@/lib/vaultRecoveryKit", () => ({
+vi.mock("@/lib/vaultRecoveryKit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/vaultRecoveryKit")>()),
   recoveryQr: mocks.qr,
   recoveryPdf: mocks.pdf,
 }))
@@ -29,6 +30,25 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 describe("RecoveryKit", () => {
+  it("downloads the QR image locally without calling fetch", async () => {
+    mocks.qr.mockResolvedValue("data:image/png;base64,AQID")
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    try {
+      render(() => <RecoveryKit code="synthetic-code" />)
+      const button = screen.getByRole("button", { name: "Save QR image" })
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(button)
+      await waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
+      const [blob, filename] = mocks.download.mock.calls[0]
+      expect(blob.type).toBe("image/png")
+      expect(blob.size).toBe(3)
+      expect(filename).toBe("ditto-recovery-kit.png")
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
   it("downloads a PDF containing the current code", async () => {
     mocks.qr.mockResolvedValue("data:image/png;base64,test")
     mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))

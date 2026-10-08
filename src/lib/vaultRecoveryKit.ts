@@ -9,6 +9,16 @@ export async function recoveryQr(code: string): Promise<string> {
   })
 }
 
+/** Decode the locally generated PNG without invoking fetch or accepting URLs. */
+export function recoveryPng(qr: string): Blob {
+  const prefix = "data:image/png;base64,"
+  if (!qr.startsWith(prefix)) throw new Error("Expected a local recovery PNG")
+  const bytes = Uint8Array.from(atob(qr.slice(prefix.length)), (char) =>
+    char.charCodeAt(0)
+  )
+  return new Blob([bytes], { type: "image/png" })
+}
+
 /** One printable page. The QR contains plain text, never a link with a secret. */
 export async function recoveryPdf(
   code: string,
