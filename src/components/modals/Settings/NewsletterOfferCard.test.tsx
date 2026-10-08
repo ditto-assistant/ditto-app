@@ -125,8 +125,8 @@ describe("newsletter offer", () => {
       show()
       await screen.findByText(/separate plan review/)
       expect(
-        screen.getByRole("button", { name: "Continue with monthly Plus" })
-      ).toBeDisabled()
+        screen.queryByRole("button", { name: "Continue with monthly Plus" })
+      ).toBeNull()
     }
   )
   it("requires verified email before checking or redeeming", () => {
@@ -166,8 +166,8 @@ describe("newsletter offer", () => {
     show()
     await screen.findByText(/separate plan review/)
     expect(
-      screen.getByRole("button", { name: "Apply my 20% discount" })
-    ).toBeDisabled()
+      screen.queryByRole("button", { name: "Apply my 20% discount" })
+    ).toBeNull()
     expect(mocks.claim).not.toHaveBeenCalled()
   })
   it("keeps absent offers and native store billing inert", () => {

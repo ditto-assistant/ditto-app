@@ -138,41 +138,43 @@ function WebNewsletterOfferCard() {
               </T>
             </p>
           </Show>
-          <Show
-            when={active()}
-            fallback={
-              <div class="flex flex-wrap gap-2">
-                <Button
-                  disabled={!ready()}
-                  onClick={() => mutation.mutate("solo")}
-                >
-                  <T>Continue with monthly Plus</T>
-                </Button>
-                <Button
-                  disabled={!ready()}
-                  onClick={() => mutation.mutate("pro")}
-                >
-                  <T>Continue with monthly Pro</T>
-                </Button>
-              </div>
-            }
-          >
-            <p class="text-sm">
-              <T>
-                Apply the discount to the next invoice of your current monthly
-                plan. Your plan and billing date stay the same.
-              </T>
-            </p>
-            <Button
-              disabled={!ready()}
-              onClick={() =>
-                mutation.mutate(
-                  subscription()?.planKey === "pro" ? "pro" : "solo"
-                )
+          <Show when={supported()}>
+            <Show
+              when={active()}
+              fallback={
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    disabled={!ready()}
+                    onClick={() => mutation.mutate("solo")}
+                  >
+                    <T>Continue with monthly Plus</T>
+                  </Button>
+                  <Button
+                    disabled={!ready()}
+                    onClick={() => mutation.mutate("pro")}
+                  >
+                    <T>Continue with monthly Pro</T>
+                  </Button>
+                </div>
               }
             >
-              <T>Apply my 20% discount</T>
-            </Button>
+              <p class="text-sm">
+                <T>
+                  Apply the discount to the next invoice of your current monthly
+                  plan. Your plan and billing date stay the same.
+                </T>
+              </p>
+              <Button
+                disabled={!ready()}
+                onClick={() =>
+                  mutation.mutate(
+                    subscription()?.planKey === "pro" ? "pro" : "solo"
+                  )
+                }
+              >
+                <T>Apply my 20% discount</T>
+              </Button>
+            </Show>
           </Show>
         </div>
       </V2SettingsGroup>
