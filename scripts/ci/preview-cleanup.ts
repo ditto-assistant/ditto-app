@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
-import { FirebasePreviews } from "./firebase-preview-channels"
+import { FirebasePreviews, previewSites } from "./firebase-preview-channels"
 
 export type API = <T>(route: string, body?: unknown) => Promise<T>
 type PR = {
@@ -195,17 +195,28 @@ function accessToken(): string {
 function firebase(): FirebasePreviews {
   return new FirebasePreviews(accessToken())
 }
-function removeDomain(number: number) {
-  const result = spawnSync(
-    "bash",
-    ["scripts/sync-firebase-auth-domains.sh", "--remove-pr", String(number)],
-    {
-      env: { ...process.env, FIREBASE_ACCESS_TOKEN: accessToken() },
-      stdio: "inherit",
-    }
-  )
-  if (result.error || result.status !== 0)
-    throw new Error("Auth domain cleanup failed")
+// Each preview site registers <site>--pr<N>-*.web.app with Firebase Auth.
+export function removeDomains(
+  number: number,
+  token = accessToken(),
+  spawn: typeof spawnSync = spawnSync
+) {
+  for (const site of previewSites) {
+    const result = spawn(
+      "bash",
+      ["scripts/sync-firebase-auth-domains.sh", "--remove-pr", String(number)],
+      {
+        env: {
+          ...process.env,
+          FIREBASE_ACCESS_TOKEN: token,
+          FIREBASE_HOSTING_SITE: site,
+        },
+        stdio: "inherit",
+      }
+    )
+    if (result.error || result.status !== 0)
+      throw new Error(`Auth domain cleanup failed for ${site}`)
+  }
 }
 
 async function main() {
@@ -263,7 +274,7 @@ async function main() {
       const pr = await eligibleCleanupPR(number, api, true)
       if (!pr) return
       await firebase().removeChannels(number)
-      removeDomain(number)
+      removeDomains(number)
       console.log(`PR ${number}: reconciled Firebase preview URLs`)
       return
     }
@@ -273,42 +284,20 @@ async function main() {
         PR_NUMBER: String(pr.number),
         PR_BODY: pr.body ?? "",
       }
-      const run = (
-        args: string[],
-        extra: Record<string, string> = {},
-        capture = false
-      ) => {
+      const run = (args: string[]) => {
         const result = spawnSync(args[0], args.slice(1), {
-          env: { ...env, ...extra },
-          stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
-          encoding: "utf8",
+          env,
+          stdio: "inherit",
         })
         if (result.error || result.status !== 0)
           throw new Error(`${stage} command failed`)
-        return result.stdout?.trim() ?? ""
       }
       if (stage === "accounts")
         run(["bun", "scripts/manage-preview-test-accounts.ts", "destroy"])
       else if (stage === "channel") await firebase().removeChannels(pr.number)
       else if (stage === "backend")
         run(["bun", "scripts/manage-preview-backend.ts", "destroy"])
-      else {
-        const accessToken = run(
-          ["bun", "scripts/firebase-auth-access-token.ts"],
-          {},
-          true
-        )
-        if (!accessToken) throw new Error("No Firebase access token")
-        run(
-          [
-            "bash",
-            "scripts/sync-firebase-auth-domains.sh",
-            "--remove-pr",
-            String(pr.number),
-          ],
-          { FIREBASE_ACCESS_TOKEN: accessToken }
-        )
-      }
+      else removeDomains(pr.number)
     })
     console.log(
       `PR ${number}: ${cleaned ? "cleanup completed" : "skipped (open, other owner, paused, or already cleaned)"}`

@@ -1,3 +1,6 @@
+import { SkillImportPanel } from "./SkillImportPanel"
+import type { SkillImportSeed } from "./skillImport"
+import { useStartGuide } from "./startGuide"
 import { toolActionTitle } from "@/components/recipes/stepDescription"
 import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
@@ -73,12 +76,13 @@ import {
   automationToSpec,
   type EditorSchedule,
   recipeToWriteSpec,
+  simpleSeedSteps,
 } from "./workflowEditSeed"
 import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
 } from "./workflowNavigation"
-import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
+import type { SimpleSeedStep } from "./simpleStepSpec"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 import { SuggestedWorkflows } from "./SuggestedWorkflows"
 import {
@@ -342,11 +346,21 @@ const WorkflowsSurface: Component = () => {
 
   // Run now lands on the live run rather than leaving the person on the list
   // with only a toast: watching it work is the point of pressing it.
-  const startRecipeRun = (id: string) =>
+  const startGuide = useStartGuide()
+  const startRecipeRun = (id: string) => {
+    // A guide runs as a conversation: starting it opens the chat on it.
+    const guide = (recipesData()?.recipes ?? []).find(
+      (r) => r.id === id && r.runsInChat
+    )
+    if (guide) {
+      startGuide(guide.name)
+      return
+    }
     runRecipe.mutate(
       { id, kgId: PERSONAL_MAIN_RECIPE_KG_ID },
       { onSuccess: (run) => openRecipeRun(id, run.id) }
     )
+  }
   const startAutomationRun = (a: Automation) =>
     runAutomation.mutate(a.id, {
       onSuccess: (run: AutomationRun) => {
@@ -429,6 +443,8 @@ const WorkflowsSurface: Component = () => {
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
     schedule?: EditorSchedule
+    // The workflow is a guide (runs as a conversation in a chat).
+    runsInChat?: boolean
     // Drafted from a chat ("Save as workflow"): linked back to it on create.
     source?: PendingWorkflowDraft["source"]
     toolsNotInTrace?: string[]
@@ -497,14 +513,13 @@ const WorkflowsSurface: Component = () => {
       !cronError(planCron)
         ? { runMode: "cron", cronExpr: planCron }
         : el.schedule
-    const linear =
-      (r.edges?.length ?? 0) === 0 &&
-      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+    const steps = simpleSeedSteps(r)
     setEditLoad(null)
-    if (!linear) {
+    if (!steps) {
       // Branches/loops → open the editor straight into its inline graph editor.
       setEditorSeed({
         name: el.name,
+        runsInChat: r.runsInChat === true,
         advancedSpec: recipeToWriteSpec(r),
         schedule,
         revisePrompt: el.revisePrompt,
@@ -521,23 +536,10 @@ const WorkflowsSurface: Component = () => {
     }
     setEditorSeed({
       name: el.name,
-      steps: r.steps.map((s) => ({
-        type: s.kind === "script" ? "script" : ("agentic" as const),
-        goal: s.goal,
-        script: s.script,
-        backendId: s.id,
-        name: s.name,
-        autoApproveTools: s.autoApproveTools,
-        allowedTools: s.allowedTools,
-        model: s.model,
-        outputKey: s.outputKey,
-        inputMapping: s.inputMapping,
-        outputSchema: s.outputSchema,
-        suggestNextSteps: s.suggestNextSteps,
-        onError: s.onError,
-        condition: s.condition,
-        limits: keptStepLimits(s),
-      })),
+      // A guide stays a guide: the editor saves this flag every time, so a
+      // seed without it would turn the guide into an ordinary workflow.
+      runsInChat: r.runsInChat === true,
+      steps,
       description: r.description,
       plan: r.plan ?? undefined,
       inputs: r.inputSchema,
@@ -828,6 +830,16 @@ const WorkflowsSurface: Component = () => {
     requestAnimationFrame(() =>
       editorAnchor()?.scrollIntoView({ behavior: "smooth", block: "start" })
     )
+  // An imported skill opens like a picked template: a fresh editor on the
+  // draft, nothing saved until Create.
+  const openImportedSkill = (seed: SkillImportSeed) =>
+    runAfterSurfaceLeave(() => {
+      setEditLoad(null)
+      setEditorSeed({ ...seed, n: ++seedNonce })
+      setCreatingNew(true)
+      revealEditor()
+    })
+
   const pickTemplate = (t: WorkflowTemplate) =>
     runAfterSurfaceLeave(() => {
       setEditLoad(null)
@@ -1310,9 +1322,13 @@ const WorkflowsSurface: Component = () => {
                     seedPlan={editorSeed()?.plan}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     starters={() => (
-                      <WorkflowTemplateGallery onPick={pickTemplate} />
+                      <>
+                        <WorkflowTemplateGallery onPick={pickTemplate} />
+                        <SkillImportPanel onOpen={openImportedSkill} />
+                      </>
                     )}
                     seedSchedule={editorSeed()?.schedule}
+                    seedRunsInChat={editorSeed()?.runsInChat}
                     existing={editorSeed()?.existing}
                     source={editorSeed()?.source}
                     toolsNotInTrace={editorSeed()?.toolsNotInTrace}

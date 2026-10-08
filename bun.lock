@@ -120,6 +120,7 @@
   "patchedDependencies": {
     "@kobalte/utils@0.9.1": "patches/@kobalte%2Futils@0.9.1.patch",
     "@kobalte/core@0.13.11": "patches/@kobalte%2Fcore@0.13.11.patch",
+    "@ricky0123/vad-web@0.0.30": "patches/@ricky0123%2Fvad-web@0.0.30.patch",
   },
   "overrides": {
     "@babel/helper-module-imports": "7.27.1",

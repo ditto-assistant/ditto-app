@@ -14,6 +14,9 @@ import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import StepFrame from "@/components/onboarding/StepFrame"
+import SignupEmailChoices, {
+  initialSignupEmailChoices,
+} from "@/components/onboarding/SignupEmailChoices"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -128,6 +131,9 @@ export default function TermsStep(props: {
   const tosService = useTermsOfService()
   const aiDataConsent = useAIDataConsent()
   const [agreed, setAgreed] = createSignal(false)
+  const [emailChoices, setEmailChoices] = createSignal(
+    initialSignupEmailChoices()
+  )
   const [saving, setSaving] = createSignal(false)
   const [saveError, setSaveError] = createSignal<string | null>(null)
   const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
@@ -169,7 +175,11 @@ export default function TermsStep(props: {
     setSaving(true)
     setSaveError(null)
     try {
-      const ok = await tosService.acceptTOS(tos.id, true)
+      const ok = await tosService.acceptTOS(
+        tos.id,
+        true,
+        props.updateOnly ? undefined : emailChoices()
+      )
       if (!ok) throw new Error("Failed to record terms acceptance")
       track("tos_accepted", {
         new_account: props.updateOnly ? "false" : "true",
@@ -296,6 +306,13 @@ export default function TermsStep(props: {
         </Disclosure>
       </div>
 
+      <Show when={!props.updateOnly && !props.accepted}>
+        <SignupEmailChoices
+          value={emailChoices()}
+          onChange={setEmailChoices}
+          disabled={loading() || saving()}
+        />
+      </Show>
       <Show
         when={!props.accepted}
         fallback={

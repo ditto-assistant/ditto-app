@@ -122,14 +122,18 @@ export function templateEditorSeed(t: WorkflowTemplate): TemplateEditorSeed {
   }
   const linear =
     (spec.edges ?? []).length === 0 &&
-    steps.every((s) => s.kind === "agentic" || s.kind === "script")
+    steps.every(
+      (s) => s.kind === "agentic" || s.kind === "script" || s.kind === "ask"
+    )
   if (!linear) return { ...base, advancedSpec: spec }
   return {
     ...base,
     description: spec.description,
     inputs: spec.inputSchema,
     steps: steps.map((s) => ({
-      type: s.kind === "script" ? "script" : ("agentic" as const),
+      type:
+        s.kind === "script" || s.kind === "ask" ? s.kind : ("agentic" as const),
+      control: s.kind === "ask" ? s.control : undefined,
       goal: s.goal ?? "",
       script: s.script ?? "",
       name: s.name,

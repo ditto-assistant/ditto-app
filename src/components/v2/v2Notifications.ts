@@ -62,6 +62,9 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
     // A parked run is blocking: it makes no progress until the user approves,
     // so it gets its own kind rather than falling through to system noise.
     case "workflow":
+    // The inbox copy of the same thing: a run stopped on a question or an
+    // approval. It is what a phone is told about.
+    case "workflow_needs_you":
     // A workflow drafted from a chat is kept and waiting to be reviewed. It
     // is about a workflow, so it shares the icon; it does not block anything.
     case "workflow_draft_ready":

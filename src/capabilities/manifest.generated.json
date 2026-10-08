@@ -545,6 +545,44 @@
       "source": "curated"
     },
     {
+      "id": "about.workflow-guides",
+      "title": "What a guide is",
+      "summary": "A guide is a workflow that runs as a conversation instead of as fixed steps. It holds one set of instructions, and when you start it Ditto follows them with you in a chat, asking as it goes. Use one for work that depends on your answers along the way, such as planning a trip or preparing for a meeting.",
+      "category": "about",
+      "kind": "concept",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "what is a guide",
+        "what's the difference between a guide and a workflow",
+        "start a guide",
+        "make this workflow a conversation",
+        "why does my guide have no runs"
+      ],
+      "howTo": [
+        "Start a guide from its page with Start in a chat, or from any chat by typing @ and its name",
+        "The chat shows a Guide started marker; from there Ditto follows the guide's instructions until the task is done",
+        "A guide's page shows its instructions under What Ditto follows. It has no run history, because the conversation is the run",
+        "To make one, set When it runs to In a chat, as a conversation in the workflow editor (offered for a workflow with a single step where Ditto thinks), or import a skill",
+        "A guide does not run on a schedule. Anything that sends, posts or deletes still asks you first",
+        "Full guide: https://heyditto.ai/docs/workflows-in-chat"
+      ],
+      "keywords": [
+        "guide",
+        "guides",
+        "conversation",
+        "start in a chat",
+        "instructions",
+        "coach"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "about.workflows",
       "title": "How workflows work",
       "summary": "A workflow is a saved job Ditto can do again: a short list of steps, each either gathering something, having Ditto think and write, or delivering a result. Ditto writes the steps from your description, so you never have to. It can use the web, your memories, and the apps you have connected, and it runs when you start it or on a schedule.",
@@ -1090,6 +1128,121 @@
         "repeat",
         "again",
         "from chat"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "action.workflow-import-skill",
+      "title": "Import a skill as a workflow",
+      "summary": "Have a skill written for Claude or another AI agent (a SKILL.md file)? Ditto turns it into a workflow that does the same job. Where the job fits fixed steps it becomes an ordinary workflow, with what the skill asks as a form; where it is a conversation it becomes a guide you start in a chat. Ditto tells you which, and what was not brought over, before anything is saved.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "can I import a Claude skill",
+        "import a SKILL.md",
+        "use my agent skill in Ditto",
+        "turn a skill into a workflow",
+        "bring my skills over from Claude"
+      ],
+      "howTo": [
+        "Open Workflows, press New workflow, and find Or import a skill below the ready-made workflows",
+        "Press Import a skill, then paste the contents of the skill's SKILL.md or use Choose a file (text or Markdown, up to 64 KB), and press Import",
+        "Read the result: it is either ready as a workflow, with a What changes list, or will run as a guide in chat",
+        "Not brought over lists what the import leaves behind: files the skill refers to, and code it tells the agent to run",
+        "Press Review it to open it in the editor, then try it and create it like any other draft. A skill that became a workflow can be kept as a guide instead",
+        "Full guide: https://heyditto.ai/docs/importing-skills"
+      ],
+      "keywords": [
+        "skill",
+        "skills",
+        "SKILL.md",
+        "import",
+        "Claude skill",
+        "agent skill"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "action.workflow-questions",
+      "title": "A workflow that asks you questions",
+      "summary": "A workflow can stop partway and ask you something before it carries on: a short answer, a few sentences, a choice from a list, yes or no, a date or a number. The questions come as one form. The run waits, marked Waiting for your answer, and continues from the next step as soon as you send your answers, which the later steps then use.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "can a workflow ask me a question",
+        "make the workflow ask me before it writes",
+        "my workflow is waiting for my answer",
+        "where do I answer a workflow's question",
+        "ask me how my week went, then write my review"
+      ],
+      "howTo": [
+        "Say what it should ask when you describe the workflow, for example 'ask me what went well this week, then write my review', or start from a ready-made one such as Weekly review, with a few questions",
+        "When a run reaches the question, answer in the form: on the run's card in the chat you started it from, on the run's page, or from the alert under the bell",
+        "Questions marked with * need an answer before Send answer works; the others can be left blank",
+        "Until you answer, the run stays paused. Alerts for this are under Notifications → Workflows waiting on you",
+        "Full guide: https://heyditto.ai/docs/workflow-questions"
+      ],
+      "keywords": [
+        "question",
+        "questions",
+        "ask me",
+        "form",
+        "answer",
+        "waiting for your answer",
+        "interview"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "action.workflow-run-in-chat",
+      "title": "Run a workflow from a chat",
+      "summary": "Start any saved workflow without leaving the conversation: type @ in the message box, pick it under Run a workflow, and send. Picking it is your go-ahead, so it starts straight away. Ditto's reply carries a card that follows the run: the step it is on, any question it asks, and the result when it finishes.",
+      "category": "code",
+      "kind": "action",
+      "deepLink": "/ai/workflows",
+      "exampleQueries": [
+        "how do I run a workflow from a chat",
+        "start my workflow here",
+        "run my weekly review in this chat",
+        "what does typing @ do",
+        "mention a workflow in a message"
+      ],
+      "howTo": [
+        "Type @ in the message box; saved workflows are listed first, under Run a workflow. Keep typing to narrow the list",
+        "Pick one and send the message. You can add a line of context in the same message",
+        "The card in the reply shows the run as it goes and asks its questions right there; Open run goes to the full run page",
+        "You can also just ask, 'run my morning brief': Ditto then shows the workflow with a Run now button instead of starting it for you",
+        "Drafts are not listed, and the list has no workflows in Code mode or a temporary chat",
+        "Full guide: https://heyditto.ai/docs/workflows-in-chat"
+      ],
+      "keywords": [
+        "@",
+        "mention",
+        "at sign",
+        "run in chat",
+        "start a workflow",
+        "run card",
+        "picker"
       ],
       "requires": [],
       "platforms": [

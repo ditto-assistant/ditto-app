@@ -59,15 +59,40 @@ export function consumeWorkflowTarget(): WorkflowTarget | null {
 }
 
 /**
+ * Whether a link is to this app. Scheme and host, not `origin`: in the native
+ * app the page is served from a custom scheme (capacitor://localhost), where
+ * a parsed URL's origin reads "null" while the page's own does not.
+ */
+const linksHere = (target: URL): boolean =>
+  target.protocol === window.location.protocol &&
+  target.host === window.location.host
+
+/**
+ * The run a workflow link points at (the backend's workflowRunHref:
+ * /settings/recipes?r=<workflow>&run=<run>, or the same under /ai/workflows),
+ * when the link is to this app; undefined for any other link.
+ */
+export function workflowRunFromHref(
+  target: URL
+): { recipeId: string; runId: string } | undefined {
+  if (
+    !linksHere(target) ||
+    (target.pathname !== "/settings/recipes" &&
+      target.pathname !== "/ai/workflows")
+  )
+    return undefined
+  const recipeId = target.searchParams.get("r")
+  const runId = target.searchParams.get("run")
+  return recipeId && runId ? { recipeId, runId } : undefined
+}
+
+/**
  * The draft a "workflow draft ready" link points at
  * (/ai/workflows?draft=<id>, see the backend's workflowDraftHref), when the
  * link is to this app; undefined for any other link.
  */
 export function workflowDraftFromHref(target: URL): string | undefined {
-  if (
-    target.origin !== window.location.origin ||
-    target.pathname !== "/ai/workflows"
-  )
+  if (!linksHere(target) || target.pathname !== "/ai/workflows")
     return undefined
   return target.searchParams.get("draft") || undefined
 }

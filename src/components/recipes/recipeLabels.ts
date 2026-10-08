@@ -29,6 +29,8 @@ export function stepKindLabel(kind: string): string {
       return msg("Parallel step")
     case "subrecipe":
       return msg("Sub-workflow")
+    case "ask":
+      return msg("Question")
     default:
       return kind
   }

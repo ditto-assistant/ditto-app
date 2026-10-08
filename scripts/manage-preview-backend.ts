@@ -121,6 +121,31 @@ function reportedDatabaseMode(
 }
 
 /**
+ * ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet
+ * as tag:depot, whose only grant is port 22 on this host (infra
+ * tailscale/policy.hujson). There is no public SSH fallback.
+ */
+const PREVIEW_HOSTS = ["100.95.18.117"] as const
+let previewAddress: string | undefined
+
+function previewHostAddress(): string {
+  if (previewAddress) return previewAddress
+  const probe = spawnSync(
+    "bash",
+    ["-c", 'exec 3<>"/dev/tcp/$0/22"', PREVIEW_HOSTS[0]],
+    { stdio: "ignore", timeout: 5_000 }
+  )
+  if (probe.status !== 0) {
+    throw new Error(
+      "Preview SSH requires the omniaura Tailscale network; public SSH is closed"
+    )
+  }
+  previewAddress = PREVIEW_HOSTS[0]
+  console.error(`Preview host: ${previewAddress} (tailnet)`)
+  return previewAddress
+}
+
+/**
  * One round trip to the coordinator. The request is JSON on stdin, never
  * interpolated into a remote shell command, because PR titles and branch
  * names are attacker-controlled text.
@@ -151,17 +176,25 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
         "StrictHostKeyChecking=yes",
         "-o",
         "UserKnownHostsFile=" + knownHosts,
-        "deploy@88.99.56.60",
+        `deploy@${previewHostAddress()}`,
         "sudo -n /usr/bin/python3 /opt/ditto/preview/previewctl.py",
       ],
       {
         input: JSON.stringify(request),
         encoding: "utf8",
+        // Stream the coordinator's progress as it happens; buffering it hid an
+        // hour of template work until the timeout dumped it all at once.
+        stdio: ["pipe", "pipe", "inherit"],
         timeout: 3_600_000,
         maxBuffer: 16 * 1024 * 1024,
       }
     )
-    if (result.stderr) process.stderr.write(result.stderr)
+    if (
+      (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+    )
+      throw new Error(
+        "Preview host operation exceeded 60 minutes; the coordinator keeps running on the host and logs to /opt/ditto/preview/state/logs/<preview>.log"
+      )
     if (result.status !== 0) throw new Error("Preview host operation failed")
     return JSON.parse(result.stdout) as Manifest
   } finally {

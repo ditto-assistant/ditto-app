@@ -16,7 +16,7 @@ import type {
 } from "@/api/automations"
 import { simulatorTimestamp } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
-import { simulatorScenario } from "../simulatorScenario"
+import { isWorkflowsDocsScenario } from "../simulatorScenario"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -64,7 +64,7 @@ const automationDefaults = {
   updatedAt: simulatorTimestamp,
 } satisfies Omit<Automation, "id" | "name">
 
-// The workflows-docs scenario: a few scheduled workflows a person would have,
+// The workflows-docs scenarios: a few scheduled workflows a person would have,
 // for the docs screens of the Workflows page.
 const docsAutomations = (): Automation[] =>
   [
@@ -106,18 +106,17 @@ const docsAutomations = (): Automation[] =>
 
 // Enough scheduled rows to exercise the nested Settings scroller and real
 // TanStack reset behavior; the harnesses key on these names and ids.
-let automations: Automation[] =
-  simulatorScenario() === "workflows-docs"
-    ? docsAutomations()
-    : Array.from({ length: 18 }, (_, index) => ({
-        ...automationDefaults,
-        id: `sim-workflow-${index + 1}`,
-        name: `Simulator workflow ${String(index + 1).padStart(2, "0")}`,
-        description: `Stable scheduled workflow row ${index + 1}`,
-        cronExpr: `${index % 60} 9 * * *`,
-        goal: `Summarize simulator project ${index + 1}`,
-        runCount: index,
-      }))
+let automations: Automation[] = isWorkflowsDocsScenario()
+  ? docsAutomations()
+  : Array.from({ length: 18 }, (_, index) => ({
+      ...automationDefaults,
+      id: `sim-workflow-${index + 1}`,
+      name: `Simulator workflow ${String(index + 1).padStart(2, "0")}`,
+      description: `Stable scheduled workflow row ${index + 1}`,
+      cronExpr: `${index % 60} 9 * * *`,
+      goal: `Summarize simulator project ${index + 1}`,
+      runCount: index,
+    }))
 
 let automationCounter = 0
 let runCounter = 0

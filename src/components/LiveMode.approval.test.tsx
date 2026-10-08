@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   ApprovalResolution,
@@ -13,6 +14,11 @@ const mocks = vi.hoisted(() => ({
     timestamp: number
   }>,
   meetingSummary: "",
+  transcriptMayBeIncomplete: false,
+  recoveryNoticeAccessor: undefined as (() => boolean) | undefined,
+  recoveryUnmuteAccessor: undefined as (() => boolean) | undefined,
+  callControlNoticeAccessor: undefined as (() => boolean) | undefined,
+  transcriptNoticeAccessor: undefined as (() => boolean) | undefined,
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
   respondToApproval: vi.fn(),
@@ -28,6 +34,11 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     state: () => "listening",
     transcripts: () => mocks.transcripts,
     meetingSummary: () => mocks.meetingSummary,
+    recoveryNeedsInput: () => mocks.recoveryNoticeAccessor?.() ?? false,
+    recoveryNeedsUnmute: () => mocks.recoveryUnmuteAccessor?.() ?? false,
+    callControlNotice: () => mocks.callControlNoticeAccessor?.() ?? false,
+    transcriptMayBeIncomplete: () =>
+      mocks.transcriptNoticeAccessor?.() ?? mocks.transcriptMayBeIncomplete,
     activeToolCall: () => null,
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
@@ -37,6 +48,12 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     isMuted: () => false,
     toggleMute: vi.fn(),
     cameraOn: () => false,
+    cameraBusy: () => false,
+    cameraAvailable: () => true,
+    cameras: () => [],
+    selectedCameraId: () => "",
+    selectCamera: vi.fn(),
+    flipCamera: vi.fn(),
     toggleCamera: vi.fn(),
     getVideoElement: () => null,
     stopLiveMode: mocks.stopLiveMode,
@@ -50,6 +67,11 @@ describe("LiveMode feedback approval UI", () => {
     mocks.mode = "live"
     mocks.transcripts = []
     mocks.meetingSummary = ""
+    mocks.transcriptMayBeIncomplete = false
+    mocks.recoveryNoticeAccessor = undefined
+    mocks.recoveryUnmuteAccessor = undefined
+    mocks.callControlNoticeAccessor = undefined
+    mocks.transcriptNoticeAccessor = undefined
     mocks.pendingApproval = null
     mocks.approvalResolution = null
     mocks.respondToApproval.mockReset()
@@ -57,6 +79,152 @@ describe("LiveMode feedback approval UI", () => {
   })
 
   afterEach(() => cleanup())
+
+  it("renders one translated denied-end notice without suggesting recovery or replacing normal controls", () => {
+    const [notice, setNotice] = createSignal(false)
+    mocks.callControlNoticeAccessor = notice
+    render(() => <LiveMode />)
+    const copy =
+      "Call is still active. You can ask a new question or end the call."
+    expect(screen.queryByText(copy)).toBeNull()
+    setNotice(true)
+    setNotice(true)
+    const notices = screen.getAllByText(copy)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toHaveAttribute("role", "status")
+    expect(notices[0]).toHaveAttribute("aria-live", "polite")
+    expect(
+      screen.queryByText(/Connection recovered|didn’t produce|PRIVATE PROVIDER/)
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Mute microphone" })
+    ).not.toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Turn on camera" })
+    ).not.toBeDisabled()
+    const end = screen.getByRole("button", { name: "End live mode" })
+    expect(end).not.toBeDisabled()
+    fireEvent.click(end)
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+    setNotice(false)
+    expect(screen.queryByText(copy)).toBeNull()
+  })
+
+  it("never renders live call-control guidance in intentionally quiet meeting mode", () => {
+    mocks.mode = "meeting"
+    mocks.callControlNoticeAccessor = () => true
+    render(() => <LiveMode />)
+    expect(
+      screen.queryByText(
+        "Call is still active. You can ask a new question or end the call."
+      )
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "End meeting" })
+    ).not.toBeDisabled()
+  })
+
+  it("keeps the result of a claimed interrupted action explicitly unconfirmed", () => {
+    mocks.approvalResolution = {
+      id: "approval-interrupted",
+      name: "file_feedback_for_team",
+      args: {},
+      status: "interrupted",
+    }
+    render(() => <LiveMode />)
+    expect(
+      screen.getByText("Action interrupted — result not confirmed")
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "The connection changed after this action started. Its result has not been confirmed."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByText("Approval canceled — feedback wasn’t sent")
+    ).toBeNull()
+  })
+
+  it.each(["live", "meeting"] as const)(
+    "shows safe recovery guidance in %s while retaining usable End controls",
+    (mode) => {
+      mocks.mode = mode
+      const [notice, setNotice] = createSignal(false),
+        [unmute, setUnmute] = createSignal(false)
+      mocks.recoveryNoticeAccessor = notice
+      mocks.recoveryUnmuteAccessor = unmute
+      render(() => <LiveMode />)
+      setNotice(true)
+      const copy =
+        "Connection recovered. Please tell me what you’d like to do next."
+      expect(screen.getByText(copy)).toHaveAttribute("role", "status")
+      expect(screen.getByText(copy)).toHaveAttribute("aria-live", "polite")
+      expect(screen.queryByText(/speech may be missing/)).toBeNull()
+      setUnmute(true)
+      expect(screen.queryByText(copy)).toBeNull()
+      expect(
+        screen.getByText("Connection recovered. Unmute to continue.")
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", {
+          name: mode === "live" ? "End live mode" : "End meeting",
+        })
+      ).not.toBeDisabled()
+      setNotice(false)
+      expect(
+        screen.getByText("Connection recovered. Unmute to continue.")
+      ).toBeVisible()
+      setUnmute(false)
+      expect(screen.queryByText(/Connection recovered/)).toBeNull()
+    }
+  )
+
+  it("shows server-confirmed parked approval cancellation without claiming an executing action was undone", () => {
+    mocks.approvalResolution = {
+      id: "approval-canceled",
+      name: "file_feedback_for_team",
+      args: {},
+      status: "canceled",
+    }
+    render(() => <LiveMode />)
+    expect(
+      screen.getByText("Approval canceled — feedback wasn’t sent")
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "The connection changed before this request was approved."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText("Your report was filed successfully.")).toBeNull()
+  })
+
+  it.each(["live", "meeting"] as const)(
+    "shows one polite transcript notice in %s without replacing the call controls",
+    (mode) => {
+      mocks.mode = mode
+      const [notice, setNotice] = createSignal(false)
+      mocks.transcriptNoticeAccessor = notice
+      render(() => <LiveMode />)
+      const copy =
+        "Your call can continue, but some speech may be missing from the transcript."
+      expect(screen.queryByText(copy)).toBeNull()
+      setNotice(true)
+      setNotice(true)
+      const notices = screen.getAllByText(copy)
+      expect(notices).toHaveLength(1)
+      expect(notices[0]).toHaveAttribute("role", "status")
+      expect(notices[0]).toHaveAttribute("aria-live", "polite")
+      expect(notices[0]).not.toHaveAttribute("role", "alert")
+      const end = screen.getByRole("button", {
+        name: mode === "live" ? "End live mode" : "End meeting",
+      })
+      expect(end).not.toBeDisabled()
+      fireEvent.click(end)
+      expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+      setNotice(false)
+      expect(screen.queryByText(copy)).toBeNull()
+    }
+  )
 
   it("routes the approval card button through the live approval handler", () => {
     mocks.pendingApproval = {

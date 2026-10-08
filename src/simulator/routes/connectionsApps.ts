@@ -33,7 +33,10 @@ import {
   getSimulatorGitHubStatus,
   setSimulatorGitHubConnected,
 } from "../simulatorGitHub"
-import { setSimulatorComposioAlias } from "./connectionsAppsState"
+import {
+  setSimulatorComposioAlias,
+  setSimulatorComposioDefault,
+} from "./connectionsAppsState"
 import { failure, noContent, route, type SimulatorRoute } from "./router"
 
 /** Where the connect popup lands while the simulator plays the provider. */
@@ -206,5 +209,13 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       setSimulatorComposioAlias(params.connectionId, alias)
       return { success: true }
     }
+  ),
+  route(
+    "PUT",
+    "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId/default",
+    ({ params }) =>
+      setSimulatorComposioDefault(params.slug, params.connectionId)
+        ? { success: true }
+        : failure(404, "The app or connection was not found.")
   ),
 ]

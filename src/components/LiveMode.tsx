@@ -75,6 +75,10 @@ function resolutionHeading(
       return t(msg("Feedback sent to the Ditto team"))
     case "declined":
       return t(msg("Feedback wasn’t sent"))
+    case "interrupted":
+      return t(msg("Action interrupted — result not confirmed"))
+    case "canceled":
+      return t(msg("Approval canceled — feedback wasn’t sent"))
     case "expired":
       return t(msg("Approval expired — feedback wasn’t sent"))
     case "failed":
@@ -94,6 +98,14 @@ function resolutionDescription(
       return t(msg("Your report was filed successfully."))
     case "declined":
       return t(msg("You declined the request."))
+    case "interrupted":
+      return t(
+        msg(
+          "The connection changed after this action started. Its result has not been confirmed."
+        )
+      )
+    case "canceled":
+      return t(msg("The connection changed before this request was approved."))
     case "expired":
       return t(msg("No approval was received before the request timed out."))
     case "failed":
@@ -109,6 +121,60 @@ function formatMeetingTime(elapsedSeconds: number): string {
     .toString()
     .padStart(2, "0")}`
   return hours > 0 ? `${hours.toString().padStart(2, "0")}:${clock}` : clock
+}
+
+function TranscriptNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>
+          Your call can continue, but some speech may be missing from the
+          transcript.
+        </T>
+      </p>
+    </Show>
+  )
+}
+
+function CallControlNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>Call is still active. You can ask a new question or end the call.</T>
+      </p>
+    </Show>
+  )
+}
+
+function RecoveryNotice(props: { show: boolean; unmute: boolean }) {
+  return (
+    <Show when={props.show || props.unmute}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <Show
+          when={props.unmute}
+          fallback={
+            <T>
+              Connection recovered. Please tell me what you’d like to do next.
+            </T>
+          }
+        >
+          <T>Connection recovered. Unmute to continue.</T>
+        </Show>
+      </p>
+    </Show>
+  )
 }
 
 function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
@@ -171,6 +237,11 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
           </div>
         </div>
       </header>
+      <RecoveryNotice
+        show={props.liveMode.recoveryNeedsInput()}
+        unmute={props.liveMode.recoveryNeedsUnmute()}
+      />
+      <TranscriptNotice show={props.liveMode.transcriptMayBeIncomplete()} />
 
       <main class="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 grid-rows-2 md:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)] md:grid-rows-1">
         <section class="flex min-h-0 flex-col border-b border-border md:border-r md:border-b-0">
@@ -344,13 +415,37 @@ export default function LiveMode() {
           </div>
         </div>
 
+        <RecoveryNotice
+          show={liveMode.recoveryNeedsInput()}
+          unmute={liveMode.recoveryNeedsUnmute()}
+        />
+        <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
+        <CallControlNotice show={liveMode.callControlNotice()} />
+
         {/* Paper Ditto reflects the live voice state in the center. */}
-        <div class="flex-1 flex items-center justify-center">
+        <div
+          class={cn(
+            "min-h-0 flex-1 flex items-center justify-center overflow-hidden",
+            liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
+          )}
+        >
           <LiveModeFace
             state={liveMode.state()}
             amplitude={liveMode.speechAmplitude()}
           />
         </div>
+
+        {/* The preview occupies its own row so it cannot cover the transcript or controls. */}
+        <VideoPreview
+          cameraOn={liveMode.cameraOn()}
+          cameraBusy={liveMode.cameraBusy()}
+          cameraAvailable={liveMode.cameraAvailable()}
+          cameras={liveMode.cameras()}
+          selectedCameraId={liveMode.selectedCameraId()}
+          getVideoElement={liveMode.getVideoElement}
+          selectCamera={liveMode.selectCamera}
+          flipCamera={liveMode.flipCamera}
+        />
 
         {/* Transcripts - scrolling at bottom */}
         <div
@@ -546,14 +641,8 @@ export default function LiveMode() {
           </div>
         </Show>
 
-        {/* Video preview */}
-        <VideoPreview
-          cameraOn={liveMode.cameraOn()}
-          getVideoElement={liveMode.getVideoElement}
-        />
-
         {/* Controls */}
-        <div class="flex items-center justify-center gap-4 p-6 pb-safe">
+        <div class="mt-auto flex shrink-0 items-center justify-center gap-4 p-6 pb-safe">
           <Button
             variant="ghost"
             size="icon"
@@ -585,7 +674,9 @@ export default function LiveMode() {
             variant="ghost"
             size="icon"
             onClick={liveMode.toggleCamera}
-            disabled={liveMode.state() === "resume_unavailable"}
+            disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
+            aria-pressed={liveMode.cameraOn()}
+            aria-busy={liveMode.cameraBusy()}
             aria-label={
               liveMode.cameraOn()
                 ? t(msg("Turn off camera"))

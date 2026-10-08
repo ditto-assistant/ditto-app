@@ -58,12 +58,20 @@ export const NODE_KINDS = [
   "router",
   "fanout",
   "subrecipe",
+  // Stops the run and asks the person a question (control.questions).
+  "ask",
 ] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 
 // Kind-specific config on a control node (recipe_steps.control). Only the fields
 // relevant to the node's kind are set.
 export const NodeControlSchema = z.object({
+  // ask: the line above the questions, the context key of an earlier step's
+  // result shown beside them, and the questions (declared below the input
+  // schema, so resolved lazily).
+  prompt: z.string().optional(),
+  showKey: z.string().optional(),
+  questions: z.lazy(() => z.array(InputParamSchema)).optional(),
   // fanout
   sourceKey: z.string().optional(),
   subGoal: z.string().optional(),
@@ -171,6 +179,30 @@ export const INPUT_TYPES = [
 ] as const
 export type InputType = (typeof INPUT_TYPES)[number]
 
+// How a person answers an input: the app's form-field kinds (GenUIInput), so
+// a workflow's questions and a card's questions are one vocabulary. Absent on
+// an input saved before kinds existed, which keeps the plain field for `type`.
+export const INPUT_KINDS = [
+  "text",
+  "textarea",
+  "number",
+  "select",
+  "radio",
+  "combobox",
+  "multiselect",
+  "boolean",
+  "date",
+] as const
+export type InputKindName = (typeof INPUT_KINDS)[number]
+
+export const InputOptionSchema = z.object({
+  // What steps receive.
+  value: z.string(),
+  // What a person reads; the value when absent.
+  label: z.string().optional(),
+})
+export type InputOption = z.infer<typeof InputOptionSchema>
+
 export const InputParamSchema = z.object({
   // The stable machine key: steps read it as `inputs.<name>` and callers pass
   // values by it. It never changes once the input exists.
@@ -182,6 +214,15 @@ export const InputParamSchema = z.object({
   required: z.boolean().default(false),
   default: z.unknown().optional(),
   description: z.string().default(""),
+  // A kind this build does not know falls back to the plain field.
+  kind: z.enum(INPUT_KINDS).optional().catch(undefined),
+  // The choices of a select, radio, combobox or multiselect.
+  options: z.array(InputOptionSchema).optional(),
+  // An answer that is not one of `options` is accepted.
+  allowOther: z.boolean().optional(),
+  // Inclusive bounds of a number.
+  min: z.number().optional(),
+  max: z.number().optional(),
 })
 export type InputParam = z.infer<typeof InputParamSchema>
 
@@ -253,6 +294,9 @@ export const RecipeSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
+  // A guide: its one AI step is instructions Ditto follows with the person
+  // in a chat. It is started from a chat and never creates a run.
+  runsInChat: z.boolean().optional().catch(undefined),
   // 'active' for a live recipe, 'draft' for autosaved in-progress work.
   status: z.enum(["draft", "active"]).default("active"),
   createdAt: z.string(),
@@ -348,6 +392,7 @@ export const RecipeStepRunSchema = z.object({
     "pending",
     "running",
     "awaiting_approval",
+    "awaiting_input",
     "completed",
     "failed",
     "skipped",
@@ -431,6 +476,8 @@ export const RecipeRunSchema = z.object({
     "running",
     "awaiting_approval",
     "awaiting_child",
+    // Stopped on an ask step, waiting for the person's answer.
+    "awaiting_input",
     "completed",
     "failed",
     "cancelled",
@@ -535,6 +582,8 @@ export interface RecipeSource {
 export interface RecipeWriteSpec {
   name: string
   description?: string
+  // Saves the workflow as a guide: one AI step, run as a conversation.
+  runsInChat?: boolean
   // Nullable: the backend serializes the *bool as null when unset.
   enabled?: boolean | null
   // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
@@ -726,6 +775,41 @@ export function listPendingRecipeActions(
 // `always` also pre-authorizes this tool on the step that parked it, so the
 // workflow stops asking: future runs go straight through, and the other calls to
 // the same tool this step is already waiting on are approved with it.
+// What an ask step shows while its run waits (backend recipes.AskForm): the
+// step run's `input`. `show` is an earlier step's result, shown as data.
+export const AskFormSchema = z.object({
+  prompt: z.string().default(""),
+  show: z.unknown().optional(),
+  questions: z.array(InputParamSchema).default([]),
+})
+export type AskForm = z.infer<typeof AskFormSchema>
+
+/** The question a run is stopped on, with the step run it belongs to. */
+export function pendingQuestion(
+  run: Pick<RecipeRun, "stepRuns"> | undefined
+): { stepRun: RecipeStepRun; form: AskForm } | undefined {
+  for (const stepRun of run?.stepRuns ?? []) {
+    if (stepRun.kind !== "ask" || stepRun.status !== "awaiting_input") continue
+    const form = AskFormSchema.safeParse(stepRun.input)
+    if (form.success && form.data.questions.length > 0)
+      return { stepRun, form: form.data }
+  }
+  return undefined
+}
+
+// Answer the question a run is stopped on; the run then continues.
+export function answerRecipeRun(
+  userId: string,
+  runId: string,
+  answers: Record<string, unknown>
+): Promise<Result<RecipeRun>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-runs/${encodeURIComponent(runId)}/answer`,
+    RecipeRunSchema,
+    { method: "POST", body: { answers } }
+  )
+}
+
 export function applyRecipeAction(
   userId: string,
   actionId: string,
@@ -798,7 +882,10 @@ export const RecipeStepDraftSchema = z.object({
   // key correlates a draft step to synthesized edges before persisted ids exist.
   key: z.string().default(""),
   // Synthesis can emit control nodes too (router/fanout); subrecipe is excluded.
-  kind: z.enum(["agentic", "script", "router", "fanout"]).default("agentic"),
+  // A plan that asks assembles an "ask" step (its form is in `control`).
+  kind: z
+    .enum(["agentic", "script", "router", "fanout", "ask"])
+    .default("agentic"),
   goal: z.string().default(""),
   script: z.string().default(""),
   outputKey: z.string().default(""),
@@ -938,6 +1025,57 @@ export const WorkflowBriefSchema = z.object({
   outline: outlineField,
 })
 export type WorkflowBrief = z.infer<typeof WorkflowBriefSchema>
+
+// What importing an agent skill gives back (backend automationexec.SkillImport):
+// a workflow draft when the skill's job fits fixed steps, and always the skill
+// as a guide. `gains` are counted by the backend from the draft, not claimed.
+export const SkillImportSchema = z.object({
+  as: z.enum(["workflow", "guide"]),
+  skill: z.object({
+    name: z.string().default(""),
+    description: z.string().default(""),
+  }),
+  draft: RecipeSynthesisSchema.nullish(),
+  guide: z.object({
+    name: z.string().default(""),
+    description: z.string().default(""),
+    instructions: z.string().default(""),
+  }),
+  why: z.string().default(""),
+  notCarried: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  gains: z
+    .object({
+      steps: z.number().default(0),
+      fixedSteps: z.number().default(0),
+      modelCalls: z.number().default(0),
+      perItem: z.boolean().default(false),
+      questions: z.number().default(0),
+      skillWords: z.number().default(0),
+      canSchedule: z.boolean().default(false),
+    })
+    .nullish(),
+})
+export type SkillImport = z.infer<typeof SkillImportSchema>
+
+/** The most of a skill file the backend accepts. */
+export const MAX_SKILL_BYTES = 64 * 1024
+
+// Turn an agent skill (the text of a SKILL.md) into a workflow draft. Nothing
+// is saved: the result opens in the editor like a described workflow.
+export function importSkill(
+  userId: string,
+  text: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<Result<SkillImport>> {
+  return fetchDittoAPI(`${base(userId)}/import-skill`, SkillImportSchema, {
+    method: "POST",
+    body: { text },
+    signal: opts.signal,
+  })
+}
 
 export function briefRecipe(
   userId: string,

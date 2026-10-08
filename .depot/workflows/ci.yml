@@ -28,6 +28,7 @@ jobs:
     outputs:
       js: ${{ steps.changed.outputs.js }}
       browser: ${{ steps.changed.outputs.browser }}
+      keyboard: ${{ steps.changed.outputs.keyboard }}
       native: ${{ steps.changed.outputs.native }}
     steps:
       - name: Checkout
@@ -51,6 +52,7 @@ jobs:
           else
             echo "js=true" >> "$GITHUB_OUTPUT"
             echo "browser=true" >> "$GITHUB_OUTPUT"
+            echo "keyboard=true" >> "$GITHUB_OUTPUT"
             echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -58,6 +60,7 @@ jobs:
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
             echo "js=true" >> "$GITHUB_OUTPUT"
             echo "browser=true" >> "$GITHUB_OUTPUT"
+            echo "keyboard=true" >> "$GITHUB_OUTPUT"
             echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -65,6 +68,7 @@ jobs:
           changed_files="$(git diff --name-only "$base" "$head")"
 
           printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$changed_files" | bash scripts/ci/keyboard-change-scope.sh >> "$GITHUB_OUTPUT"
           printf '%s\n' "$changed_files" | bash scripts/ci/native-mobile-change-scope.sh >> "$GITHUB_OUTPUT"
 
   lint:
@@ -363,13 +367,60 @@ jobs:
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
 
-      - name: Run native iOS keyboard WebKit regressions
-        run: bun run test:simulator-ios-keyboard:ci
       - name: Upload simulator stability evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: simulator-stability-${{ matrix.simulator_mode }}-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+  # The WebKit iOS keyboard suite (~6 of simulator-stability's 8.5 minutes)
+  # runs only when a PR touches what it drives (scripts/ci/keyboard-change-scope.sh)
+  # and on every main/manual run, where changes forces every scope on (DITTO-517).
+  simulator-ios-keyboard:
+    needs: changes
+    if: ${{ needs.changes.outputs.keyboard == 'true' }}
+    # 4 vCPUs: the suite drives a development-mode simulator in several WebKit pages.
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          clean: true
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: |
+          mkdir -p .tmp .bun-cache
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
+      - name: Mount Playwright browser cache
+        uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
+        with:
+          name: ditto-app-simulator-ios-keyboard-playwright
+          path: /tmp/ditto-playwright-browsers
+      - name: Ensure Chromium is installed
+        run: bunx playwright install --only-shell chromium
+      - name: Install WebKit and its system dependencies
+        run: bunx playwright install --with-deps webkit
+
+      - name: Run native iOS keyboard WebKit regressions
+        run: bun run test:simulator-ios-keyboard:ci
+      - name: Upload iOS keyboard evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-ios-keyboard-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
   ui-stability-contracts:
@@ -414,6 +465,7 @@ jobs:
         friend-search-layout,
         simulator-scroll,
         simulator-stability,
+        simulator-ios-keyboard,
         ui-stability-contracts,
       ]
     # Still evaluate failures/skips, but never enqueue a gate for a cancelled run.
@@ -446,6 +498,8 @@ jobs:
           FRIEND_SEARCH_LAYOUT: ${{ needs.friend-search-layout.result }}
           SCROLL: ${{ needs.simulator-scroll.result }}
           STABILITY: ${{ needs.simulator-stability.result }}
+          KEYBOARD_CHANGED: ${{ needs.changes.outputs.keyboard }}
+          KEYBOARD: ${{ needs.simulator-ios-keyboard.result }}
           CONTRACTS: ${{ needs.ui-stability-contracts.result }}
         run: |
           case "$NATIVE_CHANGED" in
@@ -458,7 +512,10 @@ jobs:
   android-native:
     needs: changes
     if: ${{ needs.changes.outputs.native == 'true' }}
-    runs-on: depot-ubuntu-24.04-8
+    # Software rendering needs headroom to sample the real 1x IME animation.
+    # 8 CPUs/4 guest cores produced only two interior frames; 16/8 preserves
+    # the existing coverage and alignment assertions (DITTO-483).
+    runs-on: depot-ubuntu-24.04-16
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -498,7 +555,7 @@ jobs:
           arch: x86_64
           profile: pixel_5
           ram-size: 4096M
-          cores: 4
+          cores: 8
           emulator-boot-timeout: 300
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
