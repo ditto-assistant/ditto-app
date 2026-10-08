@@ -118,9 +118,14 @@ const BillingPriceSummary: Component<{
               when={props.plan.purchaseType === "deposit"}
               fallback={
                 <>
-                  <T>
-                    <Var>{money(monthlyCents() / 100)}</Var> / month
-                  </T>
+                  <Show
+                    when={props.plan.purchaseType === "subscription"}
+                    fallback={<T>No monthly fee</T>}
+                  >
+                    <T>
+                      <Var>{money(monthlyCents() / 100)}</Var> / month
+                    </T>
+                  </Show>
                 </>
               }
             >

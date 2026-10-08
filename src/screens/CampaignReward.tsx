@@ -38,11 +38,15 @@ export default function CampaignReward() {
   const offer = () => {
     const done = claimed()
     if (done && done.uid === user()?.uid) return done.reward
-    return preview.loading ? undefined : preview()?.ok?.reward
+    return preview.loading || preview.error ? undefined : preview()?.ok?.reward
   }
   const failure = () =>
     error() ||
-    (!preview.loading && preview()?.err ? getErrorMessage(preview()?.err) : "")
+    (preview.error
+      ? getErrorMessage(preview.error)
+      : !preview.loading && preview()?.err
+        ? getErrorMessage(preview()?.err)
+        : "")
   async function claim() {
     const account = user()
     if (!account || !offer() || pending() || switching()) return

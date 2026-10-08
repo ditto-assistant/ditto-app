@@ -133,6 +133,25 @@ describe("campaign reward confirmation", () => {
     await screen.findByText("$5.00 in usage credits")
     expect(screen.queryByText("$19.00 in usage credits")).toBeNull()
   })
+  it("renders rejected preview requests with recovery instead of throwing", async () => {
+    mocks.account = createSignal<User | null>({
+      ...recipient,
+      reload: vi.fn().mockResolvedValue(undefined),
+      getIdToken: vi.fn().mockResolvedValue("disposable-token"),
+    } as User)[0]
+    mocks.preview.mockRejectedValueOnce(new Error("Reward preview unavailable"))
+    render(() => <CampaignReward />)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Reward preview unavailable"
+    )
+    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh after verifying email" })
+    )
+    expect(
+      await screen.findByRole("button", { name: "Claim reward" })
+    ).toBeTruthy()
+  })
   it("shows rejected claims and retains the token for retry", async () => {
     mocks.redeem.mockRejectedValueOnce(new Error("Please sign in again"))
     render(() => <CampaignReward />)

@@ -18,6 +18,13 @@ export function useAutoModel(kgId?: Accessor<string | undefined>) {
   )
   return {
     level,
+    get isLoading() {
+      return preferences.isLoading
+    },
+    get isError() {
+      return preferences.isError
+    },
+    refetch: preferences.refetch,
     // The reasoning effort is set with the model, as picking from the list
     // does, so none is left over from the model being replaced. Auto chooses
     // how long to think for each message and takes no effort; turning it off

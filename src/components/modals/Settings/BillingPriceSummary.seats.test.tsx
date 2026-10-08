@@ -49,27 +49,31 @@ describe("monthly seat-credit pricing", () => {
     expect(summary).toHaveTextContent("Initial credit purchase$5.00")
     expect(summary).not.toHaveTextContent("$99.99")
   })
-  it("shows no monthly fee for free plans", () => {
-    const plan = {
-      ...paygPlansFixture().plans[0]!,
-      name: "Free",
-      purchaseType: "free" as const,
-      monthlyAmountCents: 0,
+  it.each([false, true])(
+    "shows no monthly fee for free plans with compact=%s",
+    (compact) => {
+      const plan = {
+        ...paygPlansFixture().plans[0]!,
+        name: "Free",
+        purchaseType: "free" as const,
+        monthlyAmountCents: 0,
+      }
+      render(() => (
+        <BillingPriceSummary
+          plan={plan}
+          compact={compact}
+          seats={1}
+          creditUnitsPerUSD={1_000_000_000}
+        />
+      ))
+      expect(
+        screen.getByRole("region", { name: "Free pricing summary" })
+      ).toHaveTextContent("No monthly fee")
+      expect(
+        screen.getByRole("region", { name: "Free pricing summary" })
+      ).not.toHaveTextContent("/ month")
     }
-    render(() => (
-      <BillingPriceSummary
-        plan={plan}
-        seats={1}
-        creditUnitsPerUSD={1_000_000_000}
-      />
-    ))
-    expect(
-      screen.getByRole("region", { name: "Free pricing summary" })
-    ).toHaveTextContent("No monthly fee")
-    expect(
-      screen.getByRole("region", { name: "Free pricing summary" })
-    ).not.toHaveTextContent("/ month")
-  })
+  )
   it("does not infer a recurring subscription from a storage allowance alone", () => {
     const plan = {
       ...paygPlansFixture().plans.find((item) => item.planKey === "free")!,
