@@ -168,12 +168,13 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
       </Show>
       <Show
         when={
-          ownerFunded() ||
-          (isOwner() &&
-            personalBilling.snapshot()?.billingModel === "flexible_credits" &&
-            ["pro", "business"].includes(
-              personalBilling.snapshot()?.planKey ?? ""
-            ))
+          !legacyFunded() &&
+          (ownerFunded() ||
+            (isOwner() &&
+              personalBilling.snapshot()?.billingModel === "flexible_credits" &&
+              ["pro", "business"].includes(
+                personalBilling.snapshot()?.planKey ?? ""
+              )))
         }
       >
         <div class="mt-4">

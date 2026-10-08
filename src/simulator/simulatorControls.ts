@@ -816,6 +816,7 @@ export function installSimulatorControls(
         "companyUsage",
         "user",
         "subscriptionTiers",
+        "billingResources",
       ])
       await Promise.all(
         queryClient
@@ -824,12 +825,14 @@ export function installSimulatorControls(
           .filter(
             (query) =>
               prefixes.has(String(query.queryKey[0])) &&
-              query.getObserversCount() > 0
+              (query.getObserversCount() > 0 ||
+                query.queryKey[0] === "billingResources")
           )
           .map((query) =>
             queryClient.refetchQueries({
               queryKey: query.queryKey,
               exact: true,
+              type: "all",
             })
           )
       )

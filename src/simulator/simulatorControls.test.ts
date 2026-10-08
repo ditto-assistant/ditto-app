@@ -202,3 +202,34 @@ describe("sessions reset targeting", () => {
     }
   })
 })
+
+describe("usage fixture cache refresh", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__dittoSimulator
+  })
+  it("refreshes inactive fresh resource billing on fixture setup and cleanup", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const client = new QueryClient()
+    let billingModel = "flexible_credits"
+    const queryFn = vi.fn(async () => ({ billingModel }))
+    const key = ["billingResources", "", SIMULATOR_USER_ID]
+    await client.fetchQuery({ queryKey: key, queryFn, staleTime: Infinity })
+    installSimulatorControls(
+      { setActiveThreadId: vi.fn() } as unknown as Parameters<
+        typeof installSimulatorControls
+      >[0],
+      client
+    )
+    billingModel = "legacy"
+    await window.__dittoSimulator!.refetchUsage()
+    expect(client.getQueryData(key)).toEqual({ billingModel: "legacy" })
+    billingModel = "flexible_credits"
+    await window.__dittoSimulator!.refetchUsage()
+    expect(client.getQueryData(key)).toEqual({
+      billingModel: "flexible_credits",
+    })
+    expect(queryFn).toHaveBeenCalledTimes(3)
+    client.clear()
+  })
+})

@@ -648,9 +648,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
                 : autoModel.level()
             }
-            offByPickingModel={autoOnly()}
+            lockedToAuto={!!resourceBilling.snapshot() && autoOnly()}
+            disabled={!resourceBilling.snapshot()}
             onChange={(level) => {
-              if (autoOnly() && !level) return
+              if (!resourceBilling.snapshot() || (autoOnly() && !level)) return
               track("settings", { action: "update", context: "model" })
               autoModel.setLevel(level)
             }}

@@ -254,6 +254,19 @@ describe("OrgUsageSection", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
     expect(mocks.refetchBilling).toHaveBeenCalledOnce()
   })
+  it("keeps a legacy-funded org on its own controls when its owner has flexible Pro", () => {
+    mocks.personalBilling = resourcesFixture({
+      billingModel: "flexible_credits",
+      planKey: "pro",
+    })
+    mocks.companies = [acme]
+    renderSection()
+    expect(screen.getByText(/1,750,000/)).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Transfer credits to org" })
+    ).toBeTruthy()
+    expect(screen.queryByTestId("org-spend-manager")).toBeNull()
+  })
   it("keeps the authoritative legacy balance and transfer visible after a background billing refresh fails", () => {
     mocks.billingError = true
     mocks.companies = [acme]

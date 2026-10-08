@@ -138,7 +138,7 @@ export const SpaceAddonQuoteSchema = z.object({
   monthlyAmountCents: z.number().int().nonnegative(),
   currency: z.literal("usd"),
   effectiveAt: z.string(),
-  expiresAt: z.string(),
+  expiresAt: z.string().datetime({ offset: true }),
 })
 export type SpaceAddonQuote = z.infer<typeof SpaceAddonQuoteSchema>
 export function previewSpaceAddon(quantity: number, companyId?: string) {

@@ -83,9 +83,18 @@ vi.mock("@/hooks/useFeatures", () => ({
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
   AutoModelControl: (props: {
     level: string | undefined
+    lockedToAuto?: boolean
+    disabled?: boolean
+    offByPickingModel?: boolean
     onChange: (level: string | undefined) => void
   }) => (
-    <div data-testid="auto-model-control" data-level={props.level ?? "off"}>
+    <div
+      data-testid="auto-model-control"
+      data-level={props.level ?? "off"}
+      data-locked={String(!!props.lockedToAuto)}
+      data-pick-model={String(!!props.offByPickingModel)}
+      data-disabled={String(!!props.disabled)}
+    >
       <button type="button" onClick={() => props.onChange("balanced")}>
         auto balanced
       </button>
@@ -352,6 +361,14 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       })
       open()
       expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-locked",
+        "true"
+      )
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-pick-model",
+        "false"
+      )
       expect(screen.queryByPlaceholderText("Search models")).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "auto off" }))
       expect(mocks.updatePreferences).not.toHaveBeenCalled()
