@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   preview: vi.fn(),
   confirm: vi.fn(),
   checkout: vi.fn(),
+  checkoutPreview: vi.fn(),
   payg: vi.fn(),
   paygPreview: vi.fn(),
   paygCheckout: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock("@/api/resourceSubscriptions", () => ({
   previewSubscriptionChange: mocks.preview,
   confirmSubscriptionChange: mocks.confirm,
   startResourceCheckout: mocks.checkout,
+  previewResourceCheckout: mocks.checkoutPreview,
   assignBusinessSeat: mocks.assign,
   previewSpaceAddon: mocks.spacePreview,
   confirmSpaceAddon: mocks.spaceConfirm,
@@ -108,6 +110,7 @@ describe("resource plans and voluntary migrations", () => {
       }),
     })
     mocks.checkout.mockReset()
+    mocks.checkoutPreview.mockReset()
     mocks.payg.mockReset().mockResolvedValue({
       purchaseType: "deposit",
       depositAmountCents: 500,
@@ -1025,4 +1028,94 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.subscription).not.toHaveBeenCalled()
     expect(screen.queryByRole("table")).toBeNull()
   })
+  it("recovers a Flex funding failure only through deposit preflight", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    const deposit = {
+      quoteId: "retry-deposit",
+      currency: "usd",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 114,
+      creditUnits: 3860000000,
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+    }
+    mocks.paygPreview
+      .mockRejectedValueOnce({ code: "funding_policy_unavailable" })
+      .mockResolvedValue(deposit)
+    renderCard()
+    const depositButton = await screen.findByRole("button", {
+      name: "Preview Flex deposit",
+    })
+    await waitFor(() => expect(depositButton).toBeEnabled())
+    fireEvent.click(depositButton)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    fireEvent.click(retry)
+    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    )
+    expect(mocks.checkoutPreview).not.toHaveBeenCalled()
+    expect(mocks.paygCheckout).not.toHaveBeenCalled()
+  })
+  it.each([
+    { matches: true, payer: "me" },
+    { matches: false, payer: "me" },
+    { matches: true, payer: "other" },
+  ])(
+    "requires the selected new subscription preflight (matching=$matching)",
+    async ({ matches, payer }) => {
+      const recovered = matches && payer === "me"
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+      )
+      mocks.checkout.mockRejectedValue({ code: "funding_policy_unavailable" })
+      const version = plansFixture().plans.find(
+        (plan) => plan.planKey === "solo"
+      )!.planVersion
+      mocks.checkoutPreview.mockResolvedValue({
+        ready: true,
+        payerScope: "personal",
+        payerId: payer,
+        planVersion: version,
+        planKey: matches ? "solo" : "pro",
+        interval: "month",
+        paidSeats: 1,
+        amountCents: 2000,
+        currency: "usd",
+      })
+      renderCard()
+      const checkbox = await screen.findByRole("checkbox")
+      fireEvent.click(checkbox)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm and continue" })
+      )
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      fireEvent.click(retry)
+      await waitFor(() =>
+        expect(mocks.checkoutPreview).toHaveBeenCalledWith(
+          "solo",
+          1,
+          undefined,
+          "month",
+          version
+        )
+      )
+      if (recovered)
+        await waitFor(() =>
+          expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+        )
+      else await waitFor(() => expect(retry).toBeEnabled())
+      expect(mocks.paygPreview).not.toHaveBeenCalled()
+      expect(mocks.checkout).toHaveBeenCalledOnce()
+      expect(
+        screen.getByRole("button", { name: "Confirm and continue" })
+      ).toBeDisabled()
+      if (recovered)
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      else expect(retry).toBeInTheDocument()
+    }
+  )
 })

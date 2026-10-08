@@ -29,6 +29,7 @@ import {
   confirmSpaceAddon,
   confirmSubscriptionChange,
   getResourceSubscription,
+  previewResourceCheckout,
   previewSpaceAddon,
   previewSubscriptionChange,
   type ResourceSubscription,
@@ -99,6 +100,9 @@ const WebResourcePlanCard: Component<{
   const [busy, setBusy] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
   const [fundingUnavailable, setFundingUnavailable] = createSignal(false)
+  const [fundingRecoveryIntent, setFundingRecoveryIntent] = createSignal<
+    "subscription" | "deposit"
+  >("subscription")
   const [needsPaymentReconciliation, setNeedsPaymentReconciliation] =
     createSignal(false)
   const [spaceQuantity, setSpaceQuantity] = createSignal("0")
@@ -121,6 +125,7 @@ const WebResourcePlanCard: Component<{
       setBusy(false)
       setNeedsBillingDetails(false)
       setFundingUnavailable(false)
+      setFundingRecoveryIntent("subscription")
       setNeedsPaymentReconciliation(false)
       setSpaceQuote(undefined)
       setSpaceConsent(false)
@@ -263,6 +268,7 @@ const WebResourcePlanCard: Component<{
   const previewPayg = async () => {
     if (!paygActionReady()) return
     const owner = identity
+    setFundingRecoveryIntent("deposit")
     setBusy(true)
     setPaygConsent(false)
     setPaygQuote(undefined)
@@ -300,6 +306,7 @@ const WebResourcePlanCard: Component<{
       return
     }
     const owner = identity
+    setFundingRecoveryIntent("deposit")
     setBusy(true)
     try {
       const session = await startPaygCheckout(authorizedQuote.quoteId)
@@ -359,6 +366,7 @@ const WebResourcePlanCard: Component<{
     const next = change()
     if (!next || !ready()) return
     const owner = identity
+    setFundingRecoveryIntent("subscription")
     setBusy(true)
     resetQuote()
     try {
@@ -391,6 +399,7 @@ const WebResourcePlanCard: Component<{
     const next = change()
     if (!next || !ready() || !consent()) return
     const owner = identity
+    setFundingRecoveryIntent("subscription")
     setBusy(true)
     try {
       if (!paid()) {
@@ -526,14 +535,64 @@ const WebResourcePlanCard: Component<{
         const next = change()
         if (!next) return
         const result = await previewSubscriptionChange(next, props.companyId)
-        if (owner !== identity) return
+        const selected = change()
+        if (
+          owner !== identity ||
+          result.planKey !== next.planKey ||
+          result.paidSeats !== next.paidSeats ||
+          result.interval !== next.interval ||
+          selected?.planKey !== next.planKey ||
+          selected.paidSeats !== next.paidSeats ||
+          selected.interval !== next.interval ||
+          selected.effective !== next.effective
+        )
+          return
         setEffective(result.effective)
         setQuote(result)
-      } else if (!props.companyId && paygPlan() && noRecurringContract()) {
+      } else if (
+        fundingRecoveryIntent() === "deposit" &&
+        !props.companyId &&
+        paygPlan() &&
+        noRecurringContract()
+      ) {
         const result = await previewPaygDeposit()
-        if (owner !== identity) return
+        if (owner !== identity || fundingRecoveryIntent() !== "deposit") return
         setPaygQuote(result)
+      } else if (noRecurringContract()) {
+        const next = change()
+        const planVersion = target()?.planVersion
+        if (!next || !planVersion) return
+        const result = await previewResourceCheckout(
+          next.planKey,
+          next.paidSeats,
+          props.companyId,
+          next.interval,
+          planVersion
+        )
+        const selected = change()
+        if (
+          owner !== identity ||
+          !result.ready ||
+          result.payerScope !== fresh.payerScope ||
+          result.payerId !== fresh.payerId ||
+          result.planVersion !== planVersion ||
+          result.planKey !== next.planKey ||
+          result.paidSeats !== next.paidSeats ||
+          result.interval !== next.interval ||
+          selected?.planKey !== next.planKey ||
+          selected.paidSeats !== next.paidSeats ||
+          selected.interval !== next.interval ||
+          target()?.planVersion !== planVersion
+        )
+          return
       } else return
+      const latestPayer = resources.snapshot()
+      if (
+        latestPayer?.payerScope !== fresh.payerScope ||
+        latestPayer.payerId !== fresh.payerId ||
+        latestPayer.wallet.paymentHold
+      )
+        return
       setNeedsBillingDetails(false)
       setFundingUnavailable(false)
     } catch (error) {
@@ -1406,6 +1465,7 @@ const WebResourcePlanCard: Component<{
                         const selected = plans().plans.find(
                           (plan) => plan.planKey === e.currentTarget.value
                         )
+                        setFundingRecoveryIntent("subscription")
                         setPlanKey(e.currentTarget.value)
                         setSeats(String(selected?.minimumSeats ?? 1))
                         resetQuote()

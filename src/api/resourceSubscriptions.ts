@@ -95,6 +95,39 @@ export function startResourceCheckout(
     }
   )
 }
+export const ResourceCheckoutPreviewSchema = z.object({
+  payerScope: z.enum(["personal", "company"]),
+  payerId: z.string().min(1),
+  ready: z.literal(true),
+  planVersion: z.string(),
+  planKey: z.string(),
+  interval: z.enum(["month", "year"]),
+  paidSeats: z.number().int().positive(),
+  amountCents: z.number().int().nonnegative(),
+  currency: z.literal("usd"),
+})
+export function previewResourceCheckout(
+  planKey: string,
+  paidSeats: number,
+  companyId?: string,
+  interval: "month" | "year" = "month",
+  planVersion?: string
+) {
+  return fetchDittoAPIOrThrow(
+    subscriptionActionURL("checkout/preview", companyId),
+    ResourceCheckoutPreviewSchema,
+    {
+      method: "POST",
+      body: {
+        planKey,
+        paidSeats,
+        interval,
+        ...(planVersion ? { planVersion } : {}),
+        returnUrl: `${window.location.origin}/settings/usage`,
+      },
+    }
+  )
+}
 export function previewSubscriptionChange(
   change: SubscriptionChange,
   companyId?: string
