@@ -2879,7 +2879,9 @@ const StepModelField: Component<{
   const autoOnly = () =>
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   const value = () =>
-    autoOnly() && !isAutoModel(props.value) ? "" : props.value
+    modelBilling.snapshot() && autoOnly() && !isAutoModel(props.value)
+      ? ""
+      : props.value
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
   // A step runs on Auto unless a model is picked for it: its goal is judged

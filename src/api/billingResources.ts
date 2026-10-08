@@ -196,6 +196,8 @@ export function dollarsToCreditUnits(
   const amount =
     (BigInt(whole!) * scale + BigInt(fraction || "0")) *
     BigInt(creditUnitsPerUSD)
+  // Reject inexact input rather than silently changing the chosen cap.
+  // In particular, a positive fractional unit must never truncate to the zero/no-cap sentinel.
   if (amount % scale !== 0n) return null
   const units = amount / scale
   return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null

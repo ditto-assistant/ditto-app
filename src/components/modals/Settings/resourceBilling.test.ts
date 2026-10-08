@@ -19,6 +19,8 @@ describe("resource billing display invariants", () => {
     expect(dollarsToCreditUnits("3.000003", 1_000_000_000)).toBe(3_000_003_000)
     expect(dollarsToCreditUnits("0.333334", 1_000_000_000)).toBe(333_334_000)
     expect(dollarsToCreditUnits("0.33", 3)).toBeNull()
+    expect(dollarsToCreditUnits("1.23", 3)).toBeNull()
+    expect(dollarsToCreditUnits("0.0000000001", 1_000_000_000)).toBeNull()
     expect(dollarsToCreditUnits("1e3", 1_000_000_000)).toBeNull()
     expect(dollarsToCreditUnits("9007199254740992", 1)).toBeNull()
     expect(flexiblePlanRestricts(undefined, "manualModels")).toBe(true)

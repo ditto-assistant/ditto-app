@@ -58,6 +58,12 @@ describe("settled PAYG deposit and immutable quote", () => {
     }
     expect(PaygQuoteSchema.parse(quote).creditUnits).toBe(3860000000)
     expect(
+      PaygQuoteSchema.parse({
+        ...quote,
+        expiresAt: "2026-10-08T18:43:00+00:00",
+      }).expiresAt
+    ).toBe("2026-10-08T18:43:00+00:00")
+    expect(
       PaygQuoteSchema.safeParse({ ...quote, creditUnits: -1 }).success
     ).toBe(false)
     expect(

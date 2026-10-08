@@ -257,7 +257,10 @@ const WebResourcePlanCard: Component<{
       if (owner !== identity) return
       const code = getErrorCode(error)
       if (code === "billing_details_required") setNeedsBillingDetails(true)
-      else if (code === "funding_policy_unavailable")
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      )
         setFundingUnavailable(true)
       else if (code === "subscription_payment_hold")
         setNeedsPaymentReconciliation(true)
@@ -283,12 +286,22 @@ const WebResourcePlanCard: Component<{
     setBusy(true)
     try {
       const session = await startPaygCheckout(authorizedQuote.quoteId)
-      if (owner === identity) window.location.assign(session.url)
+      if (owner === identity) {
+        if (import.meta.env.VITE_SIMULATOR) {
+          const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+          if (owner === identity) showDemoHandoff()
+          return
+        }
+        window.location.assign(session.url)
+      }
     } catch (error) {
       if (owner !== identity) return
       const code = getErrorCode(error)
       if (code === "billing_details_required") setNeedsBillingDetails(true)
-      else if (code === "funding_policy_unavailable")
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      )
         setFundingUnavailable(true)
       else if (code === "subscription_payment_hold")
         setNeedsPaymentReconciliation(true)
@@ -336,7 +349,10 @@ const WebResourcePlanCard: Component<{
       if (owner !== identity) return
       const code = getErrorCode(error)
       if (code === "billing_details_required") setNeedsBillingDetails(true)
-      else if (code === "funding_policy_unavailable")
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      )
         setFundingUnavailable(true)
       else if (code === "subscription_payment_hold")
         setNeedsPaymentReconciliation(true)

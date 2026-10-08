@@ -23,7 +23,7 @@ export const PaygQuoteSchema = z.object({
   grossCents: z.number().int().positive(),
   feeReserveCents: z.number().int().nonnegative(),
   creditUnits: z.number().nonnegative(),
-  expiresAt: z.string().datetime(),
+  expiresAt: z.string().datetime({ offset: true }),
 })
 export type PaygQuote = z.infer<typeof PaygQuoteSchema>
 

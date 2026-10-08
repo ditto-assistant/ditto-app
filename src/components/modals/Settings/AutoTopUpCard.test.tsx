@@ -104,6 +104,29 @@ describe("automatic credit top-up controls", () => {
       )
     )
   })
+  it("adopts the successful update response without a second read that can fail", async () => {
+    mocks.get
+      .mockResolvedValueOnce(configuration())
+      .mockRejectedValue(new Error("read unavailable"))
+    const client = renderCard()
+    await loaded()
+    fireEvent.input(budgetInput(), { target: { value: "50" } })
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(enableButton())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Disable auto-top-up" })
+      ).toBeEnabled()
+    )
+    expect(mocks.get).toHaveBeenCalledOnce()
+    expect(client.getQueryData(["autoTopUp", "me", "personal"])).toMatchObject({
+      enabled: true,
+      monthlyBudgetCents: 5000,
+    })
+    expect(
+      screen.queryByText(/Auto-top-up settings are unavailable/)
+    ).toBeNull()
+  })
   it("requires a reusable payment method and does not opt in while setting one up", async () => {
     mocks.get.mockResolvedValue(configuration({ paymentMethodReady: false }))
     mocks.setup.mockRejectedValue(new Error("Stripe setup unavailable"))

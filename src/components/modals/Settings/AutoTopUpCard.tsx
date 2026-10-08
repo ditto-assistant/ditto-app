@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Component, createEffect, createSignal, Show } from "solid-js"
 import {
   type AutoTopUp,
@@ -23,6 +23,7 @@ const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const t = useT()
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const query = useQuery(() => ({
     queryKey: ["autoTopUp", user()?.uid, props.companyId ?? "personal"],
     queryFn: () => getAutoTopUp(props.companyId),
@@ -128,8 +129,12 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       if (snapshot !== identity) return
       setDirty(false)
       setConsent(false)
+      // The mutation response is authoritative; polling can refresh it later.
+      queryClient.setQueryData(
+        ["autoTopUp", user()?.uid, props.companyId ?? "personal"],
+        updated
+      )
       adopt(updated)
-      await query.refetch()
     } catch (error) {
       if (snapshot === identity) report(error)
     } finally {

@@ -18,6 +18,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   plans: vi.fn(),
+  handoff: vi.fn(),
   resources: vi.fn(),
   subscription: vi.fn(),
   preview: vi.fn(),
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   native: false,
   members: [] as Array<{ userUid: string; name: string; status: string }>,
 }))
+vi.mock("@/simulator/demoHandoff", () => ({ showDemoHandoff: mocks.handoff }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "me" }) }),
 }))
@@ -88,6 +90,8 @@ const quote = {
 
 describe("resource plans and voluntary migrations", () => {
   beforeEach(() => {
+    vi.unstubAllEnvs()
+    mocks.handoff.mockReset()
     mocks.native = false
     mocks.members = []
     mocks.plans.mockReset().mockResolvedValue(plansFixture())
@@ -196,74 +200,87 @@ describe("resource plans and voluntary migrations", () => {
       ).toBeEnabled()
     }
   )
-  it("offers a one-time Flex deposit only after local consent, without a recurring change quote", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
-    mocks.subscription.mockResolvedValue(
-      subscriptionFixture({
-        legacy: false,
-        status: "none",
-        planKey: "free",
-        price: { amountCents: 0, currency: "usd", interval: "month" },
-      })
-    )
-    mocks.resources.mockResolvedValue(
-      resourcesFixture({
-        planKey: "free",
-        planName: "Ditto Free",
-        billingModel: "flexible_credits",
-        purchaseType: "free",
-      })
-    )
-    renderCard()
-    const previewButton = await screen.findByRole("button", {
-      name: "Preview Flex deposit",
-    })
-    expect(
-      screen.queryByRole("button", { name: "Continue to Flex Checkout" })
-    ).toBeNull()
-    expect(screen.getByText(/No recurring subscription/)).toBeTruthy()
-    expect(screen.getByText(/A one-time deposit of/)).toHaveTextContent("$5.00")
-    expect(
-      screen.getByText(/Flex starts with a 5 GB storage quota/)
-    ).toHaveTextContent(
-      "above the free 1 GB allowance consumes credits each month"
-    )
-    expect(screen.getByText("Included storage retention (GB)")).toBeTruthy()
-    expect(screen.getByText("Initial storage quota (GB)")).toBeTruthy()
-    expect(
-      screen.getByRole("columnheader", { name: /Plus.*\$19.00/ })
-    ).toBeTruthy()
-    expect(screen.queryByRole("option", { name: /Business/ })).toBeNull()
-    expect(screen.queryByText("Indexed memories")).toBeNull()
-    expect(
-      within(screen.getByLabelText("New plan")).queryByRole("option", {
-        name: "Flex",
-      })
-    ).toBeNull()
-    await waitFor(() => expect(mocks.payg).toHaveBeenCalled())
-    await waitFor(() => expect(previewButton).toBeEnabled())
-    fireEvent.click(previewButton)
-    const button = await screen.findByRole("button", {
-      name: "Continue to Flex Checkout",
-    })
-    expect(button).toBeDisabled()
-    expect(screen.getByText(/Payment fee reserve:/)).toHaveTextContent(
-      "Payment fee reserve: $1.14. Net usage credits: $3.86"
-    )
-    fireEvent.click(
-      screen.getByLabelText(/I authorize the quoted one-time Flex payment/)
-    )
-    await waitFor(() => expect(button).toBeEnabled())
-    fireEvent.click(button)
-    await waitFor(() =>
-      expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
-        "payg-bound-quote"
+  it.each([false, true])(
+    "offers a consented Flex deposit with simulator handoff=%s",
+    async (simulator) => {
+      vi.stubEnv("VITE_SIMULATOR", simulator ? "true" : "")
+      if (simulator)
+        mocks.paygCheckout.mockResolvedValue({
+          url: "https://checkout.stripe.com/test",
+        })
+      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          legacy: false,
+          status: "none",
+          planKey: "free",
+          price: { amountCents: 0, currency: "usd", interval: "month" },
+        })
       )
-    )
-    expect(mocks.checkout).not.toHaveBeenCalled()
-    expect(mocks.preview).not.toHaveBeenCalled()
-    expect(mocks.confirm).not.toHaveBeenCalled()
-  })
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({
+          planKey: "free",
+          planName: "Ditto Free",
+          billingModel: "flexible_credits",
+          purchaseType: "free",
+        })
+      )
+      renderCard()
+      const previewButton = await screen.findByRole("button", {
+        name: "Preview Flex deposit",
+      })
+      expect(
+        screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+      ).toBeNull()
+      expect(screen.getByText(/No recurring subscription/)).toBeTruthy()
+      expect(screen.getByText(/A one-time deposit of/)).toHaveTextContent(
+        "$5.00"
+      )
+      expect(
+        screen.getByText(/Flex starts with a 5 GB storage quota/)
+      ).toHaveTextContent(
+        "above the free 1 GB allowance consumes credits each month"
+      )
+      expect(screen.getByText("Included storage retention (GB)")).toBeTruthy()
+      expect(screen.getByText("Initial storage quota (GB)")).toBeTruthy()
+      expect(
+        screen.getByRole("columnheader", { name: /Plus.*\$19.00/ })
+      ).toBeTruthy()
+      expect(screen.queryByRole("option", { name: /Business/ })).toBeNull()
+      expect(screen.queryByText("Indexed memories")).toBeNull()
+      expect(
+        within(screen.getByLabelText("New plan")).queryByRole("option", {
+          name: "Flex",
+        })
+      ).toBeNull()
+      await waitFor(() => expect(mocks.payg).toHaveBeenCalled())
+      await waitFor(() => expect(previewButton).toBeEnabled())
+      fireEvent.click(previewButton)
+      const button = await screen.findByRole("button", {
+        name: "Continue to Flex Checkout",
+      })
+      expect(button).toBeDisabled()
+      expect(screen.getByText(/Payment fee reserve:/)).toHaveTextContent(
+        "Payment fee reserve: $1.14. Net usage credits: $3.86"
+      )
+      fireEvent.click(
+        screen.getByLabelText(/I authorize the quoted one-time Flex payment/)
+      )
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() =>
+        expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
+          "payg-bound-quote"
+        )
+      )
+      expect(mocks.checkout).not.toHaveBeenCalled()
+      expect(mocks.preview).not.toHaveBeenCalled()
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      if (simulator)
+        await waitFor(() => expect(mocks.handoff).toHaveBeenCalledOnce())
+      else expect(mocks.handoff).not.toHaveBeenCalled()
+    }
+  )
   it("does not sell Flex over an existing recurring subscription or fabricate activation while unavailable", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.payg.mockResolvedValue({
@@ -397,6 +414,7 @@ describe("resource plans and voluntary migrations", () => {
       /Save your billing address and supported payment method/,
     ],
     ["funding_policy_unavailable", /Subscription purchases are paused/],
+    ["unsupported_payment_rail", /Subscription purchases are paused/],
   ])(
     "shows the recovery path for plan-preview error %s",
     async (code, message) => {

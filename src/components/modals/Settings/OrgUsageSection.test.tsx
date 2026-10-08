@@ -36,13 +36,18 @@ vi.mock("@/hooks/useResourceBilling", () => ({
       get isSuccess() {
         return mocks.billing !== undefined
       },
-      refetch: vi.fn(),
+      get isError() {
+        return mocks.billingError
+      },
+      refetch: mocks.refetchBilling,
     },
   }),
 }))
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
+  billingError: false,
+  refetchBilling: vi.fn(),
   transfer: vi.fn(),
   queryOptions: vi.fn(),
   companies: [] as unknown[],
@@ -92,7 +97,12 @@ vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
   )
-  return { ArrowRightLeft: Icon, Building2: Icon, Loader2: Icon }
+  return {
+    AlertCircle: Icon,
+    ArrowRightLeft: Icon,
+    Building2: Icon,
+    Loader2: Icon,
+  }
 })
 
 vi.mock("sonner-solid", () => ({
@@ -183,6 +193,7 @@ describe("OrgUsageSection", () => {
   )
   beforeEach(() => {
     mocks.billing = resourcesFixture({ status: "legacy" })
+    mocks.billingError = false
     vi.clearAllMocks()
     mocks.companies = []
     authUserAccessor = () => ({ uid: "me" })
@@ -198,6 +209,35 @@ describe("OrgUsageSection", () => {
     )
     expect(screen.queryByTestId("org-spend-manager")).toBeNull()
     expect(screen.queryByTestId("org-auto-top-up")).toBeNull()
+    const opts = mocks.queryOptions.mock.calls
+      .map(([opts]) => opts)
+      .find(
+        (opts) =>
+          typeof opts.url === "function" && opts.url().includes("/usage")
+      )
+    expect(opts.enabled()).toBe(false)
+  })
+  it("shows a retry when org billing cannot resolve, without enabling legacy queries", () => {
+    mocks.billing = undefined
+    mocks.billingError = true
+    mocks.companies = [acme]
+    renderSection()
+    expect(
+      screen.getByText("Couldn't load organization billing status")
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+  })
+  it("does not render legacy transfer controls for an unfunded flexible org", () => {
+    mocks.billing = resourcesFixture({
+      status: "unfunded",
+      billingModel: "flexible_credits",
+      ownerFunded: false,
+      planKey: "pro",
+    })
+    mocks.companies = [acme]
+    renderSection()
+    expect(screen.queryByText(/Move credits/)).toBeNull()
     const opts = mocks.queryOptions.mock.calls
       .map(([opts]) => opts)
       .find(

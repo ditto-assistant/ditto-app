@@ -3,20 +3,23 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const billing = vi.hoisted(() => ({ restricted: false }))
+const billing = vi.hoisted(() => ({ restricted: false, unresolved: false }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () =>
-      billing.restricted
-        ? {
-            billingModel: "flexible_credits",
-            features: { manualModels: false },
-          }
-        : { status: "legacy", billingModel: "resource_buckets" },
+      billing.unresolved
+        ? undefined
+        : billing.restricted
+          ? {
+              billingModel: "flexible_credits",
+              features: { manualModels: false },
+            }
+          : { status: "legacy", billingModel: "resource_buckets" },
   }),
 }))
 beforeEach(() => {
   billing.restricted = false
+  billing.unresolved = false
 })
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -93,6 +96,12 @@ function renderStep(model?: string) {
 const AUTO_COST = "Cost depends on the model Auto picks"
 
 describe("RecipeForm step model", () => {
+  it("shows saved manual intent until the billing snapshot resolves", () => {
+    billing.unresolved = true
+    renderStep("openai/gpt-6-luna")
+    expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
+    expect(screen.queryByText("Auto (default)")).toBeNull()
+  })
   it("shows Auto and hides manual providers for an Auto-only personal contract", () => {
     billing.restricted = true
     renderStep("openai/gpt-6-luna")

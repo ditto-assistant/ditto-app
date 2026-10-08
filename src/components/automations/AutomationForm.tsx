@@ -438,7 +438,7 @@ export const AutomationForm: Component<{
   if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
-        () => [toSpec(f), bindingReady()] as const,
+        () => [currentSpec(), bindingReady()] as const,
         ([spec, ready]) => {
           if (!ready) return
           if (spec.executionMode === "recipe" && boundKgId() !== "") return
