@@ -141,6 +141,31 @@ describe("owner-funded org spend controls", () => {
       })
     )
   })
+  it("saves an edited sub-cent cap using exact credit precision", async () => {
+    card()
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "3.000003" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 3_000_003_000,
+        memberLimits: [],
+      })
+    )
+  })
+  it("identifies the member field that blocks saving", () => {
+    card()
+    fireEvent.input(screen.getByLabelText("Monthly limit for Alex (USD)"), {
+      target: { value: "" },
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent("valid member limit")
+    expect(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    ).toBeDisabled()
+  })
   it("keeps non-owner controls read-only", () => {
     card(false)
     expect(
@@ -165,7 +190,7 @@ describe("owner-funded org spend controls", () => {
         .getByRole("button", { name: "Save org spending limits" })
         .hasAttribute("disabled")
     ).toBe(true)
-    fireEvent.input(amount, { target: { value: "25.001" } })
+    fireEvent.input(amount, { target: { value: "25." } })
     expect(
       screen
         .getByRole("button", { name: "Save org spending limits" })

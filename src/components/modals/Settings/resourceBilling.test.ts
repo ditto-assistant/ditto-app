@@ -3,6 +3,8 @@ import {
   allowanceQuantity,
   billedSeatQuantity,
   capacityQuantity,
+  dollarsToCreditUnits,
+  flexiblePlanRestricts,
   hasBillingFeature,
 } from "@/api/billingResources"
 import { ResourceSubscriptionSchema } from "@/api/resourceSubscriptions"
@@ -13,6 +15,15 @@ import {
 } from "./resourceBilling.test.fixtures"
 
 describe("resource billing display invariants", () => {
+  it("converts sub-cent budgets exactly without increasing authorized spend", () => {
+    expect(dollarsToCreditUnits("3.000003", 1_000_000_000)).toBe(3_000_003_000)
+    expect(dollarsToCreditUnits("0.333334", 1_000_000_000)).toBe(333_334_000)
+    expect(dollarsToCreditUnits("0.33", 3)).toBeNull()
+    expect(dollarsToCreditUnits("1e3", 1_000_000_000)).toBeNull()
+    expect(dollarsToCreditUnits("9007199254740992", 1)).toBeNull()
+    expect(flexiblePlanRestricts(undefined, "manualModels")).toBe(true)
+    expect(flexiblePlanRestricts(undefined, "paidChatConnections")).toBe(true)
+  })
   it("shows voice minutes while preserving seconds-based billing", () => {
     expect(allowanceQuantity(billingPlan().resources[2]!, 1_000_000_000)).toBe(
       30

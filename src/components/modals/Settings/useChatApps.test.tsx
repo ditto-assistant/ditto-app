@@ -252,6 +252,7 @@ describe("useChatApps connector thread refresh", () => {
   })
 
   it("invalidates chat sessions when a connector finishes connecting", async () => {
+    mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.connectProvider.mockResolvedValue({ ok: { connection } })
     let chatApps: ReturnType<typeof useChatApps> | undefined
 

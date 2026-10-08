@@ -177,9 +177,28 @@ export function flexiblePlanRestricts(
   feature: "manualModels" | "paidChatConnections"
 ): boolean {
   return (
-    snapshot?.billingModel === "flexible_credits" &&
-    !hasBillingFeature(snapshot, feature)
+    snapshot === undefined ||
+    (snapshot.billingModel === "flexible_credits" &&
+      !hasBillingFeature(snapshot, feature))
   )
+}
+/** Convert budget dollars at credit-unit precision; never round authorized spending up. */
+export function dollarsToCreditUnits(
+  value: string,
+  creditUnitsPerUSD: number
+): number | null {
+  if (!Number.isSafeInteger(creditUnitsPerUSD) || creditUnitsPerUSD <= 0)
+    return null
+  const input = value.trim()
+  if (input.length > 100 || !/^\d+(?:\.\d{1,18})?$/.test(input)) return null
+  const [whole, fraction = ""] = input.split(".")
+  const scale = 10n ** BigInt(fraction.length)
+  const amount =
+    (BigInt(whole!) * scale + BigInt(fraction || "0")) *
+    BigInt(creditUnitsPerUSD)
+  if (amount % scale !== 0n) return null
+  const units = amount / scale
+  return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null
 }
 export function allowanceQuantity(
   resource: ResourceAllowance,

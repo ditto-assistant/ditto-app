@@ -2,9 +2,9 @@ import { type Component, createEffect, createSignal, For, Show } from "solid-js"
 import {
   type BillingResources,
   capacityQuantity,
+  dollarsToCreditUnits,
   updateResourceSpending,
 } from "@/api/billingResources"
-import { autoTopUpDollarsToCents } from "@/api/autoTopUp"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
@@ -115,10 +115,9 @@ const ResourceUsageCard: Component<{
         )
     )
       return current.wallet.spendingBudgetCreditUnits
-    const cents = autoTopUpDollarsToCents(budget())
-    if (!current || cents === null) return null
-    const units = (cents * current.creditUnitsPerUSD) / 100
-    return Number.isSafeInteger(units) ? units : null
+    return current
+      ? dollarsToCreditUnits(budget(), current.creditUnitsPerUSD)
+      : null
   }
   const hostingControlVisible = () =>
     billing.snapshot()?.status === "active" &&

@@ -358,8 +358,10 @@ const WebResourcePlanCard: Component<{
           currentQuote.paidSeats !== next.paidSeats ||
           currentQuote.effective !== next.effective ||
           currentQuote.interval !== next.interval
-        )
+        ) {
+          resetQuote()
           return
+        }
         const result = await confirmSubscriptionChange(
           next,
           currentQuote.quoteId,

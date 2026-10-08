@@ -40,8 +40,12 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const resourceBilling = useResourceBilling(id)
   const personalBilling = useResourceBilling()
   const ownerFunded = () => resourceBilling.snapshot()?.ownerFunded === true
-  const credits = useCompanyCredits(id, () => !ownerFunded())
-  const usage = useCompanyUsage(id, "leg", () => !ownerFunded())
+  const legacyFunded = () =>
+    resourceBilling.query.isSuccess &&
+    !!resourceBilling.snapshot() &&
+    !ownerFunded()
+  const credits = useCompanyCredits(id, legacyFunded)
+  const usage = useCompanyUsage(id, "leg", legacyFunded)
   const transfer = useTransferCompanyCredits()
   const [amount, setAmount] = createSignal("")
   const [retainedCredits, setRetainedCredits] =
@@ -132,7 +136,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             {props.company.role}
           </span>
         </div>
-        <Show when={!ownerFunded() && retainedCredits()}>
+        <Show when={legacyFunded() && retainedCredits()}>
           <div class="text-sm">
             <T>
               Balance: <Var>{fmt(retainedCredits()?.balanceTokens ?? 0)}</Var>{" "}
@@ -162,7 +166,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           />
         </div>
       </Show>
-      <Show when={!ownerFunded()}>
+      <Show when={legacyFunded()}>
         <Show when={credits.isPending && !retainedCredits()}>
           <p role="status" class="mt-2 text-sm text-muted-foreground">
             <T>Loading balance…</T>

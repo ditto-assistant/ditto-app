@@ -197,6 +197,14 @@ describe("OrgUsageSection", () => {
       "false"
     )
     expect(screen.queryByTestId("org-spend-manager")).toBeNull()
+    expect(screen.queryByTestId("org-auto-top-up")).toBeNull()
+    const opts = mocks.queryOptions.mock.calls
+      .map(([opts]) => opts)
+      .find(
+        (opts) =>
+          typeof opts.url === "function" && opts.url().includes("/usage")
+      )
+    expect(opts.enabled()).toBe(false)
   })
   it("disables the hidden legacy usage query for an owner-funded org", () => {
     mocks.billing = resourcesFixture({ ownerFunded: true })

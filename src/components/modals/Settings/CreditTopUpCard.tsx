@@ -603,12 +603,14 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
     setIsStartingWebCheckout(true)
     try {
       const result = await setupCreditFunding()
+      setNeedsBillingDetails(false)
       window.location.assign(result.url)
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Unable to prepare billing details")),
         where: "Settings › Billing",
       })
+    } finally {
       setIsStartingWebCheckout(false)
     }
   }

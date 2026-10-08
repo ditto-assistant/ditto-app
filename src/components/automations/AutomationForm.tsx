@@ -1249,7 +1249,12 @@ export const AutomationForm: Component<{
                   when={!autoOnly()}
                   fallback={
                     <p class="text-xs text-muted-foreground">
-                      <T>Manual model selection requires Pro or Business.</T>
+                      <Show
+                        when={modelScopeReady() && !!modelBilling.snapshot()}
+                        fallback={<T>Checking workspace access…</T>}
+                      >
+                        <T>Manual model selection requires Pro or Business.</T>
+                      </Show>
                     </p>
                   }
                 >

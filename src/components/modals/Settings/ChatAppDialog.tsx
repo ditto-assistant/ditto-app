@@ -209,7 +209,17 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <Show when={!props.paidPlanRequired || app().botInstalls > 0}>
+            <Show
+              when={!props.paidPlanRequired || app().botInstalls > 0}
+              fallback={
+                <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                  <T>
+                    Using the Ditto bot in this app requires a paid plan.
+                    Compare plans in Settings › Usage.
+                  </T>
+                </p>
+              }
+            >
               <Switch
                 fallback={
                   <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">

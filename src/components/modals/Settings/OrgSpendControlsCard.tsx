@@ -7,7 +7,7 @@ import {
   orgSpendControlsURL,
   updateOrgSpendControls,
 } from "@/api/orgSpendControls"
-import { autoTopUpDollarsToCents } from "@/api/autoTopUp"
+import { dollarsToCreditUnits } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
@@ -37,10 +37,7 @@ const OrgSpendControlsCard: Component<{
       value === String(original / props.creditUnitsPerUSD)
     )
       return original
-    const cents = autoTopUpDollarsToCents(value)
-    const units =
-      cents === null ? null : (cents * props.creditUnitsPerUSD) / 100
-    return units !== null && Number.isSafeInteger(units) ? units : null
+    return dollarsToCreditUnits(value, props.creditUnitsPerUSD)
   }
   const { user } = useAuth()
   const membersQuery = useCompanyMembers(() => props.companyId)
@@ -411,6 +408,23 @@ const OrgSpendControlsCard: Component<{
                             }}
                           />
                         </label>
+                        <Show
+                          when={
+                            editedMembers().includes(member.userUID) &&
+                            !resetMembers().includes(member.userUID) &&
+                            parseUnits(
+                              memberLimits()[member.userUID] ?? "",
+                              member.limitCreditUnits
+                            ) === null
+                          }
+                        >
+                          <p role="alert" class="text-xs text-destructive">
+                            <T>
+                              Enter a valid member limit at this account's
+                              credit precision.
+                            </T>
+                          </p>
+                        </Show>
                         <Show
                           when={
                             props.canManage &&
