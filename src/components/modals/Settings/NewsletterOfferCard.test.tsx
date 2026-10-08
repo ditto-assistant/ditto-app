@@ -236,5 +236,7 @@ describe("newsletter offer", () => {
     show()
     expect(screen.queryByTestId("newsletter-offer")).toBeNull()
     expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.plan).not.toHaveBeenCalled()
+    expect(mocks.claim).not.toHaveBeenCalled()
   })
 })

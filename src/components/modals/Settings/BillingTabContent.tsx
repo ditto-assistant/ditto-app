@@ -626,7 +626,6 @@ const WebBillingTabContent: Component<{
 const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const content = (
     <>
-      <NewsletterOfferCard />
       <ReferralInviteNote />
       <Show
         when={isNativeIOSPlatform()}
