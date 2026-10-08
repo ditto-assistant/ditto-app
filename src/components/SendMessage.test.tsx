@@ -34,6 +34,15 @@ import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+
+// Composer/cache tests exercise an explicitly grandfathered account. Pending
+// model entitlement is restricted and is covered by the model-picker tests.
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => resourcesFixture({ status: "legacy" }),
+  }),
+}))
 import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {

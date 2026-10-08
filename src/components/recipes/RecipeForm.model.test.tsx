@@ -12,7 +12,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
             billingModel: "flexible_credits",
             features: { manualModels: false },
           }
-        : undefined,
+        : { status: "legacy", billingModel: "resource_buckets" },
   }),
 }))
 beforeEach(() => {
