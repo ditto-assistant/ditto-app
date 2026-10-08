@@ -17,6 +17,9 @@ const BillingPriceSummary: Component<{
       ? props.plan.monthlyAmountCents * props.seats
       : props.plan.monthlyAmountCents +
         extraSeats() * (props.plan.additionalSeatAmountCents ?? 0)
+  const recurring = () =>
+    props.plan.purchaseType === "subscription" ||
+    (props.plan.purchaseType === undefined && monthlyCents() > 0)
   const included = () =>
     ((props.plan.resources.find((row) => row.resource === "inference")
       ?.included ?? 0) *
@@ -52,10 +55,7 @@ const BillingPriceSummary: Component<{
             <T>Monthly base</T>
           </dt>
           <dd class="text-right font-medium tabular-nums">
-            <Show
-              when={props.plan.purchaseType === "subscription"}
-              fallback={<T>No monthly fee</T>}
-            >
+            <Show when={recurring()} fallback={<T>No monthly fee</T>}>
               <T>
                 <Var>{money(monthlyCents() / 100)}</Var> / month
               </T>
@@ -72,7 +72,7 @@ const BillingPriceSummary: Component<{
             </dd>
           </div>
         </Show>
-        <Show when={props.plan.purchaseType === "subscription"}>
+        <Show when={recurring()}>
           <div class="flex justify-between gap-4">
             <dt>
               <T>Included usage each month</T>
