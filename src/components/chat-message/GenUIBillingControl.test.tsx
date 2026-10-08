@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   resources: vi.fn(),
   role: "owner",
   native: false,
+  permissionState: "ready",
   readUID: undefined as (() => string) | undefined,
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -27,7 +28,13 @@ vi.mock("@/api/billingResources", async (original) => ({
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    isSuccess: true,
+    get isSuccess() {
+      return mocks.permissionState === "ready"
+    },
+    get isError() {
+      return mocks.permissionState === "error"
+    },
+    isFetching: false,
     data: { companies: [{ id: "org", role: mocks.role }] },
   }),
 }))
@@ -75,9 +82,33 @@ describe("billing card account authority", () => {
     mocks.uid = "me"
     mocks.readUID = undefined
     mocks.role = "owner"
+    mocks.permissionState = "ready"
     mocks.native = false
     mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
   })
+  it.each(["pending", "error"])(
+    "explains unresolved org permissions (%s) without denying the manager",
+    async (state) => {
+      mocks.permissionState = state
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({ ownerFunded: false })
+      )
+      render(() => (
+        <GenUIBillingControl
+          control={{ kind: "billing", companyId: "org", view: "topup" }}
+        />
+      ))
+      expect(
+        await screen.findByText(
+          state === "pending"
+            ? "Checking organization billing permissions…"
+            : "Organization billing permissions could not be verified. Refresh billing to try again."
+        )
+      ).toBeTruthy()
+      expect(screen.queryByText(/Only the billing manager/)).toBeNull()
+      expect(screen.queryByTestId("credits")).toBeNull()
+    }
+  )
   it("adopts updated tool views without overwriting local navigation", async () => {
     const [control, setControl] = createSignal<BillingControl>({
       kind: "billing",

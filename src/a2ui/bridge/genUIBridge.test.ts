@@ -81,6 +81,42 @@ describe("genUIToA2UI", () => {
       text: "Los controles de facturación actualizan los precios y permisos de la cuenta. Los pagos requieren confirmación local.",
     })
   })
+  it.each(["checklist", "progress"] as const)(
+    "preserves %s statuses in read-only billing previews",
+    (type) => {
+      const { components, data } = genUIToA2UI({
+        ...base,
+        billingControl: { kind: "billing", view: "plans" },
+        sections: [
+          {
+            type,
+            title: "Account",
+            body: "",
+            items: [
+              item({
+                label: "Funding",
+                value: "",
+                description: "",
+                status: "pending",
+              }),
+              item({
+                label: "Setup",
+                value: "Verified",
+                description: "",
+                status: "complete",
+              }),
+            ],
+          },
+        ],
+      })
+      expect(data.facts0).toEqual([
+        { label: "Funding", value: "pending" },
+        { label: "Setup", value: "Verified · complete" },
+      ])
+      expect(components.some((component) => "action" in component)).toBe(false)
+      assertCatalogValid(components as never)
+    }
+  )
   it("keeps billing facts visible without any generic interactive controls", () => {
     const { components, data } = genUIToA2UI({
       ...base,

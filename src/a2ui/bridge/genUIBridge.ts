@@ -148,7 +148,15 @@ export function genUIToA2UI(
             type: "facts" as const,
             items: section.items.map((item) => ({
               ...item,
-              value: item.value || item.description || "—",
+              value:
+                [
+                  item.value || item.description,
+                  section.type === "checklist" || section.type === "progress"
+                    ? item.status
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "—",
             })),
           }
         : section

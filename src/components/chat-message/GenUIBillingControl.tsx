@@ -40,11 +40,20 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
   const [view, setView] = createSignal(props.control.view)
   createEffect(on(() => props.control.view, setView))
   const companyRole = () =>
-    companies.isSuccess
+    companies.isSuccess && !companies.isFetching
       ? companies.data.companies.find(
           (company) => company.id === props.control.companyId
         )?.role
       : undefined
+  const permissionPending = () =>
+    !!props.control.companyId &&
+    !billing.snapshot()?.ownerFunded &&
+    !companies.isError &&
+    (!companies.isSuccess || companies.isFetching)
+  const permissionFailed = () =>
+    !!props.control.companyId &&
+    !billing.snapshot()?.ownerFunded &&
+    companies.isError
   const canManage = () => {
     if (!billing.query.isSuccess || !billing.snapshot()?.enabled) return false
     if (!props.control.companyId) return true
@@ -185,7 +194,27 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
             <AutoTopUpCard companyId={props.control.companyId} />
           </Show>
         </Show>
-        <Show when={view() === "topup" && !canManage()}>
+        <Show when={view() === "topup" && permissionPending()}>
+          <p role="status">
+            <T>Checking organization billing permissions…</T>
+          </p>
+        </Show>
+        <Show when={view() === "topup" && permissionFailed()}>
+          <p role="alert">
+            <T>
+              Organization billing permissions could not be verified. Refresh
+              billing to try again.
+            </T>
+          </p>
+        </Show>
+        <Show
+          when={
+            view() === "topup" &&
+            !canManage() &&
+            !permissionPending() &&
+            !permissionFailed()
+          }
+        >
           <Show
             when={props.control.companyId}
             fallback={
