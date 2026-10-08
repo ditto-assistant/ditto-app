@@ -94,6 +94,7 @@ const WebResourcePlanCard: Component<{
   const [consent, setConsent] = createSignal(false)
   const [paygConsent, setPaygConsent] = createSignal(false)
   const [paygQuote, setPaygQuote] = createSignal<PaygQuote>()
+  const [quoteError, setQuoteError] = createSignal("")
   const [paygQuoteExpired, setPaygQuoteExpired] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
@@ -119,6 +120,7 @@ const WebResourcePlanCard: Component<{
       setSubscription(undefined)
       setMembers([])
       setQuote(undefined)
+      setQuoteError("")
       setConsent(false)
       setPaygConsent(false)
       setPaygQuote(undefined)
@@ -212,6 +214,23 @@ const WebResourcePlanCard: Component<{
     catalog()?.plans.find((plan) => plan.planKey === planKey())
   )
   const flexible = () => catalog()?.billingModel === "flexible_credits"
+  const selectablePlans = createMemo(() =>
+    (catalog()?.plans ?? []).filter(
+      (plan) =>
+        plan.monthlyAmountCents > 0 &&
+        (flexible()
+          ? !props.companyId || ["pro", "business"].includes(plan.planKey)
+          : plan.payerScope === (props.companyId ? "company" : "personal"))
+    )
+  )
+  createEffect(() => {
+    const choices = selectablePlans()
+    if (choices.length && !choices.some((plan) => plan.planKey === planKey())) {
+      setPlanKey(choices[0]!.planKey)
+      setSeats(String(choices[0]!.minimumSeats ?? 1))
+      resetQuote()
+    }
+  })
   const paygPlan = () =>
     catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
   const paygQuery = useQuery(() => ({
@@ -382,6 +401,7 @@ const WebResourcePlanCard: Component<{
       : undefined
   }
   const resetQuote = () => {
+    setQuoteError("")
     setQuote(undefined)
     setConsent(false)
   }
@@ -452,6 +472,13 @@ const WebResourcePlanCard: Component<{
           Date.parse(currentQuote.expiresAt) <= Date.now()
         ) {
           resetQuote()
+          setQuoteError(
+            t(
+              msg(
+                "This quote expired. Preview the plan change again before confirming."
+              )
+            )
+          )
           return
         }
         if (
@@ -462,6 +489,13 @@ const WebResourcePlanCard: Component<{
           currentQuote.interval !== next.interval
         ) {
           resetQuote()
+          setQuoteError(
+            t(
+              msg(
+                "The selected plan changed. Preview the plan change again before confirming."
+              )
+            )
+          )
           return
         }
         const result = await confirmSubscriptionChange(
@@ -1343,17 +1377,7 @@ const WebResourcePlanCard: Component<{
                             resetQuote()
                           }}
                         >
-                          <For
-                            each={plans().plans.filter(
-                              (plan) =>
-                                plan.monthlyAmountCents > 0 &&
-                                (flexible()
-                                  ? !props.companyId ||
-                                    ["pro", "business"].includes(plan.planKey)
-                                  : plan.payerScope ===
-                                    (props.companyId ? "company" : "personal"))
-                            )}
-                          >
+                          <For each={selectablePlans()}>
                             {(plan) => (
                               <option value={plan.planKey}>{plan.name}</option>
                             )}
@@ -1552,6 +1576,11 @@ const WebResourcePlanCard: Component<{
                           . Review the migration and grace period before
                           changing; data is not automatically deleted.
                         </T>
+                      </p>
+                    </Show>
+                    <Show when={quoteError()}>
+                      <p role="alert" class="text-sm">
+                        {quoteError()}
                       </p>
                     </Show>
                     <Show when={quote()}>
