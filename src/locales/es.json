@@ -7490,7 +7490,7 @@
   "Workspace payer or access information is unavailable.": "La información del pagador o del acceso al espacio no está disponible.",
   "The funding owner manages auto-top-up in their personal Usage settings.": "El responsable de los fondos gestiona la recarga automática en sus ajustes personales de Uso.",
   "Manage personal auto-top-up": "Gestionar la recarga automática personal",
-  "Billing controls refresh account prices and permissions. Payments require local confirmation.": "Los controles de facturación actualizan los precios y permisos de la cuenta. Los pagos requieren confirmación en esta pantalla.",
+  "Billing controls refresh account prices and permissions. Payments require local confirmation.": "Los controles de facturación actualizan los precios y permisos de la cuenta. Los pagos requieren confirmación local.",
   "Checking organization billing permissions…": "Comprobando los permisos de facturación de la organización…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "No se pudieron verificar los permisos de facturación de la organización. Actualiza la facturación para intentarlo de nuevo.",
   "Additional usage": "Uso adicional",
