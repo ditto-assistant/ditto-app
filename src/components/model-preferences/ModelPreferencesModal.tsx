@@ -733,7 +733,9 @@ export const ModelPreferencesModal: Component = () => {
             />
           </aside>
         </Show>
-        <div class="relative min-h-0 min-w-0 flex-1">
+        {/* Reserve a usable list viewport on phones; the filter panel can
+            shrink and scroll when the setup controls need more room. */}
+        <div class="relative min-h-32 min-w-0 flex-1 lg:min-h-0">
           <Show
             when={!isErrorPromptModels() && !collectionLoadError()}
             fallback={
