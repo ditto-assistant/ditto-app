@@ -210,7 +210,11 @@ export const ChatAppDialog: Component<{
             }
           >
             <Show
-              when={!props.paidPlanRequired || app().botInstalls > 0}
+              when={
+                !props.paidPlanRequired ||
+                app().bot === null ||
+                app().botInstalls > 0
+              }
               fallback={
                 <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
                   <T>

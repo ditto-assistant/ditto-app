@@ -655,7 +655,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               autoModel.setLevel(level)
             }}
           />
-          <Show when={autoOnly()}>
+          <Show when={!resourceBilling.snapshot()}>
+            <p role="status" class="text-sm">
+              <T>Checking plan access…</T>
+            </p>
+          </Show>
+          <Show when={resourceBilling.snapshot() && autoOnly()}>
             <p class="text-sm">
               <T>
                 Your plan uses Auto to choose the model. Pro unlocks manual

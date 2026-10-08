@@ -101,6 +101,23 @@ afterEach(() => {
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it("does not upsell a paid bot for an app that has no bot", () => {
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired
+        onClose={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(/Ditto doesn't have a bot for this app yet/)
+    ).toBeTruthy()
+    expect(
+      screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
+    ).toBeNull()
+  })
   it("refreshes only while an open connection is visible and reacts in place", () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-09-01T12:00:00Z"))

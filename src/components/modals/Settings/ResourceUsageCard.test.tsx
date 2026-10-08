@@ -68,6 +68,29 @@ describe("resource spending controls", () => {
     expect(screen.queryByText("Standard memory saves")).toBeNull()
     expect(screen.queryByText("Voice minutes")).toBeNull()
   })
+  it("does not present a zero included resource as a full quota", () => {
+    const snapshot = resourcesFixture()
+    snapshot.resources = snapshot.resources.map((resource) => ({
+      ...resource,
+      included: 0,
+      used: 4,
+      reserved: 2,
+    }))
+    mocks.snapshot = snapshot
+    render(() => <ResourceUsageCard />)
+    for (const resource of snapshot.resources) {
+      expect(
+        screen.queryByRole("progressbar", {
+          name:
+            resource.resource === "inference"
+              ? "Inference allowance"
+              : resource.resource === "memory_save"
+                ? "Standard memory saves"
+                : "Voice minutes",
+        })
+      ).toBeNull()
+    }
+  })
   it("never displays an owner's personal balance on the owner-funded org surface", () => {
     mocks.snapshot = resourcesFixture({
       billingModel: "flexible_credits",

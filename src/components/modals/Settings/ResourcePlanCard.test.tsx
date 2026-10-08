@@ -135,6 +135,52 @@ describe("resource plans and voluntary migrations", () => {
     })
     mocks.spaceConfirm.mockReset().mockResolvedValue({})
   })
+  it("selects the available Pro plan for an owner-funded org without Business", async () => {
+    const catalog = flexiblePlansFixture()
+    catalog.plans = catalog.plans.filter((plan) => plan.planKey !== "business")
+    mocks.plans.mockResolvedValue(catalog)
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        billingModel: "flexible_credits",
+        ownerFunded: true,
+        fundingOwnerUID: "me",
+      })
+    )
+    renderCard("org-1")
+    await waitFor(() =>
+      expect(screen.getByLabelText("New plan")).toHaveValue("pro")
+    )
+    expect(
+      screen.getByRole("button", { name: "Preview plan change" })
+    ).toBeEnabled()
+  })
+  it.each(["expired", "mismatched"])(
+    "explains a %s quote and allows another preview",
+    async (kind) => {
+      mocks.preview.mockResolvedValue({
+        ...quote,
+        ...(kind === "expired"
+          ? { expiresAt: new Date(Date.now() - 1000).toISOString() }
+          : { planKey: "pro" }),
+      })
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Preview plan change" })
+      )
+      const confirm = await screen.findByRole("button", {
+        name: "Confirm and continue",
+      })
+      fireEvent.click(screen.getByRole("checkbox"))
+      fireEvent.click(confirm)
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Preview the plan change again"
+      )
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole("button", { name: "Preview plan change" })
+      ).toBeEnabled()
+    }
+  )
   it("offers a one-time Flex deposit only after local consent, without a recurring change quote", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(

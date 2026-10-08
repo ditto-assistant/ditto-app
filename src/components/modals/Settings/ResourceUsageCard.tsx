@@ -371,15 +371,20 @@ const ResourceUsageCard: Component<{
                           </T>
                         </span>
                       </div>
-                      <progress
-                        class="h-2 w-full"
-                        aria-label={resourceBillingLabel(resource.resource, t)}
-                        max={resource.included || 1}
-                        value={Math.min(
-                          resource.included || 1,
-                          resource.used + resource.reserved
-                        )}
-                      />
+                      <Show when={resource.included > 0}>
+                        <progress
+                          class="h-2 w-full"
+                          aria-label={resourceBillingLabel(
+                            resource.resource,
+                            t
+                          )}
+                          max={resource.included}
+                          value={Math.min(
+                            resource.included,
+                            resource.used + resource.reserved
+                          )}
+                        />
+                      </Show>
                       <p class="text-xs text-muted-foreground">
                         <T>
                           Reserved:{" "}

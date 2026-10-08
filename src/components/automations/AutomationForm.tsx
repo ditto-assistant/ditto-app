@@ -390,6 +390,9 @@ export const AutomationForm: Component<{
   const autoOnly = () =>
     !modelScopeReady() ||
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  // Preserve draft intent while billing is unresolved. Writes and execution
+  // independently enforce the current payer's entitlement on the server; an
+  // unresolved lookup must not erase a saved model choice during autosave.
   const selectedModelName = () =>
     modelScopeReady() &&
     modelBilling.snapshot() &&

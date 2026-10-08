@@ -310,6 +310,8 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(screen.queryByText("Model Alpha")).toBeNull()
+    expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
+    expect(screen.getByText("Checking plan access…")).toBeTruthy()
   })
   describe("Auto", () => {
     const open = () =>
