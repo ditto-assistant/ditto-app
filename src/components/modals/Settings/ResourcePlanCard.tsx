@@ -151,7 +151,9 @@ const WebResourcePlanCard: Component<{
           Number.isFinite(saved.savedAt) &&
           Date.now() - saved.savedAt >= 0 &&
           Date.now() - saved.savedAt < 3_600_000 &&
-          ["solo", "pro", "business"].includes(saved.planKey) &&
+          (props.companyId ? ["pro", "business"] : ["solo", "pro"]).includes(
+            saved.planKey
+          ) &&
           typeof saved.seats === "string" &&
           billedSeatQuantity(saved.seats) !== null
         ) {

@@ -51,6 +51,21 @@ describe("useAutoModel", () => {
       dispose()
     })
   })
+  it("projects known Auto-only access without rewriting a saved manual preference", () => {
+    createRoot((dispose) => {
+      const auto = useAutoModel(undefined, () => true)
+      expect(auto.level()).toBe("quick")
+      expect(mocks.update).not.toHaveBeenCalled()
+      auto.setLevel(undefined)
+      expect(mocks.update).not.toHaveBeenCalled()
+      auto.setLevel("balanced")
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
+      })
+      dispose()
+    })
+  })
   it("reads the level from the stored model, and none for a picked model", () => {
     expect(withHook((auto) => auto.level())).toBeUndefined()
 

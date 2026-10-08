@@ -275,6 +275,7 @@ describe("sticky comment", () => {
           email: hero.email,
           uid: hero.uid,
           planTier: hero.planTier,
+          balance: hero.balanceTokens,
           status: "ready" as const,
           fixtureState: "ready" as const,
           termsVersion: "1.0",
@@ -317,6 +318,56 @@ describe("sticky comment", () => {
     ).toBe(0)
   })
 
+  it("only reuses the authored balance when it matches an explicitly requested roster balance", () => {
+    const accounts = deriveAccounts(
+      parseRoster({
+        accounts: [{ handle: "qa", balanceTokens: 1_000_000_000 }],
+      }),
+      "pr42",
+      secret
+    )
+    const account = accounts[0]!
+    const outcome = {
+      handle: account.handle,
+      email: account.email,
+      uid: account.uid,
+      planTier: account.planTier,
+      status: "ready" as const,
+      fixtureState: "ready" as const,
+      termsVersion: "1.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+      balance: 0,
+    }
+    const state = {
+      pr: 42,
+      scope: "pr42",
+      backendSHA: "old",
+      apiURL: "https://pr-42-api.heyditto.ai",
+      uids: [account.uid],
+      outcomes: [outcome],
+    }
+    const expected = {
+      pr: 42,
+      scope: "pr42",
+      backendSHA: "new",
+      apiURL: state.apiURL,
+      accounts,
+    }
+    expect(reusablePreviewOutcomes(state, expected).size).toBe(0)
+    expect(
+      reusablePreviewOutcomes(
+        { ...state, outcomes: [{ ...outcome, balance: 1_000_000_000 }] },
+        expected
+      ).size
+    ).toBe(1)
+    // A roster without a requested balance may retain its authored outcome.
+    expect(
+      reusablePreviewOutcomes(state, {
+        ...expected,
+        accounts: [{ ...account, balanceTokens: undefined }],
+      }).size
+    ).toBe(1)
+  })
   it("keeps actionable consent fixture guidance without exposing backend details", () => {
     expect(
       publicProvisionFailure(

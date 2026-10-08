@@ -1,7 +1,12 @@
 import { type Accessor, createMemo } from "solid-js"
 import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
+import {
+  type AutoLevel,
+  autoLevelOf,
+  autoModelId,
+  DEFAULT_AUTO_LEVEL,
+} from "@/lib/autoModel"
 
 /**
  * The Auto model choice as the model-selection surfaces need it: the level it
@@ -11,10 +16,16 @@ import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
  * id as the user's model and turning it off stores the default manual model. Picking
  * a model from the list turns it off the same way, with no extra bookkeeping.
  */
-export function useAutoModel(kgId?: Accessor<string | undefined>) {
+export function useAutoModel(
+  kgId?: Accessor<string | undefined>,
+  autoOnly?: Accessor<boolean>
+) {
   const preferences = useModelPreferences(kgId)
-  const level = createMemo(() =>
-    autoLevelOf(preferences.preferences?.mainModel)
+  const level = createMemo(
+    () =>
+      // Project known Auto-only access without rewriting the saved manual preference.
+      autoLevelOf(preferences.preferences?.mainModel) ??
+      (autoOnly?.() ? DEFAULT_AUTO_LEVEL : undefined)
   )
   return {
     level,
@@ -29,14 +40,16 @@ export function useAutoModel(kgId?: Accessor<string | undefined>) {
     // does, so none is left over from the model being replaced. Auto chooses
     // how long to think for each message and takes no effort; turning it off
     // returns to the default manual model and its usual reasoning effort.
-    setLevel: (next: AutoLevel | undefined) =>
-      preferences.updatePreferences(
+    setLevel: (next: AutoLevel | undefined) => {
+      if (!next && autoOnly?.()) return
+      return preferences.updatePreferences(
         next
           ? { mainModel: autoModelId(next), reasoningEffort: "" }
           : {
               mainModel: DEFAULT_MANUAL_MODEL,
               reasoningEffort: DEFAULT_MANUAL_REASONING,
             }
-      ),
+      )
+    },
   }
 }

@@ -539,6 +539,26 @@ describe("resource plans and voluntary migrations", () => {
       expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
     }
   )
+  it("does not restore an unsupported personal Business selection as reviewed", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    sessionStorage.setItem(
+      "ditto.billingSelection:me:personal",
+      JSON.stringify({
+        savedAt: Date.now(),
+        planKey: "business",
+        seats: "4",
+        flex: false,
+      })
+    )
+    renderCard()
+    expect(
+      await screen.findByRole("heading", { name: "Choose a plan" })
+    ).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: /Review/ })).toBeNull()
+    await choosePlan("Plus")
+    expect(screen.getByRole("heading", { name: "Review Plus" })).toBeTruthy()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+  })
   it("clamps a valid restored seat count to the catalog minimum", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     sessionStorage.setItem(

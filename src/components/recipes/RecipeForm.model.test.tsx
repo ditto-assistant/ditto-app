@@ -172,6 +172,26 @@ describe("RecipeForm step model", () => {
       })
     )
   })
+  it("disables model writes pending access and offers retry without claiming a plan restriction", () => {
+    billing.unresolved = true
+    billing.error = true
+    renderStep("openai/gpt-6-luna")
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+    expect(screen.getByRole("radio", { name: "Balanced" })).toBeDisabled()
+    expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
+    expect(
+      screen.queryByText("Manual model selection requires Pro or Business.")
+    ).toBeNull()
+    expect(
+      screen.getByText("Could not check model access. Please try again.")
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(billing.refetch).toHaveBeenCalledOnce()
+  })
   it("shows Auto and hides manual providers for an Auto-only personal contract", () => {
     billing.restricted = true
     renderStep("openai/gpt-6-luna")

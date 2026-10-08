@@ -833,6 +833,9 @@ export function reusablePreviewOutcomes(
           outcome.email === account.email &&
           outcome.uid === account.uid &&
           outcome.planTier === account.planTier &&
+          // Compare the authored fixture, never the account’s live spent balance.
+          (account.balanceTokens === undefined ||
+            outcome.balance === account.balanceTokens) &&
           outcome.fixtureState === (account.fixtureState ?? "ready") &&
           outcome.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
           typeof outcome.termsVersion === "string" &&
