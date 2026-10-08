@@ -78,6 +78,20 @@ describe("newsletter offer", () => {
     expect(mocks.claim).toHaveBeenCalledWith("solo", expect.anything())
     await screen.findByText("Your discount has already been applied.")
   })
+  it("reports an unapplied claim while still refreshing authoritative eligibility", async () => {
+    mocks.claim.mockResolvedValue({ applied: false })
+    show()
+    const button = await screen.findByRole("button", {
+      name: "Continue with monthly Plus",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    expect(
+      screen.queryByText("Your discount has already been applied.")
+    ).toBeNull()
+  })
   it.each([
     "javascript:alert(1)",
     "data:text/html,script",

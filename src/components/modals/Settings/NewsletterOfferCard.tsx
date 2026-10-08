@@ -83,6 +83,15 @@ function WebNewsletterOfferCard() {
       }
       if (result.applied) {
         setApplied(true)
+      } else {
+        notifyError(
+          new Error(t(msg("Couldn't apply the newsletter offer"))),
+          t,
+          {
+            operation: t(msg("Couldn't apply the newsletter offer")),
+            where: "Settings > Billing > Newsletter offer",
+          }
+        )
       }
       await client.invalidateQueries({
         queryKey: ["newsletterOffer", uid],
