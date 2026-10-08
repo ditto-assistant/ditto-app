@@ -21,7 +21,9 @@ const BillingPriceSummary: Component<{
     ((props.plan.resources.find((row) => row.resource === "inference")
       ?.included ?? 0) *
       (props.plan.perSeat ? props.seats : 1) +
-      extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0)) /
+      (props.plan.perSeat
+        ? 0
+        : extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0))) /
     props.creditUnitsPerUSD
   const storageRate = () => {
     const rate = props.plan.resources.find(
@@ -54,7 +56,9 @@ const BillingPriceSummary: Component<{
               when={props.plan.purchaseType !== "deposit"}
               fallback={<T>No monthly fee</T>}
             >
-              {money(monthlyCents() / 100)} / <T>month</T>
+              <T>
+                <Var>{money(monthlyCents() / 100)}</Var> / month
+              </T>
             </Show>
           </dd>
         </div>

@@ -3,7 +3,14 @@ import {
   QueryClientProvider,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { type Component, createSignal, onCleanup, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { CompaniesListSchema } from "@/api/companies"
 import AutoTopUpCard from "@/components/modals/Settings/AutoTopUpCard"
 import CreditTopUpCard from "@/components/modals/Settings/CreditTopUpCard"
@@ -31,6 +38,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
     staleTime: 0,
   })
   const [view, setView] = createSignal(props.control.view)
+  createEffect(on(() => props.control.view, setView))
   const companyRole = () =>
     companies.isSuccess
       ? companies.data.companies.find(
@@ -149,7 +157,9 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
               companyId={props.control.companyId}
             />
           </Show>
-          <AutoTopUpCard companyId={props.control.companyId} />
+          <Show when={!isNativePlatform() || !props.control.companyId}>
+            <AutoTopUpCard companyId={props.control.companyId} />
+          </Show>
         </Show>
         <Show when={view() === "topup" && !canManage()}>
           <p role="status">

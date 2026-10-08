@@ -531,6 +531,7 @@ const CreditTopUpCard: Component<{
     return untrack(() => userQuery.data)?.balance
   })
   const isUserReady = (): boolean => {
+    if (props.companyId) return true
     if (userQuery.isPending || userQuery.isError) return false
     void userQuery.dataUpdatedAt
     return !!untrack(() => userQuery.data)

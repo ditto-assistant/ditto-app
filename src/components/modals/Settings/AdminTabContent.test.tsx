@@ -639,7 +639,18 @@ describe("AdminTabContent refresh retention", () => {
           queryKey: ["companies", authState.uid],
           queryFn: () => {
             calls++
-            if (calls === 1) return Promise.resolve({ companies: [] })
+            if (calls === 1)
+              return Promise.resolve({
+                companies: [
+                  {
+                    id: "personal-real",
+                    name: "Personal",
+                    kind: "personal",
+                    role: "owner",
+                    slug: "me",
+                  },
+                ],
+              })
             return new Promise((resolve) => (resolveCompanies = resolve))
           },
         })) as never
@@ -656,7 +667,7 @@ describe("AdminTabContent refresh retention", () => {
       name: /Create an org/,
     })
     expect(screen.getByRole("combobox", { name: "App owner" })).toHaveValue(
-      "personal"
+      "personal-real"
     )
     expect(screen.getByRole("textbox", { name: "New app name" })).toBeEnabled()
     expect(screen.queryByText("Choose a company first")).toBeNull()
@@ -675,7 +686,17 @@ describe("AdminTabContent refresh retention", () => {
     expect(document.activeElement).toBe(editor)
     expect(screen.queryByText("Loading…")).toBeNull()
 
-    resolveCompanies({ companies: [] })
+    resolveCompanies({
+      companies: [
+        {
+          id: "personal-real",
+          name: "Personal",
+          kind: "personal",
+          role: "owner",
+          slug: "me",
+        },
+      ],
+    })
     await reset
     expect(screen.getByRole("button", { name: /Create an org/ })).toBe(editor)
   })
@@ -715,7 +736,7 @@ describe("AdminTabContent refresh retention", () => {
         <AdminTabContent />
       </QueryClientProvider>
     ))
-    await screen.findByRole("button", { name: /Create an org/ })
+    await screen.findByRole("button", { name: /Create a company/ })
 
     authState.uid = "other-user"
     invalidate()

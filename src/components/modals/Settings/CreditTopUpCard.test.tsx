@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => ({
     data: { balance: 0 },
     isLoading: false,
     isPending: false,
+    isError: false,
     refetch: vi.fn(),
   },
 }))
@@ -162,6 +163,8 @@ describe("CreditTopUpCard", () => {
     mocks.productsQuery.isPending = false
     mocks.isRevenueCatPurchaseCancelled.mockReturnValue(false)
     mocks.revenueCatPurchaseErrorSummary.mockReturnValue(null)
+    mocks.userQuery.isPending = false
+    mocks.userQuery.isError = false
     mocks.userQuery.data = { balance: 0 }
     mocks.userQuery.refetch.mockImplementation(() =>
       Promise.resolve({ data: mocks.userQuery.data })
@@ -270,6 +273,14 @@ describe("CreditTopUpCard", () => {
     expect(screen.queryByText("Current balance")).toBeNull()
     expect(screen.getByLabelText("Amount")).toHaveValue(25)
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
+  })
+  it("keeps org checkout available when the personal profile query fails", () => {
+    mocks.userQuery.isError = true
+    const view = render(() => <CreditTopUpCard companyId="funded-org" />)
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
+    view.unmount()
+    render(() => <CreditTopUpCard />)
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
   })
   it("uses the org scope for a local credit purchase without displaying the owner's balance", async () => {
     render(() => <CreditTopUpCard companyId="funded-org" />)

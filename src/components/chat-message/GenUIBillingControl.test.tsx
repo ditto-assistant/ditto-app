@@ -3,6 +3,7 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { GenUIBillingControl } from "./GenUIBillingControl"
+import type { GenUIBillingControl as BillingControl } from "./genUIProtocol"
 
 const mocks = vi.hoisted(() => ({
   uid: "me",
@@ -76,6 +77,19 @@ describe("billing card account authority", () => {
     mocks.role = "owner"
     mocks.native = false
     mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
+  })
+  it("adopts updated tool views without overwriting local navigation", async () => {
+    const [control, setControl] = createSignal<BillingControl>({
+      kind: "billing",
+      view: "overview",
+    })
+    render(() => <GenUIBillingControl control={control()} />)
+    expect(await screen.findByTestId("usage")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    expect(screen.getByTestId("plans")).toBeTruthy()
+    setControl({ kind: "billing", view: "topup" })
+    expect(await screen.findByTestId("credits")).toBeTruthy()
+    expect(screen.queryByTestId("plans")).toBeNull()
   })
   it("does not request account data or expose payment controls while signed out", () => {
     mocks.uid = ""
@@ -204,5 +218,6 @@ describe("billing card account authority", () => {
       await screen.findByText(/Org credit purchases are available in the web/)
     ).toBeTruthy()
     expect(screen.queryByTestId("credits")).toBeNull()
+    expect(screen.queryByText("Local auto-top-up controls")).toBeNull()
   })
 })

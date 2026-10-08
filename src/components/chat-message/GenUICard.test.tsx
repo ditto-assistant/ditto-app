@@ -69,10 +69,24 @@ it("renders trusted billing controls and suppresses model-authored generic appro
   ))
   expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
-  expect(screen.queryByText("12 slides")).toBeNull()
+  expect(screen.getByText("12 slides")).toBeTruthy()
   expect(invokeHost.approveTask).not.toHaveBeenCalled()
 })
 
+it("never renders a free-text agent reply for a pending billing card", () => {
+  render(() => (
+    <GenUICard
+      value={{
+        ...reviewCard,
+        actions: [],
+        inputs: [],
+        billingControl: { kind: "billing", view: "plans" },
+      }}
+    />
+  ))
+  expect(screen.queryByRole("textbox")).toBeNull()
+  expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
+})
 describe("GenUICard", () => {
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
     const submitted = vi.fn()

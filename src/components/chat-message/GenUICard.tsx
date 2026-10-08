@@ -632,34 +632,31 @@ export const GenUICard: Component<{
         <p class="v2-gen-ui-summary">{props.value.summary}</p>
       </Show>
 
-      <Show
-        when={props.value.billingControl}
-        fallback={
-          <Show
-            when={props.value.settingControl}
-            fallback={
-              <div class="v2-gen-ui-sections">
-                <For each={props.value.sections}>
-                  {(section) => (
-                    <GenUISectionView
-                      section={section}
-                      onItemActivate={props.onItemActivate}
-                      selectable={
-                        isChoiceSection(section) && !isResolved() && !sent()
-                      }
-                      isSelected={(itemId) => pickedItems().includes(itemId)}
-                      onToggle={togglePicked}
-                    />
-                  )}
-                </For>
-              </div>
-            }
-          >
-            {(control) => <GenUISettingControl control={control()} />}
-          </Show>
-        }
-      >
+      <Show when={props.value.billingControl}>
         {(control) => <GenUIBillingControl control={control()} />}
+      </Show>
+      <Show when={!props.value.billingControl && props.value.settingControl}>
+        {(control) => <GenUISettingControl control={control()} />}
+      </Show>
+      <Show when={!props.value.settingControl || props.value.billingControl}>
+        <div class="v2-gen-ui-sections">
+          <For each={props.value.sections}>
+            {(section) => (
+              <GenUISectionView
+                section={section}
+                onItemActivate={props.onItemActivate}
+                selectable={
+                  !props.value.billingControl &&
+                  isChoiceSection(section) &&
+                  !isResolved() &&
+                  !sent()
+                }
+                isSelected={(itemId) => pickedItems().includes(itemId)}
+                onToggle={togglePicked}
+              />
+            )}
+          </For>
+        </div>
       </Show>
 
       <Show
@@ -775,6 +772,7 @@ export const GenUICard: Component<{
           those plus the single Submit above are the one way to answer. */}
       <Show
         when={
+          !props.value.billingControl &&
           !isResolved() &&
           props.value.inputs.length === 0 &&
           props.value.actions.length === 0

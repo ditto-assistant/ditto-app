@@ -1761,12 +1761,9 @@ const AdminTabContent: Component = () => {
   const selectedCompany = createMemo(() => {
     const list = developerCompanies()
     return (
-      list.find((company) => company.id === searchParams.company) ?? {
-        id: "personal",
-        name: t(msg("Personal")),
-        slug: "",
-        kind: "personal",
-      }
+      list.find((company) => company.id === searchParams.company) ??
+      list.find((company) => company.kind === "personal") ??
+      list[0]
     )
   })
 
@@ -1836,9 +1833,6 @@ const AdminTabContent: Component = () => {
                       setSearchParams({ company: e.currentTarget.value })
                     }
                   >
-                    <option value="personal">
-                      <T>Personal</T>
-                    </option>
                     <For each={developerCompanies()}>
                       {(option) => (
                         <option value={option.id}>
@@ -1857,7 +1851,7 @@ const AdminTabContent: Component = () => {
                 </div>
                 <p class="text-xs text-muted-foreground">
                   <Show
-                    when={company().id !== "personal"}
+                    when={company().kind !== "personal"}
                     fallback={
                       <T>
                         These apps belong to your personal account and use your
