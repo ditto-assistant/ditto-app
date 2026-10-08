@@ -72,13 +72,25 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
         </T>
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setView("overview")}>
+        <Button
+          variant="outline"
+          aria-pressed={view() === "overview"}
+          onClick={() => setView("overview")}
+        >
           <T>Usage</T>
         </Button>
-        <Button variant="outline" onClick={() => setView("plans")}>
+        <Button
+          variant="outline"
+          aria-pressed={view() === "plans"}
+          onClick={() => setView("plans")}
+        >
           <T>Compare plans</T>
         </Button>
-        <Button variant="outline" onClick={() => setView("topup")}>
+        <Button
+          variant="outline"
+          aria-pressed={view() === "topup"}
+          onClick={() => setView("topup")}
+        >
           <T>Credits and auto-top-up</T>
         </Button>
         <Button
@@ -163,12 +175,24 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
           </Show>
         </Show>
         <Show when={view() === "topup" && !canManage()}>
-          <p role="status">
-            <T>
-              Only the billing manager can authorize credit purchases and
-              automatic payments for this scope.
-            </T>
-          </p>
+          <Show
+            when={props.control.companyId}
+            fallback={
+              <p role="status">
+                <T>
+                  Credit purchases and automatic payments are unavailable for
+                  this account right now.
+                </T>
+              </p>
+            }
+          >
+            <p role="status">
+              <T>
+                Only the billing manager can authorize credit purchases and
+                automatic payments for this scope.
+              </T>
+            </p>
+          </Show>
         </Show>
       </Show>
     </div>

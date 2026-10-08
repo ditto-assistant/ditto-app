@@ -78,7 +78,15 @@ describe("genUIToA2UI", () => {
           type: "options",
           title: "Plans",
           body: "Choose locally",
-          items: [item()],
+          items: [
+            item(),
+            item({
+              id: "empty",
+              label: "Unspecified",
+              value: undefined,
+              description: undefined,
+            }),
+          ],
         },
         {
           type: "checklist",
@@ -113,6 +121,7 @@ describe("genUIToA2UI", () => {
     ).toBe(false)
     expect(data.facts0).toEqual([
       { label: "Launch brief.pdf", value: "2.4 MB" },
+      { label: "Unspecified", value: "—" },
     ])
     assertCatalogValid(components as never)
     assertRefsResolve(components as never)

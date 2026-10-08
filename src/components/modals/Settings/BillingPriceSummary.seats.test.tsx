@@ -24,6 +24,47 @@ describe("monthly seat-credit pricing", () => {
     expect(summary).toHaveTextContent("Initial credit purchase$5.00")
     expect(summary).not.toHaveTextContent("$99.99")
   })
+  it("shows no monthly fee for free plans", () => {
+    const plan = {
+      ...paygPlansFixture().plans[0]!,
+      name: "Free",
+      purchaseType: "free" as const,
+      monthlyAmountCents: 0,
+    }
+    render(() => (
+      <BillingPriceSummary
+        plan={plan}
+        seats={1}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    expect(
+      screen.getByRole("region", { name: "Free pricing summary" })
+    ).toHaveTextContent("No monthly fee")
+    expect(
+      screen.getByRole("region", { name: "Free pricing summary" })
+    ).not.toHaveTextContent("/ month")
+  })
+  it("uses included credit units at face value rather than repricing the allowance", () => {
+    const plan = paygPlansFixture().plans.find(
+      (plan) => plan.planKey === "pro"
+    )!
+    const inference = plan.resources.find(
+      (row) => row.resource === "inference"
+    )!
+    inference.creditUnitsPerQuantity = 7
+    inference.rateQuantity = 3
+    render(() => (
+      <BillingPriceSummary
+        plan={plan}
+        seats={4}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    expect(
+      screen.getByRole("region", { name: "Pro pricing summary" })
+    ).toHaveTextContent("$60.00 of credits")
+  })
   it.each([
     { perSeat: true, credits: "$360.00" },
     { perSeat: false, credits: "$80.00" },

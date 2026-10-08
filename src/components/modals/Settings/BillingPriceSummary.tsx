@@ -53,7 +53,7 @@ const BillingPriceSummary: Component<{
           </dt>
           <dd class="text-right font-medium tabular-nums">
             <Show
-              when={props.plan.purchaseType !== "deposit"}
+              when={props.plan.purchaseType === "subscription"}
               fallback={<T>No monthly fee</T>}
             >
               <T>

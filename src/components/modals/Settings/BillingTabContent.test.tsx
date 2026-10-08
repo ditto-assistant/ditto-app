@@ -462,7 +462,8 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("Plus - TestFlight")).toBeNull()
   })
 
-  it("shows top-up-only test balance without TestFlight subscription state on web", () => {
+  it("shows top-up-only test balance with a ready resource catalog on web", () => {
+    mocks.resourceCatalogEnabled = true
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -482,7 +483,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
-    expect(screen.getByText("Flex")).toBeInTheDocument()
+    expect(screen.getByText("Resource plans")).toBeInTheDocument()
   })
 
   it("hides TestFlight subscription fields in production on web", () => {

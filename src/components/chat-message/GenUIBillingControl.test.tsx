@@ -85,8 +85,19 @@ describe("billing card account authority", () => {
     })
     render(() => <GenUIBillingControl control={control()} />)
     expect(await screen.findByTestId("usage")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Usage" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
     fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
     expect(screen.getByTestId("plans")).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Compare plans" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Usage" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
     setControl({ kind: "billing", view: "topup" })
     expect(await screen.findByTestId("credits")).toBeTruthy()
     expect(screen.queryByTestId("plans")).toBeNull()
@@ -161,7 +172,7 @@ describe("billing card account authority", () => {
     expect(screen.queryByTestId("credits")).toBeNull()
     await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
     resolve(resourcesFixture({ enabled: false }))
-    expect(await screen.findByText(/Only the billing manager/)).toBeTruthy()
+    expect(await screen.findByText(/unavailable for this account/)).toBeTruthy()
     expect(screen.queryByTestId("credits")).toBeNull()
   })
   it("uses the funding owner's org scope without exposing personal balance", async () => {

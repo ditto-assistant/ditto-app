@@ -278,6 +278,7 @@ const WebBillingTabContent: Component<{
           (hasPaidSubscription() && canManageStripeSubscription()) ||
           isRevenueCatManagedSubscription() ||
           showTestFlightFields() ||
+          showTestFlightBalance() ||
           userQuery.isError
         }
       >

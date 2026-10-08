@@ -144,7 +144,7 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
             type: "facts" as const,
             items: section.items.map((item) => ({
               ...item,
-              value: item.value || item.description,
+              value: item.value || item.description || "—",
             })),
           }
         : section
