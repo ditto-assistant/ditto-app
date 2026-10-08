@@ -519,6 +519,54 @@ describe("resource plans and voluntary migrations", () => {
     await screen.findByRole("heading", { name: "Choose a plan" })
     expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
   })
+  it("retains annual billing through a first-subscription billing-details redirect", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.checkout.mockRejectedValue({ code: "billing_details_required" })
+    const view = renderCard()
+    fireEvent.change(await screen.findByLabelText("Billing interval"), {
+      target: { value: "year" },
+    })
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    )
+    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
+    expect(
+      JSON.parse(sessionStorage.getItem("ditto.billingSelection:me:personal")!)
+    ).toMatchObject({ interval: "year", effective: "renewal" })
+    view.unmount()
+    renderCard()
+    expect(await screen.findByLabelText("Billing interval")).toHaveValue("year")
+    expect(screen.queryByRole("checkbox")).not.toBeChecked()
+  })
+  it.each([
+    ["year", "immediate", "year", "immediate"],
+    ["invalid", "invalid", "month", "renewal"],
+    [undefined, undefined, "month", "renewal"],
+  ])(
+    "restores validated billing terms %s/%s",
+    async (interval, effective, expectedInterval, expectedEffective) => {
+      sessionStorage.setItem(
+        "ditto.billingSelection:me:personal",
+        JSON.stringify({
+          savedAt: Date.now(),
+          planKey: "solo",
+          seats: "1",
+          interval,
+          effective,
+        })
+      )
+      renderCard()
+      expect(await screen.findByLabelText("Billing interval")).toHaveValue(
+        expectedInterval
+      )
+      expect(await screen.findByLabelText("When to change")).toHaveValue(
+        expectedEffective
+      )
+    }
+  )
   it.each(["0", "NaN", "9007199254740992", "", "-1"])(
     "ignores an invalid saved seat count %s",
     async (seats) => {
@@ -626,6 +674,9 @@ describe("resource plans and voluntary migrations", () => {
     expect(
       screen.getByText(/First, save your billing address and card/)
     ).toBeTruthy()
+    expect(
+      screen.getByText(/First, save your billing address and card/)
+    ).not.toHaveTextContent("$5")
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps the selected Pro plan while directing first subscription checkout to billing setup", async () => {

@@ -159,6 +159,10 @@ const WebResourcePlanCard: Component<{
         ) {
           setPlanKey(saved.planKey)
           setSeats(saved.seats)
+          setInterval(saved.interval === "year" ? "year" : "month")
+          setEffective(
+            saved.effective === "immediate" ? "immediate" : "renewal"
+          )
           setFlexSelected(saved.flex === true)
           selectionRestored = true
           sessionStorage.removeItem(`ditto.billingSelection:${next}`)
@@ -187,7 +191,8 @@ const WebResourcePlanCard: Component<{
       setSubscription(current)
       if (!subscriptionInitialized) {
         subscriptionInitialized = true
-        if (current.price.interval) setInterval(current.price.interval)
+        if (!selectionRestored && current.price.interval)
+          setInterval(current.price.interval)
         if (
           !selectionRestored &&
           ["solo", "pro", "business"].includes(current.planKey)
@@ -560,6 +565,8 @@ const WebResourcePlanCard: Component<{
           JSON.stringify({
             planKey: planKey(),
             seats: seats(),
+            interval: interval(),
+            effective: effective(),
             flex: flexSelected(),
             savedAt: Date.now(),
           })
@@ -1299,7 +1306,7 @@ const WebResourcePlanCard: Component<{
                         <p role="status" class="text-sm">
                           <T>
                             First, save your billing address and card with
-                            Stripe. You will review the $5 deposit and net
+                            Stripe. You will review the deposit amount and net
                             credits before paying. Auto-top-up stays off.
                           </T>
                         </p>
