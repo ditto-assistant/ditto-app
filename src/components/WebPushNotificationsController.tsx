@@ -1,0 +1,131 @@
+import { createEffect, on, onCleanup, onMount } from "solid-js"
+import { registerNativeNotificationDevice } from "@/api/nativeNotifications"
+import { useAuth } from "@/hooks/useAuth"
+import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+import { useNotificationTapRouter } from "@/hooks/useNotificationTapRouter"
+import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
+import {
+  nativeNotificationPermission,
+  refreshNativeNotificationPermission,
+} from "@/lib/nativeNotificationPermission"
+import {
+  deleteWebPushToken,
+  getWebPushToken,
+  isWebPushSupported,
+  parseWebPushTap,
+  takeWebPushTapFromLocation,
+  WEB_PUSH_CLICK_MESSAGE,
+} from "@/lib/webPush"
+
+/**
+ * Background notifications for the installed web app (PWA): the web
+ * counterpart of NativeNotificationsController. It registers this install's
+ * FCM web token with the same device endpoint the native apps use, and routes
+ * alerts tapped in the service worker (public/push-sw.js) into the app.
+ */
+export default function WebPushNotificationsController() {
+  // Installed-ness and browser support cannot change during a page's lifetime.
+  if (!isWebPushSupported()) return null
+
+  const auth = useAuth()
+  const { handleNotificationTap } = useNotificationTapRouter()
+  let registeredToken = ""
+  let registeredUID = ""
+  let registrationVersion = 0
+  let disposed = false
+
+  const forgetRegistration = (): void => {
+    // Ignore any registration response that is already in flight.
+    registrationVersion += 1
+    registeredUID = ""
+    registeredToken = ""
+  }
+
+  const register = async (uid: string): Promise<void> => {
+    const version = ++registrationVersion
+    try {
+      const token = await getWebPushToken()
+      if (
+        disposed ||
+        !token ||
+        registrationVersion !== version ||
+        auth.user()?.uid !== uid ||
+        nativeNotificationPermission() !== "granted"
+      )
+        return
+      if (registeredUID === uid && registeredToken === token) return
+      await registerNativeNotificationDevice(getDeviceID(), {
+        token,
+        platform: "web",
+        appVersion: APP_VERSION,
+      })
+      if (registrationVersion !== version || auth.user()?.uid !== uid) return
+      registeredUID = uid
+      registeredToken = token
+    } catch (error) {
+      if (registrationVersion !== version) return
+      console.warn("[notifications] Unable to register web push token", error)
+    }
+  }
+
+  const onServiceWorkerMessage = (event: MessageEvent): void => {
+    const message = event.data as { type?: unknown; tap?: unknown } | null
+    if (message?.type !== WEB_PUSH_CLICK_MESSAGE) return
+    const tap = parseWebPushTap(message.tap)
+    if (tap) handleNotificationTap(tap)
+  }
+
+  // Permission can change in browser or OS settings while the app is open.
+  const onVisibilityChange = (): void => {
+    if (document.visibilityState !== "visible") return
+    void refreshNativeNotificationPermission()
+    void refreshNotificationInbox()
+  }
+
+  onMount(() => {
+    navigator.serviceWorker.addEventListener("message", onServiceWorkerMessage)
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    void refreshNativeNotificationPermission()
+    // A tap that opened this window arrives in the URL; the router waits for
+    // sign-in and graph access before navigating.
+    const launchTap = takeWebPushTapFromLocation()
+    if (launchTap) handleNotificationTap(launchTap)
+  })
+
+  createEffect(
+    on(
+      () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
+      ([uid, permission], previous) => {
+        const identityChanged = Boolean(previous && previous[0] !== uid)
+        if (identityChanged) {
+          forgetRegistration()
+          // A new account must never inherit the previous account's token.
+          const reset = deleteWebPushToken().catch(() => undefined)
+          if (uid && permission === "granted") {
+            void reset.then(() => register(uid))
+          }
+          return
+        }
+        // Signing out is an identity change above; an empty uid on the first
+        // run is only auth still restoring, which must not churn the token.
+        if (!uid) return
+        if (permission !== "granted") {
+          forgetRegistration()
+          return
+        }
+        void register(uid)
+      }
+    )
+  )
+
+  onCleanup(() => {
+    disposed = true
+    navigator.serviceWorker.removeEventListener(
+      "message",
+      onServiceWorkerMessage
+    )
+    document.removeEventListener("visibilitychange", onVisibilityChange)
+  })
+
+  return null
+}

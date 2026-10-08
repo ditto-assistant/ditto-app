@@ -115,7 +115,10 @@ vi.mock("@/hooks/useOnboarding", () => ({
     data: undefined,
   }),
 }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => false,
+  getPlatformInfo: () => ({ isPWA: false }),
+}))
 vi.mock("@/components/brand/DittoLogo", () => ({ default: () => <span /> }))
 vi.mock("@/components/brand/DittoStepDots", () => ({
   default: () => <span />,

@@ -35,6 +35,7 @@ import {
   isNativeIOSPlatform,
   isNativePlatform,
 } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 
 const notificationCopy = {
   turn_completed: {
@@ -114,6 +115,13 @@ function statusLabel(t: ReturnType<typeof useT>): string {
     case "granted":
       return t(msg("Allowed"))
     case "denied":
+      if (!isNativePlatform()) {
+        return t(
+          msg(
+            "Blocked. Allow notifications for Ditto in your browser or system settings."
+          )
+        )
+      }
       return t(msg("Blocked in {{device}} settings"), {
         device: nativeDeviceName(t),
       })
@@ -137,9 +145,11 @@ const NotificationsTabContent: Component = () => {
   const { query, isEnabled, update } = useNotificationPreferences()
   const nativeIOS = isNativeIOSPlatform()
   const nativeApp = isNativePlatform()
+  // The native apps, or an installed web app that supports push.
+  const deviceNotifications = nativeApp || isWebPushSupported()
 
   onMount(() => {
-    if (nativeApp) void refreshNativeNotificationPermission()
+    if (deviceNotifications) void refreshNativeNotificationPermission()
     if (nativeIOS) void refreshDittoLiveActivityCapabilities()
   })
 
@@ -209,14 +219,14 @@ const NotificationsTabContent: Component = () => {
           }
         >
           <Show
-            when={nativeApp}
+            when={deviceNotifications}
             fallback={
               <V2SettingsRow
                 icon={<Bell aria-hidden="true" />}
                 title={t(msg("Push notifications"))}
                 description={t(
                   msg(
-                    "Push alerts are available in the Ditto iPhone and Android apps. In this browser, updates stay in the in-app notification bell."
+                    "Push alerts are available in the Ditto iPhone and Android apps, and when you install Ditto from your browser. In this browser, updates stay in the in-app notification bell."
                   )
                 )}
               />
@@ -227,23 +237,29 @@ const NotificationsTabContent: Component = () => {
               title={t(msg("Device notifications"))}
               description={statusLabel(t)}
               action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (nativeNotificationPermission() === "denied") {
-                      void openNativeAppSettings()
-                    } else {
-                      void enableNotifications()
-                    }
-                  }}
+                <Show
+                  when={
+                    nativeApp || nativeNotificationPermission() !== "denied"
+                  }
                 >
-                  {nativeNotificationPermission() === "denied"
-                    ? t(msg("Open Settings"))
-                    : nativeNotificationPermission() === "granted"
-                      ? t(msg("Allowed"))
-                      : t(msg("Enable"))}
-                </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      if (nativeNotificationPermission() === "denied") {
+                        void openNativeAppSettings()
+                      } else {
+                        void enableNotifications()
+                      }
+                    }}
+                  >
+                    {nativeNotificationPermission() === "denied"
+                      ? t(msg("Open Settings"))
+                      : nativeNotificationPermission() === "granted"
+                        ? t(msg("Allowed"))
+                        : t(msg("Enable"))}
+                  </Button>
+                </Show>
               }
             />
           </Show>

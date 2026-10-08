@@ -53,6 +53,7 @@ import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
+import { isWebPushSupported } from "@/lib/webPush"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -315,7 +316,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const unregisterNativeNotifications = async (action: string) => {
-    if (!Capacitor.isNativePlatform()) return
+    if (!Capacitor.isNativePlatform() && !isWebPushSupported()) return
     await unregisterNativeNotificationDevice(getDeviceID()).catch((err) => {
       // Logout/account switching must still complete when the network is down.
       // The token is also deleted locally by NativeNotificationsController,
@@ -373,8 +374,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
+    await unregisterNativeNotifications("during sign out")
     if (Capacitor.isNativePlatform()) {
-      await unregisterNativeNotifications("during sign out")
       await logOutRevenueCatPurchases()
       await resetNativeAuthSession("during sign out")
     }

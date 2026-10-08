@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import NotificationsTabContent from "./NotificationsTabContent"
 const mocks = vi.hoisted(() => ({
   platform: "web",
+  pwa: false,
   physical: false,
   permission: (): string => "prompt",
 }))
@@ -13,6 +14,7 @@ vi.mock("@/lib/platform", () => ({
   isNativeIOSPlatform: () => mocks.platform === "ios",
   isNativeAndroidPlatform: () => mocks.platform === "android",
 }))
+vi.mock("@/lib/webPush", () => ({ isWebPushSupported: () => mocks.pwa }))
 vi.mock("@/lib/activityIslandDevice", () => ({
   activityIslandPresentationMode: () =>
     mocks.physical ? "physical" : "software",
@@ -81,4 +83,29 @@ it("updates the permission status and recovery action when access is revoked and
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
+})
+
+it("offers device notifications in an installed web app and explains a block", () => {
+  const [permission, setPermission] = createSignal("prompt")
+  mocks.permission = permission
+  mocks.platform = "web"
+  mocks.pwa = true
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  expect(screen.getByText("Device notifications")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument()
+  setPermission("denied")
+  expect(
+    screen.getByText(
+      "Blocked. Allow notifications for Ditto in your browser or system settings."
+    )
+  ).toBeInTheDocument()
+  // A web app cannot open its own settings, so there is no dead button.
+  expect(
+    screen.queryByRole("button", { name: "Open Settings" })
+  ).not.toBeInTheDocument()
+  mocks.pwa = false
 })
