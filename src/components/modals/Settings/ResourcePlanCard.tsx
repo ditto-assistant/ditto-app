@@ -147,7 +147,7 @@ const WebResourcePlanCard: Component<{
       setSubscription(current)
       if (!subscriptionInitialized) {
         subscriptionInitialized = true
-        setInterval(current.price.interval)
+        if (current.price.interval) setInterval(current.price.interval)
         if (["solo", "pro", "business"].includes(current.planKey))
           setPlanKey(current.planKey)
         if (current.paidSeats > 0) setSeats(String(current.paidSeats))
@@ -644,12 +644,15 @@ const WebResourcePlanCard: Component<{
                     resources.snapshot()?.purchaseType === "deposit"
                   }
                   fallback={
-                    <>
+                    <Show
+                      when={current().price.available !== false}
+                      fallback={<T>Price unavailable</T>}
+                    >
                       {money(current().price.amountCents)} /{" "}
                       {current().price.interval === "year"
                         ? t(msg("year"))
                         : t(msg("month"))}
-                    </>
+                    </Show>
                   }
                 >
                   <T>No recurring subscription</T>

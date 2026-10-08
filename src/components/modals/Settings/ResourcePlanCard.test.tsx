@@ -135,6 +135,21 @@ describe("resource plans and voluntary migrations", () => {
     })
     mocks.spaceConfirm.mockReset().mockResolvedValue({})
   })
+  it("keeps an unreadable legacy subscription price distinct from a free price", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        price: { available: false, amountCents: 0, currency: "", interval: "" },
+      })
+    )
+    renderCard()
+    expect(await screen.findByText(/Price unavailable/)).toBeTruthy()
+    expect(
+      screen.getByText(/Current legacy subscription/)
+    ).not.toHaveTextContent("$0.00")
+    expect(
+      screen.getByRole("button", { name: "Preview plan change" })
+    ).toBeEnabled()
+  })
   it("selects the available Pro plan for an owner-funded org without Business", async () => {
     const catalog = flexiblePlansFixture()
     catalog.plans = catalog.plans.filter((plan) => plan.planKey !== "business")

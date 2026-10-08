@@ -17,11 +17,16 @@ export const ResourceSubscriptionSchema = z.object({
   assignedMemberUIDs: z.array(z.string()),
   periodStart: z.string(),
   periodEnd: z.string(),
-  price: z.object({
-    amountCents: z.number().int(),
-    currency: z.string(),
-    interval: z.enum(["month", "year"]),
-  }),
+  price: z
+    .object({
+      available: z.boolean().optional(),
+      amountCents: z.number().int(),
+      currency: z.string(),
+      interval: z.enum(["month", "year", ""]),
+    })
+    .refine((price) => price.available === false || price.interval !== "", {
+      message: "A known price must include its billing interval",
+    }),
   pendingChange: z
     .object({
       planKey: z.string(),
