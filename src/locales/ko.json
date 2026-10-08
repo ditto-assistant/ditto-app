@@ -7478,5 +7478,10 @@
   "Zoom out": "축소",
   "Zoom Out": "축소",
   "Enter at least {0} licensed seats.": "라이선스 좌석을 {0}개 이상 입력하세요.",
-  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "결제된 이용 기간은 {0}에 종료됩니다. 그때까지 요금제 변경은 불가능하지만 크레딧은 계속 구매할 수 있습니다."
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "결제된 이용 기간은 {0}에 종료됩니다. 그때까지 요금제 변경은 불가능하지만 크레딧은 계속 구매할 수 있습니다.",
+  "Auto stays enabled on your plan.": "현재 요금제에서는 Auto가 계속 활성화됩니다.",
+  "Could not check model access. Please try again.": "모델 접근 권한을 확인할 수 없습니다. 다시 시도해 주세요.",
+  "Workspace access is no longer available.": "더 이상 워크스페이스에 접근할 수 없습니다.",
+  "Manual model will be removed on save": "저장하면 수동으로 선택한 모델이 삭제됩니다",
+  "Unable to verify billing": "결제 정보를 확인할 수 없습니다"
 }

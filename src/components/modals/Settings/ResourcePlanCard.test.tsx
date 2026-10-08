@@ -540,6 +540,90 @@ describe("resource plans and voluntary migrations", () => {
       expect(await screen.findByText(message as RegExp)).toBeTruthy()
     }
   )
+  it.each([
+    "billing_details_required",
+    "funding_policy_unavailable",
+    "unsupported_payment_rail",
+  ])(
+    "recovers %s only after a successful noncharging preflight",
+    async (code) => {
+      mocks.preview
+        .mockRejectedValueOnce({ code })
+        .mockRejectedValueOnce({ code })
+        .mockResolvedValue(quote)
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Preview plan change" })
+      )
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      expect(
+        screen.getByRole("button", { name: "Preview plan change" })
+      ).toBeDisabled()
+      fireEvent.click(retry)
+      await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(retry).toBeEnabled())
+      expect(
+        screen.getByRole("button", { name: "Preview plan change" })
+      ).toBeDisabled()
+      fireEvent.click(retry)
+      const confirm = await screen.findByRole("button", {
+        name: "Confirm and continue",
+      })
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      )
+      expect(confirm).toBeDisabled()
+      fireEvent.click(screen.getByRole("checkbox"))
+      expect(confirm).toBeEnabled()
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(mocks.checkout).not.toHaveBeenCalled()
+    }
+  )
+  it("clears a payment reconciliation latch only when a fresh same-payer wallet has no hold", async () => {
+    mocks.preview.mockRejectedValueOnce({ code: "subscription_payment_hold" })
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    const wallet = resourcesFixture()
+    mocks.resources.mockResolvedValueOnce(
+      resourcesFixture({ wallet: { ...wallet.wallet, paymentHold: true } })
+    )
+    fireEvent.click(retry)
+    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(retry).toBeEnabled())
+    expect(
+      screen.getByRole("button", { name: "Preview plan change" })
+    ).toBeDisabled()
+    fireEvent.click(retry)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Preview plan change" })
+      ).toBeEnabled()
+    )
+    expect(mocks.preview).toHaveBeenCalledOnce()
+  })
+  it("warns about selected subscription storage capacity even when Flex is in the catalog", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    const snapshot = resourcesFixture()
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        capacities: snapshot.capacities.map((c) =>
+          c.resource === "managed_object_bytes"
+            ? { ...c, used: 2000000000000, reserved: 0 }
+            : { ...c, used: 0, reserved: 0 }
+        ),
+      })
+    )
+    renderCard()
+    fireEvent.change(await screen.findByLabelText("New plan"), {
+      target: { value: "pro" },
+    })
+    expect(
+      await screen.findByText(/Some current resources exceed/)
+    ).toHaveTextContent("Storage (GB)")
+  })
   it("describes Business's per-seat price and shared usage instead of free extra licenses", async () => {
     mocks.plans.mockResolvedValue(flexiblePlansFixture())
     renderCard()

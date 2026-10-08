@@ -491,6 +491,71 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) setBusy(false)
     }
   }
+  // Successful reads only prove wallet reconciliation. Address and economics
+  // readiness require a fresh, noncharging preview for the selected purchase.
+  const retryBilling = async () => {
+    if (busy() || !manager() || !catalog()?.enabled) return
+    const owner = identity
+    const expectedPayer = resources.snapshot()
+    if (!expectedPayer) return
+    setBusy(true)
+    resetQuote()
+    setPaygQuote(undefined)
+    setPaygConsent(false)
+    try {
+      const [current, wallet] = await Promise.all([
+        subscriptionQuery.refetch(),
+        resources.query.refetch(),
+      ])
+      if (owner !== identity) return
+      const fresh = wallet.data
+      if (
+        !current.isSuccess ||
+        !current.data?.available ||
+        !wallet.isSuccess ||
+        !fresh?.enabled ||
+        fresh.payerScope !== expectedPayer.payerScope ||
+        fresh.payerId !== expectedPayer.payerId
+      )
+        return
+      if (fresh.wallet.paymentHold) return
+      setNeedsPaymentReconciliation(false)
+      if (!needsBillingDetails() && !fundingUnavailable()) return
+      if (retainedCanceledPeriod()) return
+      if (paid()) {
+        const next = change()
+        if (!next) return
+        const result = await previewSubscriptionChange(next, props.companyId)
+        if (owner !== identity) return
+        setEffective(result.effective)
+        setQuote(result)
+      } else if (!props.companyId && paygPlan() && noRecurringContract()) {
+        const result = await previewPaygDeposit()
+        if (owner !== identity) return
+        setPaygQuote(result)
+      } else return
+      setNeedsBillingDetails(false)
+      setFundingUnavailable(false)
+    } catch (error) {
+      if (owner !== identity) return
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      )
+        setFundingUnavailable(true)
+      else if (code === "subscription_payment_hold")
+        setNeedsPaymentReconciliation(true)
+      else
+        notifyError(error, t, {
+          operation: t(msg("Unable to verify billing")),
+          where: "Settings › Billing",
+        })
+    } finally {
+      if (owner === identity) setBusy(false)
+    }
+  }
   const changeSpaces = async () => {
     const quantity = Number(spaceQuantity())
     if (
@@ -605,7 +670,10 @@ const WebResourcePlanCard: Component<{
       )
       return (
         !!next &&
-        !(paygPlan() && current.resource === "managed_object_bytes") &&
+        !(
+          target()?.purchaseType === "deposit" &&
+          current.resource === "managed_object_bytes"
+        ) &&
         (limit === undefined
           ? current.used + current.reserved > 0
           : limit.limit >= 0 &&
@@ -1152,6 +1220,21 @@ const WebResourcePlanCard: Component<{
                       </Show>
                     </Button>
                   </form>
+                </Show>
+                <Show
+                  when={
+                    needsBillingDetails() ||
+                    fundingUnavailable() ||
+                    needsPaymentReconciliation()
+                  }
+                >
+                  <Button
+                    variant="outline"
+                    disabled={busy()}
+                    onClick={retryBilling}
+                  >
+                    <T>Try again</T>
+                  </Button>
                 </Show>
                 <Show when={needsBillingDetails()}>
                   <p role="status">

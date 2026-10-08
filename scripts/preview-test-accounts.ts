@@ -991,14 +991,7 @@ export function renderComment(input: CommentInput): string {
   const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
     const memories = o.memoriesUnavailable
-      ? "unavailable: " +
-        (
-          o.memoriesUnavailableReason ??
-          "reviewed memory cost profile unavailable"
-        )
-          .replace(/\\/g, "\\\\")
-          .replace(/\|/g, "\\|")
-          .replace(/[\r\n]+/g, " ")
+      ? "unavailable: reviewed memory cost profile unavailable"
       : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
         ? "none"
         : (o.memoriesInserted ?? 0) +
@@ -1066,7 +1059,13 @@ export function renderComment(input: CommentInput): string {
       // Persist only reusable success state. Failure diagnostics stay in the
       // visible table and are retried on the next run; omitting them also keeps
       // arbitrary backend error text out of the hidden HTML comment.
-      outcomes: input.outcomes.filter((outcome) => outcome.status === "ready"),
+      outcomes: input.outcomes
+        .filter((outcome) => outcome.status === "ready")
+        .map((outcome) => ({
+          ...outcome,
+          memoriesUnavailableReason: undefined,
+          error: undefined,
+        })),
     }),
     "## Preview test accounts",
     "",

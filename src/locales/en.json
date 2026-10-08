@@ -7496,5 +7496,7 @@
   "Auto stays enabled on your plan.": "Auto stays enabled on your plan.",
   "Workspace access is no longer available.": "Workspace access is no longer available.",
   "Enter at least {0} licensed seats.": "Enter at least {0} licensed seats.",
-  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits."
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.",
+  "Manual model will be removed on save": "Manual model will be removed on save",
+  "Unable to verify billing": "Unable to verify billing"
 }

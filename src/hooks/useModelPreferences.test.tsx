@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { User } from "@/api/getUser"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import { autoLevelOf, autoModelId, DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
 import { useModelPreferences } from "./useModelPreferences"
 
 const mocks = vi.hoisted(() => {
@@ -162,12 +163,25 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(false)
   })
+  it("uses the picker default while an Auto-only profile is still pending", () => {
+    mocks.userQueryState.throwOnDataRead = true
+    const preferences = renderPreferences(() => true)
+    expect(preferences().preferences.mainModel).toBe(
+      autoModelId(DEFAULT_AUTO_LEVEL)
+    )
+    expect(preferences().preferences.reasoningEffort).toBe("")
+  })
   it("projects stored manual preferences to Auto only for the scoped flexible license", () => {
     mocks.userQueryState.data = makeUser("openrouter/deepseek/deepseek-v3.2")
     mocks.userQueryState.isLoading = false
     mocks.userQueryState.isPending = false
     const preferences = renderPreferences(() => true)
-    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    expect(preferences().preferences.mainModel).toBe(
+      autoModelId(DEFAULT_AUTO_LEVEL)
+    )
+    expect(autoLevelOf(preferences().preferences.mainModel)).toBe(
+      DEFAULT_AUTO_LEVEL
+    )
     expect(preferences().preferences.reasoningEffort).toBe("")
     expect(
       mocks.userQueryState.data.preferences.preferredModels.mainModel

@@ -5,7 +5,7 @@ import {
   updateUserPreferences,
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
-import { isAutoModel } from "@/lib/autoModel"
+import { autoModelId, DEFAULT_AUTO_LEVEL, isAutoModel } from "@/lib/autoModel"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "@/hooks/useAuth"
@@ -58,15 +58,13 @@ export function useModelPreferences(
     // Return defaults only before the first profile payload arrives. During
     // background refetches, keep deriving from cached user data so the model
     // picker and handle-gated surfaces do not briefly fall back.
-    if (userQuery.isPending) return DEFAULT_PREFERENCES
-    const profile = userQuery.data
-    if (!profile) return DEFAULT_PREFERENCES
+    const profile = userQuery.isPending ? undefined : userQuery.data
 
     // Start with defaults
     let modelPreferences = { ...DEFAULT_PREFERENCES }
 
     // Add API preferences if available
-    if (profile.preferences) {
+    if (profile?.preferences) {
       const prefs = profile.preferences
 
       if (prefs.preferredModels) {
@@ -83,8 +81,7 @@ export function useModelPreferences(
     }
 
     if (autoOnly?.() && !isAutoModel(modelPreferences.mainModel)) {
-      modelPreferences.mainModel =
-        "ditto/auto-balanced" as ModelPreferences["mainModel"]
+      modelPreferences.mainModel = autoModelId(DEFAULT_AUTO_LEVEL)
       modelPreferences.reasoningEffort = ""
     }
     return modelPreferences

@@ -402,6 +402,8 @@ export const AutomationForm: Component<{
     !isAutoModel(f.model)
       ? ""
       : f.model
+  const removesSavedModel = () =>
+    !!props.automation && !!f.model && selectedModelName() !== f.model
   const currentSpec = () => ({ ...toSpec(f), model: selectedModelName() })
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
@@ -1210,6 +1212,11 @@ export const AutomationForm: Component<{
                       selectedModelName() ||
                       t(msg("Auto (default)"))}
                   </div>
+                  <Show when={removesSavedModel()}>
+                    <p role="status" class="text-xs text-muted-foreground">
+                      <T>Manual model will be removed on save</T>
+                    </p>
+                  </Show>
                   <Show when={autoLevel()}>
                     <div class="text-xs text-muted-foreground">
                       <T>Ditto picks the model each time this runs</T>

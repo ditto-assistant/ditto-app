@@ -7478,5 +7478,10 @@
   "Zoom out": "ズームアウト",
   "Zoom Out": "ズームアウト",
   "Enter at least {0} licensed seats.": "ライセンス席数は {0} 以上で入力してください。",
-  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "お支払い済みの期間は {0} に終了します。それまではプランを変更できませんが、クレジットの購入は引き続き可能です。"
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "お支払い済みの期間は {0} に終了します。それまではプランを変更できませんが、クレジットの購入は引き続き可能です。",
+  "Auto stays enabled on your plan.": "ご利用のプランではAutoが有効のままです。",
+  "Could not check model access. Please try again.": "モデルへのアクセスを確認できませんでした。もう一度お試しください。",
+  "Workspace access is no longer available.": "ワークスペースにアクセスできなくなりました。",
+  "Manual model will be removed on save": "保存すると手動で選択したモデルが削除されます",
+  "Unable to verify billing": "請求情報を確認できませんでした"
 }

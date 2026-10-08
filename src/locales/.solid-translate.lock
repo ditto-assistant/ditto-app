@@ -29921,6 +29921,26 @@
     "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": {
       "hash": "deb272052eeb100d",
       "source": "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits."
+    },
+    "Auto stays enabled on your plan.": {
+      "hash": "d44ac025625744dd",
+      "source": "Auto stays enabled on your plan."
+    },
+    "Could not check model access. Please try again.": {
+      "hash": "52f52d63cba9b016",
+      "source": "Could not check model access. Please try again."
+    },
+    "Workspace access is no longer available.": {
+      "hash": "f8540127cc961743",
+      "source": "Workspace access is no longer available."
+    },
+    "Manual model will be removed on save": {
+      "hash": "7353d90718acbdd0",
+      "source": "Manual model will be removed on save"
+    },
+    "Unable to verify billing": {
+      "hash": "5b3f41fcae4b43ee",
+      "source": "Unable to verify billing"
     }
   }
 }

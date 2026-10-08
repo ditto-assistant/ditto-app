@@ -7478,5 +7478,10 @@
   "Zoom out": "Rimpicciolisci",
   "Zoom Out": "Rimpicciolisci",
   "Enter at least {0} licensed seats.": "Inserisci almeno {0} posti con licenza.",
-  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "Il periodo pagato termina il {0}. Non puoi cambiare piano fino ad allora; puoi comunque acquistare crediti."
+  "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "Il periodo pagato termina il {0}. Non puoi cambiare piano fino ad allora; puoi comunque acquistare crediti.",
+  "Auto stays enabled on your plan.": "Auto rimane attivo nel tuo piano.",
+  "Could not check model access. Please try again.": "Impossibile verificare l'accesso ai modelli. Riprova.",
+  "Workspace access is no longer available.": "L'accesso all'area di lavoro non è più disponibile.",
+  "Manual model will be removed on save": "Il modello scelto manualmente verrà rimosso al salvataggio",
+  "Unable to verify billing": "Impossibile verificare la fatturazione"
 }
