@@ -85,6 +85,29 @@ describe("monthly seat-credit pricing", () => {
       screen.getByRole("region", { name: "Pro pricing summary" })
     ).toHaveTextContent("$60.00 of credits")
   })
+  it("charges every licensed seat on a retained per-seat Business contract", () => {
+    // catalog_v4 Business: per-seat price with one included license entitlement.
+    // IncludedSeats is not a free seat or a bundle price for perSeat contracts.
+    const plan = {
+      ...paygPlansFixture().plans.find((plan) => plan.planKey === "pro")!,
+      planKey: "business",
+      name: "Business",
+      perSeat: true,
+      includedSeats: 1,
+      monthlyAmountCents: 2500,
+      additionalSeatAmountCents: 0,
+    }
+    render(() => (
+      <BillingPriceSummary
+        plan={plan}
+        seats={3}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    expect(
+      screen.getByRole("region", { name: "Business pricing summary" })
+    ).toHaveTextContent("$75.00 / month")
+  })
   it.each([
     { perSeat: true, credits: "$360.00" },
     { perSeat: false, credits: "$80.00" },
