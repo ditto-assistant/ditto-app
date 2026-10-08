@@ -219,6 +219,23 @@ describe("ChatAppDialog connection flow", () => {
 })
 
 describe("Slack reconnect", () => {
+  it("keeps existing diagnostics and disconnect available without offering an unentitled reconnect", () => {
+    const onConnect = vi.fn()
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection({ provider: "slack", name: "Slack" }))}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
   it("starts OAuth without removing the existing connection and prevents duplicate requests", async () => {
     let finish!: (value: { kind: "error" }) => void
     const onConnect = vi.fn(

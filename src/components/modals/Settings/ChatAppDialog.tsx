@@ -193,6 +193,7 @@ export const ChatAppDialog: Component<{
             <Show when={!props.paidPlanRequired || app().connection}>
               <ConnectPanel
                 app={app()}
+                canReconnect={!props.paidPlanRequired}
                 onCancel={() => props.onOpenChange(false)}
                 onConnect={props.onConnect}
                 onDisconnect={props.onDisconnect}
@@ -307,6 +308,7 @@ const ReconnectSlack: Component<{
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
+  canReconnect: boolean
   onCancel: () => void
   onConnect: (
     provider: string,
@@ -341,7 +343,7 @@ const ConnectPanel: Component<{
             </p>
           </Show>
           <div class="flex flex-wrap justify-end gap-2">
-            <Show when={props.app.id === "slack"}>
+            <Show when={props.app.id === "slack" && props.canReconnect}>
               <ReconnectSlack onConnect={props.onConnect} />
             </Show>
             <Button
