@@ -7,6 +7,7 @@ import {
 describe("private campaign claim link", () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    clearCampaignRewardToken()
     sessionStorage.clear()
     window.history.replaceState({}, "", "/rewards")
   })
@@ -38,5 +39,11 @@ describe("private campaign claim link", () => {
     expect(readCampaignRewardToken()).toBe(token)
     expect(window.location.hash).toBe(`#${token}`)
     expect(readCampaignRewardToken()).toBe(token)
+    window.history.replaceState({}, "", "/login?redirect=%2Frewards")
+    expect(readCampaignRewardToken()).toBe(token)
+    window.history.replaceState({}, "", "/rewards")
+    expect(readCampaignRewardToken()).toBe(token)
+    clearCampaignRewardToken()
+    expect(readCampaignRewardToken()).toBe("")
   })
 })
