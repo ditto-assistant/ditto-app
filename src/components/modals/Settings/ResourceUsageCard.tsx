@@ -81,6 +81,21 @@ const ResourceUsageCard: Component<{
   const [hostingDirty, setHostingDirty] = createSignal(false)
   const [dirty, setDirty] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
+  const [draftSettings, setDraftSettings] = createSignal("")
+  const settingsKey = () => {
+    const current = billing.snapshot()
+    return current
+      ? JSON.stringify([
+          current.payerScope,
+          current.payerId,
+          current.creditUnitsPerUSD,
+          current.wallet.spendingBudgetCreditUnits,
+          current.wallet.overageEnabled,
+          current.wallet.hostingSpendEnabled,
+        ])
+      : ""
+  }
+  const spendingConflict = () => dirty() && draftSettings() !== settingsKey()
   let payer = ""
   createEffect(() => {
     const current = billing.snapshot()
@@ -95,6 +110,7 @@ const ResourceUsageCard: Component<{
       setBusy(false)
     }
     if (current && !dirty()) {
+      setDraftSettings(settingsKey())
       setBudget(
         String(
           current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
@@ -136,7 +152,8 @@ const ResourceUsageCard: Component<{
       billing.query.isError ||
       busy() ||
       units === null ||
-      invalidHostingConsent()
+      invalidHostingConsent() ||
+      spendingConflict()
     )
       return
     const owner = payer
@@ -756,9 +773,28 @@ const ResourceUsageCard: Component<{
                         budget separately caps new payment charges.
                       </T>
                     </p>
+                    <Show when={spendingConflict()}>
+                      <p role="alert" class="text-sm">
+                        <T>
+                          Spending settings changed elsewhere. Reload current
+                          limits before saving.
+                        </T>
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setHostingDirty(false)
+                          setDirty(false)
+                        }}
+                      >
+                        <T>Reload current limits</T>
+                      </Button>
+                    </Show>
                     <Button
                       type="submit"
                       disabled={
+                        spendingConflict() ||
                         busy() ||
                         billing.query.isError ||
                         budgetCreditUnits() === null ||

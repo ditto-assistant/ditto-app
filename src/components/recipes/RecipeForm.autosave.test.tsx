@@ -5,10 +5,24 @@ import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  billingMode: "legacy" as "legacy" | "unresolved" | "restricted",
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
 }))
 
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      mocks.billingMode === "unresolved"
+        ? undefined
+        : mocks.billingMode === "restricted"
+          ? {
+              billingModel: "flexible_credits",
+              features: { manualModels: false },
+            }
+          : { status: "legacy", billingModel: "resource_buckets" },
+  }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
@@ -65,10 +79,45 @@ const withQuery = (ui: () => JSX.Element) => {
 
 describe("RecipeForm autosave", () => {
   beforeEach(() => {
+    mocks.billingMode = "legacy"
     mocks.createRecipe.mockReset()
     mocks.updateRecipe.mockReset()
   })
 
+  it.each(["unresolved", "restricted"] as const)(
+    "preserves pending billing intent and applies only known restrictions (%s)",
+    async (billingMode) => {
+      mocks.billingMode = billingMode
+      mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+      render(
+        withQuery(() => (
+          <RecipeForm
+            onDone={() => {}}
+            initialSpec={{
+              name: "Saved intent",
+              steps: [
+                {
+                  name: "Step",
+                  kind: "agentic",
+                  goal: "Before",
+                  outputKey: "out",
+                  model: "openai/gpt-6-luna",
+                },
+              ],
+            }}
+          />
+        ))
+      )
+      const goal = screen.getByDisplayValue("Before")
+      fireEvent.input(goal, { target: { value: "After" } })
+      fireEvent.focusOut(goal)
+      await sleep(50)
+      expect(mocks.createRecipe).toHaveBeenCalledOnce()
+      expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe(
+        billingMode === "unresolved" ? "openai/gpt-6-luna" : ""
+      )
+    }
+  )
   it("autosaves the goal as a draft while typing (create then update)", async () => {
     mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
     mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })

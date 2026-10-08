@@ -116,6 +116,7 @@ export function useModelPreferences(
       }
       return null
     },
+    // KG selects the authorizing payer; preferences remain actor-global on the server.
     onMutate: async (newPreferences) => {
       const userId = user()?.uid
 

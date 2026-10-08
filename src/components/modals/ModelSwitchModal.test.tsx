@@ -15,6 +15,8 @@ import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
+  billingError: false,
+  billingRefetch: vi.fn(),
   promptModels: [] as LLMModel[],
   updatePreferences: vi.fn(),
   hasNextPromptModels: false,
@@ -35,7 +37,15 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
-  useResourceBilling: () => ({ snapshot: () => mocks.billing }),
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billing,
+    query: {
+      get isError() {
+        return mocks.billingError
+      },
+      refetch: mocks.billingRefetch,
+    },
+  }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ companyID: undefined }),
@@ -274,6 +284,7 @@ function highlightedRow(container: HTMLElement) {
 describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.billingError = false
     mocks.billing = resourcesFixture({
       billingModel: "flexible_credits",
       features: {
@@ -311,7 +322,19 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(screen.queryByText("Model Alpha")).toBeNull()
     expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
-    expect(screen.getByText("Checking plan access…")).toBeTruthy()
+    expect(screen.getByText("Checking model access…")).toBeTruthy()
+  })
+  it("keeps unresolved entitlements fail closed and offers a retry on fetch failure", () => {
+    mocks.billing = undefined
+    mocks.billingError = true
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(
+      screen.getByText("Could not check model access. Please try again.")
+    ).toBeTruthy()
+    expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
+    expect(screen.queryByText("Model Alpha")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mocks.billingRefetch).toHaveBeenCalledOnce()
   })
   describe("Auto", () => {
     const open = () =>

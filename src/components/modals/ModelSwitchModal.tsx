@@ -656,9 +656,23 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             }}
           />
           <Show when={!resourceBilling.snapshot()}>
-            <p role="status" class="text-sm">
-              <T>Checking plan access…</T>
+            <p class="text-sm" role="status">
+              <Show
+                when={resourceBilling.query.isError}
+                fallback={<T>Checking model access…</T>}
+              >
+                <T>Could not check model access. Please try again.</T>
+              </Show>
             </p>
+            <Show when={resourceBilling.query.isError}>
+              <Button
+                variant="outline"
+                class="mt-2"
+                onClick={() => void resourceBilling.query.refetch()}
+              >
+                <T>Retry</T>
+              </Button>
+            </Show>
           </Show>
           <Show when={resourceBilling.snapshot() && autoOnly()}>
             <p class="text-sm">

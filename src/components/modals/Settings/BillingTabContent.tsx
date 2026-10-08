@@ -263,6 +263,7 @@ const WebBillingTabContent: Component<{
     >
       <ReferralInviteNote />
       <CreditTopUpCard showBalance={props.showBalance} />
+      {/* This surface is personal; OrgUsageSection mounts a company-scoped card. */}
       <AutoTopUpCard />
       <ResourceUsageCard />
       <ResourcePlanCard

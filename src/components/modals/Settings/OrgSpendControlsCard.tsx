@@ -350,6 +350,23 @@ const OrgSpendControlsCard: Component<{
                       }}
                     />
                   </label>
+                  <Show
+                    when={
+                      defaultDirty() &&
+                      !defaultAutomatic() &&
+                      parseUnits(
+                        defaultLimit(),
+                        snapshot()?.defaultMemberLimitCreditUnits
+                      ) === null
+                    }
+                  >
+                    <p role="alert" class="text-xs text-destructive">
+                      <T>
+                        Enter a valid default member limit at this account's
+                        credit precision.
+                      </T>
+                    </p>
+                  </Show>
                   <Show when={props.canManage}>
                     <label class="flex items-center gap-2 text-sm">
                       <input

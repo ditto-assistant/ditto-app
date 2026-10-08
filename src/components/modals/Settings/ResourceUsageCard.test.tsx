@@ -278,6 +278,37 @@ describe("resource spending controls", () => {
       screen.getByRole("button", { name: "Save usage budget" })
     ).not.toBeDisabled()
   })
+  it("preserves a dirty draft but blocks overwriting remotely changed spending settings", () => {
+    const initial = resourcesFixture()
+    const [snapshot, setSnapshot] = createSignal(initial)
+    mocks.snapshotAccessor = snapshot
+    render(() => <ResourceUsageCard />)
+    const budget = screen.getByLabelText("Monthly paid usage budget (USD)")
+    fireEvent.input(budget, { target: { value: "50" } })
+    setSnapshot({
+      ...initial,
+      wallet: {
+        ...initial.wallet,
+        overageEnabled: !initial.wallet.overageEnabled,
+      },
+    })
+    expect(budget).toHaveValue("50")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Spending settings changed elsewhere"
+    )
+    expect(
+      screen.getByRole("button", { name: "Save usage budget" })
+    ).toBeDisabled()
+    expect(mocks.save).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload current limits" })
+    )
+    expect(screen.queryByText(/Spending settings changed elsewhere/)).toBeNull()
+    expect(screen.getByLabelText(/Allow paid overage after/)).toHaveProperty(
+      "checked",
+      !initial.wallet.overageEnabled
+    )
+  })
   it("preserves edits made while the save and billing refresh are pending", async () => {
     let finish!: () => void
     mocks.save.mockImplementation(

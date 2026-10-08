@@ -77,6 +77,16 @@ describe("owner-funded org spend controls", () => {
       ],
     }
   })
+  it("explains an invalid edited default member cap", () => {
+    card()
+    const input = screen.getByLabelText("Default monthly member limit (USD)")
+    fireEvent.input(input, { target: { value: "" } })
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter a valid default member limit"
+    )
+    fireEvent.input(input, { target: { value: "20" } })
+    expect(screen.queryByText(/Enter a valid default member limit/)).toBeNull()
+  })
   it("updates only the changed org cap without converting member defaults into overrides", async () => {
     card()
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {

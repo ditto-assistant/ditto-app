@@ -1209,7 +1209,8 @@ export const RecipeForm: Component<{
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   const currentSpec = () => {
     const spec = toSpec(f)
-    return autoOnly()
+    // Pending billing must not erase manual step choices during autosave.
+    return !!modelBilling.snapshot() && autoOnly()
       ? {
           ...spec,
           steps: spec.steps.map((step) => ({
