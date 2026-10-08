@@ -7530,5 +7530,6 @@
   "Workspace payer or access information is unavailable.": "Workspace payer or access information is unavailable.",
   "The funding owner manages auto-top-up in their personal Usage settings.": "The funding owner manages auto-top-up in their personal Usage settings.",
   "Manage personal auto-top-up": "Manage personal auto-top-up",
-  "Billing controls refresh account prices and permissions. Payments require local confirmation.": "Billing controls refresh account prices and permissions. Payments require local confirmation."
+  "Billing controls refresh account prices and permissions. Payments require local confirmation.": "Billing controls refresh account prices and permissions. Payments require local confirmation.",
+  "Org plan changes are available in web billing controls.": "Org plan changes are available in web billing controls."
 }

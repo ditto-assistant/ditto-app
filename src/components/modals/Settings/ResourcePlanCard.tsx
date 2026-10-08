@@ -1059,6 +1059,7 @@ const WebResourcePlanCard: Component<{
                     </h4>
                     <BillingPriceSummary
                       plan={paygPlan()!}
+                      // Flex is an account deposit; its quote has no licensed-seat quantity.
                       seats={1}
                       creditUnitsPerUSD={plans().creditUnitsPerUSD}
                     />

@@ -215,6 +215,23 @@ describe("billing card account authority", () => {
     ).toBeTruthy()
     expect(screen.queryByTestId("plans")).toBeNull()
   })
+  it("directs native organization plan changes to the web without exposing checkout", async () => {
+    mocks.native = true
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", view: "plans", companyId: "org" }}
+      />
+    ))
+    expect(
+      await screen.findByText(
+        "Org plan changes are available in web billing controls."
+      )
+    ).toBeTruthy()
+    expect(screen.queryByTestId("plans")).toBeNull()
+    expect(
+      screen.queryByText("Existing native subscription controls")
+    ).toBeNull()
+  })
   it("does not offer personal native credit purchases for an org wallet", async () => {
     mocks.native = true
     mocks.resources.mockResolvedValue(

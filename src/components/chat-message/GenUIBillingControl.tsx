@@ -144,10 +144,21 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
           <Show
             when={isNativePlatform() && !props.control.companyId}
             fallback={
-              <ResourcePlanCard
-                companyId={props.control.companyId}
-                canManage={canManage()}
-              />
+              <Show
+                when={!isNativePlatform()}
+                fallback={
+                  <p role="status">
+                    <T>
+                      Org plan changes are available in web billing controls.
+                    </T>
+                  </p>
+                }
+              >
+                <ResourcePlanCard
+                  companyId={props.control.companyId}
+                  canManage={canManage()}
+                />
+              </Show>
             }
           >
             <NativeRevenueCatBillingCard embedded />
