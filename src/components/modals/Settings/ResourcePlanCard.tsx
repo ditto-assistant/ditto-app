@@ -313,12 +313,14 @@ const WebResourcePlanCard: Component<{
         setQuote(result)
       }
     } catch (error) {
-      if (
-        owner === identity &&
-        getErrorCode(error) === "subscription_payment_hold"
-      )
+      if (owner !== identity) return
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (code === "funding_policy_unavailable")
+        setFundingUnavailable(true)
+      else if (code === "subscription_payment_hold")
         setNeedsPaymentReconciliation(true)
-      else if (owner === identity)
+      else
         notifyError(error, t, {
           operation: t(msg("Unable to preview this plan change")),
           where: "Settings › Billing",

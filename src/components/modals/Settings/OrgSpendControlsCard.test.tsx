@@ -34,13 +34,17 @@ vi.mock("@/api/orgSpendControls", async (original) => ({
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
-function card(canManage = true) {
+function card(canManage = true, creditUnitsPerUSD = 1_000_000_000) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <OrgSpendControlsCard companyId="org" canManage={canManage} />
+      <OrgSpendControlsCard
+        companyId="org"
+        canManage={canManage}
+        creditUnitsPerUSD={creditUnitsPerUSD}
+      />
     </QueryClientProvider>
   ))
 }
@@ -88,6 +92,40 @@ describe("owner-funded org spend controls", () => {
       })
     )
     expect(screen.getByText(/Org usage: \$4.00. Reserved: \$2.00/)).toBeTruthy()
+  })
+  it("uses the resolved credit rate when editing limits", async () => {
+    card(true, 2_000_000_000)
+    expect(screen.getByText(/Org usage: \$2.00. Reserved: \$1.00/)).toBeTruthy()
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "75" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 150000000000,
+        memberLimits: [],
+      })
+    )
+  })
+  it("keeps an exact prefilled cap when automatic mode is disabled", async () => {
+    mocks.snapshot!.orgLimitCreditUnits = 1
+    card(true, 3)
+    fireEvent.click(
+      screen.getByLabelText("Keep the org cap equal to the included allowance")
+    )
+    const save = screen.getByRole("button", {
+      name: "Save org spending limits",
+    })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 1,
+        memberLimits: [],
+      })
+    )
   })
   it("returns a member override to the shared default without changing either org cap", async () => {
     card()

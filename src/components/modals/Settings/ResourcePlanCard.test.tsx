@@ -330,6 +330,27 @@ describe("resource plans and voluntary migrations", () => {
       )
     )
   })
+  it.each([
+    [
+      "billing_details_required",
+      /Save your billing address and supported payment method/,
+    ],
+    ["funding_policy_unavailable", /Subscription purchases are paused/],
+  ])(
+    "shows the recovery path for plan-preview error %s",
+    async (code, message) => {
+      mocks.plans.mockResolvedValue(flexiblePlansFixture())
+      mocks.preview.mockRejectedValue({ code })
+      renderCard()
+      fireEvent.change(await screen.findByLabelText("New plan"), {
+        target: { value: "pro" },
+      })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Preview plan change" })
+      )
+      expect(await screen.findByText(message as RegExp)).toBeTruthy()
+    }
+  )
   it("describes Business's per-seat price and shared usage instead of free extra licenses", async () => {
     mocks.plans.mockResolvedValue(flexiblePlansFixture())
     renderCard()

@@ -146,6 +146,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       if (snapshot === identity) window.location.assign(session.url)
     } catch (error) {
       if (snapshot === identity) report(error)
+    } finally {
       if (snapshot === identity) setBusy(false)
     }
   }

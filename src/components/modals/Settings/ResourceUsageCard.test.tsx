@@ -34,6 +34,22 @@ describe("resource spending controls", () => {
     mocks.error = false
     mocks.native = false
   })
+  it("preserves a hydrated budget that cannot be represented in whole cents", async () => {
+    const current = resourcesFixture({ creditUnitsPerUSD: 3 })
+    current.wallet.spendingBudgetCreditUnits = 1
+    mocks.snapshot = current
+    render(() => <ResourceUsageCard />)
+    fireEvent.click(screen.getByLabelText(/Allow paid overage after/))
+    const save = screen.getByRole("button", { name: "Save usage budget" })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        expect.objectContaining({ spendingBudgetCreditUnits: 1 }),
+        undefined
+      )
+    )
+  })
   it("shows one flexible allowance without separate save and voice quotas", () => {
     mocks.snapshot = resourcesFixture({
       billingModel: "flexible_credits",

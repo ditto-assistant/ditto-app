@@ -12,12 +12,13 @@ const mocks = vi.hoisted(() => ({
   invalidateQueries: vi.fn(),
   listConnectors: vi.fn(),
   listConnections: vi.fn(),
+  requestSettings: vi.fn(),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({ snapshot: () => mocks.billing }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
-  requestSettings: vi.fn(),
+  requestSettings: mocks.requestSettings,
   setSettingsSurfaceTab: vi.fn(),
 }))
 
@@ -78,27 +79,31 @@ describe("useChatApps error handling", () => {
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
   })
-  it("does not start connection setup for the flexible Free plan", async () => {
-    mocks.billing = resourcesFixture({
-      billingModel: "flexible_credits",
-      planKey: "free",
-      features: {
-        review: false,
-        customDomains: false,
-        remoteControl: false,
-        paidChatConnections: false,
-      },
-    })
-    let chatApps: ReturnType<typeof useChatApps> | undefined
-    const Probe = () => {
-      chatApps = useChatApps()
-      return <p>ready</p>
+  it.each([false, true])(
+    "keeps paid-plan recovery in the caller's flow, Settings=%s",
+    async (inSettings) => {
+      mocks.billing = resourcesFixture({
+        billingModel: "flexible_credits",
+        planKey: "free",
+        features: {
+          review: false,
+          customDomains: false,
+          remoteControl: false,
+          paidChatConnections: false,
+        },
+      })
+      let chatApps: ReturnType<typeof useChatApps> | undefined
+      const Probe = () => {
+        chatApps = useChatApps({ openBillingOnPaidPlanRequired: inSettings })
+        return <p>ready</p>
+      }
+      render(() => <Probe />)
+      await chatApps!.handleConnect("telegram", {})
+      expect(mocks.connectProvider).not.toHaveBeenCalled()
+      expect(chatApps!.requiresPaidPlan()).toBe(true)
+      expect(mocks.requestSettings).toHaveBeenCalledTimes(inSettings ? 1 : 0)
     }
-    render(() => <Probe />)
-    await chatApps!.handleConnect("telegram", {})
-    expect(mocks.connectProvider).not.toHaveBeenCalled()
-    expect(chatApps!.requiresPaidPlan()).toBe(true)
-  })
+  )
 
   it("reports failed list loads as a retryable error without throwing", async () => {
     let boundaryError: unknown = null

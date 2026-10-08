@@ -17,21 +17,31 @@ import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-const unitsPerUSD = 1_000_000_000
-const dollars = (units: number) => `$${(units / unitsPerUSD).toFixed(2)}`
-const parseUnits = (value: string) => {
-  const cents = autoTopUpDollarsToCents(value)
-  const units = cents === null ? null : (cents * unitsPerUSD) / 100
-  return units !== null && Number.isSafeInteger(units) ? units : null
-}
-
 /** Caps authorize shared-wallet spending; they never reserve separate balances. */
 const OrgSpendControlsCard: Component<{
   companyId: string
   canManage: boolean
+  creditUnitsPerUSD: number
   onFundingChanged?: () => void
 }> = (props) => {
   const t = useT()
+  const rateReady = () =>
+    Number.isSafeInteger(props.creditUnitsPerUSD) && props.creditUnitsPerUSD > 0
+  const dollars = (units: number) =>
+    rateReady() ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}` : "—"
+  const parseUnits = (value: string, original?: number) => {
+    if (!rateReady()) return null
+    if (
+      original !== undefined &&
+      Number.isSafeInteger(original) &&
+      value === String(original / props.creditUnitsPerUSD)
+    )
+      return original
+    const cents = autoTopUpDollarsToCents(value)
+    const units =
+      cents === null ? null : (cents * props.creditUnitsPerUSD) / 100
+    return units !== null && Number.isSafeInteger(units) ? units : null
+  }
   const { user } = useAuth()
   const membersQuery = useCompanyMembers(() => props.companyId)
   const [memberNames, setMemberNames] = createSignal<Record<string, string>>({})
@@ -84,20 +94,24 @@ const OrgSpendControlsCard: Component<{
       setDirty(false)
       setFundingConsent(false)
     }
-    if (query.isSuccess && query.data) {
+    if (query.isSuccess && query.data && rateReady()) {
       setSnapshot(query.data)
       if (!dirty()) {
-        setOrgLimit(String(query.data.orgLimitCreditUnits / unitsPerUSD))
+        setOrgLimit(
+          String(query.data.orgLimitCreditUnits / props.creditUnitsPerUSD)
+        )
         setOrgAutomatic(query.data.orgLimitAutomatic ?? false)
         setDefaultAutomatic(query.data.defaultMemberLimitAutomatic ?? false)
         setDefaultLimit(
-          String(query.data.defaultMemberLimitCreditUnits / unitsPerUSD)
+          String(
+            query.data.defaultMemberLimitCreditUnits / props.creditUnitsPerUSD
+          )
         )
         setMemberLimits(
           Object.fromEntries(
             query.data.members.map((member) => [
               member.userUID,
-              String(member.limitCreditUnits / unitsPerUSD),
+              String(member.limitCreditUnits / props.creditUnitsPerUSD),
             ])
           )
         )
@@ -107,11 +121,15 @@ const OrgSpendControlsCard: Component<{
         setDefaultDirty(false)
       }
     }
-    if (query.isError) setSnapshot(undefined)
+    if (query.isError || !rateReady()) setSnapshot(undefined)
   })
   const change = (): OrgSpendControlChange | undefined => {
-    const org = parseUnits(orgLimit()),
-      member = parseUnits(defaultLimit())
+    if (!rateReady()) return undefined
+    const org = parseUnits(orgLimit(), snapshot()?.orgLimitCreditUnits),
+      member = parseUnits(
+        defaultLimit(),
+        snapshot()?.defaultMemberLimitCreditUnits
+      )
     if (
       (orgDirty() && !orgAutomatic() && org === null) ||
       (defaultDirty() && !defaultAutomatic() && member === null)
@@ -124,7 +142,11 @@ const OrgSpendControlsCard: Component<{
       if (resetMembers().includes(userUID))
         return [{ userUID, limitCreditUnits: null }]
       const value = memberLimits()[userUID] ?? ""
-      const limitCreditUnits = parseUnits(value)
+      const limitCreditUnits = parseUnits(
+        value,
+        snapshot()?.members.find((member) => member.userUID === userUID)
+          ?.limitCreditUnits
+      )
       return limitCreditUnits === null ? [] : [{ userUID, limitCreditUnits }]
     })
     if (limits.length !== editedMembers().length) return undefined

@@ -266,7 +266,7 @@ const DiscoverApps: Component = () => {
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const chat = useChatApps()
+  const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
 

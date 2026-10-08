@@ -106,6 +106,15 @@ const ResourceUsageCard: Component<{
   })
   const budgetCreditUnits = () => {
     const current = billing.snapshot()
+    if (
+      current &&
+      Number.isSafeInteger(current.wallet.spendingBudgetCreditUnits) &&
+      budget() ===
+        String(
+          current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
+        )
+    )
+      return current.wallet.spendingBudgetCreditUnits
     const cents = autoTopUpDollarsToCents(budget())
     if (!current || cents === null) return null
     const units = (cents * current.creditUnitsPerUSD) / 100

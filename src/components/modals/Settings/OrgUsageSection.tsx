@@ -155,6 +155,9 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           <OrgSpendControlsCard
             companyId={props.company.id}
             canManage={canManageFunding()}
+            creditUnitsPerUSD={
+              resourceBilling.snapshot()?.creditUnitsPerUSD ?? 0
+            }
             onFundingChanged={() => void resourceBilling.query.refetch()}
           />
         </div>

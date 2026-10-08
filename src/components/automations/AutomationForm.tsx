@@ -391,7 +391,13 @@ export const AutomationForm: Component<{
     !modelScopeReady() ||
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   const selectedModelName = () =>
-    autoOnly() && f.model && !isAutoModel(f.model) ? "" : f.model
+    modelScopeReady() &&
+    modelBilling.snapshot() &&
+    autoOnly() &&
+    f.model &&
+    !isAutoModel(f.model)
+      ? ""
+      : f.model
   const currentSpec = () => ({ ...toSpec(f), model: selectedModelName() })
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready

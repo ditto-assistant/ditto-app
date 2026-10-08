@@ -1,4 +1,5 @@
 import type { AutoTopUp } from "@/api/autoTopUp"
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import catalog from "./billingCatalog.json"
 import { failure, route, type SimulatorRoute } from "./router"
 
@@ -99,7 +100,7 @@ export const billingRoutes: SimulatorRoute[] = [
     status: "unavailable",
     creditUnitsPerUSD: 1000000000,
     payerScope: query.has("companyId") ? "company" : "personal",
-    payerId: query.get("companyId") ?? "demo-user",
+    payerId: query.get("companyId") ?? SIMULATOR_USER_ID,
     planVersion: "",
     planKey: "",
     planName: "",

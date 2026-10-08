@@ -1105,6 +1105,9 @@ export default function SendMessage(props: SendMessageProps) {
   const storedFusion = useFusionModels()
   const fusion = {
     ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
     enabled: () =>
       !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels") &&
       storedFusion.enabled(),

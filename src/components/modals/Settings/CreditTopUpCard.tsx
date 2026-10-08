@@ -596,6 +596,10 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
   }
 
   const prepareFunding = async () => {
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
     setIsStartingWebCheckout(true)
     try {
       const result = await setupCreditFunding()

@@ -40,7 +40,9 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  * A hook rather than a component because the list and the dialog need the same
  * merged state, and the Apps tab renders them in different places.
  */
-export function useChatApps() {
+export function useChatApps(
+  options: { openBillingOnPaidPlanRequired?: boolean } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const resourceBilling = useResourceBilling()
@@ -228,8 +230,10 @@ export function useChatApps() {
   ): Promise<ConnectStep> => {
     if (requiresPaidPlan()) {
       toast.error(t(msg("Chat connections require a paid plan")))
-      requestSettings()
-      setSettingsSurfaceTab("usage")
+      if (options.openBillingOnPaidPlanRequired) {
+        requestSettings()
+        setSettingsSurfaceTab("usage")
+      }
       return { kind: "error" }
     }
     track("connectors", { action: "connect_started", provider })
