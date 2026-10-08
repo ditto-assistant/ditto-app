@@ -122,6 +122,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
               <OrgSpendControlsCard
                 companyId={companyId()}
                 canManage={canManageOrgFunding()}
+                creditUnitsPerUSD={billing.snapshot()?.creditUnitsPerUSD ?? 0}
                 onFundingChanged={() => void queryClient.invalidateQueries()}
               />
             )}
