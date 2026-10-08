@@ -7528,5 +7528,6 @@
   "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": "Armazenamento acima da sua franquia incluída: {0} em créditos por GB-mês, com base no tamanho do armazenamento e no tempo.",
   "Storage, retained memories and workflows have separate capacity limits.": "O armazenamento, as memórias retidas e os fluxos de trabalho têm limites de capacidade separados.",
   "Storage, retained memories and workflow limits are concurrent capacities.": "Os limites de armazenamento, memórias retidas e fluxos de trabalho se aplicam à capacidade usada simultaneamente.",
-  "This reward is no longer available.": "Esta recompensa não está mais disponível."
+  "This reward is no longer available.": "Esta recompensa não está mais disponível.",
+  "Retry preview": "Tentar prévia novamente"
 }

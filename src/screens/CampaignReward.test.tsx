@@ -174,9 +174,7 @@ describe("campaign reward confirmation", () => {
       "Reward preview unavailable"
     )
     expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Refresh after verifying email" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Retry preview" }))
     expect(
       await screen.findByRole("button", { name: "Claim reward" })
     ).toBeTruthy()
@@ -191,7 +189,7 @@ describe("campaign reward confirmation", () => {
     mocks.preview.mockRejectedValueOnce(new Error("Preview unavailable"))
     render(() => <CampaignReward />)
     const refresh = await screen.findByRole("button", {
-      name: "Refresh after verifying email",
+      name: "Retry preview",
     })
     mocks.setSwitching!(true)
     expect(refresh).toBeDisabled()
@@ -213,7 +211,7 @@ describe("campaign reward confirmation", () => {
     render(() => <CampaignReward />)
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Refresh after verifying email",
+        name: "Retry preview",
       })
     )
     setAccount({ uid: "incoming", email: "incoming@example.test" } as User)
@@ -231,6 +229,7 @@ describe("campaign reward confirmation", () => {
       screen.getByRole("button", { name: "Claim reward" })
     ).not.toBeDisabled()
     expect(mocks.clear).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: "Retry preview" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
     await screen.findByText("Reward claimed")
   })

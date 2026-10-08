@@ -60,7 +60,7 @@ export function useModelPreferences(
     // background refetches, keep deriving from cached user data so the model
     // picker and handle-gated surfaces do not briefly fall back.
     const profile = userQuery.isPending ? undefined : userQuery.data
-    if (!profile && !autoOnly?.()) return DEFAULT_PREFERENCES
+    if (!profile && !autoOnly?.()) return { ...DEFAULT_PREFERENCES }
 
     // Start with defaults
     let modelPreferences = { ...DEFAULT_PREFERENCES }

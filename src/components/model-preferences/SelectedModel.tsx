@@ -16,7 +16,7 @@ export const SelectedModel: Component<{
 }> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
-  const fusion = useFusionModels(() => false)
+  const fusion = useFusionModels(undefined, () => false)
   const [detailsOpen, setDetailsOpen] = createSignal(false)
   let detailsTrigger: HTMLButtonElement | undefined
   const selectedModelId = createMemo(

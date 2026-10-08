@@ -28,7 +28,7 @@ it("captures the authorizing space before async mutation work and keeps the acto
   })
   mocks.update.mockImplementation(async (selection) => selection)
   function Controls() {
-    const fusion = useFusionModels(scope)
+    const fusion = useFusionModels(scope, () => true)
     return (
       <button onClick={() => fusion.setEnabled(true)}>Enable Fusion</button>
     )
@@ -62,7 +62,7 @@ it("does not report an unauthenticated Fusion toggle as applied", () => {
   const client = new QueryClient()
   let toggle: (slug: string) => boolean = () => true
   function Controls() {
-    const fusion = useFusionModels()
+    const fusion = useFusionModels(undefined, () => true)
     toggle = fusion.toggleModel
     return null
   }

@@ -151,13 +151,20 @@ export default function CampaignReward() {
                   <p role="alert" class="text-sm text-destructive">
                     {failure()}
                   </p>
-                  <Button
-                    variant="outline"
-                    disabled={pending() || switching()}
-                    onClick={() => void refresh()}
+                  <Show
+                    when={
+                      !error() &&
+                      (preview.error || (!preview.loading && preview()?.err))
+                    }
                   >
-                    <T>Refresh after verifying email</T>
-                  </Button>
+                    <Button
+                      variant="outline"
+                      disabled={pending() || switching()}
+                      onClick={() => void refresh()}
+                    >
+                      <T>Retry preview</T>
+                    </Button>
+                  </Show>
                 </Show>
                 <Show when={preview.loading}>
                   <p>

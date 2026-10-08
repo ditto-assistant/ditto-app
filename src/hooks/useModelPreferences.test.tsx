@@ -180,6 +180,9 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences).not.toBe(DEFAULT_PREFERENCES)
     expect(preferences().preferences.mainModel).toBe("ditto/auto")
     expect(preferences().preferences.reasoningEffort).toBe("")
+    preferences().preferences.mainModel = "mutated-local-copy"
+    expect(DEFAULT_PREFERENCES.mainModel).toBe("ditto/auto")
+    expect(renderPreferences()().preferences.mainModel).toBe("ditto/auto")
   })
 
   it("uses Auto while the profile is pending under restricted model access", () => {

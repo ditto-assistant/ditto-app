@@ -7529,5 +7529,6 @@
   "Storage, retained memories and workflows have separate capacity limits.": "ストレージ、保持されるメモリ、ワークフローには、それぞれ個別の容量制限があります。",
   "Storage, retained memories and workflow limits are concurrent capacities.": "ストレージ、保持されるメモリ、ワークフローの各上限は、同時に保持できる容量の制限です。",
   "This reward is no longer available.": "この報酬は利用できなくなりました。",
-  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "まず、Stripe に請求先住所とカードを保存してください。支払い前に入金額と手数料差し引き後のクレジットを確認します。自動チャージはオフのままです。"
+  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "まず、Stripe に請求先住所とカードを保存してください。支払い前に入金額と手数料差し引き後のクレジットを確認します。自動チャージはオフのままです。",
+  "Retry preview": "プレビューを再試行"
 }

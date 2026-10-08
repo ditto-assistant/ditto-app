@@ -7528,5 +7528,6 @@
   "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": "超出包含额度的存储空间：按存储大小和时间计算，每 GB·月消耗 {0} 等值的积分。",
   "Storage, retained memories and workflows have separate capacity limits.": "存储空间、保留的记忆和工作流各有独立的容量限制。",
   "Storage, retained memories and workflow limits are concurrent capacities.": "存储空间、保留的记忆和工作流的限制适用于同时占用的容量。",
-  "This reward is no longer available.": "此奖励已无法使用。"
+  "This reward is no longer available.": "此奖励已无法使用。",
+  "Retry preview": "重试预览"
 }
