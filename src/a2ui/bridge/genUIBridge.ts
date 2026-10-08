@@ -26,6 +26,7 @@
  * client, exactly as the topology is fixed on the server.
  */
 
+import { msg, type TranslateFn } from "@/i18n"
 import type { A2UIComponent } from "../runtime/types"
 
 /* --- Card shape ---------------------------------------------------------
@@ -74,7 +75,10 @@ export interface BridgeResult {
  * Expand a validated backend card into catalog components plus the data model
  * they bind against. Pure and deterministic — same card in, same tree out.
  */
-export function genUIToA2UI(card: GenUICardValue): BridgeResult {
+export function genUIToA2UI(
+  card: GenUICardValue,
+  t: TranslateFn = (key) => key
+): BridgeResult {
   const components: A2UIComponent[] = []
   const rootChildren: string[] = []
   const data: Record<string, unknown> = { card, choice: {}, setting: {} }
@@ -144,7 +148,7 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
             type: "facts" as const,
             items: section.items.map((item) => ({
               ...item,
-              value: item.value ?? item.description ?? "—",
+              value: item.value || item.description || "—",
             })),
           }
         : section
@@ -162,7 +166,11 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
         id: "billingControl",
         component: "Text",
         variant: "body",
-        text: "Billing controls refresh account prices and permissions. Payments require local confirmation.",
+        text: t(
+          msg(
+            "Billing controls refresh account prices and permissions. Payments require local confirmation."
+          )
+        ),
       })
     )
   }

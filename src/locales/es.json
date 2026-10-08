@@ -7489,5 +7489,6 @@
   "Checking model access…": "Comprobando el acceso a los modelos…",
   "Workspace payer or access information is unavailable.": "La información del pagador o del acceso al espacio no está disponible.",
   "The funding owner manages auto-top-up in their personal Usage settings.": "El responsable de los fondos gestiona la recarga automática en sus ajustes personales de Uso.",
-  "Manage personal auto-top-up": "Gestionar la recarga automática personal"
+  "Manage personal auto-top-up": "Gestionar la recarga automática personal",
+  "Billing controls refresh account prices and permissions. Payments require local confirmation.": "Los controles de facturación actualizan los precios y permisos de la cuenta. Los pagos requieren confirmación local."
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import spanish from "@/locales/es.json"
 import catalog from "../catalog/ditto.catalog.json"
 import { type GenUICardValue, genUIToA2UI } from "./genUIBridge"
 
@@ -69,6 +70,17 @@ function assertRefsResolve(components: Record<string, unknown>[]) {
 }
 
 describe("genUIToA2UI", () => {
+  it("uses the supplied locale translator for the read-only billing notice", () => {
+    const { components } = genUIToA2UI(
+      { ...base, billingControl: { kind: "billing", view: "plans" } },
+      (key) => spanish[key as keyof typeof spanish] ?? key
+    )
+    expect(
+      components.find((component) => component.id === "billingControl")
+    ).toMatchObject({
+      text: "Los controles de facturación actualizan los precios y permisos de la cuenta. Los pagos requieren confirmación local.",
+    })
+  })
   it("keeps billing facts visible without any generic interactive controls", () => {
     const { components, data } = genUIToA2UI({
       ...base,
@@ -81,7 +93,7 @@ describe("genUIToA2UI", () => {
           items: [
             item(),
             item({
-              id: "intentional-empty",
+              id: "empty-with-description",
               label: "Empty value",
               value: "",
               description: "Explanation",
@@ -127,7 +139,7 @@ describe("genUIToA2UI", () => {
     ).toBe(false)
     expect(data.facts0).toEqual([
       { label: "Launch brief.pdf", value: "2.4 MB" },
-      { label: "Empty value", value: "" },
+      { label: "Empty value", value: "Explanation" },
       { label: "Unspecified", value: "—" },
     ])
     assertCatalogValid(components as never)

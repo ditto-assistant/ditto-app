@@ -775,6 +775,8 @@ export const BillingControlTransportSchema = GenUICardWireSchema.extend({
       throw new Error(
         "Billing controls cannot contain generated actions or inputs"
       )
+    // Sections are server-generated account facts, not model-authored fields.
+    // Rendering also requires actual manage_billing provenance in GenerativeCardRuntime.
     return card
   } catch (error) {
     context.addIssue({
