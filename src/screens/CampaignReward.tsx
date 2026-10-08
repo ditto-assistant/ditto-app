@@ -50,7 +50,8 @@ export default function CampaignReward() {
         : "")
   async function claim() {
     const account = user()
-    if (!account || !offer() || pending() || switching()) return
+    if (!account || offer()?.status !== "pending" || pending() || switching())
+      return
     setPending(true)
     setError("")
     try {
@@ -219,13 +220,22 @@ export default function CampaignReward() {
                       <Show
                         when={reward().status === "redeemed"}
                         fallback={
-                          <Button
-                            class="w-full"
-                            disabled={pending() || switching()}
-                            onClick={() => void claim()}
+                          <Show
+                            when={reward().status === "pending"}
+                            fallback={
+                              <p role="alert" class="text-sm text-destructive">
+                                <T>This reward is no longer available.</T>
+                              </p>
+                            }
                           >
-                            <T>Claim reward</T>
-                          </Button>
+                            <Button
+                              class="w-full"
+                              disabled={pending() || switching()}
+                              onClick={() => void claim()}
+                            >
+                              <T>Claim reward</T>
+                            </Button>
+                          </Show>
                         }
                       >
                         <p role="status" class="font-medium">

@@ -114,6 +114,37 @@ describe("resource spending controls", () => {
       expect(mocks.save).not.toHaveBeenCalled()
     }
   )
+  it.each([false, true])(
+    "describes retained memory capacity only when supplied by the catalog (%s)",
+    (hasMemoryCapacity) => {
+      const current = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType: "subscription",
+        periodEnd: "2026-11-01T00:00:00Z",
+      })
+      current.capacities = current.capacities.filter(
+        (capacity) =>
+          hasMemoryCapacity || capacity.resource !== "indexed_memories"
+      )
+      mocks.snapshot = current
+      render(() => <ResourceUsageCard />)
+      expect(
+        screen.getByText(
+          hasMemoryCapacity
+            ? /Storage, retained memories and workflows have separate capacity limits\./
+            : /Storage and workflows have separate capacity limits\./
+        )
+      ).toBeTruthy()
+      expect(
+        screen.getByText(
+          hasMemoryCapacity
+            ? /Storage, retained memories and workflow limits are concurrent capacities\./
+            : /Storage and workflow limits are concurrent capacities\./
+        )
+      ).toBeTruthy()
+
+    }
+  )
   it("shows one flexible allowance without separate save and voice quotas", () => {
     mocks.snapshot = resourcesFixture({
       billingModel: "flexible_credits",

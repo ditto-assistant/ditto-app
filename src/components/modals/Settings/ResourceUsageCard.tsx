@@ -88,6 +88,28 @@ const ResourceUsageCard: Component<{
 }> = (props) => {
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
+  const hasRetainedMemoryCapacity = () => {
+    const current = billing.snapshot()
+    return [...(current?.capacities ?? []), ...(current?.resources ?? [])].some(
+      (resource) => resource.resource === "indexed_memories"
+    )
+  }
+  const capacitySummary = () =>
+    t(
+      hasRetainedMemoryCapacity()
+        ? msg(
+            "Storage, retained memories and workflows have separate capacity limits."
+          )
+        : msg("Storage and workflows have separate capacity limits.")
+    )
+  const capacityTiming = () =>
+    t(
+      hasRetainedMemoryCapacity()
+        ? msg(
+            "Storage, retained memories and workflow limits are concurrent capacities."
+          )
+        : msg("Storage and workflow limits are concurrent capacities.")
+    )
   const [budget, setBudget] = createSignal("")
   const [overage, setOverage] = createSignal(false)
   const [hosting, setHosting] = createSignal(false)
@@ -301,13 +323,13 @@ const ResourceUsageCard: Component<{
               fallback={
                 <T>
                   One shared credit allowance funds usage across resources.
-                  Storage and workflows have separate capacity limits.
+                  <Var>{capacitySummary()}</Var>
                 </T>
               }
             >
               <T>
                 Your wallet funds usage. There is no monthly credit reset.
-                Storage and workflows have separate capacity limits.
+                <Var>{capacitySummary()}</Var>
               </T>
             </Show>
           </Show>
@@ -386,7 +408,7 @@ const ResourceUsageCard: Component<{
                       <Var>
                         {new Date(current().periodEnd).toLocaleString()}
                       </Var>
-                      . Storage and workflow limits are concurrent capacities.
+                      . <Var>{capacityTiming()}</Var>
                     </T>
                   </p>
                 </Show>

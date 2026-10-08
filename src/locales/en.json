@@ -7540,5 +7540,8 @@
   "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Only the billing manager can authorize credit purchases and automatic payments for this scope.",
   "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.",
   "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.",
-  "Signed in": "Signed in"
+  "Signed in": "Signed in",
+  "Storage, retained memories and workflows have separate capacity limits.": "Storage, retained memories and workflows have separate capacity limits.",
+  "Storage, retained memories and workflow limits are concurrent capacities.": "Storage, retained memories and workflow limits are concurrent capacities.",
+  "This reward is no longer available.": "This reward is no longer available."
 }

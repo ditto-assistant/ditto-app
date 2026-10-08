@@ -69,6 +69,18 @@ describe("campaign reward confirmation", () => {
     mocks.account = createSignal<User | null>(recipient)[0]
   })
   afterEach(cleanup)
+  it.each(["expired", "revoked"])(
+    "does not offer redemption for a %s reward",
+    async (status) => {
+      mocks.preview.mockResolvedValue({ ok: { reward: { ...offer, status } } })
+      render(() => <CampaignReward />)
+      expect(
+        await screen.findByText("This reward is no longer available.")
+      ).toBeTruthy()
+      expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
+      expect(mocks.redeem).not.toHaveBeenCalled()
+    }
+  )
   it("previews without granting and claims only on explicit confirmation", async () => {
     render(() => <CampaignReward />)
     const claim = await screen.findByRole("button", { name: "Claim reward" })
