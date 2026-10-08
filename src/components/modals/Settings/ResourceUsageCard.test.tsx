@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
 import ResourceUsageCard from "./ResourceUsageCard"
 const mocks = vi.hoisted(() => ({
+  snapshotAccessor: undefined as
+    | (() => ReturnType<typeof resourcesFixture>)
+    | undefined,
   snapshot: undefined as ReturnType<typeof resourcesFixture> | undefined,
   save: vi.fn(),
   refetch: vi.fn(),
@@ -11,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
-    snapshot: () => mocks.snapshot,
+    snapshot: () => mocks.snapshotAccessor?.() ?? mocks.snapshot,
     query: { isError: mocks.error, refetch: mocks.refetch },
   }),
 }))
@@ -23,6 +27,7 @@ vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 describe("resource spending controls", () => {
   beforeEach(() => {
+    mocks.snapshotAccessor = undefined
     mocks.snapshot = resourcesFixture()
     mocks.save.mockReset().mockResolvedValue(resourcesFixture())
     mocks.refetch.mockReset()
@@ -217,6 +222,60 @@ describe("resource spending controls", () => {
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith(
         { overageEnabled: true, spendingBudgetCreditUnits: 12500000000 },
+        undefined
+      )
+    )
+  })
+  it("disables budgets that cannot convert into integral credit units", () => {
+    mocks.snapshot = resourcesFixture({ creditUnitsPerUSD: 4166 })
+    render(() => <ResourceUsageCard />)
+    const budget = screen.getByLabelText("Monthly paid usage budget (USD)")
+    fireEvent.input(budget, { target: { value: "12.53" } })
+    expect(
+      screen.getByRole("button", { name: "Save usage budget" })
+    ).toBeDisabled()
+    fireEvent.input(budget, { target: { value: "50" } })
+    expect(
+      screen.getByRole("button", { name: "Save usage budget" })
+    ).not.toBeDisabled()
+  })
+  it("preserves edits made while the save and billing refresh are pending", async () => {
+    let finish!: () => void
+    mocks.save.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    render(() => <ResourceUsageCard />)
+    const budget = screen.getByLabelText(
+      "Monthly paid usage budget (USD)"
+    ) as HTMLInputElement
+    fireEvent.input(budget, { target: { value: "10" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
+    fireEvent.input(budget, { target: { value: "20" } })
+    fireEvent.click(screen.getByRole("checkbox"))
+    finish()
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalled())
+    expect(budget.value).toBe("20")
+    expect(screen.getByRole("checkbox")).toBeChecked()
+  })
+  it("does not submit or validate a hosting control hidden by a status change", async () => {
+    const current = resourcesFixture()
+    const [snapshot, setSnapshot] = createSignal(
+      resourcesFixture({
+        wallet: { ...current.wallet, hostingSpendEnabled: false },
+      })
+    )
+    mocks.snapshotAccessor = snapshot
+    render(() => <ResourceUsageCard />)
+    fireEvent.click(screen.getByLabelText(/Authorize hosted apps to spend/))
+    setSnapshot({ ...snapshot(), status: "legacy" })
+    expect(screen.queryByLabelText(/Authorize hosted apps to spend/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        { overageEnabled: false, spendingBudgetCreditUnits: 0 },
         undefined
       )
     )

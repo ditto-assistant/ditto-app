@@ -135,7 +135,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const modelPrefs = useModelPreferences(() =>
     activeGraph().companyID ? activeGraph().kgID : undefined
   )
-  const autoModel = useAutoModel()
+  const autoModel = useAutoModel(() =>
+    activeGraph().companyID ? activeGraph().kgID : undefined
+  )
   const fusion = useFusionModels()
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
@@ -144,6 +146,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const userQuery = useUser()
   const resourceBilling = useResourceBilling(() => activeGraph().companyID)
   const autoOnly = () =>
+    resourceBilling.snapshot() === undefined ||
     flexiblePlanRestricts(resourceBilling.snapshot(), "manualModels")
   const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile, isTablet } = getPlatformInfo()

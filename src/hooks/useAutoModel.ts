@@ -1,4 +1,4 @@
-import { createMemo } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
@@ -11,8 +11,8 @@ import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
  * id as the user's model and turning it off stores the default model. Picking
  * a model from the list turns it off the same way, with no extra bookkeeping.
  */
-export function useAutoModel() {
-  const preferences = useModelPreferences()
+export function useAutoModel(kgId?: Accessor<string | undefined>) {
+  const preferences = useModelPreferences(kgId)
   const level = createMemo(() =>
     autoLevelOf(preferences.preferences?.mainModel)
   )

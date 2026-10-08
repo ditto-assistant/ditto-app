@@ -39,6 +39,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
   transfer: vi.fn(),
+  queryOptions: vi.fn(),
   companies: [] as unknown[],
   credits: {
     balanceTokens: 1_750_000,
@@ -103,22 +104,28 @@ vi.mock("@/api/orgInference", async (importOriginal) => {
 })
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: (opts: { url: string | (() => string) }) => ({
-    get data() {
-      const url = typeof opts.url === "function" ? opts.url() : opts.url
-      if (url === "/api/v5/companies") {
-        return { companies: companiesAccessor() }
-      }
-      if (url.endsWith("/credits")) return mocks.credits
-      if (url.includes("/usage")) return mocks.usage
-      return undefined
-    },
-    isLoading: false,
-    isPending: false,
-    isSuccess: true,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useDittoQuery: (opts: {
+    url: string | (() => string)
+    enabled?: boolean | (() => boolean)
+  }) => {
+    mocks.queryOptions(opts)
+    return {
+      get data() {
+        const url = typeof opts.url === "function" ? opts.url() : opts.url
+        if (url === "/api/v5/companies") {
+          return { companies: companiesAccessor() }
+        }
+        if (url.endsWith("/credits")) return mocks.credits
+        if (url.includes("/usage")) return mocks.usage
+        return undefined
+      },
+      isLoading: false,
+      isPending: false,
+      isSuccess: true,
+      isError: false,
+      refetch: vi.fn(),
+    }
+  },
 }))
 
 function renderSection() {
@@ -175,6 +182,18 @@ describe("OrgUsageSection", () => {
     mocks.companies = []
     authUserAccessor = () => ({ uid: "me" })
     companiesAccessor = () => mocks.companies
+  })
+  it("disables the hidden legacy usage query for an owner-funded org", () => {
+    mocks.billing = resourcesFixture({ ownerFunded: true })
+    mocks.companies = [acme]
+    renderSection()
+    const opts = mocks.queryOptions.mock.calls
+      .map(([opts]) => opts)
+      .find(
+        (opts) =>
+          typeof opts.url === "function" && opts.url().includes("/usage")
+      )
+    expect(opts.enabled()).toBe(false)
   })
   it("replaces the independent org balance and top-up controls with owner spend caps", () => {
     mocks.billing = resourcesFixture({

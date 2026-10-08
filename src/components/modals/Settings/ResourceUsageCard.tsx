@@ -104,34 +104,59 @@ const ResourceUsageCard: Component<{
       setHosting(current.wallet.hostingSpendEnabled ?? false)
     }
   })
-  const saveBudget = async () => {
+  const budgetCreditUnits = () => {
     const current = billing.snapshot()
     const cents = autoTopUpDollarsToCents(budget())
+    if (!current || cents === null) return null
+    const units = (cents * current.creditUnitsPerUSD) / 100
+    return Number.isSafeInteger(units) ? units : null
+  }
+  const hostingControlVisible = () =>
+    billing.snapshot()?.status === "active" &&
+    billing.snapshot()?.wallet.hostingSpendEnabled !== undefined
+  const invalidHostingConsent = () =>
+    hostingDirty() &&
+    hostingControlVisible() &&
+    hosting() &&
+    (!overage() || budgetCreditUnits() === 0)
+  const saveBudget = async () => {
+    const current = billing.snapshot()
+    const units = budgetCreditUnits()
     if (
       !current ||
       !current.enabled ||
       billing.query.isError ||
       busy() ||
-      cents === null ||
-      !Number.isSafeInteger((cents * current.creditUnitsPerUSD) / 100) ||
-      (hostingDirty() && hosting() && (!overage() || cents === 0))
+      units === null ||
+      invalidHostingConsent()
     )
       return
     const owner = payer
+    const savedBudget = budget()
+    const savedOverage = overage()
+    const savedHosting = hosting()
+    const saveHosting = hostingDirty() && hostingControlVisible()
     setBusy(true)
     try {
       await updateResourceSpending(
         {
-          overageEnabled: overage(),
-          spendingBudgetCreditUnits: (cents * current.creditUnitsPerUSD) / 100,
-          ...(hostingDirty() ? { hostingSpendEnabled: hosting() } : {}),
+          overageEnabled: savedOverage,
+          spendingBudgetCreditUnits: units,
+          ...(saveHosting ? { hostingSpendEnabled: savedHosting } : {}),
         },
         props.companyId
       )
       if (owner !== payer) return
-      setDirty(false)
-      setHostingDirty(false)
       await billing.query.refetch()
+      if (owner !== payer) return
+      if (
+        budget() === savedBudget &&
+        overage() === savedOverage &&
+        hosting() === savedHosting
+      ) {
+        setHostingDirty(false)
+        setDirty(false)
+      }
     } catch (error) {
       if (owner === payer)
         notifyError(error, t, {
@@ -668,12 +693,7 @@ const ResourceUsageCard: Component<{
                         </T>
                       </p>
                     </Show>
-                    <Show
-                      when={
-                        current().status === "active" &&
-                        current().wallet.hostingSpendEnabled !== undefined
-                      }
-                    >
+                    <Show when={hostingControlVisible()}>
                       <label class="flex items-start gap-2 text-sm">
                         <input
                           type="checkbox"
@@ -724,11 +744,8 @@ const ResourceUsageCard: Component<{
                       disabled={
                         busy() ||
                         billing.query.isError ||
-                        autoTopUpDollarsToCents(budget()) === null ||
-                        (hostingDirty() &&
-                          hosting() &&
-                          (!overage() ||
-                            autoTopUpDollarsToCents(budget()) === 0))
+                        budgetCreditUnits() === null ||
+                        invalidHostingConsent()
                       }
                     >
                       <T>Save usage budget</T>

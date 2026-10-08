@@ -274,7 +274,16 @@ function highlightedRow(container: HTMLElement) {
 describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.billing = undefined
+    mocks.billing = resourcesFixture({
+      billingModel: "flexible_credits",
+      features: {
+        review: true,
+        customDomains: true,
+        remoteControl: true,
+        manualModels: true,
+        paidChatConnections: true,
+      },
+    })
     mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
@@ -296,6 +305,12 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     vi.restoreAllMocks()
   })
 
+  it("keeps manual models unavailable until billing entitlements resolve", () => {
+    mocks.billing = undefined
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByText("Model Alpha")).toBeNull()
+  })
   describe("Auto", () => {
     const open = () =>
       render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)

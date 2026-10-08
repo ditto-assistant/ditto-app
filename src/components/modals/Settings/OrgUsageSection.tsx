@@ -41,7 +41,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const personalBilling = useResourceBilling()
   const ownerFunded = () => resourceBilling.snapshot()?.ownerFunded === true
   const credits = useCompanyCredits(id, () => !ownerFunded())
-  const usage = useCompanyUsage(id, "leg", () => true)
+  const usage = useCompanyUsage(id, "leg", () => !ownerFunded())
   const transfer = useTransferCompanyCredits()
   const [amount, setAmount] = createSignal("")
   const [retainedCredits, setRetainedCredits] =
