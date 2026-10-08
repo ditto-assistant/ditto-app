@@ -142,6 +142,16 @@ export const billingRoutes: SimulatorRoute[] = [
   ),
   route(
     "POST",
+    "/api/v5/users/:userId/billing/subscription/checkout/preview",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/checkout/preview",
+    unavailablePayment
+  ),
+  route(
+    "POST",
     "/api/v5/users/:userId/billing/subscription/preview",
     unavailablePayment
   ),

@@ -4,7 +4,10 @@ import {
   BillingPlansSchema,
   BillingResourcesSchema,
 } from "@/api/billingResources"
-import { ResourceSubscriptionSchema } from "@/api/resourceSubscriptions"
+import {
+  ResourceCheckoutPreviewSchema,
+  ResourceSubscriptionSchema,
+} from "@/api/resourceSubscriptions"
 import { AutoTopUpSchema } from "@/api/autoTopUp"
 import { PaygSchema } from "@/api/payg"
 import { getErrorStatus } from "@/types/errors"
@@ -120,6 +123,39 @@ describe.each([
 })
 
 describe("resource billing simulator", () => {
+  it.each(["users/demo-user", "companies/demo-company"])(
+    "keeps selected checkout preflight unavailable without network or grants for %s",
+    async (scope) => {
+      const path = `/api/v5/${scope}/billing/subscription/checkout/preview`
+      const before = simulatorUser.balance
+      const companyBefore = structuredClone(
+        companyCredits(workspace.companies[0]!.id)
+      )
+      const body = {
+        planVersion: "2026_10_actual_usage_v5",
+        planKey: "pro",
+        paidSeats: 4,
+        interval: "month",
+        returnUrl: "https://app.heyditto.ai/settings/usage",
+      }
+      const result = await fetchDittoAPI(path, ResourceCheckoutPreviewSchema, {
+        method: "POST",
+        body,
+      })
+      expect(result.ok).toBeUndefined()
+      expect(getErrorStatus(result.err)).toBe(503)
+      const response = await fetchWithDittoHeaders(path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      })
+      expect(response.status).toBe(503)
+      const error = await response.json()
+      expect(error).not.toHaveProperty("ready")
+      expect(error).not.toHaveProperty("url")
+      expect(simulatorUser.balance).toBe(before)
+      expect(companyCredits(workspace.companies[0]!.id)).toEqual(companyBefore)
+    }
+  )
   it("compares the approved catalog without activating grants", async () => {
     const result = await fetchDittoAPI(
       "/api/v5/billing/plans",
