@@ -30105,6 +30105,18 @@
     "Signed in": {
       "hash": "ca566c8968e7e881",
       "source": "Signed in"
+    },
+    "Storage, retained memories and workflows have separate capacity limits.": {
+      "hash": "c8712852ef157a30",
+      "source": "Storage, retained memories and workflows have separate capacity limits."
+    },
+    "Storage, retained memories and workflow limits are concurrent capacities.": {
+      "hash": "8de4309926539ad1",
+      "source": "Storage, retained memories and workflow limits are concurrent capacities."
+    },
+    "This reward is no longer available.": {
+      "hash": "2747931cdb66cf89",
+      "source": "This reward is no longer available."
     }
   }
 }

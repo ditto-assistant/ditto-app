@@ -10,10 +10,14 @@ const detailsState = vi.hoisted(() => ({
   updatePreferences: vi.fn(),
   deferSelection: false,
   finishSelection: undefined as undefined | (() => void),
+  profilePending: false,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ isPending: false, data: { planTier: 4 } }),
+  useUser: () => ({
+    isPending: detailsState.profilePending,
+    data: { planTier: 4 },
+  }),
 }))
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
@@ -132,6 +136,7 @@ beforeEach(() => {
     mainModel: "",
     reasoningEffort: "medium",
   })
+  detailsState.profilePending = false
   detailsState.updatePreferences.mockReset()
 })
 
@@ -225,6 +230,26 @@ describe("ModelList identity", () => {
       })
     }
   )
+
+  it("uses the manual reasoning default while the saved profile is unresolved", () => {
+    detailsState.profilePending = true
+    Object.assign(detailsState.preferences, {
+      mainModel: "gpt-5.6-luna",
+      reasoningEffort: "high",
+    })
+    render(() => (
+      <ModelList
+        {...baseProps}
+        viewMode="list"
+        models={[model("gpt-5.6-sol", "GPT-5.6 Sol", "Reasoning")]}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+      mainModel: "gpt-5.6-sol",
+      reasoningEffort: "medium",
+    })
+  })
 
   it("can page shorter search results after paging a taller catalog without reloading on refetch", () => {
     const [models, setModels] = createSignal<LLMModel[]>([

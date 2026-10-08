@@ -189,7 +189,7 @@ export const ModelList = (props: ModelListProps) => {
         mainModel: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
           model,
-          autoLevelOf(modelPrefs.preferences?.mainModel)
+          userQuery.isPending || autoLevelOf(modelPrefs.preferences?.mainModel)
             ? DEFAULT_MANUAL_REASONING
             : (modelPrefs.preferences?.reasoningEffort ?? "")
         ),
