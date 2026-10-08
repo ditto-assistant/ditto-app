@@ -53,7 +53,7 @@ export function parseBackendSelection(title: string): BackendSelection {
   const sha = pins[0]?.[1].trim()
   if (sha !== undefined && !/^[a-f0-9]{40}$/.test(sha))
     throw new Error("Backend revision must be a full lowercase commit SHA")
-  if (!pins.length && /\[backend-sha[=:]/i.test(title))
+  if ([...title.matchAll(/\[backend-sha[=:]/gi)].length > pins.length)
     throw new Error("Unclosed backend revision marker")
   const markers = [...title.matchAll(/\[backend[=:]\s*([^\]]*)\]/gi)]
   if (markers.length > 1) throw new Error("Use only one [backend:...] marker")

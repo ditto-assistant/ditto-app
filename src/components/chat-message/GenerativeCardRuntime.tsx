@@ -453,6 +453,13 @@ export function generativeCardMetadata(
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
       }
+    case "billing_control":
+      return {
+        eyebrow: "BILLING",
+        title: textField(record, "title", "summary") ?? "Billing",
+        status: "Ready",
+        complete: true,
+      }
     default:
       return {
         eyebrow: "DITTO",

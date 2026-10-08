@@ -343,3 +343,15 @@ describe("backroom-only preview names (br-N)", () => {
     expect(() => backroomPreviewName(0)).toThrow(/PR number/)
   })
 })
+
+it("rejects an unclosed revision marker alongside a valid branch and SHA", () => {
+  const sha = "a".repeat(40)
+  expect(() =>
+    parseBackendSelection(
+      `[backend:codex/test] [backend-sha:${sha}] [backend-sha:`
+    )
+  ).toThrow("Unclosed backend revision marker")
+  expect(
+    parseBackendSelection(`[backend:codex/test] [backend-sha:${sha}]`)
+  ).toEqual({ kind: "branch", value: "codex/test", sha })
+})

@@ -470,3 +470,17 @@ describe("minimized copy matches what the card wants", () => {
     expect(document.body).toHaveTextContent("Needs you")
   })
 })
+
+it("does not treat a status-less billing control as an unresolved user task", () => {
+  expect(
+    generativeCardMetadata({
+      kind: "billing_control",
+      record: { title: "Ditto billing" },
+    })
+  ).toEqual({
+    eyebrow: "BILLING",
+    title: "Ditto billing",
+    status: "Ready",
+    complete: true,
+  })
+})
