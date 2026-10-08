@@ -7517,5 +7517,6 @@
   "Org plan changes are available in web billing controls.": "组织套餐可在网页账单控件中更改。",
   "Checking organization billing permissions…": "正在检查组织账单权限…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "无法验证组织账单权限。请刷新账单后重试。",
-  "Org credit purchases are available in the web billing controls.": "组织积分可在网页账单控件中购买。"
+  "Org credit purchases are available in the web billing controls.": "组织积分可在网页账单控件中购买。",
+  "This organization billing scope isn't available to your account.": "您的账户无法访问此组织的账单。"
 }

@@ -7517,5 +7517,6 @@
   "Org plan changes are available in web billing controls.": "조직 요금제는 웹 청구 컨트롤에서 변경할 수 있습니다.",
   "Checking organization billing permissions…": "조직 청구 권한 확인 중…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "조직 청구 권한을 확인하지 못했습니다. 청구 정보를 새로고침하고 다시 시도하세요.",
-  "Org credit purchases are available in the web billing controls.": "조직용 크레딧은 웹 청구 컨트롤에서 구매할 수 있습니다."
+  "Org credit purchases are available in the web billing controls.": "조직용 크레딧은 웹 청구 컨트롤에서 구매할 수 있습니다.",
+  "This organization billing scope isn't available to your account.": "이 계정에서는 이 조직의 결제 범위에 접근할 수 없습니다."
 }

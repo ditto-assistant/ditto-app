@@ -7520,5 +7520,6 @@
   "Varies with usage": "Varía según el uso",
   "{0} of credits": "{0} en créditos",
   "Org plan changes are available in web billing controls.": "Los cambios del plan de la organización están disponibles en los controles de facturación web.",
-  "Org credit purchases are available in the web billing controls.": "Las compras de créditos para organizaciones están disponibles en los controles de facturación web."
+  "Org credit purchases are available in the web billing controls.": "Las compras de créditos para organizaciones están disponibles en los controles de facturación web.",
+  "This organization billing scope isn't available to your account.": "La facturación de esta organización no está disponible para tu cuenta."
 }

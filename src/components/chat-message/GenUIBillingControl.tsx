@@ -226,12 +226,24 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
               </p>
             }
           >
-            <p role="status">
-              <T>
-                Only the billing manager can authorize credit purchases and
-                automatic payments for this scope.
-              </T>
-            </p>
+            <Show
+              when={companies.isSuccess && companyRole() === undefined}
+              fallback={
+                <p role="status">
+                  <T>
+                    Only the billing manager can authorize credit purchases and
+                    automatic payments for this scope.
+                  </T>
+                </p>
+              }
+            >
+              <p role="status">
+                <T>
+                  This organization billing scope isn't available to your
+                  account.
+                </T>
+              </p>
+            </Show>
           </Show>
         </Show>
       </Show>

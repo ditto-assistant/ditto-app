@@ -7517,5 +7517,6 @@
   "Org plan changes are available in web billing controls.": "組織のプラン変更は Web の請求コントロールで行えます。",
   "Checking organization billing permissions…": "組織の請求権限を確認中…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "組織の請求権限を確認できませんでした。請求情報を更新して再試行してください。",
-  "Org credit purchases are available in the web billing controls.": "組織用のクレジット購入は Web の請求コントロールで行えます。"
+  "Org credit purchases are available in the web billing controls.": "組織用のクレジット購入は Web の請求コントロールで行えます。",
+  "This organization billing scope isn't available to your account.": "このアカウントでは、この組織の請求にアクセスできません。"
 }

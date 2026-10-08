@@ -38,7 +38,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
     get isFetching() {
       return mocks.fetching()
     },
-    data: { companies: [{ id: "org", role: mocks.role }] },
+    data: { companies: mocks.role ? [{ id: "org", role: mocks.role }] : [] },
   }),
 }))
 vi.mock("@/components/modals/Settings/ResourcePlanCard", () => ({
@@ -111,6 +111,28 @@ describe("billing card account authority", () => {
       ).toBeTruthy()
       expect(screen.queryByText(/Only the billing manager/)).toBeNull()
       expect(screen.queryByTestId("credits")).toBeNull()
+    }
+  )
+  it.each(["", "viewer"])(
+    "distinguishes missing org access from a member without billing authority (%s)",
+    async (role) => {
+      mocks.role = role
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({ ownerFunded: false })
+      )
+      render(() => (
+        <GenUIBillingControl
+          control={{ kind: "billing", companyId: "org", view: "topup" }}
+        />
+      ))
+      const message = role
+        ? /Only the billing manager/
+        : "This organization billing scope isn't available to your account."
+      expect(await screen.findByText(message)).toBeTruthy()
+      if (!role)
+        expect(screen.queryByText(/Only the billing manager/)).toBeNull()
+      expect(screen.queryByTestId("credits")).toBeNull()
+      expect(screen.queryByText("Local auto-top-up controls")).toBeNull()
     }
   )
   it("keeps authorized top-up controls mounted during background company refetch", async () => {

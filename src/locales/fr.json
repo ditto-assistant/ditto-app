@@ -7517,5 +7517,6 @@
   "Org plan changes are available in web billing controls.": "Les modifications de l’offre de l’organisation sont disponibles dans les contrôles de facturation web.",
   "Checking organization billing permissions…": "Vérification des autorisations de facturation de l’organisation…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "Les autorisations de facturation de l’organisation n’ont pas pu être vérifiées. Actualisez la facturation pour réessayer.",
-  "Org credit purchases are available in the web billing controls.": "Les achats de crédits pour les organisations sont disponibles dans les contrôles de facturation web."
+  "Org credit purchases are available in the web billing controls.": "Les achats de crédits pour les organisations sont disponibles dans les contrôles de facturation web.",
+  "This organization billing scope isn't available to your account.": "La facturation de cette organisation n’est pas accessible à votre compte."
 }

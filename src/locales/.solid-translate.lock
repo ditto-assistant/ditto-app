@@ -30077,6 +30077,10 @@
     "Org credit purchases are available in the web billing controls.": {
       "hash": "1a69f80394bf8478",
       "source": "Org credit purchases are available in the web billing controls."
+    },
+    "This organization billing scope isn't available to your account.": {
+      "hash": "f0b3a1da9b016aff",
+      "source": "This organization billing scope isn't available to your account."
     }
   }
 }
