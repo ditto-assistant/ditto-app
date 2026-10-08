@@ -5,6 +5,7 @@ import {
   createMemo,
   createSignal,
   For,
+  on,
   Show,
 } from "solid-js"
 import {
@@ -150,7 +151,10 @@ const WebResourcePlanCard: Component<{
         if (current.price.interval) setInterval(current.price.interval)
         if (["solo", "pro", "business"].includes(current.planKey))
           setPlanKey(current.planKey)
-        if (current.paidSeats > 0) setSeats(String(current.paidSeats))
+        if (current.paidSeats > 0)
+          setSeats(
+            String(Math.max(current.paidSeats, target()?.minimumSeats ?? 1))
+          )
         setSpaceQuantity(String(current.extraSpaceSlots ?? 0))
       }
     }
@@ -199,11 +203,18 @@ const WebResourcePlanCard: Component<{
   const seatPlan = () =>
     !!target()?.perSeat || (target()?.includedSeats ?? 1) > 1
   createEffect(() => {
-    const minimum = target()?.minimumSeats ?? 1
-    const count = billedSeatQuantity(seats())
-    if (count !== null && count < minimum) setSeats(String(minimum))
     if (flexible() && interval() !== "month") setInterval("month")
   })
+  createEffect(
+    on(
+      () => target()?.minimumSeats,
+      (minimum) => {
+        const count = billedSeatQuantity(seats())
+        if (minimum && count !== null && count < minimum)
+          setSeats(String(minimum))
+      }
+    )
+  )
   const manager = () =>
     (props.canManage ?? !props.companyId) &&
     (!props.companyId ||
@@ -378,7 +389,13 @@ const WebResourcePlanCard: Component<{
           props.companyId,
           next.interval
         )
-        if (owner === identity) window.location.assign(session.url)
+        if (owner !== identity) return
+        if (import.meta.env.VITE_SIMULATOR) {
+          const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+          if (owner === identity) showDemoHandoff()
+          return
+        }
+        window.location.assign(session.url)
       } else {
         const currentQuote = quote()
         if (

@@ -43,7 +43,7 @@ export async function startTokenCheckout(
       method: "POST",
       body: {
         amountCents: normalizedUsd * 100,
-        returnUrl: `${window.location.origin}/settings/usage`,
+        returnUrl: `${window.location.origin}/settings/usage?tokenSuccess=true`,
       },
     }
   )

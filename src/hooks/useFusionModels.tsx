@@ -18,7 +18,7 @@ const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
  * Suspense, including on cached mounts and background refreshes. Mutations update the
  * `["fusion-models", userId]` cache, mirroring `useModelPreferences`.
  */
-export function useFusionModels() {
+export function useFusionModels(canWrite: () => boolean = () => true) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -66,6 +66,7 @@ export function useFusionModels() {
 
   /** Persist a full new selection. */
   const setModels = (slugs: string[]) => {
+    if (!canWrite()) return false
     mutation.mutate({
       models: slugs.slice(0, MAX_FUSION_MODELS),
       enabled: enabled(),
@@ -74,6 +75,7 @@ export function useFusionModels() {
 
   /** Flip the enabled flag while leaving the saved set intact. */
   const setEnabled = (value: boolean) => {
+    if (!canWrite()) return false
     mutation.mutate({ models: models(), enabled: value })
   }
 
@@ -85,6 +87,7 @@ export function useFusionModels() {
    *   caller should surface a toast in that case).
    */
   const toggleModel = (slug: string): boolean => {
+    if (!canWrite()) return false
     const current = models()
     if (current.includes(slug)) {
       mutation.mutate({

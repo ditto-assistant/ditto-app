@@ -231,10 +231,7 @@ export const ChatAppDialog: Component<{
                       class="mt-0.5 h-3.5 w-3.5 shrink-0"
                       aria-hidden="true"
                     />
-                    <T>
-                      Ditto doesn't have a bot for this app yet. History sync
-                      above still works.
-                    </T>
+                    <T>Ditto doesn't have a bot for this app yet.</T>
                   </p>
                 }
               >

@@ -321,6 +321,23 @@ const OrgSpendControlsCard: Component<{
                       }}
                     />
                   </label>
+                  <Show
+                    when={
+                      orgDirty() &&
+                      !orgAutomatic() &&
+                      parseUnits(
+                        orgLimit(),
+                        snapshot()?.orgLimitCreditUnits
+                      ) === null
+                    }
+                  >
+                    <p role="alert" class="text-xs text-destructive">
+                      <T>
+                        Enter a valid org limit at this account's credit
+                        precision.
+                      </T>
+                    </p>
+                  </Show>
                   <Show when={props.canManage}>
                     <label class="flex items-center gap-2 text-sm">
                       <input

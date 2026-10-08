@@ -385,6 +385,46 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
+  it("allows entering multi-digit licensed seats without clamping each keystroke", async () => {
+    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    renderCard()
+    fireEvent.change(await screen.findByLabelText("New plan"), {
+      target: { value: "pro" },
+    })
+    const seats = await screen.findByLabelText("Total licensed seats")
+    fireEvent.input(seats, { target: { value: "1" } })
+    expect(seats).toHaveValue(1)
+    expect(
+      screen.getByRole("button", { name: "Preview plan change" })
+    ).toBeDisabled()
+    fireEvent.input(seats, { target: { value: "12" } })
+    expect(seats).toHaveValue(12)
+    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        expect.objectContaining({ paidSeats: 12 }),
+        undefined
+      )
+    )
+  })
+  it("uses the demo handoff for a first subscription instead of navigating", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "free", planKey: "free" })
+    )
+    mocks.checkout.mockResolvedValue({
+      url: "https://checkout.stripe.com/test",
+    })
+    renderCard()
+    fireEvent.click(await screen.findByRole("checkbox"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    )
+    await waitFor(() => expect(mocks.handoff).toHaveBeenCalledOnce())
+    expect(mocks.checkout).toHaveBeenCalledOnce()
+    expect(window.location.pathname).not.toContain("checkout.stripe.com")
+  })
   it("quotes Pro with four total seats and one shared allowance, without selling annual billing", async () => {
     mocks.plans.mockResolvedValue(flexiblePlansFixture())
     renderCard()

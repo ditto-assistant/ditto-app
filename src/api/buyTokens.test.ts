@@ -31,7 +31,7 @@ describe("face-value web credit funding", () => {
       method: "POST",
       body: {
         amountCents: 2500,
-        returnUrl: "https://app.example.com/settings/usage",
+        returnUrl: "https://app.example.com/settings/usage?tokenSuccess=true",
       },
     })
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/test")

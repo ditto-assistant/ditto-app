@@ -9,13 +9,17 @@ import { resourcesFixture } from "./resourceBilling.test.fixtures"
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
   connectProvider: vi.fn(),
+  refetchBilling: vi.fn(),
   invalidateQueries: vi.fn(),
   listConnectors: vi.fn(),
   listConnections: vi.fn(),
   requestSettings: vi.fn(),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
-  useResourceBilling: () => ({ snapshot: () => mocks.billing }),
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billing,
+    query: { refetch: mocks.refetchBilling },
+  }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
@@ -75,9 +79,36 @@ describe("useChatApps error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.billing = undefined
+    mocks.refetchBilling.mockResolvedValue({ data: undefined })
     const err = { err: new Error("list failed") }
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
+  })
+  it("waits for eligible billing instead of treating an unresolved plan as free", async () => {
+    const paid = resourcesFixture({
+      billingModel: "flexible_credits",
+      planKey: "payg",
+      features: {
+        review: true,
+        customDomains: false,
+        remoteControl: true,
+        paidChatConnections: true,
+      },
+    })
+    mocks.refetchBilling.mockResolvedValue({ data: paid })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "test" } },
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    expect(chatApps!.requiresPaidPlan()).toBe(false)
+    await chatApps!.handleConnect("telegram", {})
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(mocks.connectProvider).toHaveBeenCalledOnce()
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
   it.each([false, true])(
     "keeps paid-plan recovery in the caller's flow, Settings=%s",

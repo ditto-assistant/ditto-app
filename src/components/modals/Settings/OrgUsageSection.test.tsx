@@ -30,8 +30,11 @@ vi.mock("./OrgSpendControlsCard", () => ({
   ),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
-  useResourceBilling: () => ({
-    snapshot: () => mocks.billing,
+  useResourceBilling: (companyId?: () => string) => ({
+    snapshot: () =>
+      !companyId && mocks.personalBilling
+        ? mocks.personalBilling
+        : mocks.billing,
     query: {
       get isSuccess() {
         return mocks.billing !== undefined
@@ -46,6 +49,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
+  personalBilling: undefined as BillingResources | undefined,
   billingError: false,
   refetchBilling: vi.fn(),
   transfer: vi.fn(),
@@ -166,6 +170,19 @@ const acme = {
 }
 
 describe("OrgUsageSection", () => {
+  it("waits for the org credit rate before offering personal-Pro-owner spend controls", () => {
+    mocks.companies = [acme]
+    mocks.billing = undefined
+    mocks.personalBilling = resourcesFixture({
+      billingModel: "flexible_credits",
+      planKey: "pro",
+    })
+    mocks.billingError = false
+    renderSection()
+    expect(screen.getByText("Loading organization billing status")).toBeTruthy()
+    expect(screen.queryByTestId("org-spend-manager")).toBeNull()
+    mocks.personalBilling = undefined
+  })
   it.each([
     { bound: true, funder: "me", canManage: true },
     { bound: true, funder: "another-owner", canManage: false },

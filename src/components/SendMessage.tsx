@@ -1102,7 +1102,9 @@ export default function SendMessage(props: SendMessageProps) {
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     () => flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   )
-  const storedFusion = useFusionModels()
+  const storedFusion = useFusionModels(
+    () => !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  )
   const fusion = {
     ...storedFusion,
     get isPending() {

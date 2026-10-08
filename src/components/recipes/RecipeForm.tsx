@@ -1204,6 +1204,8 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
+  // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
   const modelBilling = useResourceBilling()
   const autoOnly = () =>
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")

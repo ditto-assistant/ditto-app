@@ -156,14 +156,25 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
         }
       >
         <div class="mt-4">
-          <OrgSpendControlsCard
-            companyId={props.company.id}
-            canManage={canManageFunding()}
-            creditUnitsPerUSD={
-              resourceBilling.snapshot()?.creditUnitsPerUSD ?? 0
+          <Show
+            when={(resourceBilling.snapshot()?.creditUnitsPerUSD ?? 0) > 0}
+            fallback={
+              <Show when={!resourceBilling.query.isError}>
+                <p role="status">
+                  <T>Loading organization billing status</T>
+                </p>
+              </Show>
             }
-            onFundingChanged={() => void resourceBilling.query.refetch()}
-          />
+          >
+            <OrgSpendControlsCard
+              companyId={props.company.id}
+              canManage={canManageFunding()}
+              creditUnitsPerUSD={
+                resourceBilling.snapshot()?.creditUnitsPerUSD ?? 0
+              }
+              onFundingChanged={() => void resourceBilling.query.refetch()}
+            />
+          </Show>
         </div>
       </Show>
       <Show when={resourceBilling.query.isError && !resourceBilling.snapshot()}>

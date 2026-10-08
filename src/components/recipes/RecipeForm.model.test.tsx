@@ -3,21 +3,29 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const billing = vi.hoisted(() => ({ restricted: false, unresolved: false }))
+const billing = vi.hoisted(() => ({
+  restricted: false,
+  unresolved: false,
+  hook: vi.fn(),
+}))
 vi.mock("@/hooks/useResourceBilling", () => ({
-  useResourceBilling: () => ({
-    snapshot: () =>
-      billing.unresolved
-        ? undefined
-        : billing.restricted
-          ? {
-              billingModel: "flexible_credits",
-              features: { manualModels: false },
-            }
-          : { status: "legacy", billingModel: "resource_buckets" },
-  }),
+  useResourceBilling: (...args: unknown[]) => {
+    billing.hook(...args)
+    return {
+      snapshot: () =>
+        billing.unresolved
+          ? undefined
+          : billing.restricted
+            ? {
+                billingModel: "flexible_credits",
+                features: { manualModels: false },
+              }
+            : { status: "legacy", billingModel: "resource_buckets" },
+    }
+  },
 }))
 beforeEach(() => {
+  billing.hook.mockClear()
   billing.restricted = false
   billing.unresolved = false
 })
@@ -96,6 +104,13 @@ function renderStep(model?: string) {
 const AUTO_COST = "Cost depends on the model Auto picks"
 
 describe("RecipeForm step model", () => {
+  it("uses the personal authoring payer consistently for the form and step inspector", () => {
+    renderStep()
+    expect(billing.hook).toHaveBeenCalled()
+    expect(billing.hook.mock.calls.every((args) => args.length === 0)).toBe(
+      true
+    )
+  })
   it("shows saved manual intent until the billing snapshot resolves", () => {
     billing.unresolved = true
     renderStep("openai/gpt-6-luna")

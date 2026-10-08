@@ -141,7 +141,7 @@ describe("BillingTabContent", () => {
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
-    mocks.resourceCatalogEnabled = undefined
+    mocks.resourceCatalogEnabled = false
     mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
@@ -154,6 +154,14 @@ describe("BillingTabContent", () => {
     vi.clearAllMocks()
   })
 
+  it("does not offer legacy checkout while the resource catalog is unresolved", () => {
+    mocks.resourceCatalogEnabled = undefined
+    render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
   it("renders web Stripe billing outside native builds", () => {
     render(() => <BillingTabContent />)
 

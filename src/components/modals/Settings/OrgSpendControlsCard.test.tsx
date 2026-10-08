@@ -77,6 +77,22 @@ describe("owner-funded org spend controls", () => {
       ],
     }
   })
+  it("explains an invalid org cap and clears the error after correction", () => {
+    card()
+    const input = screen.getByLabelText("Monthly org spending limit (USD)")
+    fireEvent.input(input, { target: { value: "" } })
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter a valid org limit"
+    )
+    expect(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    ).toBeDisabled()
+    fireEvent.input(input, { target: { value: "75" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    ).toBeEnabled()
+  })
   it("explains an invalid edited default member cap", () => {
     card()
     const input = screen.getByLabelText("Default monthly member limit (USD)")

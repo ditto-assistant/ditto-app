@@ -108,7 +108,7 @@ const WebBillingTabContent: Component<{
   const [selectedPlanTier, setSelectedPlanTier] = createSignal<number | null>(
     null
   )
-  const [hasResourceCatalog, setHasResourceCatalog] = createSignal(false)
+  const [hasResourceCatalog, setHasResourceCatalog] = createSignal(true)
   const [billingAction, setBillingAction] = createSignal<
     "checkout" | "portal" | null
   >(null)
@@ -510,38 +510,42 @@ const WebBillingTabContent: Component<{
               <Show
                 when={canManageStripeSubscription()}
                 fallback={
-                  <V2SettingsRow
-                    class="[&>.v2-settings-row-action]:w-full"
-                    action={
-                      <Button
-                        class="w-full"
-                        disabled={
-                          hasResourceCatalog() ||
-                          billingAction() !== null ||
-                          tiersQuery.isPending ||
-                          !selectedTier() ||
-                          !isUserReady()
-                        }
-                        onClick={handleSubscribe}
-                      >
-                        <Show
-                          when={billingAction() === "checkout"}
-                          fallback={
-                            <>
-                              <CreditCard class="h-4 w-4" />
-                              <T>
-                                Set up Ditto billing for{" "}
-                                <Var>{formatMonthlyPrice(selectedTier())}</Var>
-                              </T>
-                            </>
+                  <Show when={!hasResourceCatalog()}>
+                    <V2SettingsRow
+                      class="[&>.v2-settings-row-action]:w-full"
+                      action={
+                        <Button
+                          class="w-full"
+                          disabled={
+                            hasResourceCatalog() ||
+                            billingAction() !== null ||
+                            tiersQuery.isPending ||
+                            !selectedTier() ||
+                            !isUserReady()
                           }
+                          onClick={handleSubscribe}
                         >
-                          <Loader2 class="h-4 w-4 animate-spin" />
-                          <T>Opening checkout</T>
-                        </Show>
-                      </Button>
-                    }
-                  />
+                          <Show
+                            when={billingAction() === "checkout"}
+                            fallback={
+                              <>
+                                <CreditCard class="h-4 w-4" />
+                                <T>
+                                  Set up Ditto billing for{" "}
+                                  <Var>
+                                    {formatMonthlyPrice(selectedTier())}
+                                  </Var>
+                                </T>
+                              </>
+                            }
+                          >
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                            <T>Opening checkout</T>
+                          </Show>
+                        </Button>
+                      }
+                    />
+                  </Show>
                 }
               >
                 <V2SettingsRow

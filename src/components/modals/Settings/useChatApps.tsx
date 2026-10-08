@@ -47,6 +47,7 @@ export function useChatApps(
   const queryClient = useQueryClient()
   const resourceBilling = useResourceBilling()
   const requiresPaidPlan = () =>
+    !!resourceBilling.snapshot() &&
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
@@ -228,6 +229,18 @@ export function useChatApps(
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ): Promise<ConnectStep> => {
+    if (!resourceBilling.snapshot()) {
+      const result = await resourceBilling.query.refetch()
+      if (signal?.aborted) return { kind: "error" }
+      if (!result.data) {
+        toast.error(t(msg("Unable to load billing status. Try again.")))
+        return { kind: "error" }
+      }
+      if (flexiblePlanRestricts(result.data, "paidChatConnections")) {
+        toast.error(t(msg("Chat connections require a paid plan")))
+        return { kind: "error" }
+      }
+    }
     if (requiresPaidPlan()) {
       toast.error(t(msg("Chat connections require a paid plan")))
       if (options.openBillingOnPaidPlanRequired) {
