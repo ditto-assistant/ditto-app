@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   plan: vi.fn(),
   native: false,
   verified: true,
+  signedIn: true,
+  provider: "password",
   search: "?offer=newsletter-20",
 }))
 vi.mock("@solidjs/router", () => ({
@@ -15,7 +17,14 @@ vi.mock("@solidjs/router", () => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "reader", emailVerified: mocks.verified }),
+    user: () =>
+      mocks.signedIn
+        ? {
+            uid: "reader",
+            emailVerified: mocks.verified,
+            providerData: [{ providerId: mocks.provider }],
+          }
+        : null,
   }),
 }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
@@ -40,6 +49,8 @@ function show() {
 beforeEach(() => {
   mocks.native = false
   mocks.verified = true
+  mocks.signedIn = true
+  mocks.provider = "password"
   mocks.search = "?offer=newsletter-20"
   mocks.get
     .mockReset()
@@ -65,6 +76,59 @@ describe("newsletter offer", () => {
     expect(mocks.claim).toHaveBeenCalledWith("solo", expect.anything())
     await screen.findByText("Your discount has already been applied.")
   })
+  it("keeps signed-out users inert without telling them to verify an absent email", () => {
+    mocks.signedIn = false
+    show()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.plan).not.toHaveBeenCalled()
+  })
+  it("allows OAuth users under the app's existing verification policy", async () => {
+    mocks.verified = false
+    mocks.provider = "google.com"
+    show()
+    const button = await screen.findByRole("button", {
+      name: "Continue with monthly Plus",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(mocks.get).toHaveBeenCalledTimes(1)
+  })
+  it("refreshes expired eligibility even when a claim is not applied", async () => {
+    mocks.claim.mockResolvedValue({ applied: false })
+    mocks.get
+      .mockResolvedValueOnce({
+        available: true,
+        eligible: true,
+        claimed: false,
+      })
+      .mockResolvedValue({ available: false, eligible: false, claimed: false })
+    show()
+    const button = await screen.findByRole("button", {
+      name: "Continue with monthly Plus",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await screen.findByText(/This offer is unavailable for this account/)
+    expect(button).toBeDisabled()
+    expect(mocks.get).toHaveBeenCalledTimes(2)
+  })
+  it.each(["past_due", "unpaid", "incomplete", "canceled"])(
+    "holds an existing %s subscription instead of opening another checkout",
+    async (status) => {
+      mocks.plan.mockResolvedValue({
+        status,
+        legacy: false,
+        planKey: "solo",
+        price: { interval: "month" },
+      })
+      show()
+      await screen.findByText(/separate plan review/)
+      expect(
+        screen.getByRole("button", { name: "Continue with monthly Plus" })
+      ).toBeDisabled()
+    }
+  )
   it("requires verified email before checking or redeeming", () => {
     mocks.verified = false
     show()

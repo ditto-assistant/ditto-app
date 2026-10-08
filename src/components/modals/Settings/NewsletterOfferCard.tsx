@@ -7,6 +7,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import {
+  canAccessAuthenticatedRoutes,
+  requiresEmailVerificationForAccess,
+} from "@/lib/authAccess"
 import { isNativePlatform } from "@/lib/platform"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
 
@@ -25,13 +29,13 @@ function WebNewsletterOfferCard() {
   const offer = useQuery(() => ({
     queryKey: ["newsletterOffer", user()?.uid],
     queryFn: getNewsletterOffer,
-    enabled: requested() && !!user()?.emailVerified,
+    enabled: requested() && canAccessAuthenticatedRoutes(user()),
     retry: false,
   }))
   const plan = useQuery(() => ({
     queryKey: ["newsletterOfferSubscription", user()?.uid],
     queryFn: () => getResourceSubscription(),
-    enabled: requested() && !!user()?.emailVerified,
+    enabled: requested() && canAccessAuthenticatedRoutes(user()),
     retry: false,
   }))
   const subscription = () => {
@@ -47,12 +51,15 @@ function WebNewsletterOfferCard() {
   const active = () =>
     ["active", "trialing"].includes(subscription()?.status ?? "")
   const supported = () =>
-    !active() ||
-    (!subscription()?.legacy &&
+    !subscription() ||
+    subscription()?.status === "none" ||
+    (active() &&
+      !subscription()?.legacy &&
       !subscription()?.pendingChange &&
       subscription()?.price.interval === "month" &&
       ["solo", "pro"].includes(subscription()?.planKey ?? ""))
   const ready = () =>
+    canAccessAuthenticatedRoutes(user()) &&
     offer.isSuccess &&
     plan.isSuccess &&
     offerStatus()!.available &&
@@ -72,10 +79,10 @@ function WebNewsletterOfferCard() {
       }
       if (result.applied) {
         setApplied(true)
-        await client.invalidateQueries({
-          queryKey: ["newsletterOffer", user()?.uid],
-        })
       }
+      await client.invalidateQueries({
+        queryKey: ["newsletterOffer", uid],
+      })
     },
     onError: (error) =>
       notifyError(error, t, {
@@ -93,7 +100,7 @@ function WebNewsletterOfferCard() {
               add-ons and annual plans are excluded.
             </T>
           </p>
-          <Show when={!user()?.emailVerified}>
+          <Show when={!!user() && requiresEmailVerificationForAccess(user()!)}>
             <p role="alert">
               <T>
                 Verify the email address that received this offer to continue.
