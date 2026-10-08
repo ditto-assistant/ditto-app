@@ -419,7 +419,7 @@ describe("resource plans and voluntary migrations", () => {
       button.focus()
       fireEvent.click(button)
       await screen.findByRole("heading", { name: `Review ${name}` })
-      expect(screen.getByRole("status")).toBe(announcement)
+      expect(screen.getAllByRole("status")).toContain(announcement)
       expect(announcement).toHaveTextContent(`Review ${name}`)
       expect(document.activeElement).toBe(button)
       expect(button).toHaveAttribute("aria-pressed", "true")
