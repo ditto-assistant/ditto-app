@@ -1207,12 +1207,11 @@ export const RecipeForm: Component<{
   // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
   // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
   const modelBilling = useResourceBilling()
-  const autoOnly = () =>
-    flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
   const currentSpec = () => {
     const spec = toSpec(f)
     // Pending billing must not erase manual step choices during autosave.
-    return !!modelBilling.snapshot() && autoOnly()
+    const snapshot = modelBilling.snapshot()
+    return snapshot && flexiblePlanRestricts(snapshot, "manualModels")
       ? {
           ...spec,
           steps: spec.steps.map((step) => ({

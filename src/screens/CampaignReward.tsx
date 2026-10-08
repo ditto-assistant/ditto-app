@@ -13,10 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { T, Var } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
-import {
-  clearCampaignRewardToken,
-  readCampaignRewardToken,
-} from "@/lib/campaignRewardToken"
+import { readCampaignRewardToken } from "@/lib/campaignRewardToken"
 import { getErrorMessage } from "@/types/errors"
 
 export default function CampaignReward() {
@@ -59,7 +56,8 @@ export default function CampaignReward() {
         return
       }
       setClaimed({ uid: account.uid, reward: result.ok.reward })
-      clearCampaignRewardToken()
+      // Keep the link in this tab so returning can fetch the server's redeemed
+      // receipt. It grants nothing automatically and stays bound to its recipient.
       void queryClient.invalidateQueries()
     } catch (cause) {
       if (user()?.uid === account.uid) setError(getErrorMessage(cause))
@@ -184,8 +182,12 @@ export default function CampaignReward() {
                           </p>
                           <p class="mt-2 text-sm text-muted-foreground">
                             <T>
-                              Includes $10 of usage credits and 50 GB of
-                              storage. The month starts when you claim it.
+                              Includes{" "}
+                              <Var>
+                                {formatDollarBalance(reward().creditUnits)}
+                              </Var>{" "}
+                              of usage credits and 50 GB of storage. The month
+                              starts when you claim it.
                             </T>
                           </p>
                           <p class="mt-2 text-sm text-muted-foreground">

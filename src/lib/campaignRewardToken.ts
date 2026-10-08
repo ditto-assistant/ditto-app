@@ -2,7 +2,7 @@ const KEY = "ditto.pendingCampaignReward"
 const TOKEN = /^[0-9a-f]{64}$/
 
 /** Fragment tokens never reach server access logs or referrer headers. Keep
- * one only in this tab for the sign-in round trip; never redeem automatically. */
+ * one only in this tab for sign-in and later receipt reads; never redeem automatically. */
 export function readCampaignRewardToken() {
   const fragment = window.location.hash.slice(1)
   if (TOKEN.test(fragment)) {

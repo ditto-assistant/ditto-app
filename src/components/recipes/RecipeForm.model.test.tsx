@@ -86,7 +86,10 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 import { RecipeForm } from "./RecipeForm"
 
-function renderStep(model?: string) {
+function renderStep(
+  model?: string,
+  onSubmit?: (spec: import("@/api/recipes").RecipeWriteSpec) => Promise<void>
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -94,6 +97,8 @@ function renderStep(model?: string) {
     <QueryClientProvider client={queryClient}>
       <RecipeForm
         onDone={() => {}}
+        autosave={false}
+        onSubmit={onSubmit}
         initialSpec={{
           name: "One step",
           steps: [
@@ -154,6 +159,19 @@ describe("RecipeForm step model", () => {
       }
     }
   )
+  it("preserves a saved manual model when submitting before billing resolves", async () => {
+    billing.unresolved = true
+    const submit = vi.fn().mockResolvedValue(undefined)
+    const view = renderStep("openai/gpt-6-luna", submit)
+    fireEvent.submit(view.container.querySelector("form")!)
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        steps: expect.arrayContaining([
+          expect.objectContaining({ model: "openai/gpt-6-luna" }),
+        ]),
+      })
+    )
+  })
   it("shows Auto and hides manual providers for an Auto-only personal contract", () => {
     billing.restricted = true
     renderStep("openai/gpt-6-luna")

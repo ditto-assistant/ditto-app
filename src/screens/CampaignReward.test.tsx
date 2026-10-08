@@ -75,10 +75,38 @@ describe("campaign reward confirmation", () => {
       "private-token",
       recipient
     )
-    expect(mocks.clear).toHaveBeenCalledOnce()
+    expect(mocks.clear).not.toHaveBeenCalled()
     expect(
       screen.getByText(/without charging. Any paid upgrade stays in place/)
     ).toBeInTheDocument()
+  })
+  it("fetches the redeemed receipt when returning to the reward page", async () => {
+    const first = render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    await screen.findByText("Reward claimed")
+    first.unmount()
+    mocks.preview.mockResolvedValue({
+      ok: {
+        reward: {
+          ...offer,
+          status: "redeemed",
+          benefitUntil: "2026-11-06T12:00:00Z",
+        },
+      },
+    })
+    render(() => <CampaignReward />)
+    expect(await screen.findByText("Reward claimed")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
+    expect(mocks.redeem).toHaveBeenCalledTimes(1)
+  })
+  it("displays the returned Plus credit amount rather than a fixed promise", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: { reward: { ...offer, creditUnits: 5e9 } },
+    })
+    render(() => <CampaignReward />)
+    expect(
+      await screen.findByText(/Includes \$5.00 of usage credits/)
+    ).toBeTruthy()
   })
   it("explains paid-plan credits without offering a downgrade", async () => {
     mocks.preview.mockResolvedValue({
