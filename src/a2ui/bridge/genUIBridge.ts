@@ -66,6 +66,15 @@ const ITEM_TO_STATUS = {
   selected: "done",
 } as const
 
+const ITEM_STATUS_LABELS = {
+  pending: msg("Waiting"),
+  ready: msg("Ready"),
+  working: msg("Working"),
+  complete: msg("Done"),
+  failed: msg("Failed"),
+  selected: msg("Selected"),
+} as const
+
 export interface BridgeResult {
   components: A2UIComponent[]
   data: Record<string, unknown>
@@ -152,7 +161,7 @@ export function genUIToA2UI(
                 [
                   item.value || item.description,
                   section.type === "checklist" || section.type === "progress"
-                    ? item.status
+                    ? t(ITEM_STATUS_LABELS[item.status])
                     : undefined,
                 ]
                   .filter(Boolean)

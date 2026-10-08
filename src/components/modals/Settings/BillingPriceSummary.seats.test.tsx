@@ -45,6 +45,26 @@ describe("monthly seat-credit pricing", () => {
       screen.getByRole("region", { name: "Free pricing summary" })
     ).not.toHaveTextContent("/ month")
   })
+  it("shows the included allowance for an older zero-price plan without purchaseType", () => {
+    const plan = paygPlansFixture().plans.find(
+      (plan) => plan.planKey === "pro"
+    )!
+    delete plan.purchaseType
+    plan.monthlyAmountCents = 0
+    render(() => (
+      <BillingPriceSummary
+        plan={plan}
+        seats={4}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    const summary = screen.getByRole("region", { name: "Pro pricing summary" })
+    expect(summary).toHaveTextContent("$0.00 / month")
+    expect(summary).toHaveTextContent(
+      "Included usage each month$60.00 of credits"
+    )
+    expect(summary).toHaveTextContent("Licensed seats4")
+  })
   it("uses included credit units at face value rather than repricing the allowance", () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.planKey === "pro"

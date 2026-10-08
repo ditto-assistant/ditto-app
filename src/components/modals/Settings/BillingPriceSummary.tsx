@@ -19,7 +19,10 @@ const BillingPriceSummary: Component<{
         extraSeats() * (props.plan.additionalSeatAmountCents ?? 0)
   const recurring = () =>
     props.plan.purchaseType === "subscription" ||
-    (props.plan.purchaseType === undefined && monthlyCents() > 0)
+    (props.plan.purchaseType === undefined &&
+      (monthlyCents() > 0 ||
+        (props.plan.resources.find((row) => row.resource === "inference")
+          ?.included ?? 0) > 0))
   const included = () =>
     ((props.plan.resources.find((row) => row.resource === "inference")
       ?.included ?? 0) *

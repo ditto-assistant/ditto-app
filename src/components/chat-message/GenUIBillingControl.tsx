@@ -40,7 +40,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
   const [view, setView] = createSignal(props.control.view)
   createEffect(on(() => props.control.view, setView))
   const companyRole = () =>
-    companies.isSuccess && !companies.isFetching
+    companies.isSuccess
       ? companies.data.companies.find(
           (company) => company.id === props.control.companyId
         )?.role
@@ -49,7 +49,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
     !!props.control.companyId &&
     !billing.snapshot()?.ownerFunded &&
     !companies.isError &&
-    (!companies.isSuccess || companies.isFetching)
+    !companies.isSuccess
   const permissionFailed = () =>
     !!props.control.companyId &&
     !billing.snapshot()?.ownerFunded &&

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   role: "owner",
   native: false,
   permissionState: "ready",
+  fetching: (): boolean => false,
   readUID: undefined as (() => string) | undefined,
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -34,7 +35,9 @@ vi.mock("@/lib/useDittoQuery", () => ({
     get isError() {
       return mocks.permissionState === "error"
     },
-    isFetching: false,
+    get isFetching() {
+      return mocks.fetching()
+    },
     data: { companies: [{ id: "org", role: mocks.role }] },
   }),
 }))
@@ -79,6 +82,7 @@ vi.mock("@/components/modals/Settings/NativeRevenueCatBillingCard", () => ({
 
 describe("billing card account authority", () => {
   beforeEach(() => {
+    mocks.fetching = () => false
     mocks.uid = "me"
     mocks.readUID = undefined
     mocks.role = "owner"
@@ -109,6 +113,24 @@ describe("billing card account authority", () => {
       expect(screen.queryByTestId("credits")).toBeNull()
     }
   )
+  it("keeps authorized top-up controls mounted during background company refetch", async () => {
+    const [fetching, setFetching] = createSignal(false)
+    mocks.fetching = fetching
+    mocks.resources.mockResolvedValue(resourcesFixture({ ownerFunded: false }))
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", companyId: "org", view: "topup" }}
+      />
+    ))
+    const credits = await screen.findByTestId("credits")
+    setFetching(true)
+    expect(screen.getByTestId("credits")).toBe(credits)
+    expect(
+      screen.queryByText("Checking organization billing permissions…")
+    ).toBeNull()
+    setFetching(false)
+    expect(screen.getByTestId("credits")).toBe(credits)
+  })
   it("adopts updated tool views without overwriting local navigation", async () => {
     const [control, setControl] = createSignal<BillingControl>({
       kind: "billing",

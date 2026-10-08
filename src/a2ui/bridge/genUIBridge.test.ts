@@ -82,6 +82,37 @@ describe("genUIToA2UI", () => {
     })
   })
   it.each(["checklist", "progress"] as const)(
+    "translates %s statuses in read-only billing facts",
+    (type) => {
+      const { data } = genUIToA2UI(
+        {
+          ...base,
+          billingControl: { kind: "billing", view: "plans" },
+          sections: [
+            {
+              type,
+              title: "Account",
+              body: "",
+              items: [
+                item({ status: "pending", value: "", description: "" }),
+                item({
+                  status: "complete",
+                  value: "Verified",
+                  description: "",
+                }),
+              ],
+            },
+          ],
+        },
+        (key) => spanish[key as keyof typeof spanish] ?? key
+      )
+      expect(data.facts0).toEqual([
+        { label: "Launch brief.pdf", value: "Esperando" },
+        { label: "Launch brief.pdf", value: "Verified · Hecho" },
+      ])
+    }
+  )
+  it.each(["checklist", "progress"] as const)(
     "preserves %s statuses in read-only billing previews",
     (type) => {
       const { components, data } = genUIToA2UI({
@@ -110,8 +141,8 @@ describe("genUIToA2UI", () => {
         ],
       })
       expect(data.facts0).toEqual([
-        { label: "Funding", value: "pending" },
-        { label: "Setup", value: "Verified · complete" },
+        { label: "Funding", value: "Waiting" },
+        { label: "Setup", value: "Verified · Done" },
       ])
       expect(components.some((component) => "action" in component)).toBe(false)
       assertCatalogValid(components as never)
