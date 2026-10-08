@@ -118,10 +118,7 @@ const BillingPriceSummary: Component<{
               when={props.plan.purchaseType === "deposit"}
               fallback={
                 <>
-                  <Show
-                    when={props.plan.purchaseType === "subscription"}
-                    fallback={<T>No monthly fee</T>}
-                  >
+                  <Show when={recurring()} fallback={<T>No monthly fee</T>}>
                     <T>
                       <Var>{money(monthlyCents() / 100)}</Var> / month
                     </T>
@@ -147,10 +144,7 @@ const BillingPriceSummary: Component<{
               <T>Monthly base</T>
             </dt>
             <dd class="text-right font-medium tabular-nums">
-              <Show
-                when={recurring()}
-                fallback={<T>No monthly fee</T>}
-              >
+              <Show when={recurring()} fallback={<T>No monthly fee</T>}>
                 <T>
                   <Var>{money(monthlyCents() / 100)}</Var> / month
                 </T>

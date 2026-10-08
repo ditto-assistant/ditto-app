@@ -5,6 +5,26 @@ import BillingPriceSummary from "./BillingPriceSummary"
 import { paygPlansFixture } from "./resourceBilling.test.fixtures"
 
 describe("billing price disclosures", () => {
+  it.each([false, true])(
+    "preserves legacy recurring prices without a purchase type (compact %s)",
+    (compact) => {
+      const plan = paygPlansFixture().plans.find(
+        (plan) => plan.planKey === "pro"
+      )!
+      delete plan.purchaseType
+      render(() => (
+        <BillingPriceSummary
+          compact={compact}
+          plan={plan}
+          seats={4}
+          creditUnitsPerUSD={1_000_000_000}
+        />
+      ))
+      expect(
+        screen.getByRole("region", { name: "Pro pricing summary" })
+      ).toHaveTextContent("$97.00 / month")
+    }
+  )
   it("includes the Pro allowance and additional-seat credits in the review", () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.planKey === "pro"

@@ -52,7 +52,6 @@ describe("resource billing display invariants", () => {
           "manualModels"
         )
       ).toBe(true)
-
   })
   it("keeps resource-bucket model access independent of flexible-plan status gates", () => {
     for (const status of [
