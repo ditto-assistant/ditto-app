@@ -51,13 +51,14 @@ function WebNewsletterOfferCard() {
   const active = () =>
     ["active", "trialing"].includes(subscription()?.status ?? "")
   const supported = () =>
-    !subscription() ||
-    subscription()?.status === "none" ||
-    (active() &&
-      !subscription()?.legacy &&
-      !subscription()?.pendingChange &&
-      subscription()?.price.interval === "month" &&
-      ["solo", "pro"].includes(subscription()?.planKey ?? ""))
+    plan.isSuccess &&
+    (!subscription() ||
+      subscription()?.status === "none" ||
+      (active() &&
+        !subscription()?.legacy &&
+        !subscription()?.pendingChange &&
+        subscription()?.price.interval === "month" &&
+        ["solo", "pro"].includes(subscription()?.planKey ?? "")))
   const ready = () =>
     canAccessAuthenticatedRoutes(user()) &&
     offer.isSuccess &&
@@ -74,7 +75,10 @@ function WebNewsletterOfferCard() {
     onSuccess: async (result, _plan, uid) => {
       if (uid !== user()?.uid) return
       if (result.url) {
-        window.location.assign(result.url)
+        const redirect = new URL(result.url)
+        if (redirect.protocol !== "https:")
+          throw new Error("The offer checkout URL is unavailable")
+        window.location.assign(redirect.href)
         return
       }
       if (result.applied) {

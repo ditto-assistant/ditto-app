@@ -5,6 +5,7 @@ import NewsletterOfferCard from "./NewsletterOfferCard"
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   claim: vi.fn(),
+  notify: vi.fn(),
   plan: vi.fn(),
   native: false,
   verified: true,
@@ -35,7 +36,7 @@ vi.mock("@/api/newsletterOffer", () => ({
 vi.mock("@/api/resourceSubscriptions", () => ({
   getResourceSubscription: mocks.plan,
 }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 function show() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -55,6 +56,7 @@ beforeEach(() => {
   mocks.get
     .mockReset()
     .mockResolvedValue({ available: true, eligible: true, claimed: false })
+  mocks.notify.mockReset()
   mocks.claim.mockReset().mockResolvedValue({ applied: true })
   mocks.plan.mockReset().mockResolvedValue({
     status: "none",
@@ -75,6 +77,51 @@ describe("newsletter offer", () => {
     await waitFor(() => expect(mocks.claim).toHaveBeenCalledTimes(1))
     expect(mocks.claim).toHaveBeenCalledWith("solo", expect.anything())
     await screen.findByText("Your discount has already been applied.")
+  })
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,script",
+    "http://checkout.example.test",
+    "not a URL",
+  ])(
+    "rejects an unsafe checkout response %s before navigation",
+    async (url) => {
+      mocks.claim.mockResolvedValue({ applied: false, url })
+      const previousLocation = window.location.href
+      show()
+      const button = await screen.findByRole("button", {
+        name: "Continue with monthly Plus",
+      })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce())
+      expect(window.location.href).toBe(previousLocation)
+      expect(
+        screen.queryByText("Your discount has already been applied.")
+      ).toBeNull()
+    }
+  )
+  it("does not render plan actions while subscription eligibility is unresolved", async () => {
+    mocks.plan.mockImplementation(() => new Promise(() => {}))
+    show()
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledOnce())
+    expect(
+      screen.queryByRole("button", { name: "Continue with monthly Plus" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue with monthly Pro" })
+    ).toBeNull()
+  })
+  it("does not render plan actions after subscription lookup fails", async () => {
+    mocks.plan.mockRejectedValue(new Error("subscription unavailable"))
+    show()
+    await screen.findByRole("alert")
+    expect(
+      screen.queryByRole("button", { name: "Continue with monthly Plus" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue with monthly Pro" })
+    ).toBeNull()
   })
   it("keeps signed-out users inert without telling them to verify an absent email", () => {
     mocks.signedIn = false
