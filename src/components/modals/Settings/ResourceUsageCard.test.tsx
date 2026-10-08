@@ -83,7 +83,7 @@ describe("resource spending controls", () => {
         screen.queryByRole("progressbar", {
           name:
             resource.resource === "inference"
-              ? "Inference allowance"
+              ? "Inference credits"
               : resource.resource === "memory_save"
                 ? "Standard memory saves"
                 : "Voice minutes",
