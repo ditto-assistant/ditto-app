@@ -5589,7 +5589,7 @@
   "Stops after {{n}} runs": "Stops after {{n}} runs",
   "Stops suggestions for tasks like this one": "Stops suggestions for tasks like this one",
   "Storage": "Storage",
-  "Storage above included retention: {0} of credits per GB-month, based on storage size and time.": "Storage above included retention: {0} of credits per GB-month, based on storage size and time.",
+  "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.",
   "Storage destination": "Storage destination",
   "Storage totals aren’t available for this connection yet.": "Storage totals aren’t available for this connection yet.",
   "Storage unavailable": "Storage unavailable",

@@ -7524,5 +7524,6 @@
   "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "이 범위의 크레딧 구매와 자동 결제는 결제 관리자만 승인할 수 있습니다.",
   "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "가격, 잔액 및 권한은 계정에서 새로 확인합니다. 이 카드를 열어도 결제가 승인되지 않습니다.",
   "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "포함된 사용량이 사용되었거나 예약되었습니다. 다음 요금제의 총 가격과 리소스 한도를 비교하거나 예산 내 지갑 사용을 승인하세요. 업그레이드 비용은 사용 크레딧만 구매하는 것보다 클 수 있습니다.",
-  "Signed in": "로그인됨"
+  "Signed in": "로그인됨",
+  "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": "포함된 용량을 초과하는 저장 공간: 저장 용량과 기간에 따라 GB·월당 {0} 상당의 크레딧."
 }

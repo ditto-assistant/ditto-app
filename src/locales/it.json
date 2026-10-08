@@ -7524,5 +7524,6 @@
   "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Solo il responsabile della fatturazione può autorizzare acquisti di crediti e pagamenti automatici per questo ambito.",
   "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Prezzi, saldi e autorizzazioni vengono aggiornati dal tuo account. Aprire questa scheda non autorizza alcun pagamento.",
   "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "La dotazione inclusa è stata usata o riservata. Confronta il prezzo totale e i limiti del piano successivo oppure autorizza spese dal portafoglio entro il tuo budget. Un upgrade può costare più dei soli crediti di utilizzo.",
-  "Signed in": "Accesso effettuato"
+  "Signed in": "Accesso effettuato",
+  "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": "Archiviazione oltre la quota inclusa: {0} in crediti per GB al mese, in base allo spazio occupato e alla durata."
 }

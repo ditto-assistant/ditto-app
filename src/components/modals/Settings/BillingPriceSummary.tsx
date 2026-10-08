@@ -88,8 +88,9 @@ const BillingPriceSummary: Component<{
       <Show when={storageRate() !== undefined}>
         <p>
           <T>
-            Storage above included storage: <Var>{money(storageRate()!)}</Var>{" "}
-            of credits per GB-month, based on storage size and time.
+            Storage above your included allowance:{" "}
+            <Var>{money(storageRate()!)}</Var> of credits per GB-month, based on
+            storage size and time.
           </T>
         </p>
       </Show>

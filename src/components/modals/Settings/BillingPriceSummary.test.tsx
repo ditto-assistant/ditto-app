@@ -44,7 +44,7 @@ describe("billing price disclosures", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     fireEvent.click(trigger)
     const info = await screen.findByRole("dialog", { name: "Storage pricing" })
-    expect(info).toHaveTextContent(/Storage above included storage/)
+    expect(info).toHaveTextContent(/Storage above your included allowance/)
     expect(
       screen.getByRole("link", { name: "Full pricing and billing terms" })
     ).toHaveAttribute("href", "https://heyditto.ai/pricing")

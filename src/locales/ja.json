@@ -7524,5 +7524,6 @@
   "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "この範囲のクレジット購入と自動支払いを承認できるのは請求管理者だけです。",
   "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "価格、残高、権限はアカウントから更新されます。このカードを開いても支払いは承認されません。",
   "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "含まれる利用枠は使用済みまたは予約済みです。次のプランの総額とリソース上限を比較するか、予算内のウォレット利用を承認してください。アップグレードは利用クレジットの購入のみより高額になる場合があります。",
-  "Signed in": "ログイン済み"
+  "Signed in": "ログイン済み",
+  "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": "含まれる容量を超えたストレージ：保存容量と期間に応じて、GB・月あたり {0} 分のクレジット。"
 }
