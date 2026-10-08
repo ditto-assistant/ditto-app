@@ -50,7 +50,7 @@ for (const scenario of [
           )
     )
     await page.getByRole("button", { name: "New", exact: true }).click()
-    await page.getByRole("menuitem", { name: "Document", exact: true }).click()
+    await page.getByRole("button", { name: /New document/ }).click()
     const preview = page.locator(".v2-file-preview.is-document")
     await preview.waitFor()
     await preview.locator(".v2-doc-page").waitFor()
