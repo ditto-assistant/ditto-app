@@ -1297,9 +1297,11 @@ export function parseDocumentEditorContent(
     container(html),
     { preserveWhitespace: true }
   )
-  const output = document.createElement("div")
+  const output = inertDocument.createElement("div")
   output.append(
-    DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content)
+    DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
   )
   if (contentSignature(html) !== contentSignature(output.innerHTML))
     throw new DocumentEditorCompatibilityError()

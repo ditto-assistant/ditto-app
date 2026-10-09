@@ -15,6 +15,7 @@ import {
   type DocumentEditorOptions,
   findDocumentEditorMatches,
   hydrateDocumentEditorImages,
+  parseDocumentEditorContent,
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
   replaceDocumentEditorMatch,
@@ -1050,4 +1051,29 @@ describe("late document review regressions", () => {
     editor.view.pasteText(source, event as ClipboardEvent)
     expect(editor.view.dom.querySelector("ul")).not.toBeNull()
   })
+})
+
+it("validates image candidates without creating live-document image elements", () => {
+  const editor = mount("Original")
+  const liveCreation = vi.spyOn(document, "createElement")
+  try {
+    const candidate = parseDocumentEditorContent(
+      editor,
+      '![Candidate](https://example.invalid/validation-only.png "Preview")'
+    )
+    const image = candidate.firstChild
+    expect(image?.type.name).toBe("documentImage")
+    expect(image?.attrs).toMatchObject({
+      src: "https://example.invalid/validation-only.png",
+      alt: "Candidate",
+      title: "Preview",
+    })
+    expect(
+      liveCreation.mock.calls.filter(([tag]) => tag.toLowerCase() === "img")
+    ).toEqual([])
+    expect(editor.state.doc.textContent).toBe("Original")
+    expect(editor.view.dom.querySelector("img")).toBeNull()
+  } finally {
+    liveCreation.mockRestore()
+  }
 })
