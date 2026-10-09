@@ -207,6 +207,11 @@ function MediaViewer(props: MediaViewerProps) {
       void retryImage()
       return
     }
+    setImageError(
+      (current) =>
+        current ||
+        t(msg("The image couldn't be displayed. Try downloading the original."))
+    )
     setImageStatus("error")
   }
   const imageReady = (): boolean =>
@@ -280,7 +285,7 @@ function MediaViewer(props: MediaViewerProps) {
         ] as const,
       (current, previous) => {
         if (
-          !previous ||
+          previous &&
           current.some((value, index) => value !== previous[index])
         ) {
           imageRequest += 1

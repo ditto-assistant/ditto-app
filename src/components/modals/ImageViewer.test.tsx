@@ -256,6 +256,41 @@ describe("Authenticated image recovery", () => {
     expect(revokeURL).toHaveBeenCalledWith("blob:recovered")
   })
 
+  it("reports a recovered image decode failure without blaming the connection", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:decode-error")
+    contentFetch.mockResolvedValue(
+      new Response("image", { headers: { "Content-Type": "image/png" } })
+    )
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    await waitFor(() =>
+      expect(screen.getByAltText("Artifact image")).toHaveAttribute(
+        "src",
+        "blob:decode-error"
+      )
+    )
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Try downloading the original."
+    )
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "Check your connection"
+    )
+  })
+
+  it("does not discard an initially mounted image before its identity changes", () => {
+    const observer = new MutationObserver(() => {})
+    observer.observe(document.body, { childList: true, subtree: true })
+    setup()
+    const removedImages = observer
+      .takeRecords()
+      .flatMap((record) => Array.from(record.removedNodes))
+      .filter((node) => node instanceof HTMLImageElement)
+    observer.disconnect()
+    expect(removedImages).toHaveLength(0)
+  })
+
   it("does not replace the next image when a previous recovery finishes late", async () => {
     let resolve!: (response: Response) => void
     contentFetch.mockReturnValue(
