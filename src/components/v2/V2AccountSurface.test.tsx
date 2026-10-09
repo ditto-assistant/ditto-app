@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   profileRevisionRead: undefined as (() => number) | undefined,
   cacheRevisionRead: undefined as (() => number) | undefined,
   profilePending: false,
+  profileError: false,
   profileMissing: false,
   authUIDRead: undefined as (() => string) | undefined,
   preferencesPending: undefined as Promise<string> | undefined,
@@ -172,6 +173,10 @@ vi.mock("@/hooks/useUser", () => ({
       return mocks.profileRevisionRead?.() ?? 1
     },
     isLoading: false,
+    get isError() {
+      mocks.profileRevisionRead?.()
+      return mocks.profileError
+    },
     get isPending() {
       mocks.profileRevisionRead?.()
       return mocks.profilePending
@@ -364,6 +369,7 @@ describe("V2AccountSurface", () => {
     mocks.profileRevisionRead = undefined
     mocks.cacheRevisionRead = undefined
     mocks.profilePending = false
+    mocks.profileError = false
     mocks.profileMissing = false
     mocks.authUIDRead = undefined
     mocks.settingsTabRead = undefined
@@ -497,6 +503,41 @@ describe("V2AccountSurface", () => {
       expect(input).toHaveFocus()
       expect(input).toHaveValue("Unsaved draft")
     })
+  })
+
+  it("retains same-account identity after reset fails and adopts subsequent recovery", async () => {
+    mocks.settingsTab = "general"
+    const [revision, setRevision] = createSignal(1)
+    const [uid, setUID] = createSignal("user-1")
+    mocks.authUIDRead = uid
+    mocks.profileRevisionRead = revision
+    const { container } = render(() => (
+      <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+    ))
+    const identity = container.querySelector(".v2-profile-identity")!
+    const before = identity.textContent
+    mocks.profilePending = true
+    mocks.profileMissing = true
+    setRevision(2)
+    await waitFor(() => expect(identity.textContent).toBe(before))
+    mocks.profilePending = false
+    mocks.profileError = true
+    setRevision(3)
+    await waitFor(() => expect(identity.textContent).toBe(before))
+    mocks.profileError = false
+    mocks.profileMissing = false
+    mocks.profileData = { ...mocks.profileData, firstName: "Recovered" }
+    setRevision(4)
+    await waitFor(() =>
+      expect(identity.textContent).toContain("Recovered Ellis")
+    )
+    mocks.profileMissing = true
+    mocks.profileError = true
+    setUID("different-user")
+    setRevision(5)
+    await waitFor(() =>
+      expect(identity.textContent).not.toContain("Recovered Ellis")
+    )
   })
 
   it("does not retain the previous account's identity when another user's profile is pending", async () => {

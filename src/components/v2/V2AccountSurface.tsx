@@ -393,7 +393,8 @@ function V2AccountLanding(props: {
       const uid = user()?.uid
       if (!uid) return undefined
       const retained = previous?.uid === uid ? previous : undefined
-      if (profile.isPending || profile.isLoading) return retained
+      if (profile.isPending || profile.isLoading || profile.isError)
+        return retained
       void profileRevision()
       void profile.dataUpdatedAt
       const data = untrack(() => profile.data)
