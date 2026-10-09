@@ -311,6 +311,7 @@ export const GenUIBillingControl: Component<{ control: BillingControl }> = (
   const parentClient = useQueryClient()
   return (
     <Show
+      keyed
       when={user()?.uid}
       fallback={
         <p role="status">

@@ -210,8 +210,12 @@ describe("billing card account authority", () => {
   it("refreshes the app-wide billing cache after a fresh scoped financial read without touching another actor", async () => {
     const affected = ["billingResources", "me", "org"]
     const untouched = ["billingResources", "other", "org"]
+    const orgCaps = ["orgSpendControls", "org", "me"]
+    const otherCaps = ["orgSpendControls", "org", "other"]
     parentClient.setQueryData(affected, { old: true })
     parentClient.setQueryData(untouched, { old: true })
+    parentClient.setQueryData(orgCaps, { old: true })
+    parentClient.setQueryData(otherCaps, { old: true })
     parentClient.setQueryData(["companyCredits", "org"], { old: true })
     render(() => (
       <GenUIBillingControl
@@ -225,6 +229,9 @@ describe("billing card account authority", () => {
     expect(
       parentClient.getQueryState(["companyCredits", "org"])?.isInvalidated
     ).toBe(true)
+    expect(parentClient.getQueryState(orgCaps)?.isInvalidated).toBe(true)
+    expect(parentClient.getQueryState(otherCaps)?.isInvalidated).toBe(false)
+    parentClient.setQueryData(orgCaps, { current: true })
     parentClient.setQueryData(affected, { current: true })
     expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(false)
     fireEvent.click(
@@ -235,6 +242,30 @@ describe("billing card account authority", () => {
       expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(true)
     )
     expect(parentClient.getQueryState(untouched)?.isInvalidated).toBe(false)
+    expect(parentClient.getQueryState(orgCaps)?.isInvalidated).toBe(true)
+    expect(parentClient.getQueryState(otherCaps)?.isInvalidated).toBe(false)
+  })
+  it("bridges successful billing reads for the next account after a live account switch", async () => {
+    const [uid, setUID] = createSignal("me")
+    mocks.readUID = uid
+    const first = ["billingResources", "me", "personal"]
+    const next = ["billingResources", "next", "personal"]
+    parentClient.setQueryData(first, { stale: true })
+    parentClient.setQueryData(next, { stale: true })
+    render(() => (
+      <GenUIBillingControl control={{ kind: "billing", view: "topup" }} />
+    ))
+    await screen.findByTestId("credits")
+    await waitFor(() =>
+      expect(parentClient.getQueryState(first)?.isInvalidated).toBe(true)
+    )
+    parentClient.setQueryData(first, { current: true })
+    setUID("next")
+    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(parentClient.getQueryState(next)?.isInvalidated).toBe(true)
+    )
+    expect(parentClient.getQueryState(first)?.isInvalidated).toBe(false)
   })
   it("refreshes current account state on every opening and leaves financial controls idle", async () => {
     const first = render(() => (

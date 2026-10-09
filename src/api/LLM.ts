@@ -1245,7 +1245,8 @@ export async function prompt(opts: {
                 if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
                   const originToolName = firstString(
-                    toolResultData.originToolName
+                    toolResultData.originToolName,
+                    toolResultData.OriginToolName
                   )
                   opts.onToolResult({
                     id,
