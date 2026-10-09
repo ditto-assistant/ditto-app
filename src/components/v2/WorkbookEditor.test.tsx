@@ -195,6 +195,27 @@ describe("Workbook editor persistence and permissions", () => {
     )
     expect(screen.getByRole("table", { name: "Sheet3 sheet" })).toBeVisible()
   })
+  it("preserves dirty drafts when replacement is cancelled and replaces only on confirmation", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "73" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true)
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("button", { name: "A1: 73" })).toBeNull()
+    expect(input).toHaveValue("")
+  })
   it("keeps malformed legacy validation recovery view-only", async () => {
     const content =
       "```univer\n" +

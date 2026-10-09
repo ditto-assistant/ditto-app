@@ -532,6 +532,14 @@ export default function WorkbookEditor(props: {
   }
   const replace = (workbook: ExcelJS.Workbook, filename: string) =>
     batch(() => {
+      if (
+        hydrated() &&
+        dirty() &&
+        !window.confirm(
+          "Starting over discards your unsaved changes in this workbook. Continue?"
+        )
+      )
+        return
       stop()
       restoreVersion++
       setIsCopy(true)

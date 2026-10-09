@@ -1208,7 +1208,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
                 ? cause.message
                 : "Could not upload this workbook."
             )
-          return
+          if (!sameScope()) return
+          continue
         }
       } else {
         const content = isTextFile

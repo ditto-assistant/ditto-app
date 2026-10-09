@@ -397,6 +397,27 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("continues uploading selected files after a workbook read fails", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const invalid = new File(["not XLSX"], "broken.xlsx")
+    Object.defineProperty(invalid, "arrayBuffer", {
+      value: async () => new TextEncoder().encode("not XLSX").buffer,
+    })
+    const next = new File(["keep"], "notes.txt", { type: "text/plain" })
+    Object.defineProperty(next, "text", { value: async () => "keep" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [invalid, next] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "notes.txt", content: "keep" })
+      )
+    )
+  })
   it("creates ordinary documents using the backend Markdown artifact contract", async () => {
     let directory!: ReturnType<typeof useV2FilesDirectory>
     const Capture = () => {

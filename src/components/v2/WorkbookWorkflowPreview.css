@@ -183,11 +183,14 @@
   .workbook-tabs > span {
     display: none;
   }
+  .workbook-body {
+    position: relative;
+  }
   .workbook-sidebar {
     position: absolute;
     right: 0;
-    top: 148px;
-    bottom: 48px;
+    top: 0;
+    bottom: 0;
     width: min(260px, 80vw);
     box-shadow: -8px 0 24px #0002;
     z-index: 4;
@@ -253,12 +256,10 @@
   .workbook-preview .workbook-toolbar {
     min-height: 56px;
   }
-  .workbook-sidebar {
-    top: 162px;
-  }
 }
 
-.v2-file-preview.has-workbook > .v2-preview-bar {
+.v2-file-preview.has-workbook:has(> .v2-preview-canvas .workbook-preview)
+  > .v2-preview-bar {
   display: none;
 }
 .v2-file-preview.has-workbook > .v2-preview-canvas {
