@@ -766,6 +766,11 @@ describe("document editor engine", () => {
     "~~~",
     "~~literal~~",
     "---",
+    " ---",
+    "  ---",
+    "   ---",
+    "    Indented literal text",
+    "\tIndented literal text",
     "--",
     "===",
     "=",
@@ -791,6 +796,8 @@ describe("document editor engine", () => {
         const source = serializeDocumentEditorNode(current.state.doc)
         current = mount(source)
         expect(current.getJSON()).toEqual(expected)
+        replaceDocumentEditorContent(current, source)
+        expect(current.getJSON()).toEqual(expected)
         expect(current.state.doc.child(1).textContent).toBe(literal)
         expect(current.state.doc.child(2).textContent).toBe(
           "Following paragraph"
@@ -810,6 +817,40 @@ describe("document editor engine", () => {
       }
     }
   )
+  it.each(["replace_text", "replace_block"] as const)(
+    "preserves indented literal model in assistant %s proposals",
+    (type) => {
+      const editor = mount(
+        "<p>  # Original literal heading</p>\n\nFollowing paragraph"
+      )
+      const expected = mount(
+        "<p>  # Updated literal heading</p>\n\nFollowing paragraph"
+      ).getJSON()
+      const bridge = createDocumentAssistantEditorBridge(editor)
+      const snapshot = bridge.getSnapshot()
+      const prepared = bridge.prepareProposal(snapshot, [
+        type === "replace_text"
+          ? {
+              type,
+              blockId: snapshot.blocks[0].id,
+              before: "Original",
+              after: "Updated",
+            }
+          : {
+              type,
+              blockId: snapshot.blocks[0].id,
+              content: "<p>  # Updated literal heading</p>",
+            },
+      ])
+      expect(editor.getJSON()).toEqual(snapshot.documentJSON)
+      bridge.applyPreparedProposal(prepared)
+      expect(editor.getJSON()).toEqual(expected)
+      expect(mount(prepared.afterMarkdown).getJSON()).toEqual(expected)
+      replaceDocumentEditorContent(editor, prepared.afterMarkdown)
+      expect(editor.getJSON()).toEqual(expected)
+    }
+  )
+
   it("keeps literal Markdown punctuation literal after editing and reopening", () => {
     const editor = mount("Plain text")
     select(editor, "Plain text")

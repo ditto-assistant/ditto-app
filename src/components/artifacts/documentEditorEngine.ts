@@ -888,6 +888,9 @@ const serializeOne = (element: Element): string => {
     )
   )
     copy.classList.add("markdown-html-block")
+  // Leading whitespace in a paragraph is literal, including Markdown code indentation.
+  if (copy.matches("p") && /^[ \t]/.test(copy.textContent ?? ""))
+    copy.classList.add("markdown-html-block")
   // Literal punctuation must not become Markdown on reopening. Safe HTML is
   // already part of the persisted format and avoids ambiguous escaping rules.
   if (!copy.matches("pre") && !needsRichFormatting(copy)) {
@@ -1260,7 +1263,8 @@ export function parseDocumentEditorContent(
 ): ProseMirrorNode {
   const html = documentEditorHTML(markdown)
   const doc = ProseMirrorDOMParser.fromSchema(editor.schema).parse(
-    container(html)
+    container(html),
+    { preserveWhitespace: true }
   )
   const output = document.createElement("div")
   output.append(
