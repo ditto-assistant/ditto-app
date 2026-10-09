@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, Suspense } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AutoTopUp } from "@/api/autoTopUp"
+import { DittoHTTPError } from "@/types/errors"
 import AutoTopUpCard from "./AutoTopUpCard"
 
 const mocks = vi.hoisted(() => ({
@@ -229,6 +230,59 @@ describe("automatic credit top-up controls", () => {
     )
     expect(enableButton().disabled).toBe(true)
   })
+  it.each([401, 403])(
+    "drops revoked drafts and requires fresh consent after access returns (%s)",
+    async (status) => {
+      const client = renderCard()
+      await loaded()
+      fireEvent.input(screen.getByLabelText("Top-up amount (USD)"), {
+        target: { value: "90" },
+      })
+      fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
+        target: { value: "12" },
+      })
+      fireEvent.input(budgetInput(), { target: { value: "200" } })
+      fireEvent.click(screen.getByRole("checkbox"))
+      mocks.get.mockRejectedValueOnce(new DittoHTTPError(status, "Denied"))
+      await client.refetchQueries({ queryKey: ["autoTopUp"] })
+      await waitFor(() =>
+        expect(screen.queryByLabelText("Top-up amount (USD)")).toBeNull()
+      )
+      mocks.get.mockResolvedValue(
+        configuration({
+          amountCents: 3500,
+          thresholdCents: 300,
+          monthlyBudgetCents: 8000,
+        })
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      await loaded()
+      expect(
+        (screen.getByLabelText("Top-up amount (USD)") as HTMLInputElement).value
+      ).toBe("35")
+      expect(
+        (screen.getByLabelText("Balance threshold (USD)") as HTMLInputElement)
+          .value
+      ).toBe("3")
+      expect(budgetInput().value).toBe("80")
+      expect(screen.getByRole("checkbox")).not.toBeChecked()
+      expect(enableButton()).toBeDisabled()
+      expect(mocks.patch).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("checkbox"))
+      fireEvent.click(enableButton())
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          {
+            enabled: true,
+            amountCents: 3500,
+            thresholdCents: 300,
+            monthlyBudgetCents: 8000,
+          },
+          undefined
+        )
+      )
+    }
+  )
   it("does not load Stripe controls in native builds", () => {
     mocks.native = true
     renderCard()

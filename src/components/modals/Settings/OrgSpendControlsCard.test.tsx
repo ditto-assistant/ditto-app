@@ -184,6 +184,82 @@ describe("owner-funded org spend controls", () => {
       })
     )
   })
+  it("prefills and edits tiny org, default, and member caps as exact plain USD decimals", async () => {
+    mocks.snapshot!.orgLimitCreditUnits = 1
+    mocks.snapshot!.defaultMemberLimitCreditUnits = 2
+    mocks.snapshot!.members[0]!.limitCreditUnits = 3
+    card()
+    const org = screen.getByLabelText(
+      "Monthly org spending limit (USD)"
+    ) as HTMLInputElement
+    const defaults = screen.getByLabelText(
+      "Default monthly member limit (USD)"
+    ) as HTMLInputElement
+    const member = screen.getByLabelText(
+      "Monthly limit for Alex (USD)"
+    ) as HTMLInputElement
+    expect([org.value, defaults.value, member.value]).toEqual([
+      "0.000000001",
+      "0.000000002",
+      "0.000000003",
+    ])
+    fireEvent.input(org, { target: { value: "0.000000002" } })
+    fireEvent.input(defaults, { target: { value: "0.000000003" } })
+    fireEvent.input(member, { target: { value: "0.000000004" } })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 2,
+        defaultMemberLimitCreditUnits: 3,
+        memberLimits: [{ userUID: "member", limitCreditUnits: 4 }],
+      })
+    )
+  })
+  it("round-trips canonical repeating USD prefills without changing authorizations", async () => {
+    mocks.snapshot!.orgLimitCreditUnits = 1
+    mocks.snapshot!.defaultMemberLimitCreditUnits = 2
+    mocks.snapshot!.members[0]!.limitCreditUnits = 4
+    card(true, 3)
+    const org = screen.getByLabelText(
+      "Monthly org spending limit (USD)"
+    ) as HTMLInputElement
+    const defaults = screen.getByLabelText(
+      "Default monthly member limit (USD)"
+    ) as HTMLInputElement
+    const member = screen.getByLabelText(
+      "Monthly limit for Alex (USD)"
+    ) as HTMLInputElement
+    expect([org.value, defaults.value, member.value]).toEqual([
+      "0.333333333333333333",
+      "0.666666666666666666",
+      "1.333333333333333333",
+    ])
+    for (const input of [org, defaults, member])
+      fireEvent.input(input, { target: { value: input.value } })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        orgLimitCreditUnits: 1,
+        defaultMemberLimitCreditUnits: 2,
+        memberLimits: [{ userUID: "member", limitCreditUnits: 4 }],
+      })
+    )
+  })
+  it("rejects an edited repeating decimal that would require rounding the authorization", () => {
+    mocks.snapshot!.orgLimitCreditUnits = 1
+    card(true, 3)
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "0.333333333333333334" },
+    })
+    expect(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    ).toBeDisabled()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
   it("returns a member override to the shared default without changing either org cap", async () => {
     card()
     fireEvent.click(

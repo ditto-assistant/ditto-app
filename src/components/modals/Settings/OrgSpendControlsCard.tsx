@@ -29,12 +29,31 @@ const OrgSpendControlsCard: Component<{
     Number.isSafeInteger(props.creditUnitsPerUSD) && props.creditUnitsPerUSD > 0
   const dollars = (units: number) =>
     rateReady() ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}` : "—"
+  // Use integer division so prefills never contain exponent notation or round
+  // an authorization up. A repeating quotient has a canonical bounded display;
+  // parseUnits preserves its original units when that display is unchanged.
+  const limitInput = (units: number) => {
+    if (!rateReady() || !Number.isSafeInteger(units) || units < 0) return ""
+    const rate = BigInt(props.creditUnitsPerUSD)
+    const amount = BigInt(units)
+    const whole = amount / rate
+    let remainder = amount % rate
+    let fraction = ""
+    for (let digit = 0; remainder > 0n && digit < 18; digit++) {
+      remainder *= 10n
+      fraction += String(remainder / rate)
+      remainder %= rate
+    }
+    fraction = fraction.replace(/0+$/, "")
+    return fraction ? `${whole}.${fraction}` : String(whole)
+  }
   const parseUnits = (value: string, original?: number) => {
     if (!rateReady()) return null
     if (
       original !== undefined &&
       Number.isSafeInteger(original) &&
-      value === String(original / props.creditUnitsPerUSD)
+      original >= 0 &&
+      value === limitInput(original)
     )
       return original
     return dollarsToCreditUnits(value, props.creditUnitsPerUSD)
@@ -94,21 +113,15 @@ const OrgSpendControlsCard: Component<{
     if (query.isSuccess && query.data && rateReady()) {
       setSnapshot(query.data)
       if (!dirty()) {
-        setOrgLimit(
-          String(query.data.orgLimitCreditUnits / props.creditUnitsPerUSD)
-        )
+        setOrgLimit(limitInput(query.data.orgLimitCreditUnits))
         setOrgAutomatic(query.data.orgLimitAutomatic ?? false)
         setDefaultAutomatic(query.data.defaultMemberLimitAutomatic ?? false)
-        setDefaultLimit(
-          String(
-            query.data.defaultMemberLimitCreditUnits / props.creditUnitsPerUSD
-          )
-        )
+        setDefaultLimit(limitInput(query.data.defaultMemberLimitCreditUnits))
         setMemberLimits(
           Object.fromEntries(
             query.data.members.map((member) => [
               member.userUID,
-              String(member.limitCreditUnits / props.creditUnitsPerUSD),
+              limitInput(member.limitCreditUnits),
             ])
           )
         )
