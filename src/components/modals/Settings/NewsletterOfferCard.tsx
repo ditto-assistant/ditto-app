@@ -33,10 +33,11 @@ function WebNewsletterOfferCard() {
     retry: false,
   }))
   const plan = useQuery(() => ({
-    queryKey: ["newsletterOfferSubscription", user()?.uid],
+    queryKey: ["resourceSubscription", user()?.uid, "personal"],
     queryFn: () => getResourceSubscription(),
     enabled: requested() && canAccessAuthenticatedRoutes(user()),
     retry: false,
+    staleTime: 15_000,
   }))
   const subscription = () => {
     if (!plan.isSuccess) return undefined

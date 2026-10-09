@@ -1,5 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import NewsletterOfferCard from "./NewsletterOfferCard"
 const mocks = vi.hoisted(() => ({
@@ -66,6 +70,50 @@ beforeEach(() => {
   })
 })
 describe("newsletter offer", () => {
+  it("shares the active personal subscription observer and its updates", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    function SubscriptionObserver() {
+      const plan = useQuery(() => ({
+        queryKey: ["resourceSubscription", "reader", "personal"],
+        queryFn: mocks.plan,
+        staleTime: 15_000,
+      }))
+      return (
+        <div data-testid="shared-plan">
+          {plan.isSuccess ? plan.data.status : ""}
+        </div>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <SubscriptionObserver />
+        <NewsletterOfferCard />
+      </QueryClientProvider>
+    ))
+    const action = await screen.findByRole("button", {
+      name: "Continue with monthly Plus",
+    })
+    await waitFor(() => expect(action).toBeEnabled())
+    expect(mocks.plan).toHaveBeenCalledOnce()
+    client.setQueryData(["resourceSubscription", "reader", "personal"], {
+      status: "past_due",
+      legacy: false,
+      planKey: "solo",
+      price: { interval: "month" },
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Continue with monthly Plus" })
+      ).toBeNull()
+    )
+    expect(screen.getByTestId("shared-plan")).toHaveTextContent("past_due")
+    expect(
+      client.getQueryData(["newsletterOfferSubscription", "reader"])
+    ).toBeUndefined()
+    expect(mocks.claim).not.toHaveBeenCalled()
+  })
   it("does not redeem on a page load; requires explicit plan action", async () => {
     show()
     const button = await screen.findByRole("button", {
