@@ -158,6 +158,8 @@ export function V2CodeWorkspacePicker(props: {
   const t = useT()
   const id = createUniqueId()
   const listboxId = `${id}-listbox`
+  const drawerId = `${id}-drawer`
+  const drawerTitleId = `${id}-drawer-title`
   const { user, accountScopedStateVersion } = useAuth()
   const [open, setOpen] = createSignal(false)
   const repos = useGitHubRepos({
@@ -501,7 +503,7 @@ export function V2CodeWorkspacePicker(props: {
             })}
             aria-haspopup="dialog"
             aria-expanded={open()}
-            aria-controls={open() ? "v2-code-repo-sheet" : undefined}
+            aria-controls={open() ? drawerId : undefined}
             title={t(msg("Where am I working?"))}
             data-testid="code-workspace-picker"
             data-repo-count={props.value.repos.length}
@@ -511,7 +513,11 @@ export function V2CodeWorkspacePicker(props: {
             {triggerContents()}
           </button>
           <Show when={open()}>
-            <V2CodeRepoDrawer onClose={close}>
+            <V2CodeRepoDrawer
+              id={drawerId}
+              titleId={drawerTitleId}
+              onClose={close}
+            >
               {pickerBody(true)}
             </V2CodeRepoDrawer>
           </Show>
@@ -553,6 +559,8 @@ export function V2CodeWorkspacePicker(props: {
 }
 
 function V2CodeRepoDrawer(props: {
+  id: string
+  titleId: string
   onClose: () => void
   children: JSX.Element
 }) {
@@ -613,13 +621,13 @@ function V2CodeRepoDrawer(props: {
         />
         <section
           ref={panelRef}
-          id="v2-code-repo-sheet"
+          id={props.id}
           class="v2-code-repo-sheet"
           role="dialog"
           data-modal-root="true"
           data-modal-z-index="130"
           aria-modal="true"
-          aria-labelledby="v2-code-repo-title"
+          aria-labelledby={props.titleId}
           tabindex="-1"
           style={{
             bottom: `${viewport().bottom}px`,
@@ -635,7 +643,7 @@ function V2CodeRepoDrawer(props: {
             <span />
           </div>
           <header class="v2-code-repo-sheet-header">
-            <h2 id="v2-code-repo-title">
+            <h2 id={props.titleId}>
               <T>Where am I working?</T>
             </h2>
             <button
