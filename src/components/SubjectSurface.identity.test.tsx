@@ -1,8 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
-import { SubjectRows, V2SubjectDirectory } from "./SubjectSurface"
+import {
+  SubjectBrowser,
+  SubjectRows,
+  V2SubjectDirectory,
+} from "./SubjectSurface"
 import {
   activeSubjectData,
   mainSurface,
@@ -85,3 +90,51 @@ describe("Library subject navigation", () => {
     expect(activeSubjectData()?.id).toBe("subject-1")
   })
 })
+
+const browserHost = vi.hoisted(() => ({ desktop: true }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => browserHost.desktop,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => undefined }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useSelectedKgWritable: () => () => false,
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn(), isLoading: () => false }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+it.each([true, false])(
+  "returns the selected full subject to the graph directory on V2 desktop=%s",
+  async (desktop) => {
+    browserHost.desktop = desktop
+    setActiveSubject({ id: "selected", name: "Selected subject" })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Show when={activeSubjectData()} fallback={<h1>Knowledge graphs</h1>}>
+          <SubjectBrowser v2 onBack={() => setActiveSubject(null)} />
+        </Show>
+      </QueryClientProvider>
+    ))
+    const back = screen.getByRole("button", { name: "All memories" })
+    back.focus()
+    expect(back).toHaveFocus()
+    await fireEvent.click(back)
+    expect(activeSubjectData()).toBeNull()
+    expect(
+      screen.getByRole("heading", { name: "Knowledge graphs" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Selected subject")).toBeNull()
+    view.unmount()
+    client.clear()
+  }
+)

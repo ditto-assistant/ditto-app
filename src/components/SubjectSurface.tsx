@@ -175,8 +175,8 @@ function getMemoryHeadline(detail: {
 /**
  * Subject browser body: sidebar list + detail viewer on desktop, single panel
  * on mobile. Rendered inside the Memories surface's "Subjects" subtab. Pass
- * `onBack` to show a back-to-list control on mobile when a subject is selected
- * (the embedded subtab has no full-page header).
+ * `onBack` to show a back-to-list control when a subject is selected on either
+ * V2 layout (the embedded subtab has no full-page header).
  */
 export const SubjectBrowser: Component<{
   desktopFallback?: () => JSX.Element
@@ -265,6 +265,16 @@ export const SubjectBrowser: Component<{
             </aside>
           </Show>
           <div class="v2-subject-detail-pane">
+            <Show when={hasSelectedSubject() && props.onBack}>
+              <button
+                type="button"
+                onClick={props.onBack}
+                class="v2-memory-detail-back"
+              >
+                <V2Icon name="back" />
+                <T>All memories</T>
+              </button>
+            </Show>
             <Show
               when={hasSelectedSubject()}
               fallback={
