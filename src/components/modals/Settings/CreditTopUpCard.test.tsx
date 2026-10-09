@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   revenueCatPurchaseErrorSummary: vi.fn(() => null as string | null),
   refreshRevenueCatCreditPurchase: vi.fn(),
   startTokenCheckout: vi.fn(),
+  setupCreditFunding: vi.fn(),
   toast: {
     error: vi.fn(),
     info: vi.fn(),
@@ -52,6 +53,7 @@ const mocks = vi.hoisted(() => ({
     data: { balance: 0 },
     isLoading: false,
     isPending: false,
+    isError: false,
     refetch: vi.fn(),
   },
 }))
@@ -75,25 +77,11 @@ vi.mock("sonner-solid", () => ({
 }))
 
 vi.mock("@/api/buyTokens", () => ({
-  DEFAULT_TOKEN_TOPUP_USD: 5,
-  MIN_TOKEN_TOPUP_USD: 5,
-  estimateTokenTopUpTokens: (usd: number) => {
-    switch (usd) {
-      case 10:
-        return 11_000_000_000
-      case 25:
-        return 30_000_000_000
-      case 50:
-        return 65_000_000_000
-      case 75:
-        return 100_000_000_000
-      case 100:
-        return 150_000_000_000
-      default:
-        return usd * 1_000_000_000
-    }
-  },
+  DEFAULT_TOKEN_TOPUP_USD: 25,
+  MIN_TOKEN_TOPUP_USD: 25,
+  estimateTokenTopUpTokens: (usd: number) => usd * 1_000_000_000,
   startTokenCheckout: mocks.startTokenCheckout,
+  setupCreditFunding: mocks.setupCreditFunding,
 }))
 
 vi.mock("@/api/creditPacks", () => ({
@@ -175,6 +163,8 @@ describe("CreditTopUpCard", () => {
     mocks.productsQuery.isPending = false
     mocks.isRevenueCatPurchaseCancelled.mockReturnValue(false)
     mocks.revenueCatPurchaseErrorSummary.mockReturnValue(null)
+    mocks.userQuery.isPending = false
+    mocks.userQuery.isError = false
     mocks.userQuery.data = { balance: 0 }
     mocks.userQuery.refetch.mockImplementation(() =>
       Promise.resolve({ data: mocks.userQuery.data })
@@ -183,6 +173,7 @@ describe("CreditTopUpCard", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it("uses Stripe token checkout on web", async () => {
@@ -200,12 +191,12 @@ describe("CreditTopUpCard", () => {
     ).not.toBeNull()
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
-    expect(screen.getByLabelText("Amount")).toHaveValue(5)
-    expect(screen.getByText("5.000B credits")).toBeInTheDocument()
+    expect(screen.getByLabelText("Amount")).toHaveValue(25)
+    expect(screen.getByText("25.000B credits")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "$25" }))
     await waitFor(() => {
-      expect(screen.getByText("30.000B credits")).toBeInTheDocument()
+      expect(screen.getByText("25.000B credits")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
@@ -215,12 +206,95 @@ describe("CreditTopUpCard", () => {
     })
   })
 
+  it.each(["pending redirect", "setup failure", "redirect failure"])(
+    "keeps billing setup guarded through %s",
+    async (mode) => {
+      const assign = vi.fn()
+      if (mode === "redirect failure")
+        assign.mockImplementation(() => {
+          throw new Error("Navigation failed")
+        })
+      vi.stubGlobal(
+        "window",
+        new Proxy(window, {
+          get(target, key, receiver) {
+            if (key === "location") return { assign }
+            return Reflect.get(target, key, receiver)
+          },
+        })
+      )
+      mocks.startTokenCheckout.mockRejectedValue(
+        Object.assign(new Error("Profile incomplete"), {
+          payload: { code: "billing_details_required" },
+        })
+      )
+      if (mode === "setup failure")
+        mocks.setupCreditFunding.mockRejectedValue(
+          new Error("Setup unavailable")
+        )
+      else
+        mocks.setupCreditFunding.mockResolvedValue({
+          url: "https://checkout.stripe.com/test-setup",
+        })
+      render(() => <CreditTopUpCard />)
+      fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+      const prepare = await screen.findByRole("button", {
+        name: "Prepare billing details",
+      })
+      fireEvent.click(prepare)
+      await waitFor(() =>
+        expect(mocks.setupCreditFunding).toHaveBeenCalledOnce()
+      )
+      await flushPromises()
+      if (mode === "pending redirect") {
+        expect(assign).toHaveBeenCalledWith(
+          "https://checkout.stripe.com/test-setup"
+        )
+        const opening = screen.getByRole("button", { name: "Opening checkout" })
+        expect(opening).toBeDisabled()
+        fireEvent.click(opening)
+        fireEvent.click(prepare)
+        expect(mocks.setupCreditFunding).toHaveBeenCalledOnce()
+        expect(mocks.startTokenCheckout).toHaveBeenCalledOnce()
+      } else if (mode === "setup failure") {
+        await waitFor(() => expect(prepare).toBeEnabled())
+      } else {
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: /Buy credits/i })
+          ).toBeEnabled()
+        )
+      }
+    }
+  )
   it("keeps checkout available when the page owns the balance display", () => {
     render(() => <CreditTopUpCard showBalance={false} />)
 
     expect(screen.queryByText("Current balance")).toBeNull()
-    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByLabelText("Amount")).toHaveValue(25)
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
+  })
+  it("keeps org checkout available when the personal profile query fails", () => {
+    mocks.userQuery.isError = true
+    const view = render(() => <CreditTopUpCard companyId="funded-org" />)
+    expect(screen.queryByText("Balance unavailable")).toBeNull()
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
+    view.unmount()
+    render(() => <CreditTopUpCard />)
+    expect(screen.getByText("Balance unavailable")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
+  })
+  it("uses the org scope for a local credit purchase without displaying the owner's balance", async () => {
+    render(() => <CreditTopUpCard companyId="funded-org" />)
+    expect(screen.queryByText("Current balance")).toBeNull()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+    await waitFor(() =>
+      expect(mocks.startTokenCheckout).toHaveBeenCalledExactlyOnceWith(
+        25,
+        "funded-org"
+      )
+    )
   })
 
   it("blocks web checkout below the minimum top-up amount", () => {
@@ -231,9 +305,23 @@ describe("CreditTopUpCard", () => {
     })
 
     expect(
-      screen.getByText("Enter a whole-dollar amount of at least $5.")
+      screen.getByText("Enter a whole-dollar amount of at least $25.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+  })
+
+  it("keeps organization iOS top-ups out of the personal Apple purchase flow", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    render(() => <CreditTopUpCard companyId="org-1" />)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Org credit purchases are available in the web billing controls."
+    )
+    expect(
+      screen.queryByRole("button", { name: /Purchase with Apple/i })
+    ).toBeNull()
+    expect(mocks.purchaseRevenueCatCreditProduct).not.toHaveBeenCalled()
     expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
   })
 

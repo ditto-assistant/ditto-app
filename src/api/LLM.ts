@@ -33,7 +33,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety } from "@/types/memory"
+import type { ContentSafety, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -751,7 +751,7 @@ export async function prompt(opts: {
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
-  onToolResult?: (toolResult: { id: string; output: string }) => void
+  onToolResult?: (toolResult: ToolCallResponse) => void
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
@@ -1244,7 +1244,15 @@ export async function prompt(opts: {
                 // the tool call spinning forever in the UI.
                 if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
-                  opts.onToolResult({ id, output })
+                  const originToolName = firstString(
+                    toolResultData.originToolName,
+                    toolResultData.OriginToolName
+                  )
+                  opts.onToolResult({
+                    id,
+                    output,
+                    ...(originToolName ? { originToolName } : {}),
+                  })
                 }
               }
               break

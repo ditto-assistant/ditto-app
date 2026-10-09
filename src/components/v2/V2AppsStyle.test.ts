@@ -171,8 +171,13 @@ describe("Apps tab consolidation", () => {
     expect(chatDialog).toContain("<T>Chat history</T>")
     expect(chatDialog).toContain("/ditto in {app().name}")
     // The bot half is the chat app's own panel, not a second connector card.
-    expect(chatDialog).toContain("<SlackBotPanel />")
-    expect(chatDialog).toContain("<DiscordBotPanel />")
+    for (const panel of ["SlackBotPanel", "DiscordBotPanel"]) {
+      expect(chatDialog).toMatch(
+        new RegExp(
+          `<${panel}\\s+paidPlanRequired=\\{props\\.paidPlanRequired\\}\\s+billingChecking=\\{\\s*props\\.billingChecking\\s*\\|\\|\\s*props\\.billingError\\s*\\}\\s*/>`
+        )
+      )
+    }
   })
 
   it("shows the real connector form without an extra Connect gate", () => {

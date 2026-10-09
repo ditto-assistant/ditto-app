@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  autoTopUpDollarsToCents,
+  autoTopUpURL,
+  getAutoTopUp,
+  setupAutoTopUp,
+  updateAutoTopUp,
+  validAutoTopUpLimits,
+} from "./autoTopUp"
+
+const fetchAPI = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetchAPI }))
+
+describe("auto-top-up requests", () => {
+  beforeEach(() => {
+    fetchAPI.mockReset()
+  })
+  it("uses the authenticated personal scope and an encoded company scope", () => {
+    const personal = autoTopUpURL()
+    expect(typeof personal).toBe("function")
+    expect(typeof personal === "function" && personal("user/a")).toBe(
+      "/api/v5/users/user%2Fa/billing/autotopup"
+    )
+    expect(autoTopUpURL("org/a")).toBe(
+      "/api/v5/companies/org%2Fa/billing/autotopup"
+    )
+  })
+  it("only patches explicit configuration, including a disable without replacement limits", async () => {
+    await updateAutoTopUp({ enabled: false }, "org-1")
+    expect(fetchAPI).toHaveBeenCalledWith(
+      "/api/v5/companies/org-1/billing/autotopup",
+      expect.anything(),
+      { method: "PATCH", body: { enabled: false } }
+    )
+  })
+  it("starts reusable payment setup without opting into charges", async () => {
+    await setupAutoTopUp("org-1")
+    expect(fetchAPI).toHaveBeenCalledWith(
+      "/api/v5/companies/org-1/billing/autotopup/setup",
+      expect.anything(),
+      {
+        method: "POST",
+        body: { returnUrl: `${window.location.origin}/settings/usage` },
+      }
+    )
+    expect(fetchAPI).toHaveBeenCalledTimes(1)
+  })
+  it("gets configuration without granting credits or changing it", async () => {
+    await getAutoTopUp("org-1")
+    expect(fetchAPI).toHaveBeenCalledWith(
+      "/api/v5/companies/org-1/billing/autotopup",
+      expect.anything()
+    )
+  })
+})
+
+describe("auto-top-up dollar validation", () => {
+  it("converts decimal inputs to exact integer cents", () => {
+    expect(autoTopUpDollarsToCents(" 25.01 ")).toBe(2501)
+    expect(autoTopUpDollarsToCents("0.05")).toBe(5)
+    expect(autoTopUpDollarsToCents("25")).toBe(2500)
+  })
+  it.each([
+    "",
+    " ",
+    "-5",
+    "25foo",
+    "1e3",
+    "NaN",
+    "25.001",
+    "Infinity",
+    "9007199254740992",
+  ])("rejects invalid financial input %s", (value) => {
+    expect(autoTopUpDollarsToCents(value)).toBeNull()
+  })
+  it("requires an explicit budget sufficient for one refill and bounds each field", () => {
+    expect(validAutoTopUpLimits(2500, 500, 5000)).toBe(true)
+    expect(validAutoTopUpLimits(2500, 500, null)).toBe(false)
+    expect(validAutoTopUpLimits(2500, 500, 2499)).toBe(false)
+    expect(validAutoTopUpLimits(2500, 2501, 5000)).toBe(false)
+    expect(validAutoTopUpLimits(2499, 0, 5000)).toBe(false)
+    expect(validAutoTopUpLimits(100_001, 0, 1_000_000)).toBe(false)
+    expect(validAutoTopUpLimits(2500, 0, 1_000_001)).toBe(false)
+  })
+})

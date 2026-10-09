@@ -4,7 +4,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
 // Referral programme v1 (backend docs/referrals.md). Every amount is in tokens
-// (1B tokens = $1) and every timestamp is RFC3339 or null.
+// (1B internal credit units = $1) and every timestamp is RFC3339 or null.
 
 export const REFERRALS_ME_PATH = "/api/v5/referrals/me"
 const REFERRALS_CLAIM_PATH = "/api/v5/referrals/claim"
@@ -30,6 +30,8 @@ const TimestampSchema = z.string().nullable().optional()
 const ReferralRewardSchema = z.object({
   planTier: z.number(),
   planName: z.string().default(""),
+  planVersion: z.string().optional(),
+  planKey: z.string().optional(),
   monthlyPriceCents: z.number().default(0),
   refereeTokens: z.number().default(0),
   referrerTokens: z.number().default(0),
@@ -49,6 +51,7 @@ const ReferralSchema = z.object({
   id: z.number(),
   status: z.string(),
   displayName: z.string().default(""),
+  planName: z.string().optional(),
   planTier: z.number().default(0),
   attributedAt: z.string(),
   convertedAt: TimestampSchema,

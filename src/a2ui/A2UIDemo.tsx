@@ -9,7 +9,8 @@
  * Dev-only; not routed into the production app.
  */
 
-import { createEffect, createSignal, For } from "solid-js"
+import { createEffect, createMemo, createSignal, For } from "solid-js"
+import { useT } from "@/i18n"
 import { A2UISurface } from "./render/A2UIRenderer"
 import { createSurface } from "./runtime/surface"
 import type { A2UIComponent } from "./runtime/types"
@@ -1323,6 +1324,14 @@ function ThemeFrame(props: { theme: "light" | "dark" }) {
 }
 
 export default function A2UIDemo() {
+  const t = useT()
+  const translatedScenes = createMemo(() => {
+    const current = genUIToA2UI(backendCard, t)
+    return [
+      { ...scenes[0]!, data: current.data, components: current.components },
+      ...scenes.slice(1),
+    ]
+  })
   const params = new URLSearchParams(window.location.search)
   const embedded = params.get("embed") === "1"
   const forced = params.get("theme")
@@ -1406,7 +1415,7 @@ export default function A2UIDemo() {
         </p>
       </header>
 
-      <For each={scenes}>
+      <For each={translatedScenes()}>
         {(scene) => (
           <section style={{ "margin-bottom": "24px" }}>
             <div

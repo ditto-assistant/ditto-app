@@ -3,12 +3,34 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { ErrorBoundary, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  billing: undefined as BillingResources | undefined,
+  billingError: false,
   connectProvider: vi.fn(),
+  refetchBilling: vi.fn(),
   invalidateQueries: vi.fn(),
   listConnectors: vi.fn(),
   listConnections: vi.fn(),
+  requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billing,
+    query: {
+      refetch: mocks.refetchBilling,
+      get isError() {
+        return mocks.billingError
+      },
+    },
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: mocks.requestSettings,
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 
 vi.mock("@/api/connectors", () => ({
@@ -63,10 +85,86 @@ vi.mock("@/lib/connectorOAuth", () => ({
 describe("useChatApps error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.billing = undefined
+    mocks.billingError = false
+    mocks.refetchBilling.mockResolvedValue({ data: undefined })
     const err = { err: new Error("list failed") }
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
   })
+  it("exposes a failed initial billing read and retries without connecting", async () => {
+    mocks.billingError = true
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    expect(chatApps!.billingReady()).toBe(false)
+    expect(chatApps!.billingError()).toBe(true)
+    await chatApps!.retryBilling()
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    expect(chatApps!.billingReady()).toBe(true)
+    expect(chatApps!.billingError()).toBe(false)
+  })
+  it("waits for eligible billing instead of treating an unresolved plan as free", async () => {
+    const paid = resourcesFixture({
+      billingModel: "flexible_credits",
+      planKey: "payg",
+      features: {
+        review: true,
+        customDomains: false,
+        remoteControl: true,
+        paidChatConnections: true,
+      },
+    })
+    mocks.refetchBilling.mockResolvedValue({ data: paid })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "test" } },
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    expect(chatApps!.requiresPaidPlan()).toBe(true)
+    await chatApps!.handleConnect("telegram", {})
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(mocks.connectProvider).toHaveBeenCalledOnce()
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+  it.each([false, true])(
+    "keeps paid-plan recovery in the caller's flow, Settings=%s",
+    async (inSettings) => {
+      mocks.billing = resourcesFixture({
+        billingModel: "flexible_credits",
+        planKey: "free",
+        features: {
+          review: false,
+          customDomains: false,
+          remoteControl: false,
+          paidChatConnections: false,
+        },
+      })
+      let chatApps: ReturnType<typeof useChatApps> | undefined
+      const Probe = () => {
+        chatApps = useChatApps({ openBillingOnPaidPlanRequired: inSettings })
+        return <p>ready</p>
+      }
+      render(() => <Probe />)
+      await chatApps!.handleConnect("telegram", {})
+      expect(mocks.connectProvider).not.toHaveBeenCalled()
+      expect(chatApps!.requiresPaidPlan()).toBe(true)
+      expect(mocks.requestSettings).toHaveBeenCalledTimes(inSettings ? 1 : 0)
+      if (inSettings) {
+        expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+        expect(
+          mocks.setSettingsSurfaceTab.mock.invocationCallOrder[0]
+        ).toBeLessThan(mocks.requestSettings.mock.invocationCallOrder[0]!)
+      }
+    }
+  )
 
   it("reports failed list loads as a retryable error without throwing", async () => {
     let boundaryError: unknown = null
@@ -215,6 +313,7 @@ describe("useChatApps connector thread refresh", () => {
   })
 
   it("invalidates chat sessions when a connector finishes connecting", async () => {
+    mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.connectProvider.mockResolvedValue({ ok: { connection } })
     let chatApps: ReturnType<typeof useChatApps> | undefined
 
