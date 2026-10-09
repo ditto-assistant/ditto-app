@@ -113,6 +113,11 @@ export function summarizeRange(
     throw new Error("Select a header row and data with at least two columns.")
   const groups = new Map<string, { count: number; values: number[] }>()
   for (let row = range.top + 1; row <= range.bottom; row++) {
+    const hasData = Array.from(
+      { length: range.right - range.left + 1 },
+      (_, index) => sheet.getCell(row, range.left + index).value
+    ).some((value) => value !== null && value !== undefined && value !== "")
+    if (!hasData) continue
     const label = sheet.getCell(row, range.left).text
     const group = groups.get(label) ?? {
       count: 0,

@@ -196,7 +196,7 @@ describe("workbook exchange and summaries", () => {
     book.worksheets[0].getCell("A5001").value = "Too far"
     expect(() => assertWorkbookSize(book)).toThrow(/5,000/)
   })
-  it("keeps blank records out of summaries and picks a unique sheet name", () => {
+  it("retains blank-label data, skips empty rows and picks a unique summary name", () => {
     const book = newWorkbook(),
       sheet = book.worksheets[0]
     sheet.addRows([
@@ -205,12 +205,13 @@ describe("workbook exchange and summaries", () => {
       [null, 900],
       ["A", "not numeric"],
       ["B", 0],
+      [null, null],
     ])
     book.addWorksheet("Summary 1")
     const result = summarizeRange(
       book,
       sheet,
-      { top: 1, bottom: 5, left: 1, right: 2 },
+      { top: 1, bottom: 6, left: 1, right: 2 },
       calculateWorkbook(book)
     )
     expect(result.name).toBe("Summary 2")
@@ -220,11 +221,16 @@ describe("workbook exchange and summaries", () => {
       -5,
     ])
     expect([1, 2, 3].map((col) => result.getCell(3, col).value)).toEqual([
+      "",
+      1,
+      900,
+    ])
+    expect([1, 2, 3].map((col) => result.getCell(4, col).value)).toEqual([
       "B",
       1,
       0,
     ])
-    expect(result.rowCount).toBe(3)
+    expect(result.rowCount).toBe(4)
   })
   it("does not create sheets when the summary selection is unusable", () => {
     const book = newWorkbook(),
