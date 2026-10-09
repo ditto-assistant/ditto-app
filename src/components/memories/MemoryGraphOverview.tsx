@@ -81,14 +81,26 @@ const MemoryGraphOverview: Component<{
       ? (result() as Extract<OverviewResult, { kind: "clusters" }>).graph
           .clusters
       : []
+  const clusterLabel = (cluster: Selection["cluster"]) =>
+    cluster.label || t(msg("Unnamed topic"))
   const visibleClusters = createMemo(() => {
     const search = topicSearch().trim().toLocaleLowerCase()
     return clusters().filter(
-      (cluster) => !search || cluster.label.toLocaleLowerCase().includes(search)
+      (cluster) =>
+        !search || clusterLabel(cluster).toLocaleLowerCase().includes(search)
     )
   })
-  const largest = () =>
+  const largest = createMemo(() =>
     Math.max(1, ...clusters().map((cluster) => cluster.size))
+  )
+  const clusterRanks = createMemo(() => {
+    const ranks = new Map<number, number>()
+    clusters().forEach((cluster, index) => {
+      // Preserve the original first-match rank even if a response repeats an ID.
+      if (!ranks.has(cluster.id)) ranks.set(cluster.id, index)
+    })
+    return ranks
+  })
   const refreshOverview = () => {
     setSelected(null)
     void refetch("no-cache")
@@ -158,7 +170,7 @@ const MemoryGraphOverview: Component<{
               <Show when={result()?.kind === "clusters"}>
                 <span class="text-xs text-muted-foreground">
                   <T>
-                    <Var>{clusters().length}</Var> topics
+                    <Var>{visibleClusters().length}</Var> topics
                   </T>
                 </span>
               </Show>
@@ -278,11 +290,7 @@ const MemoryGraphOverview: Component<{
                           104 +
                           Math.round(48 * Math.sqrt(cluster.size / largest()))
                         const color = () =>
-                          clusterColor(
-                            clusters().findIndex(
-                              (item) => item.id === cluster.id
-                            )
-                          )
+                          clusterColor(clusterRanks().get(cluster.id) ?? 0)
                         return (
                           <li
                             class={
@@ -300,8 +308,7 @@ const MemoryGraphOverview: Component<{
                               aria-label={t(
                                 msg("Explore {{label}}, {{count}} subjects"),
                                 {
-                                  label:
-                                    cluster.label || t(msg("Unnamed topic")),
+                                  label: clusterLabel(cluster),
                                   count: cluster.size,
                                 }
                               )}
@@ -333,7 +340,7 @@ const MemoryGraphOverview: Component<{
                                     : "line-clamp-3 max-w-[13ch] break-words text-sm font-semibold leading-snug"
                                 }
                               >
-                                {cluster.label || <T>Unnamed topic</T>}
+                                {clusterLabel(cluster)}
                               </span>
                               <span class="shrink-0 text-xs tabular-nums text-muted-foreground">
                                 <T>
@@ -387,7 +394,7 @@ const MemoryGraphOverview: Component<{
                 <T>All topics</T>
               </button>
               <span class="min-w-0 break-words text-sm font-semibold text-foreground">
-                {selection.cluster.label || <T>Unnamed topic</T>}
+                {clusterLabel(selection.cluster)}
               </span>
             </div>
             <div class="min-h-0 flex-1">
