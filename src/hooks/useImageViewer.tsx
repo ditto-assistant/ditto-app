@@ -24,6 +24,8 @@ export interface MediaMetadata {
 
 export interface ImageViewerItem extends Omit<MediaMetadata, "gallery"> {
   url: string
+  /** Prefer the directory's small preview over the original signed URL. */
+  thumbnailURL?: string
   error?: boolean
   retry?: () => void
 }
