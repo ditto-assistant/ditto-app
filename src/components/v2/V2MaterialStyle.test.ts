@@ -34,6 +34,14 @@ describe("V2 material style contract", () => {
     expect(vermilionDark).toMatch(
       /--v2-header-surface:\s*var\(--ditto-action\);/
     )
+    // Studio resolves this alias on the shell; rebind it for expanded
+    // header controls so they retain contrast on the coral surface.
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-action\);[^}]*--v2-studio-accent:\s*var\(--ditto-action-ink\);/
+    )
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-surface\);[^}]*--v2-studio-accent:\s*var\(--ditto-action\);/
+    )
     // Every attached drawer restores dark roles instead of inheriting
     // the coral chrome palette.
     expect(vermilionDark).toMatch(
