@@ -1552,7 +1552,13 @@ describe("V2ConnectorChatSurface thread attachments", () => {
         chat: "#general",
       },
     })
-    render(() => <V2ConnectorChatSurface session={discordSession} />)
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface
+        session={discordSession}
+        privateMode={privateMode()}
+      />
+    ))
 
     const action = mocks.threadOnSendError?.(
       "hello",
@@ -1575,6 +1581,14 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(
       screen.getByRole("button", { name: "Copy Discord invite link" })
     ).toBeTruthy()
+    const disclosure = screen.getByTestId("thread-send-disclosure")
+    expect(disclosure).toHaveClass("is-action-needed")
+    setPrivateMode(true)
+    expect(disclosure).not.toBeVisible()
+    expect(disclosure).not.toHaveClass("is-action-needed")
+    setPrivateMode(false)
+    expect(disclosure).toBeVisible()
+    expect(disclosure).toHaveClass("is-action-needed")
   })
 })
 

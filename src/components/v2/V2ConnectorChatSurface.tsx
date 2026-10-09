@@ -3745,7 +3745,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               <div
                 class="v2-connector-composer-help"
                 classList={{
-                  "is-action-needed": discordPermissionError(),
+                  "is-action-needed":
+                    !props.privateMode && discordPermissionError(),
                 }}
                 role={discordPermissionError() ? "status" : "note"}
                 data-testid="thread-send-disclosure"
