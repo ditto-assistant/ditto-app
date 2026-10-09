@@ -38,6 +38,7 @@ export function useDocumentAssistant(options: {
 }): {
   busy: Accessor<boolean>
   error: Accessor<string | null>
+  failedInstruction: Accessor<string | null>
   messages: Accessor<DocumentAssistantMessage[]>
   result: Accessor<DocumentAssistantSubmission | null>
   submit: (
@@ -52,6 +53,9 @@ export function useDocumentAssistant(options: {
   const t = useT()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string | null>(null)
+  const [failedInstruction, setFailedInstruction] = createSignal<string | null>(
+    null
+  )
   const [messages, setMessages] = createSignal<DocumentAssistantMessage[]>([])
   const [result, setResult] = createSignal<DocumentAssistantSubmission | null>(
     null
@@ -93,6 +97,7 @@ export function useDocumentAssistant(options: {
     setResult(null)
     setMessages([])
     setError(null)
+    setFailedInstruction(null)
   }
 
   createEffect(on(options.scopeKey, reset, { defer: true }))
@@ -176,6 +181,7 @@ export function useDocumentAssistant(options: {
         instruction,
         response,
       }
+      if (failedInstruction() === instruction) setFailedInstruction(null)
       setResult(submission)
       setMessages((current) => [
         ...current.slice(-14),
@@ -194,6 +200,7 @@ export function useDocumentAssistant(options: {
         options.scopeKey() !== context.scopeKey
       )
         return null
+      setFailedInstruction(instruction)
       if (cause instanceof DocumentAssistantValidationError) {
         setError(documentAssistantValidationMessage(cause, t))
       } else {
@@ -231,6 +238,7 @@ export function useDocumentAssistant(options: {
   return {
     busy,
     error,
+    failedInstruction,
     messages,
     result,
     submit,

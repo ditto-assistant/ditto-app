@@ -310,7 +310,7 @@ const canonicalDittoHref = (element: HTMLElement): string => {
 
 // The existing codec owns Ditto links, fenced code and safe styled HTML.
 // Marked only supplies recursive list boundaries missing from that codec.
-const tokenHTML = (token: Token): string => {
+const tokenHTML = (token: Token, recoverClipboard = false): string => {
   if (token.type === "space") return ""
   if (
     token.type === "html" &&
@@ -322,10 +322,13 @@ const tokenHTML = (token: Token): string => {
       "Merged table cells require the source editor."
     )
   if (token.type === "html") {
-    // Recover legacy rich clipboard wrappers only after Markdown has identified
-    // an HTML block. Literal wrappers in fenced/inline code must stay literal.
-    const recovered = recoverRichClipboardMarkdown(token.raw)
-    if (recovered !== token.raw) return lexer(recovered).map(tokenHTML).join("")
+    // Repair malformed legacy list wrappers after Markdown identifies HTML.
+    // Reinterpret supported heading/paragraph content only for actual clipboard input.
+    const recovered = recoverRichClipboardMarkdown(token.raw, recoverClipboard)
+    if (recovered !== token.raw)
+      return lexer(recovered)
+        .map((nested) => tokenHTML(nested, recoverClipboard))
+        .join("")
     for (const element of container(token.raw).querySelectorAll("*")) {
       if (!documentHtmlInputTags.has(element.tagName.toLowerCase()))
         throw new DocumentEditorCompatibilityError()
@@ -365,7 +368,10 @@ const tokenHTML = (token: Token): string => {
       flush()
       task = !!item.task
     }
-    const content = lexer(item.text).map(tokenHTML).join("") || "<p><br></p>"
+    const content =
+      lexer(item.text)
+        .map((nested) => tokenHTML(nested, recoverClipboard))
+        .join("") || "<p><br></p>"
     current.push(
       `<li${task ? ` data-type="taskItem" data-checked="${!!item.checked}"` : ""}>${content}</li>`
     )
@@ -475,7 +481,18 @@ const sanitizeDocumentHtml = (html: string): string => {
 
 /** Convert persisted Markdown to the engine schema without touching stored data. */
 export function documentEditorHTML(markdown: string): string {
-  const root = container(lexer(markdown).map(tokenHTML).join("") || "<p></p>")
+  return documentEditorHTMLFromInput(markdown, false)
+}
+
+function documentEditorHTMLFromInput(
+  markdown: string,
+  recoverClipboard: boolean
+): string {
+  const root = container(
+    lexer(markdown)
+      .map((token) => tokenHTML(token, recoverClipboard))
+      .join("") || "<p></p>"
+  )
   for (const header of root.querySelectorAll(".code-block-header"))
     header.remove()
   for (const caption of root.querySelectorAll("[data-artifact-image-fallback]"))
@@ -551,13 +568,17 @@ function hasMarkdownClipboardSyntax(text: string): boolean {
 }
 
 /** Recover Markdown that older rich clipboard handling wrapped in HTML blocks. */
-function recoverRichClipboardMarkdown(markdown: string): string {
-  return markdown
-    .replace(
-      /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
-      (_match, indent: string, marker: string, body: string) =>
-        `\n\n${indent}${marker} ${body.replace(/<br\s*\/?>/gi, "\n")}`
-    )
+function recoverRichClipboardMarkdown(
+  markdown: string,
+  recoverClipboard: boolean
+): string {
+  const recovered = markdown.replace(
+    /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
+    (_match, indent: string, marker: string, body: string) =>
+      `\n\n${indent}${marker} ${body.replace(/<br\s*\/?>/gi, "\n")}`
+  )
+  if (!recoverClipboard) return recovered
+  return recovered
     .replace(
       /<h1>(#{2,6})[ \t]+([^<]+)<\/h1>/gi,
       (match, hashes: string, text: string) =>
@@ -1112,9 +1133,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
             { context }
           )
         try {
-          const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
-            USE_PROFILES: { html: true },
-          })
+          const markdownHTML = DOMPurify.sanitize(
+            documentEditorHTMLFromInput(text, true),
+            {
+              USE_PROFILES: { html: true },
+            }
+          )
           return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
             container(markdownHTML),
             { context }
@@ -1133,20 +1157,35 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
         if (!text || !hasMarkdownClipboardSyntax(text)) return false
 
         try {
-          const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
-            USE_PROFILES: { html: true },
-          })
+          const markdownHTML = DOMPurify.sanitize(
+            documentEditorHTMLFromInput(text, true),
+            {
+              USE_PROFILES: { html: true },
+            }
+          )
           const markdownSlice = ProseMirrorDOMParser.fromSchema(
             view.state.schema
           ).parseSlice(container(markdownHTML), {
             context: view.state.selection.$from,
           })
+          const pastedType = markdownSlice.content.firstChild?.type
+          const joinsSurroundingList =
+            ["bulletList", "orderedList", "taskList"].includes(
+              pastedType?.name ?? ""
+            ) &&
+            Array.from(
+              { length: view.state.selection.$from.depth + 1 },
+              (_, depth) =>
+                view.state.selection.$from.node(depth).type === pastedType
+            ).some(Boolean)
           event.preventDefault()
           view.dispatch(
             view.state.tr
               .replaceSelection(
-                markdownSlice.content.childCount === 1 &&
-                  markdownSlice.content.firstChild?.type.name === "paragraph"
+                (markdownSlice.content.childCount === 1 &&
+                  markdownSlice.content.firstChild?.type.name ===
+                    "paragraph") ||
+                  joinsSurroundingList
                   ? markdownSlice
                   : new Slice(markdownSlice.content, 0, 0)
               )

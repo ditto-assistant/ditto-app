@@ -1885,6 +1885,7 @@ export default function V2FilePreview(props: {
           loadArtifactImageURL={loadArtifactImageURL}
           busy={documentAssistant.busy()}
           error={documentAssistant.error() ?? ""}
+          failedInstruction={documentAssistant.failedInstruction()}
           messages={documentAssistant
             .messages()
             .filter((message) => !message.outcome)}

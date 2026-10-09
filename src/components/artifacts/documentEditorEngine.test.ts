@@ -363,10 +363,17 @@ describe("document editor engine", () => {
     ).toBe(editor.view.dom)
   })
 
-  it("recovers headings and links from Markdown previously pasted as rich HTML", () => {
-    const editor = mount(
+  it("recovers headings and links only from an actual rich clipboard paste", () => {
+    const editor = mount("Before")
+    const markdown =
       '<h1>## PRs ready for review</h1>\n\n<p>### Editor and Library</p>\n\n<p>- [#3118 — Document editor workspace](<a href="https://github.com/ditto-assistant/ditto-app/pull/3118">https://github.com/ditto-assistant/ditto-app/pull/3118</a>)</p>'
-    )
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? markdown : ""),
+      },
+    })
+    editor.view.pasteHTML(markdown, event)
     expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
       "PRs ready for review"
     )
@@ -537,6 +544,24 @@ describe("document editor engine", () => {
     )
   })
 
+  it("preserves supported HTML literal Markdown markers through editing and reopen", () => {
+    const editor = mount(
+      "<h1>## Section</h1>\n\n<p>### Literal paragraph</p>\n\nEnd"
+    )
+    for (let round = 0, current = editor; round < 3; round += 1) {
+      expect(current.view.dom.querySelector("h1")?.textContent).toBe(
+        "## Section"
+      )
+      expect(current.view.dom.querySelector("h2, h3")).toBeNull()
+      expect(current.view.dom.querySelector("p")?.textContent).toBe(
+        "### Literal paragraph"
+      )
+      current.commands.setTextSelection(current.state.doc.content.size - 1)
+      current.commands.insertContent("!")
+      current = roundtrip(current)
+    }
+  })
+
   it("keeps hashes without heading whitespace as paragraph text", () => {
     const editor = mount("#hashtag\n\n#1 notes\n\n<p>#123</p>")
     expect(editor.view.dom.querySelector("h1")).toBeNull()
@@ -569,6 +594,29 @@ describe("document editor engine", () => {
     editor.view.pasteText("**bold**", event)
     expect(editor.state.doc.childCount).toBe(1)
     expect(editor.getHTML()).toContain("Before <strong>bold</strong>after")
+  })
+
+  it("joins pasted Markdown list items into the surrounding nested list without adding a nesting level", () => {
+    const editor = mount("- Parent\n  - Child beforeafter\n  - Sibling\n- Tail")
+    editor.commands.setTextSelection(textPosition(editor, "after"))
+    const markdown = "- Pasted\n- Next"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? markdown : ""),
+      },
+    })
+    editor.view.pasteText(markdown, event)
+    expect(editor.view.dom.querySelectorAll("ul")).toHaveLength(2)
+    const childList = editor.view.dom.querySelector("ul ul")!
+    expect(
+      Array.from(childList.children).map((item) => item.textContent)
+    ).toEqual(["Child beforePasted", "Nextafter", "Sibling"])
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.textContent).toBe(
+      "ParentChild beforeafterSiblingTail"
+    )
   })
 
   it("adds a visible page gap before a block that would cross the page edge", async () => {

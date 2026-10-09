@@ -45,6 +45,7 @@ export default function DocumentAssistantSheet(props: {
   loadArtifactImageURL?: ArtifactImageURLLoader
   busy: boolean
   error: string
+  failedInstruction?: string | null
   messages: Array<{ role: "user" | "assistant"; content: string }>
   clarification?: { message: string; choices: string[] }
   variants: DocumentAssistantReviewVariant[]
@@ -442,6 +443,25 @@ export default function DocumentAssistantSheet(props: {
                     {t(msg("Undo"))}
                   </button>
                 </Show>
+              </div>
+            </Show>
+            <Show
+              when={
+                props.failedInstruction &&
+                props.failedInstruction !== instruction()
+              }
+            >
+              <div class="v2-document-assistant-question">
+                <p>{props.failedInstruction}</p>
+                <button
+                  type="button"
+                  disabled={props.busy || props.requestDisabled}
+                  onClick={() =>
+                    void send(props.failedInstruction ?? "", false)
+                  }
+                >
+                  {t(msg("Retry"))}
+                </button>
               </div>
             </Show>
             <Show when={props.error || props.reviewError}>
