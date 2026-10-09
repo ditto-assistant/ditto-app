@@ -6,12 +6,17 @@ const ACCOUNT_BILLING_KEYS = new Set([
   "paygBilling",
   "autoTopUp",
   "orgSpendControls",
-  "companyCredits",
-  "companyUsage",
   "companies",
   "balance",
   "user",
 ])
+
+// Org ledgers are keyed by org first, then (useDittoQuery) the viewer's uid.
+// Base key lengths exclude that appended uid.
+const COMPANY_BILLING_KEY_LENGTH: Record<string, number> = {
+  companyCredits: 2,
+  companyUsage: 3,
+}
 
 /** Refresh only this actor's billing facts; unrelated caches and other actors stay intact. */
 export function invalidateBillingQueries(
@@ -24,9 +29,22 @@ export function invalidateBillingQueries(
       queryKey[0] === "resourceBillingPlans" ||
       (ACCOUNT_BILLING_KEYS.has(String(queryKey[0])) &&
         queryKey.includes(uid)) ||
-      ((queryKey[0] === "companyCredits" || queryKey[0] === "companyUsage") &&
-        queryKey.length <= (queryKey[0] === "companyUsage" ? 3 : 2) &&
-        typeof queryKey[1] === "string" &&
-        companyIds.includes(queryKey[1])),
+      companyBillingKeyFor(queryKey, uid, companyIds),
   })
+}
+
+/** An org ledger is refreshed only for an explicitly affected org. */
+function companyBillingKeyFor(
+  queryKey: readonly unknown[],
+  uid: string,
+  companyIds: readonly string[]
+) {
+  const base = COMPANY_BILLING_KEY_LENGTH[String(queryKey[0])]
+  return (
+    base !== undefined &&
+    typeof queryKey[1] === "string" &&
+    companyIds.includes(queryKey[1]) &&
+    (queryKey.length === base ||
+      (queryKey.length === base + 1 && queryKey[base] === uid))
+  )
 }

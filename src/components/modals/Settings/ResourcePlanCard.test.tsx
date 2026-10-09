@@ -1136,6 +1136,46 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
+  it("starts a new Checkout after an incomplete first checkout expired", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "incomplete_expired" })
+    )
+    mocks.checkout.mockResolvedValue({
+      url: "https://checkout.stripe.com/test",
+    })
+    renderCard()
+    await choosePlan("Plus")
+    expect(
+      screen.queryByRole("button", { name: "Preview plan change" })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    )
+    await waitFor(() =>
+      expect(mocks.checkout).toHaveBeenCalledWith("solo", 1, undefined, "month")
+    )
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.preview).not.toHaveBeenCalled()
+  })
+  it("uses a non-seat plan's catalog minimum as its quantity", async () => {
+    const plans = plansFixture()
+    plans.plans.find((plan) => plan.planKey === "solo")!.minimumSeats = 2
+    mocks.plans.mockResolvedValue(plans)
+    renderCard()
+    await choosePlan("Plus")
+    expect(screen.queryByLabelText("Total licensed seats")).toBeNull()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        expect.objectContaining({ planKey: "solo", paidSeats: 2 }),
+        undefined
+      )
+    )
+  })
   it("allows new Checkout after a canceled paid period has expired", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     mocks.subscription.mockResolvedValue(
