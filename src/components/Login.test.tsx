@@ -79,6 +79,8 @@ vi.mock("firebase/auth", () => ({
   signInWithEmailAndPassword: (...args: unknown[]) =>
     mocks.signInWithEmailAndPassword(...args),
   signInWithPopup: vi.fn(),
+  getRedirectResult: () => Promise.resolve(null),
+  signInWithRedirect: () => Promise.resolve(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({

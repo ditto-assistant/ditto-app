@@ -5,6 +5,7 @@ import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
@@ -15,11 +16,20 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   TwitterAuthProvider,
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
@@ -160,6 +170,9 @@ const Login = () => {
     null
   )
   const [authReasonShown, setAuthReasonShown] = createSignal(false)
+  const [isResolvingRedirect, setIsResolvingRedirect] = createSignal(
+    !Capacitor.isNativePlatform()
+  )
   const [searchParams] = useSearchParams<{
     redirect?: string
     next?: string
@@ -173,6 +186,7 @@ const Login = () => {
 
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
+    if (isResolvingRedirect() || isNewSocialUser()) return
     const currentUser = user()
     if (canAccessAuthenticatedRoutes(currentUser)) {
       navigate(redirectTo())
@@ -440,6 +454,20 @@ const Login = () => {
     }
   }
 
+  onMount(() => {
+    if (Capacitor.isNativePlatform()) {
+      setIsResolvingRedirect(false)
+      return
+    }
+
+    void getRedirectResult(auth)
+      .then(async (result) => {
+        if (result) await handlePostSocialSignIn(result.user, "google")
+      })
+      .catch((error) => handleSocialSignInError(error, "google"))
+      .finally(() => setIsResolvingRedirect(false))
+  })
+
   const handleGoogleSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
@@ -470,7 +498,20 @@ const Login = () => {
         handleSocialSignInError(error, "google")
       }
     } else {
-      await handleSocialSignIn(new GoogleAuthProvider(), "google")
+      const platformInfo = getPlatformInfo()
+      if (!platformInfo.isMobile || !platformInfo.isPWA) {
+        await handleSocialSignIn(new GoogleAuthProvider(), "google")
+        return
+      }
+
+      try {
+        // Mobile standalone browsers often block the popup Firebase Auth uses
+        // on desktop. A full-page redirect keeps Google sign-in in the same
+        // browsing context, then onMount completes the returned credential.
+        await signInWithRedirect(auth, new GoogleAuthProvider())
+      } catch (error) {
+        handleSocialSignInError(error, "google")
+      }
     }
   }
 

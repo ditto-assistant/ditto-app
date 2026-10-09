@@ -22,6 +22,29 @@ export {
 
 export const BASE_URL = getAPIBaseURL()
 
+function getFirebaseAuthDomain() {
+  if (typeof window === "undefined") {
+    return import.meta.env.VITE_FIREBASE_AUTH_DOMAIN
+  }
+
+  const isStandalonePwa =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    ("standalone" in window.navigator &&
+      (window.navigator as Navigator & { standalone?: boolean }).standalone)
+
+  // Mobile PWA redirect sign-in must keep Firebase's auth helper on the app's
+  // origin so Safari and Chromium do not treat its storage as third-party.
+  // assistant.heyditto.ai is a Firebase Hosting custom domain for this project.
+  if (
+    isStandalonePwa &&
+    window.location.hostname === "assistant.heyditto.ai"
+  ) {
+    return window.location.hostname
+  }
+
+  return import.meta.env.VITE_FIREBASE_AUTH_DOMAIN
+}
+
 /**
  * Legacy routes object - Only keep routes that REQUIRE full URLs.
  *
@@ -67,7 +90,7 @@ export const routes = {
 
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  authDomain: getFirebaseAuthDomain(),
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
