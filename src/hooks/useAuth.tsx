@@ -22,6 +22,7 @@ import {
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
+  restoreAccountSessionUser,
   setActiveAccountSession,
   syncActiveAccountSession,
 } from "../lib/firebase"
@@ -48,6 +49,7 @@ import {
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
 import { msg, useT } from "@/i18n"
+import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
@@ -340,14 +342,44 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const uidForAccount = (accountID: string) =>
     listAccountSessions().find((account) => account.id === accountID)?.uid ?? ""
 
+  /**
+   * The slot to activate for a saved account. The registry outlives Firebase
+   * sessions, so a listed account can point at a slot with nobody in it;
+   * activating that slot would leave the user signed out with the account
+   * silently gone from the list. Restore it from the shared HeyDitto session
+   * when the browser still holds one, otherwise drop the stale entry and say
+   * so.
+   */
+  const liveAccountSlot = async (accountID: string): Promise<string> => {
+    const account = listAccountSessions().find(
+      (candidate) => candidate.id === accountID
+    )
+    if (!account) return accountID
+    if (await restoreAccountSessionUser(accountID)) return accountID
+
+    const customToken = await requestHandoff(account.uid)
+    if (customToken) {
+      try {
+        // Registering the restored slot replaces the stale entry (same uid).
+        return (await hydrateAccountSession(customToken)).id
+      } catch (err) {
+        console.warn("[auth] could not restore an ended account session", err)
+      }
+    }
+
+    await removeAccountSession(accountID)
+    throw new AccountSessionEndedError(account)
+  }
+
   const switchAccount = async (accountID: string) => {
     if (accountID === activeAccountID()) return
+    const targetAccountID = await liveAccountSlot(accountID)
     await unregisterNativeNotifications("before account switch")
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
-    setActiveAccountSession(accountID)
+    setActiveAccountSession(targetAccountID)
     resetAccountScopedState()
-    void mirrorSwitch(uidForAccount(accountID))
+    void mirrorSwitch(uidForAccount(targetAccountID))
   }
 
   const removeAccount = async (accountID: string) => {

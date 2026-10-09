@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { revalidateCredential } from "@/lib/sessionRevocation"
 import { AuthProvider, useAuth } from "./useAuth"
@@ -22,10 +23,21 @@ const firebaseMocks = vi.hoisted(() => {
     },
     unsubscribeAuth,
     beginAddAccountSession: vi.fn(),
+    hydrateAccountSession: vi.fn(),
     removeAccountSession: vi.fn(() => Promise.resolve()),
+    restoreAccountSessionUser: vi.fn(
+      async (_accountID: string): Promise<unknown> => null
+    ),
     setActiveAccountSession: vi.fn(),
   }
 })
+
+const sharedSessionMocks = vi.hoisted(() => ({
+  mirrorSwitch: vi.fn(async (_userID: string) => false),
+  requestHandoff: vi.fn(
+    async (_userID: string): Promise<string | null> => null
+  ),
+}))
 
 const capacitorMocks = vi.hoisted(() => ({
   isNativePlatform: false,
@@ -72,12 +84,13 @@ vi.mock("@/lib/firebase", () => ({
   beginAddAccountSession: firebaseMocks.beginAddAccountSession,
   getActiveAccountID: () => "default",
   getActiveAuth: () => firebaseMocks.auth,
-  hydrateAccountSession: vi.fn(),
+  hydrateAccountSession: firebaseMocks.hydrateAccountSession,
   listSignedInUsers: vi.fn(async () => []),
   listAccountSessions: () => firebaseMocks.state.sessions,
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
   removeAccountSession: firebaseMocks.removeAccountSession,
+  restoreAccountSessionUser: firebaseMocks.restoreAccountSessionUser,
   setActiveAccountSession: firebaseMocks.setActiveAccountSession,
   syncActiveAccountSession: vi.fn(),
 }))
@@ -86,9 +99,9 @@ vi.mock("../lib/sharedSession", () => ({
   enrollAccount: vi.fn(async () => false),
   mirrorRemove: vi.fn(async () => false),
   mirrorSignIn: vi.fn(async () => false),
-  mirrorSwitch: vi.fn(async () => false),
+  mirrorSwitch: sharedSessionMocks.mirrorSwitch,
   readSharedSession: vi.fn(async () => null),
-  requestHandoff: vi.fn(async () => null),
+  requestHandoff: sharedSessionMocks.requestHandoff,
   sharedSessionSupported: () => false,
 }))
 
@@ -254,6 +267,115 @@ describe("AuthProvider signOut", () => {
     finishRemoval()
     await Promise.resolve()
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+  })
+})
+
+describe("AuthProvider switching to a saved account", () => {
+  const work = {
+    id: "work-slot",
+    uid: "work-uid",
+    email: "work@example.com",
+    displayName: "Work",
+    photoURL: null,
+    lastActiveAt: 1,
+  }
+  let outcome: Promise<unknown> | undefined
+
+  function SwitchToWork() {
+    const auth = useAuth()
+    return (
+      <button
+        onClick={() => {
+          outcome = auth.switchAccount(work.id).then(
+            () => "switched",
+            (err: unknown) => err
+          )
+        }}
+      >
+        Use work
+      </button>
+    )
+  }
+
+  const switchToWork = async () => {
+    render(() => (
+      <AuthProvider>
+        <SwitchToWork />
+      </AuthProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Use work" }))
+    return outcome
+  }
+
+  beforeEach(() => {
+    capacitorMocks.isNativePlatform = false
+    firebaseMocks.state.emittedUser = null
+    firebaseMocks.state.sessions = [work]
+    localStorage.clear()
+    vi.clearAllMocks()
+    outcome = undefined
+  })
+
+  it("switches to a saved account whose session is still alive", async () => {
+    firebaseMocks.restoreAccountSessionUser.mockResolvedValueOnce({
+      uid: work.uid,
+    })
+
+    expect(await switchToWork()).toBe("switched")
+
+    expect(firebaseMocks.restoreAccountSessionUser).toHaveBeenCalledWith(
+      work.id
+    )
+    expect(sharedSessionMocks.requestHandoff).not.toHaveBeenCalled()
+    expect(firebaseMocks.setActiveAccountSession).toHaveBeenCalledWith(work.id)
+    expect(sharedSessionMocks.mirrorSwitch).toHaveBeenCalledWith(work.uid)
+  })
+
+  it("restores an ended session from the shared session before switching", async () => {
+    sharedSessionMocks.requestHandoff.mockResolvedValueOnce("custom-token")
+    firebaseMocks.hydrateAccountSession.mockImplementationOnce(async () => {
+      // Registering the restored slot replaces the stale entry (same uid).
+      const restored = { ...work, id: "restored-slot" }
+      firebaseMocks.state.sessions = [restored]
+      return restored
+    })
+
+    expect(await switchToWork()).toBe("switched")
+
+    expect(sharedSessionMocks.requestHandoff).toHaveBeenCalledWith(work.uid)
+    expect(firebaseMocks.hydrateAccountSession).toHaveBeenCalledWith(
+      "custom-token"
+    )
+    expect(firebaseMocks.setActiveAccountSession).toHaveBeenCalledWith(
+      "restored-slot"
+    )
+    expect(firebaseMocks.setActiveAccountSession).not.toHaveBeenCalledWith(
+      work.id
+    )
+    expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
+    expect(sharedSessionMocks.mirrorSwitch).toHaveBeenCalledWith(work.uid)
+  })
+
+  it("drops an ended session it cannot restore instead of activating an empty slot", async () => {
+    const result = await switchToWork()
+
+    expect(result).toBeInstanceOf(AccountSessionEndedError)
+    expect((result as AccountSessionEndedError).account).toEqual(work)
+    expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(work.id)
+    expect(firebaseMocks.setActiveAccountSession).not.toHaveBeenCalled()
+    expect(sharedSessionMocks.mirrorSwitch).not.toHaveBeenCalled()
+  })
+
+  it("drops the ended session when the shared-session restore fails", async () => {
+    sharedSessionMocks.requestHandoff.mockResolvedValueOnce("custom-token")
+    firebaseMocks.hydrateAccountSession.mockRejectedValueOnce(
+      new Error("auth/invalid-custom-token")
+    )
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {})
+
+    expect(await switchToWork()).toBeInstanceOf(AccountSessionEndedError)
+    expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(work.id)
+    expect(firebaseMocks.setActiveAccountSession).not.toHaveBeenCalled()
   })
 })
 

@@ -309,6 +309,24 @@ export async function listSignedInUsers(): Promise<
   return signedIn
 }
 
+/**
+ * The user a saved account's Firebase Auth instance holds once it has finished
+ * restoring persisted state. Null when that session is gone even though the
+ * registry still lists the account: the refresh token was revoked or expired,
+ * another tab signed it out, or the browser evicted its storage.
+ */
+export async function restoreAccountSessionUser(
+  accountID: string
+): Promise<User | null> {
+  const targetAuth = getOrCreateAuthForAccount(accountID)
+  try {
+    await targetAuth.authStateReady()
+  } catch {
+    // Fall through to whatever currentUser holds.
+  }
+  return targetAuth.currentUser
+}
+
 export async function hydrateAccountSession(customToken: string) {
   const accountID = createAccountID()
   const targetAuth = getOrCreateAuthForAccount(accountID)
