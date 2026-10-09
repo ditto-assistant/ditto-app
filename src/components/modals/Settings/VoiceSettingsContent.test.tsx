@@ -81,6 +81,15 @@ describe("VoiceSettingsContent", () => {
     expect(screen.getByText(/Current voice: Charon/)).toBeInTheDocument()
   })
 
+  it("finds a voice by its full provider ID", () => {
+    render(() => <VoiceSettingsContent />)
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
+      target: { value: "en-US-Chirp3-HD-Leda" },
+    })
+    expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
+  })
+
   it("shows a useful empty result when no voice matches", () => {
     render(() => <VoiceSettingsContent />)
 

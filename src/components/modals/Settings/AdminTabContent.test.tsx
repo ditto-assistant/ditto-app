@@ -15,6 +15,7 @@ const mockUploadIcon = vi.fn()
 const authState = vi.hoisted(() => ({
   uid: "test-uid",
   companiesEnabled: true,
+  companyFlagsPending: false,
 }))
 // Routes the strict queryFns (fetchTryoutLinkOrNone / fetchPublishRequestOrNone)
 // per URL so each test controls pending / 404 / 500 / success independently.
@@ -95,6 +96,12 @@ vi.mock("@/hooks/useAdminKeys", () => ({
 vi.mock("@/hooks/useCompanies", () => ({ useCompanies: vi.fn() }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => authState.companiesEnabled,
+  useFeatures: () => ({
+    get isPending() {
+      return authState.companyFlagsPending
+    },
+    isLoading: false,
+  }),
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -223,6 +230,7 @@ beforeEach(() => {
   mockUploadIcon.mockClear()
   authState.uid = "test-uid"
   authState.companiesEnabled = true
+  authState.companyFlagsPending = false
   const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
   vi.mocked(useCreateAdminKey).mockReturnValue(mutation as never)
   vi.mocked(useUpdateAdminKey).mockReturnValue(mutation as never)
@@ -759,6 +767,17 @@ describe("AdminTabContent company destination gating", () => {
 
     expect(requestSettings).toHaveBeenCalledOnce()
     expect(setSettingsSurfaceTab).toHaveBeenCalledWith("companies")
+  })
+
+  it("distinguishes pending company access from a disabled feature", async () => {
+    authState.companiesEnabled = false
+    authState.companyFlagsPending = true
+    renderWithMembership()
+    await screen.findByText("Checking company access…")
+    expect(
+      screen.queryByText("Company settings are not available for this account.")
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open Companies" })).toBeNull()
   })
 
   it("does not offer the Companies destination when its feature is disabled", async () => {

@@ -219,6 +219,7 @@ const VoiceSettingsContent: Component = () => {
       const name = shortName(voice.name)
       const meta = VOICE_META[name]
       return [
+        voice.name,
         name,
         meta?.label ?? "",
         meta ? t(meta.description) : "",

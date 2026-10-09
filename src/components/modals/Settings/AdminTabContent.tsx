@@ -61,7 +61,7 @@ import {
 import type { Company } from "@/api/companies"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import {
   useApps,
   useCreateApp,
@@ -1714,6 +1714,9 @@ const AdminTabContent: Component = () => {
   const t = useT()
   const companies = useCompanies()
   const companiesEnabled = useFeature(FLAG_COMPANIES)
+  const companyFlags = useFeatures()
+  const companyAccessPending = () =>
+    companyFlags.isPending || companyFlags.isLoading
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -1827,7 +1830,16 @@ const AdminTabContent: Component = () => {
                 when={companiesEnabled()}
                 fallback={
                   <p class="text-xs text-muted-foreground">
-                    <T>Company settings are not available for this account.</T>
+                    <Show
+                      when={companyAccessPending()}
+                      fallback={
+                        <T>
+                          Company settings are not available for this account.
+                        </T>
+                      }
+                    >
+                      <T>Checking company access…</T>
+                    </Show>
                   </p>
                 }
               >
@@ -1882,9 +1894,17 @@ const AdminTabContent: Component = () => {
                   <Show
                     when={companiesEnabled()}
                     fallback={
-                      <T>
-                        Company management is not available for this account.
-                      </T>
+                      <Show
+                        when={companyAccessPending()}
+                        fallback={
+                          <T>
+                            Company management is not available for this
+                            account.
+                          </T>
+                        }
+                      >
+                        <T>Checking company access…</T>
+                      </Show>
                     }
                   >
                     <T>
