@@ -9,6 +9,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
+import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 
 const authStyles = readFileSync(
   resolve("src/components/v2/v2-auth.css"),
@@ -307,6 +308,32 @@ describe("Login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
     await Promise.resolve()
     expect(mocks.switchAccount).toHaveBeenCalledWith("work")
+  })
+
+  it("hands an account whose session ended back to the sign-in form", async () => {
+    const work = {
+      id: "work",
+      uid: "work-uid",
+      email: "work@example.com",
+      displayName: "Work User",
+      photoURL: null,
+      lastActiveAt: 1,
+    }
+    mocks.activeAccountID = "adding"
+    mocks.accountSessions = [work]
+    mocks.switchAccount.mockRejectedValueOnce(
+      new AccountSessionEndedError(work)
+    )
+    vi.spyOn(console, "error").mockImplementationOnce(() => {})
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "work@example.com was signed out on this device. Sign in again."
+    )
+    expect(screen.getByLabelText(/^Email$/i)).toHaveValue("work@example.com")
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
   it("hides the signed-in account list when none are saved", () => {
