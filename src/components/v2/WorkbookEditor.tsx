@@ -89,6 +89,7 @@ interface StoredWorkbook {
   native?: LegacyWorkbookSnapshot
   baseRevision?: number
   dirty?: boolean
+  isCopy?: boolean
 }
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -186,7 +187,7 @@ export default function WorkbookEditor(props: {
   const [redoStack, setRedoStack] = createSignal<ExcelJS.Workbook["model"][]>(
     []
   )
-  const [draftKey, setDraftKey] = createSignal("")
+  const [isCopy, setIsCopy] = createSignal(false)
   const [validationList, setValidationList] = createSignal("")
   const [toolTab, setToolTab] = createSignal("format")
   const [nameBox, setNameBox] = createSignal("")
@@ -204,7 +205,7 @@ export default function WorkbookEditor(props: {
   let restoreVersion = 0
   let persistence = Promise.resolve()
   const scope = () =>
-    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${draftKey() || props.artifactId || new URLSearchParams(window.location.search).get("artifact") || "new"}`
+    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${props.artifactId || new URLSearchParams(window.location.search).get("artifact") || "new"}`
   const currentSheet = createMemo(() => {
     revision()
     return book().getWorksheet(sheetName()) ?? book().worksheets[0]
@@ -296,6 +297,7 @@ export default function WorkbookEditor(props: {
         model: structuredClone(book().model),
         baseRevision: baseRevision(),
         dirty: dirty(),
+        isCopy: isCopy(),
       }
     if (!quiet) setStatus("Saving locally…")
     persistence = persistence.then(async () => {
@@ -523,7 +525,7 @@ export default function WorkbookEditor(props: {
     batch(() => {
       stop()
       restoreVersion++
-      setDraftKey(crypto.randomUUID())
+      setIsCopy(true)
       setBaseRevision(undefined)
       setSaveConflict(false)
       adoptedDraftScope = scope()
@@ -602,7 +604,7 @@ export default function WorkbookEditor(props: {
       props.canSave === false
     )
       return
-    const artifactId = draftKey() ? undefined : props.artifactId,
+    const artifactId = isCopy() ? undefined : props.artifactId,
       capturedBaseRevision = baseRevision(),
       agentId = props.artifactAgentId ?? "main",
       capturedRevision = revision()
@@ -866,8 +868,6 @@ export default function WorkbookEditor(props: {
   const restore = async () => {
     const requestVersion = ++restoreVersion
     const sourceRevision = props.artifactRevision
-    const source = draftKey() ? undefined : props.initialURL,
-      sourceFilename = draftKey() ? undefined : props.initialFilename
     setHydrated(false)
     setProposal(null)
     setMessages([])
@@ -885,29 +885,35 @@ export default function WorkbookEditor(props: {
       await persistence
       const record = await storage(key)
       const matching =
-        props.artifactId && !draftKey()
+        props.artifactId || record?.isCopy
           ? record
-          : sourceFilename && record?.name !== sourceFilename
+          : props.initialFilename && record?.name !== props.initialFilename
             ? undefined
             : record
       // Older records have no revision provenance: keep their edits, but never
       // attach them to the newest Library revision for a blind overwrite.
       const saved =
         matching &&
-        !(matching.dirty === false && matching.baseRevision !== sourceRevision)
+        !(
+          !matching.isCopy &&
+          matching.dirty === false &&
+          matching.baseRevision !== sourceRevision
+        )
           ? matching
           : undefined
       const conflict = !!(
         saved &&
         props.artifactId &&
-        !draftKey() &&
+        !saved.isCopy &&
         saved.baseRevision !== sourceRevision
       )
       if (scope() !== key || requestVersion !== restoreVersion) return
+      const source = saved?.isCopy ? undefined : props.initialURL,
+        sourceFilename = saved?.isCopy ? undefined : props.initialFilename
       const workbook = newWorkbook()
       const legacy =
         saved?.native ??
-        (draftKey() ? undefined : parseLegacyWorkbook(props.initialContent))
+        (saved?.isCopy ? undefined : parseLegacyWorkbook(props.initialContent))
       if (saved?.model) workbook.model = saved.model
       else if (legacy) workbook.model = recoverLegacyWorkbook(legacy).model
       else if (source) {
@@ -934,6 +940,7 @@ export default function WorkbookEditor(props: {
         workbook.model = loaded.model
       }
       hydratedScope = key
+      setIsCopy(!!saved?.isCopy)
       setBaseRevision(saved ? saved.baseRevision : sourceRevision)
       setDirty(saved ? saved.dirty !== false : false)
       setSaveConflict(conflict)
@@ -998,7 +1005,7 @@ export default function WorkbookEditor(props: {
         if (hydrated() && scope() === hydratedScope && dirty()) {
           if (
             props.artifactId &&
-            !draftKey() &&
+            !isCopy() &&
             props.artifactRevision !== baseRevision()
           ) {
             setSaveConflict(true)
@@ -1020,6 +1027,7 @@ export default function WorkbookEditor(props: {
           model: structuredClone(book().model),
           baseRevision: baseRevision(),
           dirty: dirty(),
+          isCopy: isCopy(),
         }
       persistence = persistence
         .then(async () => {

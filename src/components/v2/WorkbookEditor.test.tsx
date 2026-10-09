@@ -219,6 +219,69 @@ describe("Workbook editor persistence and permissions", () => {
     await waitFor(() => expect(nextSave).toBeEnabled())
     expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
+  it.each(["qa-workbook", undefined])(
+    "recovers imported edits after remount under artifact scope %s and saves a copy",
+    async (artifactId) => {
+      const imported = newWorkbook()
+      imported.worksheets[0].getCell("A1").value = 12
+      const bytes = await imported.xlsx.writeBuffer()
+      const file = new File([bytes], "Imported.xlsx", {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })
+      Object.defineProperty(file, "arrayBuffer", {
+        value: async () => bytes,
+      })
+      const open = (artifactRevision: number) =>
+        render(() => (
+          <WorkbookEditor
+            onBack={() => {}}
+            artifactId={artifactId}
+            artifactRevision={artifactRevision}
+            initialFilename="Original.xlsx"
+          />
+        ))
+      open(3)
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", {
+            name: /Save workbook(?: copy)? to Library/,
+          })
+        ).toBeEnabled()
+      )
+      await fireEvent.change(screen.getByLabelText("Open Excel workbook"), {
+        target: { files: [file] },
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+      )
+      const input = screen.getByRole("textbox", {
+        name: "Selected cell value or formula",
+      })
+      await fireEvent.input(input, { target: { value: "71" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      await waitFor(() =>
+        expect(screen.getByText("Saved locally")).toBeVisible()
+      )
+      cleanup()
+      // A Library revision change must not discard an imported local copy or
+      // attach its contents to that remote revision for an overwrite.
+      open(4)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "A1: 71" })).toBeVisible()
+      )
+      expect(screen.getByText("Imported.xlsx")).toBeVisible()
+      const save = screen.getByRole("button", {
+        name: /Save workbook(?: copy)? to Library/,
+      })
+      expect(save).toBeEnabled()
+      await fireEvent.click(save)
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+      expect(mocks.update).not.toHaveBeenCalled()
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Imported.xlsx" })
+      )
+    }
+  )
   it("prevents new AI requests when write access is revoked", async () => {
     const [graph, setGraph] = createSignal({
       ready: true,
