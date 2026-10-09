@@ -28,6 +28,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { T } from "@/i18n"
+import { downloadSkill } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /** Mounted only after opening an agent's Skills menu; no per-row requests. */
@@ -191,8 +192,8 @@ export function AgentSkillsDialog(props: {
           <DialogDescription>
             <T>
               Reusable instructions for this Ditto. It loads the full skill when
-              needed and uses its connected apps. You can also ask in chat:
-              “Save this as a skill.”
+              needed and uses its connected apps. Type / in chat to choose a
+              saved skill, or ask: “Save this as a skill.”
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -297,6 +298,27 @@ export function AgentSkillsDialog(props: {
                 >
                   <T>Remove skill</T>
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const skill = current()
+                    if (!skill || !sameScope()) return
+                    try {
+                      downloadSkill(unwrap(skill))
+                      setMessage(
+                        "Downloaded SKILL.md with the current editor contents."
+                      )
+                    } catch (error) {
+                      setMessage(
+                        error instanceof Error
+                          ? error.message
+                          : "Couldn’t download the skill."
+                      )
+                    }
+                  }}
+                >
+                  <T>Download SKILL.md</T>
+                </Button>
               </div>
             </Show>
             <details class="rounded-md border p-3">
@@ -304,6 +326,13 @@ export function AgentSkillsDialog(props: {
                 <T>Import a SKILL.md</T>
               </summary>
               <div class="mt-3 grid gap-3">
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    Keep the Markdown as reusable instructions for this Ditto.
+                    To turn a skill into saved steps or a guided conversation,
+                    use Import a skill in Workflows instead.
+                  </T>
+                </p>
                 <label class="grid gap-1 text-sm">
                   <T>Choose Markdown file</T>
                   <input

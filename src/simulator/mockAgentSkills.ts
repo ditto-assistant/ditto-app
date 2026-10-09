@@ -6,7 +6,9 @@ import {
 import {
   type MockChatSidebarResult,
   simulatorChatAgentsForGraph,
+  simulatorSessionsForGraph,
 } from "./mockChatSidebar"
+import { simulatorSessionAgentId } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 const catalogs = new Map<string, AgentSkillsView>()
@@ -19,10 +21,24 @@ export function handleMockAgentSkills(
   const match = url.pathname.match(
     /^\/api\/v5\/chat-agents\/([^/]+)\/skills(\/import)?$/
   )
-  if (!match) return null
-  const requested = decodeURIComponent(match[1])
+  const threadMatch = url.pathname.match(
+    /^\/api\/v5\/chat-threads\/([^/]+)\/skills$/
+  )
+  if (!match && !threadMatch) return null
+  const requested = decodeURIComponent((match ?? threadMatch)![1])
   const kg = url.searchParams.get("kg") ?? ""
-  const id = requested === "main" && kg ? `main:${kg}` : requested
+  const thread = threadMatch
+    ? simulatorSessionsForGraph(kg).find((s) => s.id === requested)
+    : undefined
+  const owner = thread ? simulatorSessionAgentId(thread) : requested
+  if (
+    threadMatch &&
+    !thread &&
+    requested !== "main" &&
+    requested !== `main:${kg}`
+  )
+    return { handled: true, status: 404, body: { message: "Thread not found" } }
+  const id = owner === "main" && kg ? `main:${kg}` : owner
   const agent = simulatorChatAgentsForGraph(kg).find((a) => a.id === id)
   if (!agent && id !== "main" && !id.startsWith("main:app_sim_"))
     return { handled: true, status: 404, body: { message: "Agent not found" } }
@@ -37,10 +53,10 @@ export function handleMockAgentSkills(
     catalogs.set(key, view)
   }
   const method = options.method ?? "GET"
-  if (!match[2] && method === "GET")
+  if (!match?.[2] && method === "GET")
     return { handled: true, status: 200, body: structuredClone(view) }
   const body = (options.body ?? {}) as Record<string, unknown>
-  if (!match[2] && method === "PUT") {
+  if (!match?.[2] && method === "PUT") {
     if (body.revision !== view.revision)
       return {
         handled: true,
@@ -61,29 +77,37 @@ export function handleMockAgentSkills(
     catalogs.set(key, next.data)
     return { handled: true, status: 200, body: next.data }
   }
-  if (match[2] && method === "POST") {
+  if (match?.[2] && method === "POST") {
     let text = String(body.text ?? "")
       .replace(/\r\n/g, "\n")
       .trim()
     const frontmatter = text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)
     const fields = frontmatter?.[1] ?? ""
     if (frontmatter) text = text.slice(frontmatter[0].length).trim()
+    const scalar = (value: string) => {
+      try {
+        return String(JSON.parse(value))
+      } catch {
+        return value.replace(/^["']|["']$/g, "")
+      }
+    }
     const name =
-      fields.match(/^name:\s*(.+)$/m)?.[1]?.replace(/^["']|["']$/g, "") ??
+      (fields.match(/^name:\s*(.+)$/m)?.[1]
+        ? scalar(fields.match(/^name:\s*(.+)$/m)![1])
+        : undefined) ??
       text
         .match(/^#\s+(.+)$/m)?.[1]
         ?.toLowerCase()
         .replace(/[^a-z0-9]+/g, "-") ??
       ""
-    const description =
-      fields
-        .match(/^description:\s*(.+)$/m)?.[1]
-        ?.replace(/^["']|["']$/g, "") ?? ""
+    const description = scalar(
+      fields.match(/^description:\s*(.+)$/m)?.[1] ?? '""'
+    )
     const requiredApps =
       fields
         .match(/^requiredApps:\s*\[([^\]]*)\]/m)?.[1]
         ?.split(",")
-        .map((s) => s.trim())
+        .map((s) => scalar(s.trim()))
         .filter(Boolean) ?? []
     const skill = AgentSkillSchema.safeParse({
       name,
