@@ -596,6 +596,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
   }
 
   const prepareFunding = async () => {
+    if (isStartingWebCheckout()) return
     if (!isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
@@ -606,12 +607,11 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
       setNeedsBillingDetails(false)
       window.location.assign(result.url)
     } catch (error) {
+      setIsStartingWebCheckout(false)
       notifyError(error, t, {
         operation: t(msg("Unable to prepare billing details")),
         where: "Settings › Billing",
       })
-    } finally {
-      setIsStartingWebCheckout(false)
     }
   }
 

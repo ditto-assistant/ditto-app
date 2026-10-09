@@ -170,6 +170,7 @@ describe("CreditTopUpCard", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it("uses Stripe token checkout on web", async () => {
@@ -202,6 +203,67 @@ describe("CreditTopUpCard", () => {
     })
   })
 
+  it.each(["pending redirect", "setup failure", "redirect failure"])(
+    "keeps billing setup guarded through %s",
+    async (mode) => {
+      const assign = vi.fn()
+      if (mode === "redirect failure")
+        assign.mockImplementation(() => {
+          throw new Error("Navigation failed")
+        })
+      vi.stubGlobal(
+        "window",
+        new Proxy(window, {
+          get(target, key, receiver) {
+            if (key === "location") return { assign }
+            return Reflect.get(target, key, receiver)
+          },
+        })
+      )
+      mocks.startTokenCheckout.mockRejectedValue(
+        Object.assign(new Error("Profile incomplete"), {
+          payload: { code: "billing_details_required" },
+        })
+      )
+      if (mode === "setup failure")
+        mocks.setupCreditFunding.mockRejectedValue(
+          new Error("Setup unavailable")
+        )
+      else
+        mocks.setupCreditFunding.mockResolvedValue({
+          url: "https://checkout.stripe.com/test-setup",
+        })
+      render(() => <CreditTopUpCard />)
+      fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+      const prepare = await screen.findByRole("button", {
+        name: "Prepare billing details",
+      })
+      fireEvent.click(prepare)
+      await waitFor(() =>
+        expect(mocks.setupCreditFunding).toHaveBeenCalledOnce()
+      )
+      await flushPromises()
+      if (mode === "pending redirect") {
+        expect(assign).toHaveBeenCalledWith(
+          "https://checkout.stripe.com/test-setup"
+        )
+        const opening = screen.getByRole("button", { name: "Opening checkout" })
+        expect(opening).toBeDisabled()
+        fireEvent.click(opening)
+        fireEvent.click(prepare)
+        expect(mocks.setupCreditFunding).toHaveBeenCalledOnce()
+        expect(mocks.startTokenCheckout).toHaveBeenCalledOnce()
+      } else if (mode === "setup failure") {
+        await waitFor(() => expect(prepare).toBeEnabled())
+      } else {
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: /Buy credits/i })
+          ).toBeEnabled()
+        )
+      }
+    }
+  )
   it("keeps checkout available when the page owns the balance display", () => {
     render(() => <CreditTopUpCard showBalance={false} />)
 

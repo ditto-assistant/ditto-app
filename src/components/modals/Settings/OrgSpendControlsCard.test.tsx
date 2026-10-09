@@ -42,7 +42,8 @@ vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 function card(
   canManage: boolean | (() => boolean) = true,
   creditUnitsPerUSD = 1_000_000_000,
-  companyId: string | (() => string) = "org"
+  companyId: string | (() => string) = "org",
+  onFundingChanged?: () => void
 ) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
@@ -53,6 +54,7 @@ function card(
         companyId={typeof companyId === "function" ? companyId() : companyId}
         canManage={typeof canManage === "function" ? canManage() : canManage}
         creditUnitsPerUSD={creditUnitsPerUSD}
+        onFundingChanged={onFundingChanged}
       />
     </QueryClientProvider>
   ))
@@ -577,6 +579,42 @@ describe("owner-funded org spend controls", () => {
           name: "Fund org from my shared credits",
         })
       ).toBeDisabled()
+    }
+  )
+  it.each([false, true])(
+    "requires the refreshed ownerFunded=%s state before reporting funding success",
+    async (ownerFunded) => {
+      const changed = vi.fn()
+      mocks.snapshot = { ...mocks.snapshot!, ownerFunded: false, members: [] }
+      mocks.refetch.mockResolvedValue({
+        isSuccess: true,
+        data: { ...mocks.snapshot, ownerFunded },
+      })
+      card(true, 1_000_000_000, "org", changed)
+      const consent = screen.getByLabelText(/I authorize this org/)
+      fireEvent.click(consent)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Fund org from my shared credits" })
+      )
+      await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
+      if (ownerFunded) {
+        await waitFor(() => expect(changed).toHaveBeenCalledOnce())
+        expect(notifyError).not.toHaveBeenCalled()
+      } else {
+        await waitFor(() =>
+          expect(notifyError).toHaveBeenCalledWith(
+            expect.any(Error),
+            expect.anything(),
+            {
+              operation: "Unable to verify org funding",
+              where: "Settings › Org usage",
+            }
+          )
+        )
+        expect(changed).not.toHaveBeenCalled()
+      }
+      expect(consent).not.toBeChecked()
+      expect(mocks.save).toHaveBeenCalledOnce()
     }
   )
   it("reports a rejected funding mutation as a funding failure without refreshing", async () => {

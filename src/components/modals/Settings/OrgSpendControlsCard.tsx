@@ -291,6 +291,8 @@ const OrgSpendControlsCard: Component<{
       if (disposed || currentOperation !== operation || !props.canManage) return
       if (!refreshed.isSuccess || !refreshed.data)
         throw refreshed.error ?? new Error("Org funding refresh failed")
+      if (!refreshed.data.ownerFunded)
+        throw new Error("Org funding refresh did not confirm funding")
       props.onFundingChanged?.()
     } catch (error) {
       if (!disposed && currentOperation === operation && props.canManage)
