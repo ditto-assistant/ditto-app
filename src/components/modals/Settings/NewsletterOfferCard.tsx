@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
 import {
   canAccessAuthenticatedRoutes,
   requiresEmailVerificationForAccess,
@@ -97,12 +98,15 @@ function WebNewsletterOfferCard() {
       await client.invalidateQueries({
         queryKey: ["newsletterOffer", uid],
       })
+      if (result.applied && uid) await invalidateBillingQueries(client, uid)
     },
-    onError: (error) =>
+    onError: (error, _plan, uid) => {
+      if (uid !== user()?.uid) return
       notifyError(error, t, {
         operation: t(msg("Couldn't apply the newsletter offer")),
         where: "Settings > Billing > Newsletter offer",
-      }),
+      })
+    },
   }))
   return (
     <Show when={requested()}>

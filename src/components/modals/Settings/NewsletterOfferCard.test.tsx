@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   signedIn: true,
   provider: "password",
   search: "?offer=newsletter-20",
+  uid: "reader",
 }))
 vi.mock("@solidjs/router", () => ({
   useLocation: () => ({ search: mocks.search }),
@@ -25,7 +26,7 @@ vi.mock("@/hooks/useAuth", () => ({
     user: () =>
       mocks.signedIn
         ? {
-            uid: "reader",
+            uid: mocks.uid,
             emailVerified: mocks.verified,
             providerData: [{ providerId: mocks.provider }],
           }
@@ -50,8 +51,10 @@ function show() {
       <NewsletterOfferCard />
     </QueryClientProvider>
   ))
+  return client
 }
 beforeEach(() => {
+  mocks.uid = "reader"
   mocks.native = false
   mocks.verified = true
   mocks.signedIn = true
@@ -70,6 +73,57 @@ beforeEach(() => {
   })
 })
 describe("newsletter offer", () => {
+  it.each(["sign-out", "account-switch"])(
+    "suppresses an old claim error after %s",
+    async (change) => {
+      let fail!: (error: Error) => void
+      mocks.claim.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = reject
+          })
+      )
+      const client = show()
+      const button = await screen.findByRole("button", {
+        name: "Continue with monthly Plus",
+      })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(mocks.claim).toHaveBeenCalledOnce())
+      if (change === "sign-out") mocks.signedIn = false
+      else mocks.uid = "incoming"
+      fail(new Error("old account claim failed"))
+      await waitFor(() =>
+        expect(client.getMutationCache().getAll()[0].state.status).toBe("error")
+      )
+      expect(mocks.notify).not.toHaveBeenCalled()
+    }
+  )
+  it("refreshes only the claiming actor's billing after an applied inline discount", async () => {
+    const client = show()
+    client.setQueryDefaults(["billingResources"], { gcTime: Infinity })
+    client.setQueryData(["billingResources", "reader", "personal"], {
+      current: true,
+    })
+    client.setQueryData(["billingResources", "other", "personal"], {
+      other: true,
+    })
+    const button = await screen.findByRole("button", {
+      name: "Continue with monthly Plus",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2))
+    expect(
+      client.getQueryState(["billingResources", "reader", "personal"])
+        ?.isInvalidated
+    ).toBe(true)
+    expect(
+      client.getQueryState(["billingResources", "other", "personal"])
+        ?.isInvalidated
+    ).toBe(false)
+    await screen.findByText("Your discount has already been applied.")
+  })
   it("shares the active personal subscription observer and its updates", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
