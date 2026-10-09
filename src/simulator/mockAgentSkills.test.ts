@@ -12,6 +12,7 @@ describe("simulator agent skills", () => {
     })
     expect(imported?.status).toBe(200)
     expect(handleMockAgentSkills(path)?.body).toMatchObject({
+      scope: { kgId: "sim-personal-main-kg" },
       skills: [],
       revision: 0,
     })

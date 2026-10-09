@@ -2088,7 +2088,11 @@ export default function SendMessage(props: SendMessageProps) {
       const allowed = activeAllowedTools()
       if (allowed?.length && !allowed.includes("get_skill")) return []
       const view = untrackedQueryData(skillCatalog)
-      if (!view || view.scope.kgId !== (activeKgID() ?? "")) return []
+      // Personal Main uses an empty request alias; the server returns its
+      // concrete graph ID. Query keys already bind results to the account,
+      // requested graph and owning target. Compare concrete IDs only.
+      const requestedKg = activeKgID() ?? ""
+      if (!view || (requestedKg && view.scope.kgId !== requestedKg)) return []
       const q = mentionQuery().toLowerCase()
       return view.skills
         .filter(

@@ -46,7 +46,13 @@ export function handleMockAgentSkills(
   let view = catalogs.get(key)
   if (!view) {
     view = {
-      scope: { userId: SIMULATOR_USER_ID, agentId: id, kgId: kg },
+      // Match the real API: Personal Main's empty request alias resolves to
+      // a concrete graph ID in responses.
+      scope: {
+        userId: SIMULATOR_USER_ID,
+        agentId: id,
+        kgId: kg || "sim-personal-main-kg",
+      },
       skills: [],
       revision: 0,
     }
