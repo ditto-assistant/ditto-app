@@ -1949,6 +1949,51 @@ it("places generated-image artifact actions in the message utility row", () => {
   expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
 })
 
+it("keeps the keyboard-accessible artifact card outside compact assistant mode", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  render(() => (
+    <MessagePartsRenderer
+      keyPrefix="full-image-artifact"
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/image.png",
+          toolCallResponse: {
+            id: "image",
+            output: JSON.stringify({ title: "Generated image", artifactId }),
+          },
+        },
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "present",
+            name: "artifacts",
+            args: JSON.stringify({
+              artifact_id: artifactId,
+              operation: "present",
+            }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "present",
+            output: JSON.stringify({
+              artifact_id: artifactId,
+              operation: "present",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+  openActivity()
+  fireEvent.click(screen.getByText("Open"))
+  expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
+})
+
 describe("MessagePartsRenderer run_code rendering", () => {
   it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [

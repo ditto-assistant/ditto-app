@@ -65,6 +65,7 @@ import {
 } from "@/lib/askUserQuestion"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { artifactMentionId } from "@/lib/contextMentions"
+import { removeDuplicateArtifactLinks } from "@/lib/removeDuplicateArtifactLinks"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -782,20 +783,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         .filter(Boolean)
     )
     if (!artifactIds.size) return content
-    return content.replace(
-      /\[([^\]]+)\]\((<?)([^)\s>]+)>?(?:\s+[^)]*)?\)/g,
-      (markdownLink, _label: string, _openAngle: string, href: string) => {
-        const link = parseDittoLink(href)
-        const mention = href.match(/^ditto-context:\/\/artifact\/(.+)$/i)
-        const linkedId =
-          link?.kind === "artifact"
-            ? link.id
-            : mention
-              ? artifactMentionId(mention[1])
-              : null
-        return linkedId && artifactIds.has(linkedId) ? "" : markdownLink
-      }
-    )
+    if (!props.compactAssistant) return content
+    return removeDuplicateArtifactLinks(content, artifactIds)
   }
 
   const displayItems = createMemo<DisplayItem[]>((previous) => {
@@ -2034,6 +2023,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // Generated-image results already expose this artifact in the
           // message action row; do not repeat it as a separate artifact card.
           if (
+            props.compactAssistant &&
             primaryArtifactId &&
             imageResultActions().some(
               (image) => image.artifactId === primaryArtifactId
