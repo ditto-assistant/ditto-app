@@ -342,7 +342,11 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   })
 
   it("explains read-only Fusion access after billing has resolved", () => {
-    Object.assign(mocks.graph, { companyID: "org", ready: true, canWrite: false })
+    Object.assign(mocks.graph, {
+      companyID: "org",
+      ready: true,
+      canWrite: false,
+    })
     render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
     expect(screen.getByTestId("fusion-mode-control")).toHaveTextContent(
       "Read-only workspace"

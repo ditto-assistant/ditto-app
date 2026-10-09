@@ -4294,6 +4294,7 @@ describe("SendMessage", () => {
 
       expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
         mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
       })
     })
 
