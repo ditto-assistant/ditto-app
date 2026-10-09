@@ -93,6 +93,17 @@ function Controls() {
         Open artifact image
       </button>
       <button
+        onClick={() =>
+          viewer.setMediaUrl("https://storage.example/expired.png", {
+            contentType: "image/png",
+            filename: "Other artifact",
+            artifact: { agentId: "main", id: "image-2", kg: "" },
+          })
+        }
+      >
+        Open same URL artifact
+      </button>
+      <button
         onClick={() => viewer.setMediaUrl("https://storage.example/next.png")}
       >
         Open next image
@@ -184,6 +195,7 @@ describe("Authenticated image recovery", () => {
     expect(contentFetch).toHaveBeenCalledWith("main", "image-1", {
       kg: "",
       download: true,
+      signal: expect.any(AbortSignal),
     })
     expect(createURL).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByText("Open next image"))
@@ -203,7 +215,9 @@ describe("Authenticated image recovery", () => {
     setup()
     fireEvent.click(screen.getByText("Open artifact image"))
     fireEvent.error(screen.getByAltText("Artifact image"))
+    const signal = contentFetch.mock.calls[0][2].signal as AbortSignal
     fireEvent.click(screen.getByText("Open next image"))
+    expect(signal.aborted).toBe(true)
     resolve(new Response("image", { headers: { "Content-Type": "image/png" } }))
     await Promise.resolve()
     await Promise.resolve()
@@ -212,6 +226,35 @@ describe("Authenticated image recovery", () => {
       "https://storage.example/next.png"
     )
     expect(createURL).not.toHaveBeenCalled()
+  })
+  it("remounts an already loaded image when only the artifact identity changes", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    const original = screen.getByAltText("Artifact image")
+    Object.defineProperties(original, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(original)
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled()
+    fireEvent.click(screen.getByText("Open same URL artifact"))
+    const next = screen.getByAltText("Other artifact")
+    expect(next).not.toBe(original)
+    Object.defineProperties(next, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(next)
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled()
+  })
+  it("keeps keyboard focus in the canvas while retry replaces the error controls", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    fireEvent.error(screen.getByAltText("photo.png"))
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(document.activeElement).toBe(screen.getByLabelText("Image canvas"))
   })
 })
 

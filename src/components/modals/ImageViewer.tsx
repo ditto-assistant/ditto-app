@@ -134,6 +134,7 @@ function MediaViewer(props: MediaViewerProps) {
   const [imageAttempt, setImageAttempt] = createSignal(0)
   const [imageError, setImageError] = createSignal("")
   let imageRequest = 0
+  let imageController: AbortController | undefined
   let recoveredImageURL: string | undefined
   let triedAuthenticatedImage = false
   const clearRecoveredImage = (): void => {
@@ -142,6 +143,7 @@ function MediaViewer(props: MediaViewerProps) {
   }
   onCleanup(() => {
     imageRequest += 1
+    imageController?.abort()
     clearRecoveredImage()
   })
   // Artifact display URLs expire. Fetch the actual image through the same
@@ -150,6 +152,9 @@ function MediaViewer(props: MediaViewerProps) {
   // from replacing another gallery item after navigation.
   const retryImage = async (): Promise<void> => {
     const request = ++imageRequest
+    imageController?.abort()
+    const requestController = new AbortController()
+    imageController = requestController
     const artifact = props.artifact
     triedAuthenticatedImage = true
     setImageError("")
@@ -167,7 +172,7 @@ function MediaViewer(props: MediaViewerProps) {
       const response = await fetchAgentArtifactContent(
         artifact.agentId || "main",
         artifact.id,
-        { kg: artifact.kg, download: true }
+        { kg: artifact.kg, download: true, signal: requestController.signal }
       )
       const blob = await response.blob()
       if (request !== imageRequest) return
@@ -184,7 +189,7 @@ function MediaViewer(props: MediaViewerProps) {
       setImageURL(recoveredImageURL)
       setImageAttempt((attempt) => attempt + 1)
     } catch (error) {
-      if (request !== imageRequest) return
+      if (request !== imageRequest || requestController.signal.aborted) return
       setImageError(toUserFacingError(error, t).message)
       setImageStatus("error")
     }
@@ -271,12 +276,14 @@ function MediaViewer(props: MediaViewerProps) {
           current.some((value, index) => value !== previous[index])
         ) {
           imageRequest += 1
+          imageController?.abort()
           clearRecoveredImage()
           triedAuthenticatedImage = false
           setImageURL(props.url)
           setImageError("")
           setImageSize({ width: 0, height: 0 })
           setImageStatus("loading")
+          setImageAttempt((attempt) => attempt + 1)
         }
         setFitMode(true)
         setPosition({ x: 0, y: 0 })
@@ -879,6 +886,7 @@ function MediaViewer(props: MediaViewerProps) {
                       onClick={(event) => {
                         event.stopPropagation()
                         void retryImage()
+                        containerRef?.focus()
                       }}
                     >
                       <RotateCw size={16} aria-hidden="true" />
