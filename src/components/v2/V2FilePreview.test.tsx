@@ -472,8 +472,26 @@ describe("V2FilePreview", () => {
   )
 
   it("assigns distinct stable drawer identities to mounted preview instances", async () => {
-    renderPreview()
-    renderPreview()
+    render(() => (
+      <>
+        <V2FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+        />
+        <V2FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+        />
+      </>
+    ))
     const triggers = screen.getAllByRole("button", {
       name: "More file actions for Project brief",
     })
