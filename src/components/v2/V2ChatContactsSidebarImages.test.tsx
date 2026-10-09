@@ -171,6 +171,8 @@ describe("Chat Info image tiles", () => {
     ))
     const original = screen.getByAltText("Signed photo")
     fireEvent.error(original)
+    expect(screen.queryByAltText("Signed photo")).toBeNull()
+    expect(screen.getByLabelText("Image unavailable")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry image" }))
     const retried = screen.getByAltText("Signed photo")
     expect(retried).not.toBe(original)
@@ -204,33 +206,34 @@ const session = SessionSchema.parse({
   id: "image-chat",
   type: "external",
   title: "Connected",
+  metadata: { provider: "telegram" },
   status: "active",
   createdAt: "2026-10-08T00:00:00Z",
   updatedAt: "2026-10-08T00:00:00Z",
 })
-function renderImages(withArtifacts = false) {
+function renderImages(withArtifacts = false, selectedSession = session) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   const rendered = render(() => (
     <QueryClientProvider client={client}>
       <ContactImages
-        activeThreadId={session.id}
+        activeThreadId={selectedSession.id}
         contact={{
           id: "app",
           kind: "app",
           name: "Connected",
           subtitle: "",
           status: "active",
-          updatedAt: session.updatedAt,
+          updatedAt: selectedSession.updatedAt,
           resourceAgentId: withArtifacts ? "ditto-agent" : undefined,
           conversations: [
             {
-              id: session.id,
-              title: session.title,
-              status: session.status,
-              updatedAt: session.updatedAt,
-              session,
+              id: selectedSession.id,
+              title: selectedSession.title,
+              status: selectedSession.status,
+              updatedAt: selectedSession.updatedAt,
+              session: selectedSession,
             },
           ],
         }}
@@ -395,4 +398,15 @@ describe("Chat Info combined image states", () => {
     await screen.findByText("No images in this chat yet")
     expect(screen.getByText("Images could not be loaded")).toBeInTheDocument()
   })
+})
+
+it("does not fetch connector images for a synthetic metadata-null app conversation", async () => {
+  renderImages(false, {
+    ...session,
+    id: "agent-directory-placeholder",
+    metadata: null,
+  })
+  await Promise.resolve()
+  expect(mocks.list).not.toHaveBeenCalled()
+  expect(screen.getByText("No images yet")).toBeInTheDocument()
 })

@@ -1935,11 +1935,14 @@ export function ContactImages(props: {
       ) ?? props.contact.conversations[0]
   )
   const hasDittoImages = () => Boolean(props.contact.resourceAgentId)
-  const connectorSessionId = () =>
-    props.contact.kind === "app" &&
-    activeConversation()?.session?.type === "external"
-      ? activeConversation()?.id
+  const connectorSessionId = () => {
+    const session = activeConversation()?.session
+    return props.contact.kind === "app" &&
+      session?.type === "external" &&
+      session.metadata != null
+      ? session.id
       : null
+  }
   return (
     <>
       <Show when={hasDittoImages()}>
@@ -2180,7 +2183,10 @@ export function ConnectorChatImage(props: {
             alt={props.attachment.name || ""}
             loading="lazy"
             decoding="async"
-            onError={() => setFailed(true)}
+            onError={() => {
+              setFailed(true)
+              setImageURL("")
+            }}
           />
         )}
       </Show>

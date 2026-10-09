@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, Show, type Component } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -91,4 +92,14 @@ describe("eager media viewer modal lifetime", () => {
       expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:loaded-preview")
     )
   })
+})
+
+it("installs the eager ownership scope around the simulator lazy image viewer", () => {
+  const source = readFileSync("src/simulator/SimulatorEntry.tsx", "utf8")
+  const registryEntry = source.slice(
+    source.indexOf("[ModalId.imageViewer]:"),
+    source.indexOf("[ModalId.memoryNodeViewer]:")
+  )
+  expect(registryEntry).toMatch(/<MediaViewerModalScope>\s*<LazyShow/)
+  expect(registryEntry).toContain("</MediaViewerModalScope>")
 })
