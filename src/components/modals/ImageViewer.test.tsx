@@ -1,10 +1,21 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
 import ImageViewer from "./ImageViewer"
 
 const authenticatedFetch = vi.hoisted(() => vi.fn())
+const contentFetch = vi.hoisted(() => vi.fn())
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactContent: contentFetch,
+}))
 const closeViewer = vi.hoisted(() => vi.fn())
 const retryGallery = vi.fn()
 vi.mock("@/firebaseConfig", () => ({
@@ -70,6 +81,16 @@ function Controls() {
         onClick={() => viewer.setMediaUrl("https://storage.example/photo.png")}
       >
         Open image
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl("https://storage.example/expired.png", {
+            filename: "Artifact image",
+            artifact: { id: "image-1", agentId: "main", kg: "" },
+          })
+        }
+      >
+        Open artifact image
       </button>
       <button
         onClick={() => viewer.setMediaUrl("https://storage.example/next.png")}
@@ -138,6 +159,60 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   vi.restoreAllMocks()
+})
+
+describe("Authenticated image recovery", () => {
+  it("recovers an expired artifact URL using its scoped authenticated content", async () => {
+    const createURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:recovered")
+    const revokeURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    contentFetch.mockResolvedValue(
+      new Response("image", { headers: { "Content-Type": "image/png" } })
+    )
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    await waitFor(() =>
+      expect(screen.getByAltText("Artifact image")).toHaveAttribute(
+        "src",
+        "blob:recovered"
+      )
+    )
+    expect(contentFetch).toHaveBeenCalledWith("main", "image-1", {
+      kg: "",
+      download: true,
+    })
+    expect(createURL).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText("Open next image"))
+    expect(revokeURL).toHaveBeenCalledWith("blob:recovered")
+  })
+
+  it("does not replace the next image when a previous recovery finishes late", async () => {
+    let resolve!: (response: Response) => void
+    contentFetch.mockReturnValue(
+      new Promise<Response>((done) => {
+        resolve = done
+      })
+    )
+    const createURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:stale")
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    fireEvent.click(screen.getByText("Open next image"))
+    resolve(new Response("image", { headers: { "Content-Type": "image/png" } }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(screen.getByAltText("next.png")).toHaveAttribute(
+      "src",
+      "https://storage.example/next.png"
+    )
+    expect(createURL).not.toHaveBeenCalled()
+  })
 })
 
 describe("URL-only document preview", () => {
