@@ -15,6 +15,7 @@ import {
   isBackroomPreviewScope,
   missingGrantedFeatures,
   missingRequiredFeatures,
+  observePreviewFixture,
   parseRoster,
   prScope,
   publicProvisionFailure,
@@ -552,7 +553,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(withRoles).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Backroom | Status |"
     )
     expect(withRoles).toContain("| none | unverified | admin | ready |")
     expect(withRoles).toContain("| none | unverified | — | ready |")
@@ -572,7 +573,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Backroom |")
   })
@@ -649,7 +650,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(withOrg).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Org | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Org | Status |"
     )
     expect(withOrg).toContain(
       "| --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -674,7 +675,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(both).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Backroom | Org | Status |"
     )
     expect(both).toContain(
       "| none | unverified | admin | @pr2660-org · admin | ready |"
@@ -692,7 +693,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain(" Org |")
   })
@@ -885,7 +886,7 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(withFlags).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Flags | Status |"
     )
     expect(withFlags).toContain(
       "| --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -912,14 +913,14 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(after).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
     )
     expect(after).toContain(
       "| admin | @pr2700-org · owner | `gen_ui` | ready |"
     )
     const without = renderComment({ ...base, outcomes: [ready("plain")] })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Flags")
   })
@@ -1016,4 +1017,65 @@ describe("preview consent fixtures", () => {
       ).toBe(false)
     expect(reusablePreviewFixture({}, "fresh")).toBe(false)
   })
+  it.each(["mixed", "ready"] as const)(
+    "reports observed %s onboarding without losing the authored fresh fixture",
+    (fixtureState) => {
+      const account = deriveAccounts(
+        parseRoster({ accounts: [{ handle: "fresh", fixtureState: "fresh" }] }),
+        "pr3220",
+        secret
+      )[0]
+      const initial = {
+        handle: account.handle,
+        email: account.email,
+        uid: account.uid,
+        planTier: account.planTier,
+        status: "ready" as const,
+        fixtureState: "fresh" as const,
+        balance: 1_000_000_000,
+        termsVersion: "2.0",
+        aiConsentVersion: "2026-05-apple-ai-data-sharing",
+      }
+      const observed = observePreviewFixture(initial, {
+        fixtureState,
+        termsVersion: "2.1",
+        aiConsentVersion: initial.aiConsentVersion,
+      })
+      expect(initial.fixtureState).toBe("fresh")
+      expect(observed.fixtureState).toBe("fresh")
+      const comment = renderComment({
+        pr: 3220,
+        scope: "pr3220",
+        apiURL: "https://pr-3220-api.heyditto.ai",
+        previewURL: "https://pr-3220-app.heyditto.ai",
+        backendBranch: "codex/campaign-reward-links",
+        backendSHA: "old-head",
+        password: "test-only",
+        outcomes: [observed],
+      })
+      expect(comment).toContain(
+        fixtureState === "mixed"
+          ? "in progress; finish consent and onboarding in the app"
+          : "consent accepted; onboarding complete"
+      )
+      expect(comment).not.toContain("fresh; consent and onboarding required")
+      expect(comment).toContain("Initially seeded credits")
+      expect(comment).toContain("not current billing state")
+      const persisted = decodeCommentState(comment)
+      expect(persisted?.outcomes?.[0]).toMatchObject({
+        fixtureState: "fresh",
+        observedFixtureState: fixtureState,
+        termsVersion: "2.1",
+        balance: initial.balance,
+      })
+      const next = reusablePreviewOutcomes(persisted, {
+        pr: 3220,
+        scope: "pr3220",
+        backendSHA: "new-head",
+        apiURL: "https://pr-3220-api.heyditto.ai",
+        accounts: [account],
+      })
+      expect(next.get("fresh")).toEqual(observed)
+    }
+  )
 })

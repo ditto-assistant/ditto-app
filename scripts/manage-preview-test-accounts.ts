@@ -81,6 +81,7 @@ import {
   loadRoster,
   missingGrantedFeatures,
   missingRequiredFeatures,
+  observePreviewFixture,
   type ProvisionOutcome,
   prScope,
   publicProvisionFailure,
@@ -550,7 +551,7 @@ async function signIn(
 }
 
 interface ProvisionResponse {
-  fixtureState?: "ready" | "fresh"
+  fixtureState?: "ready" | "fresh" | "mixed"
   termsVersion?: string
   aiConsentVersion?: string
   uid: string
@@ -930,6 +931,8 @@ async function seed() {
           [...requiredFeatures, ...(account.features ?? [])],
           signal
         )
+        if (!prior) throw new Error("preview outcome unavailable")
+        Object.assign(prior, observePreviewFixture(prior, state))
       }
     )
     priorOutcomes = validated.reusable
@@ -987,7 +990,8 @@ async function seed() {
           "backend did not confirm the consent fixture; rebase the backend branch onto main"
         )
       }
-      outcome.fixtureState = result.fixtureState
+      outcome.fixtureState = account.fixtureState ?? "ready"
+      outcome.observedFixtureState = result.fixtureState
       outcome.termsVersion = result.termsVersion
       outcome.aiConsentVersion = result.aiConsentVersion
       if (account.memories) {

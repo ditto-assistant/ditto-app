@@ -7544,5 +7544,6 @@
   "Storage, retained memories and workflows have separate capacity limits.": "Storage, retained memories and workflows have separate capacity limits.",
   "Storage, retained memories and workflow limits are concurrent capacities.": "Storage, retained memories and workflow limits are concurrent capacities.",
   "This reward is no longer available.": "This reward is no longer available.",
-  "Retry preview": "Retry preview"
+  "Retry preview": "Retry preview",
+  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off."
 }

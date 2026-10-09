@@ -661,7 +661,9 @@ export function deriveAccounts(
 }
 
 export interface ProvisionOutcome {
+  /** Authored fixture used for reuse matching; never reset after human QA. */
   fixtureState?: "ready" | "fresh"
+  observedFixtureState?: "ready" | "fresh" | "mixed"
   termsVersion?: string
   aiConsentVersion?: string
   handle: string
@@ -715,6 +717,26 @@ export function reusablePreviewFixture(
     : result.fixtureState === "ready"
 }
 
+/** Record live consent progress without rewriting the authored fixture or balance. */
+export function observePreviewFixture(
+  outcome: ProvisionOutcome,
+  input: unknown
+): ProvisionOutcome {
+  if (!reusablePreviewFixture(input, outcome.fixtureState ?? "ready"))
+    throw new Error("preview consent state changed")
+  const live = input as {
+    fixtureState: "ready" | "fresh" | "mixed"
+    termsVersion: string
+    aiConsentVersion: string
+  }
+  return {
+    ...outcome,
+    observedFixtureState: live.fixtureState,
+    termsVersion: live.termsVersion,
+    aiConsentVersion: live.aiConsentVersion,
+  }
+}
+
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
 const STATE_PREFIX = "<!-- preview-test-accounts-state "
 
@@ -746,6 +768,8 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
     (outcome.fixtureState === undefined ||
       ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
         confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
+    (outcome.observedFixtureState === undefined ||
+      ["fresh", "mixed", "ready"].includes(outcome.observedFixtureState)) &&
     (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
     (outcome.memoriesInserted === undefined ||
       nonnegativeInteger(outcome.memoriesInserted)) &&
@@ -1009,6 +1033,7 @@ export function renderComment(input: CommentInput): string {
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
+    const liveFixture = o.observedFixtureState ?? o.fixtureState
     const memories = o.memoriesUnavailable
       ? "unavailable: reviewed memory cost profile unavailable"
       : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
@@ -1035,15 +1060,19 @@ export function renderComment(input: CommentInput): string {
       " | " +
       memories +
       " | " +
-      (o.fixtureState === "ready"
-        ? "synthetic consent; onboarding complete (Terms " +
+      (liveFixture === "ready"
+        ? (o.fixtureState === "fresh"
+            ? "consent accepted; onboarding complete (Terms "
+            : "synthetic consent; onboarding complete (Terms ") +
           (o.termsVersion ?? "?") +
           "; AI " +
           (o.aiConsentVersion ?? "?") +
           ")"
-        : o.fixtureState === "fresh"
-          ? "fresh; consent and onboarding required"
-          : "unverified") +
+        : liveFixture === "mixed"
+          ? "in progress; finish consent and onboarding in the app"
+          : liveFixture === "fresh"
+            ? "fresh; consent and onboarding required"
+            : "unverified") +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       (org
         ? " | " +
@@ -1119,7 +1148,7 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
+    "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
       (flags ? " Flags |" : "") +
@@ -1130,6 +1159,8 @@ export function renderComment(input: CommentInput): string {
       (flags ? " --- |" : "") +
       " --- |",
     ...rows,
+    "",
+    "The plan and credits above describe initial provisioning, not current billing state. QA may change them; check Settings → Usage for the current plan and balance. Revalidation preserves that progress.",
     "",
     ...(laneNote ? [laneNote, ""] : []),
     ...provenance.flatMap((line) => [line, ""]),

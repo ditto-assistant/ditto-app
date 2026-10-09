@@ -7529,5 +7529,6 @@
   "Storage, retained memories and workflows have separate capacity limits.": "存储空间、保留的记忆和工作流各有独立的容量限制。",
   "Storage, retained memories and workflow limits are concurrent capacities.": "存储空间、保留的记忆和工作流的限制适用于同时占用的容量。",
   "This reward is no longer available.": "此奖励已无法使用。",
-  "Retry preview": "重试预览"
+  "Retry preview": "重试预览",
+  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "首先，在 Stripe 中保存您的账单地址和银行卡。付款前，您可以查看充值金额和扣除费用后的积分。自动充值将保持关闭。"
 }

@@ -7529,5 +7529,6 @@
   "Storage, retained memories and workflows have separate capacity limits.": "Lo spazio di archiviazione, i ricordi conservati e i workflow hanno limiti di capacità separati.",
   "Storage, retained memories and workflow limits are concurrent capacities.": "I limiti di archiviazione, ricordi conservati e workflow si applicano alla capacità occupata contemporaneamente.",
   "This reward is no longer available.": "Questa ricompensa non è più disponibile.",
-  "Retry preview": "Riprova anteprima"
+  "Retry preview": "Riprova anteprima",
+  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "Per prima cosa, salva il tuo indirizzo di fatturazione e la tua carta con Stripe. Prima di pagare, potrai verificare l'importo del deposito e i crediti netti. La ricarica automatica rimane disattivata."
 }
