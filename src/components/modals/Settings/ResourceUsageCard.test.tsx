@@ -150,6 +150,11 @@ describe("resource spending controls", () => {
       render(() => <ResourceUsageCard />)
       expect(
         screen.getByText(
+          /One shared credit allowance funds usage across resources\. Storage/
+        )
+      ).toBeTruthy()
+      expect(
+        screen.getByText(
           hasMemoryCapacity
             ? /Storage, retained memories and workflows have separate capacity limits\./
             : /Storage and workflows have separate capacity limits\./

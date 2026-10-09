@@ -322,7 +322,7 @@ const ResourceUsageCard: Component<{
               }
               fallback={
                 <T>
-                  One shared credit allowance funds usage across resources.
+                  One shared credit allowance funds usage across resources.{" "}
                   <Var>{capacitySummary()}</Var>
                 </T>
               }

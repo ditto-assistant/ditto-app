@@ -714,7 +714,7 @@ export function reusablePreviewFixture(
     ? result.fixtureState === "fresh" ||
         result.fixtureState === "mixed" ||
         result.fixtureState === "ready"
-    : result.fixtureState === "ready"
+    : result.fixtureState === "ready" || result.fixtureState === "mixed"
 }
 
 /** Record live consent progress without rewriting the authored fixture or balance. */

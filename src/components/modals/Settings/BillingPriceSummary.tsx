@@ -207,20 +207,32 @@ const BillingPriceSummary: Component<{
           <Show
             when={props.plan.purchaseType === "deposit"}
             fallback={
-              <>
+              <Show
+                when={props.seats === 1}
+                fallback={
+                  <T>
+                    <Var>{money(included())}</Var> of credits each month ·{" "}
+                    <Var>{props.seats}</Var> seats ·{" "}
+                    <Var>
+                      {(
+                        (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
+                      ).toLocaleString()}
+                    </Var>{" "}
+                    GB
+                  </T>
+                }
+              >
                 <T>
-                  <Var>{money(included())}</Var> of credits each month
-                </T>{" "}
-                · {props.seats}{" "}
-                <Show when={props.seats === 1} fallback={<T>seats</T>}>
-                  <T>seat</T>
-                </Show>{" "}
-                ·{" "}
-                {(
-                  (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
-                ).toLocaleString()}{" "}
-                GB
-              </>
+                  <Var>{money(included())}</Var> of credits each month ·{" "}
+                  <Var>{props.seats}</Var> seat ·{" "}
+                  <Var>
+                    {(
+                      (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
+                    ).toLocaleString()}
+                  </Var>{" "}
+                  GB
+                </T>
+              </Show>
             }
           >
             <T>

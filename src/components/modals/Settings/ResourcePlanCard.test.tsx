@@ -612,6 +612,30 @@ describe("resource plans and voluntary migrations", () => {
       expect(mocks.checkout).not.toHaveBeenCalled()
     }
   )
+  it("restores review intent after a settled subscription error without enabling payment", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockRejectedValue(new Error("subscription unavailable"))
+    sessionStorage.setItem(
+      "ditto.billingSelection:me:personal",
+      JSON.stringify({
+        savedAt: Date.now(),
+        planKey: "pro",
+        seats: "3",
+        flex: false,
+      })
+    )
+    renderCard()
+    expect(
+      await screen.findByRole("heading", { name: "Review Pro" })
+    ).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Subscription changes stay disabled"
+    )
+    expect(
+      screen.getByRole("button", { name: "Confirm and continue" })
+    ).toBeDisabled()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+  })
   it("restores a paid customer's selected upgrade without replacing it with their current plan", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(

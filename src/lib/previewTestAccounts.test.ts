@@ -1016,7 +1016,8 @@ describe("preview consent fixtures", () => {
     ).toBe(false)
     expect(
       reusablePreviewFixture({ ...current, fixtureState: "mixed" }, "ready")
-    ).toBe(false)
+    ).toBe(true)
+    expect(confirmedPreviewFixture(current, "ready")).toBe(false)
     expect(
       reusablePreviewFixture({ ...current, fixtureState: "unknown" }, "fresh")
     ).toBe(false)
@@ -1028,6 +1029,30 @@ describe("preview consent fixtures", () => {
         reusablePreviewFixture({ ...current, fixtureState }, "fresh")
       ).toBe(false)
     expect(reusablePreviewFixture({}, "fresh")).toBe(false)
+  })
+  it("records mixed progress without rewriting an authored ready fixture or seeded balance", () => {
+    const initial = {
+      handle: "ready",
+      email: "ready@test.example",
+      uid: "ready-user",
+      planTier: "free" as const,
+      status: "ready" as const,
+      fixtureState: "ready" as const,
+      balance: 12345,
+      termsVersion: "2.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    const observed = observePreviewFixture(initial, {
+      fixtureState: "mixed",
+      termsVersion: "2.1",
+      aiConsentVersion: initial.aiConsentVersion,
+    })
+    expect(observed).toMatchObject({
+      fixtureState: "ready",
+      observedFixtureState: "mixed",
+      balance: 12345,
+    })
+    expect(initial).toMatchObject({ fixtureState: "ready", balance: 12345 })
   })
   it.each(["mixed", "ready"] as const)(
     "reports observed %s onboarding without losing the authored fresh fixture",
