@@ -354,6 +354,9 @@ describe("V2AccountSurface", () => {
   )
 
   beforeEach(() => {
+    mocks.profileRevisionRead = undefined
+    mocks.profilePending = false
+    mocks.authUIDRead = undefined
     mocks.settingsTabRead = undefined
     mocks.preferencesPending = undefined
     mocks.setSettingsSurfaceTab.mockReset()
