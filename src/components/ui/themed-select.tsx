@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-solid"
-import { createSignal, For } from "solid-js"
+import { createEffect, createSignal, For } from "solid-js"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,8 +34,14 @@ export function ThemedSelect<T extends string>(props: {
 }) {
   const [open, setOpen] = createSignal(false)
   const current = () => props.options.find((o) => o.value === props.value)
+  createEffect(() => {
+    if (props.disabled) setOpen(false)
+  })
   return (
-    <DropdownMenu open={open()} onOpenChange={setOpen}>
+    <DropdownMenu
+      open={open()}
+      onOpenChange={(next) => setOpen(next && !props.disabled)}
+    >
       <DropdownMenuTrigger
         id={props.id}
         aria-label={props["aria-label"]}
@@ -66,12 +72,12 @@ export function ThemedSelect<T extends string>(props: {
             // dirty per-agent draft); leaving the menu open traps the page
             // behind the overlay.
             setOpen(false)
-            props.onChange(v as T)
+            if (!props.disabled) props.onChange(v as T)
           }}
         >
           <For each={props.options}>
             {(o) => (
-              <DropdownMenuRadioItem value={o.value}>
+              <DropdownMenuRadioItem value={o.value} disabled={props.disabled}>
                 {o.label}
               </DropdownMenuRadioItem>
             )}
