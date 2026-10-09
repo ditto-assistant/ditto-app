@@ -167,7 +167,7 @@ export default function V2DocumentWorkspace(props: {
   const HeadingList = (listProps: {
     onNavigate: (heading: HTMLElement) => void
   }) => (
-    <nav id={outlineId} aria-label={t(msg("Document outline"))}>
+    <nav aria-label={t(msg("Document outline"))}>
       <Show
         when={headings().length}
         fallback={
