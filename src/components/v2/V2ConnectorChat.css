@@ -131,6 +131,9 @@
   flex: 1;
   max-width: min(78%, 44rem);
   align-items: flex-start;
+  --v2-connector-own-actions-align: flex-start;
+  --v2-connector-own-picker-left: 0;
+  --v2-connector-own-picker-right: auto;
   --v2-connector-column-gap: 3px;
   gap: var(--v2-connector-column-gap);
 }
@@ -789,12 +792,12 @@ button.v2-connector-attachment-state {
 }
 
 .connector-message.is-own .v2-connector-message-actions {
-  align-self: flex-end;
+  align-self: var(--v2-connector-own-actions-align, flex-end);
 }
 
 .connector-message.is-own .v2-connector-reaction-picker {
-  left: auto;
-  right: 0;
+  left: var(--v2-connector-own-picker-left, auto);
+  right: var(--v2-connector-own-picker-right, 0);
 }
 
 @media (prefers-reduced-motion: reduce) {
