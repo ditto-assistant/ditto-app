@@ -4,7 +4,7 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
+  waitFor as waitForDOM,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { IDBFactory } from "fake-indexeddb"
@@ -13,6 +13,7 @@ import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
 
 const mocks = vi.hoisted(() => ({
+  uid: "qa-user",
   upload: vi.fn(),
   update: vi.fn(),
   create: vi.fn(),
@@ -20,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   graph: vi.fn<() => { ready: boolean; canWrite: boolean; kgID: string }>(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "qa-user" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => mocks.graph,
@@ -47,6 +48,11 @@ vi.mock("@tanstack/solid-query", () => ({
     mutateAsync: (input: unknown) => options().mutationFn(input),
   }),
 }))
+// These functional assertions include real XLSX compression and IndexedDB
+// transactions; the full suite can exceed the DOM helper's default one second.
+const waitFor: typeof waitForDOM = (callback, options) =>
+  waitForDOM(callback, { timeout: 5000, ...options })
+let accountSequence = 0
 function mount(canSave = true) {
   render(() => (
     <WorkbookEditor
@@ -72,7 +78,7 @@ async function seedDraft(baseRevision?: number, dirty?: boolean) {
     const tx = db.transaction("workbooks", "readwrite")
     tx.objectStore("workbooks").put(
       { name: "QA.xlsx", model: book.model, baseRevision, dirty },
-      "qa-user::qa-workbook"
+      `${mocks.uid}::qa-workbook`
     )
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
@@ -81,7 +87,10 @@ async function seedDraft(baseRevision?: number, dirty?: boolean) {
 }
 describe("Workbook editor persistence and permissions", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    // A save/cleanup transaction from the previous fixture must not adopt the
+    // next fixture's fake database or count as its Library request.
+    mocks.uid = `qa-user-${++accountSequence}`
     vi.stubGlobal("indexedDB", new IDBFactory())
     mocks.graph.mockReturnValue({ ready: true, canWrite: true, kgID: "" })
     mocks.upload.mockResolvedValue({
@@ -121,6 +130,7 @@ describe("Workbook editor persistence and permissions", () => {
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ artifactId: "qa-workbook", baseRevision: 3 })
     )
+    await waitFor(() => expect(save).toBeEnabled())
   })
   it("does not write after access is revoked during an upload", async () => {
     const [graph, setGraph] = createSignal({
@@ -280,6 +290,7 @@ describe("Workbook editor persistence and permissions", () => {
       expect(mocks.create).toHaveBeenCalledWith(
         expect.objectContaining({ title: "Imported.xlsx" })
       )
+      await waitFor(() => expect(save).toBeEnabled())
     }
   )
   it("prevents new AI requests when write access is revoked", async () => {
@@ -404,6 +415,7 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(save)
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
     expect(mocks.update.mock.calls[1][0].baseRevision).toBe(4)
+    await waitFor(() => expect(save).toBeEnabled())
   })
   it("blocks undo after write access is revoked", async () => {
     const [graph, setGraph] = createSignal({
