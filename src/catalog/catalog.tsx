@@ -510,7 +510,7 @@ function mountIcon(target: HTMLElement, entry: Entry, size: number) {
   const dispose = render(
     () =>
       createComponent(ErrorBoundary, {
-        fallback: <span>—</span>,
+        fallback: <span>Unavailable</span>,
         get children() {
           return createComponent(AssetIcon, {
             source: entry.source,

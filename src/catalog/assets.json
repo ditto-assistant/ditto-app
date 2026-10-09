@@ -6,9 +6,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "account-settings"
-    ]
+    "variants": ["account-settings"]
   },
   {
     "id": "asset-24a721f9f81f07",
@@ -17,9 +15,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "agents-settings"
-    ]
+    "variants": ["agents-settings"]
   },
   {
     "id": "asset-d41d28c56fa9bb",
@@ -28,9 +24,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "archived-settings"
-    ]
+    "variants": ["archived-settings"]
   },
   {
     "id": "asset-4c2ad7a4ddfd83",
@@ -39,9 +33,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "audio"
-    ]
+    "variants": ["audio"]
   },
   {
     "id": "asset-94f3275844294f",
@@ -50,9 +42,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "back"
-    ]
+    "variants": ["back"]
   },
   {
     "id": "asset-72ebd05f8a95ff",
@@ -61,9 +51,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "bell"
-    ]
+    "variants": ["bell"]
   },
   {
     "id": "asset-5a25d9eadac5d1",
@@ -72,9 +60,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "bolt"
-    ]
+    "variants": ["bolt"]
   },
   {
     "id": "asset-ea552cbe55a144",
@@ -83,9 +69,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "bookmark"
-    ]
+    "variants": ["bookmark"]
   },
   {
     "id": "asset-5144b50c8e8d0e",
@@ -94,9 +78,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "bot"
-    ]
+    "variants": ["bot"]
   },
   {
     "id": "asset-eae5936d47acb3",
@@ -105,9 +87,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "calendar"
-    ]
+    "variants": ["calendar"]
   },
   {
     "id": "asset-93c186be15371b",
@@ -116,9 +96,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "camera"
-    ]
+    "variants": ["camera"]
   },
   {
     "id": "asset-0344f66d635e55",
@@ -127,9 +105,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "card-stack-check"
-    ]
+    "variants": ["card-stack-check"]
   },
   {
     "id": "asset-5505fd11f8cb8b",
@@ -138,9 +114,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "chat"
-    ]
+    "variants": ["chat"]
   },
   {
     "id": "asset-efe7f175ce0357",
@@ -149,9 +123,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "chat-plus"
-    ]
+    "variants": ["chat-plus"]
   },
   {
     "id": "asset-bf50aa1c87236b",
@@ -160,9 +132,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "chats"
-    ]
+    "variants": ["chats"]
   },
   {
     "id": "asset-e9bc96d092a28e",
@@ -171,9 +141,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "check"
-    ]
+    "variants": ["check"]
   },
   {
     "id": "asset-d055cb5f33c561",
@@ -182,9 +150,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "clock"
-    ]
+    "variants": ["clock"]
   },
   {
     "id": "asset-322b2759b51773",
@@ -193,9 +159,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "close"
-    ]
+    "variants": ["close"]
   },
   {
     "id": "asset-bea9e0e86e2e92",
@@ -204,9 +168,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "code-mode"
-    ]
+    "variants": ["code-mode"]
   },
   {
     "id": "asset-69f62341d27132",
@@ -215,9 +177,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "collapse"
-    ]
+    "variants": ["collapse"]
   },
   {
     "id": "asset-5a84989eda2783",
@@ -226,9 +186,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "companies-settings"
-    ]
+    "variants": ["companies-settings"]
   },
   {
     "id": "asset-3f5ac286fcf4dc",
@@ -237,9 +195,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "connections-settings"
-    ]
+    "variants": ["connections-settings"]
   },
   {
     "id": "asset-20a8db4b24f4d0",
@@ -248,9 +204,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "copy"
-    ]
+    "variants": ["copy"]
   },
   {
     "id": "asset-009134418c7829",
@@ -259,9 +213,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "customize"
-    ]
+    "variants": ["customize"]
   },
   {
     "id": "asset-725bdaad2b4e1a",
@@ -270,9 +222,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "danger-zone-settings"
-    ]
+    "variants": ["danger-zone-settings"]
   },
   {
     "id": "asset-ff292b3d5e0823",
@@ -281,9 +231,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "dev-settings"
-    ]
+    "variants": ["dev-settings"]
   },
   {
     "id": "asset-1642d5a3c8915f",
@@ -292,9 +240,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "developer-settings"
-    ]
+    "variants": ["developer-settings"]
   },
   {
     "id": "asset-5ea7bd6fbbd4a5",
@@ -303,9 +249,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "ditto-code-settings"
-    ]
+    "variants": ["ditto-code-settings"]
   },
   {
     "id": "asset-e4957b50c02fbd",
@@ -314,9 +258,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "doc"
-    ]
+    "variants": ["doc"]
   },
   {
     "id": "asset-a0a88219544cd7",
@@ -325,9 +267,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "doc-plus"
-    ]
+    "variants": ["doc-plus"]
   },
   {
     "id": "asset-8aca6d1a13d9f9",
@@ -336,9 +276,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "docs-folder"
-    ]
+    "variants": ["docs-folder"]
   },
   {
     "id": "asset-d83a7a0bfc3faf",
@@ -347,9 +285,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "down"
-    ]
+    "variants": ["down"]
   },
   {
     "id": "asset-181df08b6d79f0",
@@ -358,9 +294,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "edit"
-    ]
+    "variants": ["edit"]
   },
   {
     "id": "asset-dcb054be2746ee",
@@ -369,9 +303,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "expand"
-    ]
+    "variants": ["expand"]
   },
   {
     "id": "asset-39507d9d759167",
@@ -380,9 +312,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "export-backup-settings"
-    ]
+    "variants": ["export-backup-settings"]
   },
   {
     "id": "asset-7cebfb941d17f2",
@@ -391,9 +321,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "eye"
-    ]
+    "variants": ["eye"]
   },
   {
     "id": "asset-21349e313c4418",
@@ -402,9 +330,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-audio"
-    ]
+    "variants": ["file-audio"]
   },
   {
     "id": "asset-61dd46fe2f0512",
@@ -413,9 +339,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-code"
-    ]
+    "variants": ["file-code"]
   },
   {
     "id": "asset-95f5635ace1483",
@@ -424,9 +348,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-css"
-    ]
+    "variants": ["file-css"]
   },
   {
     "id": "asset-b412d68d21d25e",
@@ -435,9 +357,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-csv"
-    ]
+    "variants": ["file-csv"]
   },
   {
     "id": "asset-fb3b6a297c37cd",
@@ -446,9 +366,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-doc"
-    ]
+    "variants": ["file-doc"]
   },
   {
     "id": "asset-ed8a070e1f383a",
@@ -457,9 +375,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-filter"
-    ]
+    "variants": ["file-filter"]
   },
   {
     "id": "asset-bdc931e42a6c92",
@@ -468,9 +384,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-html"
-    ]
+    "variants": ["file-html"]
   },
   {
     "id": "asset-e4f6d705b1126b",
@@ -479,9 +393,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-image"
-    ]
+    "variants": ["file-image"]
   },
   {
     "id": "asset-d8516ceb1f1f94",
@@ -490,9 +402,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-md"
-    ]
+    "variants": ["file-md"]
   },
   {
     "id": "asset-5cdc50d9a69066",
@@ -501,9 +411,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-pdf"
-    ]
+    "variants": ["file-pdf"]
   },
   {
     "id": "asset-be0c4fc00017ad",
@@ -512,9 +420,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-ppt"
-    ]
+    "variants": ["file-ppt"]
   },
   {
     "id": "asset-6afdcaf3f01fca",
@@ -523,9 +429,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-rar"
-    ]
+    "variants": ["file-rar"]
   },
   {
     "id": "asset-bf119624f7b3a3",
@@ -534,9 +438,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-spreadsheet"
-    ]
+    "variants": ["file-spreadsheet"]
   },
   {
     "id": "asset-88020e253054d3",
@@ -545,9 +447,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-text"
-    ]
+    "variants": ["file-text"]
   },
   {
     "id": "asset-df29dabe9cb580",
@@ -556,9 +456,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-unknown"
-    ]
+    "variants": ["file-unknown"]
   },
   {
     "id": "asset-d6404269558ec3",
@@ -567,9 +465,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-video"
-    ]
+    "variants": ["file-video"]
   },
   {
     "id": "asset-db182f5545ca1d",
@@ -578,9 +474,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-xls"
-    ]
+    "variants": ["file-xls"]
   },
   {
     "id": "asset-c3bc08c513902c",
@@ -589,9 +483,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-xml"
-    ]
+    "variants": ["file-xml"]
   },
   {
     "id": "asset-a2017b2e112ca6",
@@ -600,9 +492,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "file-zip"
-    ]
+    "variants": ["file-zip"]
   },
   {
     "id": "asset-12b0a38380c1a9",
@@ -611,9 +501,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "flag"
-    ]
+    "variants": ["flag"]
   },
   {
     "id": "asset-4b2a84ede8dbd9",
@@ -622,9 +510,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "folder"
-    ]
+    "variants": ["folder"]
   },
   {
     "id": "asset-17a2a8ecde7b49",
@@ -633,9 +519,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "forward"
-    ]
+    "variants": ["forward"]
   },
   {
     "id": "asset-6f36ef5f9cee7f",
@@ -644,9 +528,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "friends-sort-ascending"
-    ]
+    "variants": ["friends-sort-ascending"]
   },
   {
     "id": "asset-172d7af0e20555",
@@ -655,9 +537,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "friends-sort-descending"
-    ]
+    "variants": ["friends-sort-descending"]
   },
   {
     "id": "asset-307586422a4b7c",
@@ -666,9 +546,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "graph"
-    ]
+    "variants": ["graph"]
   },
   {
     "id": "asset-af5791eef27d6f",
@@ -677,9 +555,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "grid"
-    ]
+    "variants": ["grid"]
   },
   {
     "id": "asset-6d3fc96c8f8bde",
@@ -688,9 +564,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "hash"
-    ]
+    "variants": ["hash"]
   },
   {
     "id": "asset-59640ee0422509",
@@ -699,9 +573,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "home"
-    ]
+    "variants": ["home"]
   },
   {
     "id": "asset-9de5a199807c04",
@@ -710,9 +582,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "image"
-    ]
+    "variants": ["image"]
   },
   {
     "id": "asset-63a07c4596cd5a",
@@ -721,9 +591,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "import-settings"
-    ]
+    "variants": ["import-settings"]
   },
   {
     "id": "asset-c4500105e4a5a7",
@@ -732,9 +600,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "info"
-    ]
+    "variants": ["info"]
   },
   {
     "id": "asset-855557ae9af2c8",
@@ -743,9 +609,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "interface-settings"
-    ]
+    "variants": ["interface-settings"]
   },
   {
     "id": "asset-8d65d267e10bf2",
@@ -754,9 +618,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "keyboard"
-    ]
+    "variants": ["keyboard"]
   },
   {
     "id": "asset-ed978b525ecd83",
@@ -765,9 +627,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "knowledge-graph"
-    ]
+    "variants": ["knowledge-graph"]
   },
   {
     "id": "asset-1f81dd1beb2d83",
@@ -776,9 +636,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "link"
-    ]
+    "variants": ["link"]
   },
   {
     "id": "asset-541e3ee645397a",
@@ -787,9 +645,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "lock"
-    ]
+    "variants": ["lock"]
   },
   {
     "id": "asset-988a077c6d5d7d",
@@ -798,9 +654,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "mcp-settings"
-    ]
+    "variants": ["mcp-settings"]
   },
   {
     "id": "asset-1f718876ab8675",
@@ -809,9 +663,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "memory-dropdown"
-    ]
+    "variants": ["memory-dropdown"]
   },
   {
     "id": "asset-13430997a7d19d",
@@ -820,9 +672,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "memory-dropdown-graph"
-    ]
+    "variants": ["memory-dropdown-graph"]
   },
   {
     "id": "asset-90ed7b0ff177f7",
@@ -831,9 +681,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "memory-dropdown-nested"
-    ]
+    "variants": ["memory-dropdown-nested"]
   },
   {
     "id": "asset-57dc10983b8d8b",
@@ -842,9 +690,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "memory-folder"
-    ]
+    "variants": ["memory-folder"]
   },
   {
     "id": "asset-2e08e9883d85d0",
@@ -853,9 +699,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "mic"
-    ]
+    "variants": ["mic"]
   },
   {
     "id": "asset-3548b0133e85e6",
@@ -864,9 +708,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "minus"
-    ]
+    "variants": ["minus"]
   },
   {
     "id": "asset-d05234554524db",
@@ -875,9 +717,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "models"
-    ]
+    "variants": ["models"]
   },
   {
     "id": "asset-722ea9ec3c6f91",
@@ -886,9 +726,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "more"
-    ]
+    "variants": ["more"]
   },
   {
     "id": "asset-2c4f825356d9c1",
@@ -897,9 +735,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "paperclip"
-    ]
+    "variants": ["paperclip"]
   },
   {
     "id": "asset-b0adfdc7503e73",
@@ -908,9 +744,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "pause"
-    ]
+    "variants": ["pause"]
   },
   {
     "id": "asset-38441686605353",
@@ -919,9 +753,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "people"
-    ]
+    "variants": ["people"]
   },
   {
     "id": "asset-f6ed9317794b5e",
@@ -930,9 +762,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "phone"
-    ]
+    "variants": ["phone"]
   },
   {
     "id": "asset-d61676d132268f",
@@ -941,9 +771,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "pin"
-    ]
+    "variants": ["pin"]
   },
   {
     "id": "asset-40de2bb4a4aa7e",
@@ -952,9 +780,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "play"
-    ]
+    "variants": ["play"]
   },
   {
     "id": "asset-b8792e7ee40d37",
@@ -963,9 +789,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "plug"
-    ]
+    "variants": ["plug"]
   },
   {
     "id": "asset-5d80de1a80a34b",
@@ -974,9 +798,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "plus"
-    ]
+    "variants": ["plus"]
   },
   {
     "id": "asset-89f0f6ce8d158e",
@@ -985,9 +807,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "projects-folder"
-    ]
+    "variants": ["projects-folder"]
   },
   {
     "id": "asset-e75b114324f64c",
@@ -996,9 +816,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "reset"
-    ]
+    "variants": ["reset"]
   },
   {
     "id": "asset-543ccc793fbd50",
@@ -1007,9 +825,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "search"
-    ]
+    "variants": ["search"]
   },
   {
     "id": "asset-7bf1773a7fa066",
@@ -1018,9 +834,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "send"
-    ]
+    "variants": ["send"]
   },
   {
     "id": "asset-7c5f9fe0b98175",
@@ -1029,9 +843,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "share"
-    ]
+    "variants": ["share"]
   },
   {
     "id": "asset-9d47c60ebeefaa",
@@ -1040,9 +852,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "sidebar"
-    ]
+    "variants": ["sidebar"]
   },
   {
     "id": "asset-65cf0894d03b6d",
@@ -1051,9 +861,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "sidebar-create"
-    ]
+    "variants": ["sidebar-create"]
   },
   {
     "id": "asset-46b424f7beffda",
@@ -1062,9 +870,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "sliders"
-    ]
+    "variants": ["sliders"]
   },
   {
     "id": "asset-e963fbb2b83cdb",
@@ -1073,9 +879,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "stop"
-    ]
+    "variants": ["stop"]
   },
   {
     "id": "asset-f7dd6cdcc414fa",
@@ -1084,9 +888,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "subject"
-    ]
+    "variants": ["subject"]
   },
   {
     "id": "asset-33a3bbe39336de",
@@ -1095,9 +897,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "tag"
-    ]
+    "variants": ["tag"]
   },
   {
     "id": "asset-8141740234a93b",
@@ -1106,9 +906,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "temporary-chat"
-    ]
+    "variants": ["temporary-chat"]
   },
   {
     "id": "asset-a993e0ba973d88",
@@ -1117,9 +915,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "thumb-down"
-    ]
+    "variants": ["thumb-down"]
   },
   {
     "id": "asset-43533f35277b37",
@@ -1128,9 +924,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "thumb-up"
-    ]
+    "variants": ["thumb-up"]
   },
   {
     "id": "asset-ea4e94220e1b98",
@@ -1139,9 +933,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "trash"
-    ]
+    "variants": ["trash"]
   },
   {
     "id": "asset-0e3cc787975f8b",
@@ -1150,9 +942,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "up"
-    ]
+    "variants": ["up"]
   },
   {
     "id": "asset-087c0575e2bf01",
@@ -1161,9 +951,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "usage-settings"
-    ]
+    "variants": ["usage-settings"]
   },
   {
     "id": "asset-5855e6a471ec01",
@@ -1172,9 +960,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "user"
-    ]
+    "variants": ["user"]
   },
   {
     "id": "asset-af98adf4ddaac1",
@@ -1183,9 +969,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "video"
-    ]
+    "variants": ["video"]
   },
   {
     "id": "asset-2f9176da054130",
@@ -1194,9 +978,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "voice-settings"
-    ]
+    "variants": ["voice-settings"]
   },
   {
     "id": "asset-df2c891fcc0aa4",
@@ -1205,9 +987,7 @@
     "source": "src/components/v2/V2Brand.tsx#V2Icon",
     "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
     "type": "icon",
-    "variants": [
-      "workflow"
-    ]
+    "variants": ["workflow"]
   },
   {
     "id": "svg-676e22bac71d91",
@@ -1272,10 +1052,7 @@
     "source": "src/components/v2/V2FileDirectoryControls.tsx#V2FileStarIcon",
     "url": "http://localhost:3000/src/components/v2/V2FileDirectoryControls.tsx#V2FileStarIcon",
     "type": "icon",
-    "variants": [
-      "filled",
-      "outline"
-    ]
+    "variants": ["filled", "outline"]
   },
   {
     "id": "font-e7b663719626f5",
@@ -1389,11 +1166,7 @@
     "source": "public/assets/document-fonts/lora-latin-wght-normal.woff2",
     "url": "http://localhost:3000/assets/document-fonts/lora-latin-wght-normal.woff2",
     "type": "font",
-    "variants": [
-      "font-family:Lora",
-      "font-style:normal",
-      "font-weight:400 700"
-    ]
+    "variants": ["font-family:Lora", "font-style:normal", "font-weight:400 700"]
   },
   {
     "id": "font-bfbbe21d69c8b3",
@@ -1402,11 +1175,7 @@
     "source": "public/assets/document-fonts/lora-latin-wght-italic.woff2",
     "url": "http://localhost:3000/assets/document-fonts/lora-latin-wght-italic.woff2",
     "type": "font",
-    "variants": [
-      "font-family:Lora",
-      "font-style:italic",
-      "font-weight:400 700"
-    ]
+    "variants": ["font-family:Lora", "font-style:italic", "font-weight:400 700"]
   },
   {
     "id": "font-485c770459dc22",
@@ -1551,10 +1320,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-alert.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-alert.js",
     "type": "icon",
-    "variants": [
-      "AlertCircle",
-      "CircleAlert"
-    ]
+    "variants": ["AlertCircle", "CircleAlert"]
   },
   {
     "id": "icon-94823813a33997",
@@ -1563,10 +1329,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/triangle-alert.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/triangle-alert.js",
     "type": "icon",
-    "variants": [
-      "AlertTriangle",
-      "TriangleAlert"
-    ]
+    "variants": ["AlertTriangle", "TriangleAlert"]
   },
   {
     "id": "icon-21475955ee323c",
@@ -1575,9 +1338,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/text-align-center.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-center.js",
     "type": "icon",
-    "variants": [
-      "AlignCenter"
-    ]
+    "variants": ["AlignCenter"]
   },
   {
     "id": "icon-e0a94de74cdc93",
@@ -1586,9 +1347,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/text-align-justify.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-justify.js",
     "type": "icon",
-    "variants": [
-      "AlignJustify"
-    ]
+    "variants": ["AlignJustify"]
   },
   {
     "id": "icon-d29c7cf37c07b6",
@@ -1597,9 +1356,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/text-align-start.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-start.js",
     "type": "icon",
-    "variants": [
-      "AlignLeft"
-    ]
+    "variants": ["AlignLeft"]
   },
   {
     "id": "icon-894337cd80bbef",
@@ -1608,9 +1365,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/text-align-end.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-end.js",
     "type": "icon",
-    "variants": [
-      "AlignRight"
-    ]
+    "variants": ["AlignRight"]
   },
   {
     "id": "icon-b62bf5b7777ce5",
@@ -1619,9 +1374,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/archive.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/archive.js",
     "type": "icon",
-    "variants": [
-      "Archive"
-    ]
+    "variants": ["Archive"]
   },
   {
     "id": "icon-a58487ac8515f6",
@@ -1630,9 +1383,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-down.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-down.js",
     "type": "icon",
-    "variants": [
-      "ArrowDown"
-    ]
+    "variants": ["ArrowDown"]
   },
   {
     "id": "icon-10fd8b8ca70539",
@@ -1641,9 +1392,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-down-a-z.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-down-a-z.js",
     "type": "icon",
-    "variants": [
-      "ArrowDownAZ"
-    ]
+    "variants": ["ArrowDownAZ"]
   },
   {
     "id": "icon-7e9f8fd10935b1",
@@ -1652,9 +1401,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-left.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-left.js",
     "type": "icon",
-    "variants": [
-      "ArrowLeft"
-    ]
+    "variants": ["ArrowLeft"]
   },
   {
     "id": "icon-a50f89f86b69d8",
@@ -1663,9 +1410,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-left-right.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-left-right.js",
     "type": "icon",
-    "variants": [
-      "ArrowLeftRight"
-    ]
+    "variants": ["ArrowLeftRight"]
   },
   {
     "id": "icon-f12be4ed75b0e2",
@@ -1674,9 +1419,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-right.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-right.js",
     "type": "icon",
-    "variants": [
-      "ArrowRight"
-    ]
+    "variants": ["ArrowRight"]
   },
   {
     "id": "icon-419ed9cc5a73ea",
@@ -1685,9 +1428,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-right-left.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-right-left.js",
     "type": "icon",
-    "variants": [
-      "ArrowRightLeft"
-    ]
+    "variants": ["ArrowRightLeft"]
   },
   {
     "id": "icon-d492ec524edec9",
@@ -1696,9 +1437,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-up.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-up.js",
     "type": "icon",
-    "variants": [
-      "ArrowUp"
-    ]
+    "variants": ["ArrowUp"]
   },
   {
     "id": "icon-45eb1175aeec1a",
@@ -1707,9 +1446,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/arrow-up-right.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-up-right.js",
     "type": "icon",
-    "variants": [
-      "ArrowUpRight"
-    ]
+    "variants": ["ArrowUpRight"]
   },
   {
     "id": "icon-8207245660e217",
@@ -1718,9 +1455,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/at-sign.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/at-sign.js",
     "type": "icon",
-    "variants": [
-      "AtSign"
-    ]
+    "variants": ["AtSign"]
   },
   {
     "id": "icon-cb421e8d3bcca4",
@@ -1729,9 +1464,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/audio-lines.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/audio-lines.js",
     "type": "icon",
-    "variants": [
-      "AudioLines"
-    ]
+    "variants": ["AudioLines"]
   },
   {
     "id": "icon-54e9cccb0fbec3",
@@ -1740,9 +1473,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/audio-waveform.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/audio-waveform.js",
     "type": "icon",
-    "variants": [
-      "AudioWaveform"
-    ]
+    "variants": ["AudioWaveform"]
   },
   {
     "id": "icon-d8ed0fb9b504ea",
@@ -1751,9 +1482,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/award.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/award.js",
     "type": "icon",
-    "variants": [
-      "Award"
-    ]
+    "variants": ["Award"]
   },
   {
     "id": "icon-00f3d18fac38e4",
@@ -1762,9 +1491,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/badge-dollar-sign.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/badge-dollar-sign.js",
     "type": "icon",
-    "variants": [
-      "BadgeDollarSign"
-    ]
+    "variants": ["BadgeDollarSign"]
   },
   {
     "id": "icon-08fc52ed6d01c9",
@@ -1773,9 +1500,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/ban.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/ban.js",
     "type": "icon",
-    "variants": [
-      "Ban"
-    ]
+    "variants": ["Ban"]
   },
   {
     "id": "icon-81464ee9133b74",
@@ -1784,9 +1509,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/chart-column.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chart-column.js",
     "type": "icon",
-    "variants": [
-      "BarChart3"
-    ]
+    "variants": ["BarChart3"]
   },
   {
     "id": "icon-de5fd7116178aa",
@@ -1795,9 +1518,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/bell.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bell.js",
     "type": "icon",
-    "variants": [
-      "Bell"
-    ]
+    "variants": ["Bell"]
   },
   {
     "id": "icon-143bd167ac704b",
@@ -1806,9 +1527,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/bold.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bold.js",
     "type": "icon",
-    "variants": [
-      "Bold"
-    ]
+    "variants": ["Bold"]
   },
   {
     "id": "icon-c157c385db4804",
@@ -1817,9 +1536,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/bolt.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bolt.js",
     "type": "icon",
-    "variants": [
-      "Bolt"
-    ]
+    "variants": ["Bolt"]
   },
   {
     "id": "icon-b0b22d880f918e",
@@ -1828,9 +1545,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/bookmark-check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bookmark-check.js",
     "type": "icon",
-    "variants": [
-      "BookmarkCheck"
-    ]
+    "variants": ["BookmarkCheck"]
   },
   {
     "id": "icon-439e5965a99196",
@@ -1839,9 +1554,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/book-open.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/book-open.js",
     "type": "icon",
-    "variants": [
-      "BookOpen"
-    ]
+    "variants": ["BookOpen"]
   },
   {
     "id": "icon-5e35177f0507c4",
@@ -1850,9 +1563,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/bot.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bot.js",
     "type": "icon",
-    "variants": [
-      "Bot"
-    ]
+    "variants": ["Bot"]
   },
   {
     "id": "icon-e758d0e5aff904",
@@ -1861,9 +1572,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/braces.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/braces.js",
     "type": "icon",
-    "variants": [
-      "Braces"
-    ]
+    "variants": ["Braces"]
   },
   {
     "id": "icon-e8f34f646d3ca2",
@@ -1872,9 +1581,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/brain.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/brain.js",
     "type": "icon",
-    "variants": [
-      "Brain"
-    ]
+    "variants": ["Brain"]
   },
   {
     "id": "icon-47780b8824e0e6",
@@ -1883,9 +1590,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/brain-circuit.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/brain-circuit.js",
     "type": "icon",
-    "variants": [
-      "BrainCircuit"
-    ]
+    "variants": ["BrainCircuit"]
   },
   {
     "id": "icon-05d688be6af7de",
@@ -1894,9 +1599,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/briefcase.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/briefcase.js",
     "type": "icon",
-    "variants": [
-      "Briefcase"
-    ]
+    "variants": ["Briefcase"]
   },
   {
     "id": "icon-af94fb7120dbde",
@@ -1905,9 +1608,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/briefcase-business.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/briefcase-business.js",
     "type": "icon",
-    "variants": [
-      "BriefcaseBusiness"
-    ]
+    "variants": ["BriefcaseBusiness"]
   },
   {
     "id": "icon-a41e1946971a2c",
@@ -1916,9 +1617,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/building-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/building-2.js",
     "type": "icon",
-    "variants": [
-      "Building2"
-    ]
+    "variants": ["Building2"]
   },
   {
     "id": "icon-ae0c97b2717b47",
@@ -1927,9 +1626,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/calendar-clock.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/calendar-clock.js",
     "type": "icon",
-    "variants": [
-      "CalendarClock"
-    ]
+    "variants": ["CalendarClock"]
   },
   {
     "id": "icon-c74ded7f93db2f",
@@ -1938,9 +1635,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/calendar-days.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/calendar-days.js",
     "type": "icon",
-    "variants": [
-      "CalendarDays"
-    ]
+    "variants": ["CalendarDays"]
   },
   {
     "id": "icon-86ed381667650e",
@@ -1949,9 +1644,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/calendar-range.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/calendar-range.js",
     "type": "icon",
-    "variants": [
-      "CalendarRange"
-    ]
+    "variants": ["CalendarRange"]
   },
   {
     "id": "icon-c29d207caf490a",
@@ -1960,9 +1653,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/camera.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/camera.js",
     "type": "icon",
-    "variants": [
-      "Camera"
-    ]
+    "variants": ["Camera"]
   },
   {
     "id": "icon-74037530a0931d",
@@ -1971,9 +1662,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/camera-off.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/camera-off.js",
     "type": "icon",
-    "variants": [
-      "CameraOff"
-    ]
+    "variants": ["CameraOff"]
   },
   {
     "id": "icon-81e0f95103f3f3",
@@ -1982,9 +1671,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/chart-no-axes-column-increasing.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chart-no-axes-column-increasing.js",
     "type": "icon",
-    "variants": [
-      "ChartNoAxesColumnIncreasing"
-    ]
+    "variants": ["ChartNoAxesColumnIncreasing"]
   },
   {
     "id": "icon-adb281117f96d7",
@@ -1993,10 +1680,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/check.js",
     "type": "icon",
-    "variants": [
-      "Check",
-      "CheckIcon"
-    ]
+    "variants": ["Check", "CheckIcon"]
   },
   {
     "id": "icon-452f3848311d68",
@@ -2005,9 +1689,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/check-check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/check-check.js",
     "type": "icon",
-    "variants": [
-      "CheckCheck"
-    ]
+    "variants": ["CheckCheck"]
   },
   {
     "id": "icon-63b94043c664fc",
@@ -2016,9 +1698,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-check-big.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-check-big.js",
     "type": "icon",
-    "variants": [
-      "CheckCircle"
-    ]
+    "variants": ["CheckCircle"]
   },
   {
     "id": "icon-29e35dede0e4e9",
@@ -2027,10 +1707,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-check.js",
     "type": "icon",
-    "variants": [
-      "CheckCircle2",
-      "CircleCheck"
-    ]
+    "variants": ["CheckCircle2", "CircleCheck"]
   },
   {
     "id": "icon-963485b5ef083d",
@@ -2039,9 +1716,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/chevron-down.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevron-down.js",
     "type": "icon",
-    "variants": [
-      "ChevronDown"
-    ]
+    "variants": ["ChevronDown"]
   },
   {
     "id": "icon-e3cfd6c7647087",
@@ -2050,9 +1725,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/chevron-left.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevron-left.js",
     "type": "icon",
-    "variants": [
-      "ChevronLeft"
-    ]
+    "variants": ["ChevronLeft"]
   },
   {
     "id": "icon-2fb89e62c7ed61",
@@ -2061,10 +1734,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/chevron-right.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevron-right.js",
     "type": "icon",
-    "variants": [
-      "ChevronRight",
-      "ChevronRightIcon"
-    ]
+    "variants": ["ChevronRight", "ChevronRightIcon"]
   },
   {
     "id": "icon-14b76368c7fc98",
@@ -2073,9 +1743,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/chevrons-up-down.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevrons-up-down.js",
     "type": "icon",
-    "variants": [
-      "ChevronsUpDown"
-    ]
+    "variants": ["ChevronsUpDown"]
   },
   {
     "id": "icon-2e5c5f4b9079c9",
@@ -2084,10 +1752,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle.js",
     "type": "icon",
-    "variants": [
-      "Circle",
-      "CircleIcon"
-    ]
+    "variants": ["Circle", "CircleIcon"]
   },
   {
     "id": "icon-d91c77e04d2167",
@@ -2096,9 +1761,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-dashed.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-dashed.js",
     "type": "icon",
-    "variants": [
-      "CircleDashed"
-    ]
+    "variants": ["CircleDashed"]
   },
   {
     "id": "icon-8c6204f58cf6fd",
@@ -2107,9 +1770,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-dot.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-dot.js",
     "type": "icon",
-    "variants": [
-      "CircleDot"
-    ]
+    "variants": ["CircleDot"]
   },
   {
     "id": "icon-ff2dda66c509b9",
@@ -2118,9 +1779,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-slash.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-slash.js",
     "type": "icon",
-    "variants": [
-      "CircleSlash"
-    ]
+    "variants": ["CircleSlash"]
   },
   {
     "id": "icon-c7fe8ffe805e2b",
@@ -2129,9 +1788,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/clipboard.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clipboard.js",
     "type": "icon",
-    "variants": [
-      "Clipboard"
-    ]
+    "variants": ["Clipboard"]
   },
   {
     "id": "icon-552d425065d519",
@@ -2140,9 +1797,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/clipboard-copy.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clipboard-copy.js",
     "type": "icon",
-    "variants": [
-      "ClipboardCopy"
-    ]
+    "variants": ["ClipboardCopy"]
   },
   {
     "id": "icon-070d09acac8ae1",
@@ -2151,9 +1806,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/clipboard-paste.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clipboard-paste.js",
     "type": "icon",
-    "variants": [
-      "ClipboardPaste"
-    ]
+    "variants": ["ClipboardPaste"]
   },
   {
     "id": "icon-8f015b19fb9d94",
@@ -2162,9 +1815,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/clock.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clock.js",
     "type": "icon",
-    "variants": [
-      "Clock"
-    ]
+    "variants": ["Clock"]
   },
   {
     "id": "icon-91ed7ec7f55707",
@@ -2173,9 +1824,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/clock-3.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clock-3.js",
     "type": "icon",
-    "variants": [
-      "Clock3"
-    ]
+    "variants": ["Clock3"]
   },
   {
     "id": "icon-8d406ae1e90a24",
@@ -2184,9 +1833,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/cloud.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/cloud.js",
     "type": "icon",
-    "variants": [
-      "Cloud"
-    ]
+    "variants": ["Cloud"]
   },
   {
     "id": "icon-34d6e4a4b805c1",
@@ -2195,9 +1842,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/code-xml.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/code-xml.js",
     "type": "icon",
-    "variants": [
-      "Code2"
-    ]
+    "variants": ["Code2"]
   },
   {
     "id": "icon-1476aaf5c3980f",
@@ -2206,9 +1851,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/coffee.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/coffee.js",
     "type": "icon",
-    "variants": [
-      "Coffee"
-    ]
+    "variants": ["Coffee"]
   },
   {
     "id": "icon-a7997f5780198c",
@@ -2217,9 +1860,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/coins.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/coins.js",
     "type": "icon",
-    "variants": [
-      "Coins"
-    ]
+    "variants": ["Coins"]
   },
   {
     "id": "icon-8c77ace82fe6b3",
@@ -2228,9 +1869,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/columns-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/columns-2.js",
     "type": "icon",
-    "variants": [
-      "Columns2"
-    ]
+    "variants": ["Columns2"]
   },
   {
     "id": "icon-352a9036319c34",
@@ -2239,9 +1878,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/compass.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/compass.js",
     "type": "icon",
-    "variants": [
-      "Compass"
-    ]
+    "variants": ["Compass"]
   },
   {
     "id": "icon-62edb997fb3498",
@@ -2250,9 +1887,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/copy.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/copy.js",
     "type": "icon",
-    "variants": [
-      "Copy"
-    ]
+    "variants": ["Copy"]
   },
   {
     "id": "icon-423eaa2ba87b5c",
@@ -2261,9 +1896,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/corner-down-left.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/corner-down-left.js",
     "type": "icon",
-    "variants": [
-      "CornerDownLeft"
-    ]
+    "variants": ["CornerDownLeft"]
   },
   {
     "id": "icon-5333b7d2fd2c68",
@@ -2272,9 +1905,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/corner-down-right.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/corner-down-right.js",
     "type": "icon",
-    "variants": [
-      "CornerDownRight"
-    ]
+    "variants": ["CornerDownRight"]
   },
   {
     "id": "icon-32f68532e63dcf",
@@ -2283,9 +1914,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/cpu.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/cpu.js",
     "type": "icon",
-    "variants": [
-      "Cpu"
-    ]
+    "variants": ["Cpu"]
   },
   {
     "id": "icon-066be64b6b2935",
@@ -2294,9 +1923,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/crown.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/crown.js",
     "type": "icon",
-    "variants": [
-      "Crown"
-    ]
+    "variants": ["Crown"]
   },
   {
     "id": "icon-adf444412224d2",
@@ -2305,9 +1932,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/database.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/database.js",
     "type": "icon",
-    "variants": [
-      "Database"
-    ]
+    "variants": ["Database"]
   },
   {
     "id": "icon-85aff6a45a0d93",
@@ -2316,9 +1941,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/door-open.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/door-open.js",
     "type": "icon",
-    "variants": [
-      "DoorOpen"
-    ]
+    "variants": ["DoorOpen"]
   },
   {
     "id": "icon-ead91670595b18",
@@ -2327,9 +1950,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/download.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/download.js",
     "type": "icon",
-    "variants": [
-      "Download"
-    ]
+    "variants": ["Download"]
   },
   {
     "id": "icon-57106da233f198",
@@ -2338,9 +1959,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/external-link.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/external-link.js",
     "type": "icon",
-    "variants": [
-      "ExternalLink"
-    ]
+    "variants": ["ExternalLink"]
   },
   {
     "id": "icon-7c2264e7c1b5f8",
@@ -2349,9 +1968,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/eye.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/eye.js",
     "type": "icon",
-    "variants": [
-      "Eye"
-    ]
+    "variants": ["Eye"]
   },
   {
     "id": "icon-81459b2324e1e0",
@@ -2360,9 +1977,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/eye-off.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/eye-off.js",
     "type": "icon",
-    "variants": [
-      "EyeOff"
-    ]
+    "variants": ["EyeOff"]
   },
   {
     "id": "icon-335b61f0794d51",
@@ -2371,9 +1986,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/file.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file.js",
     "type": "icon",
-    "variants": [
-      "File"
-    ]
+    "variants": ["File"]
   },
   {
     "id": "icon-3df8329abaad67",
@@ -2382,9 +1995,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/file-archive.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-archive.js",
     "type": "icon",
-    "variants": [
-      "FileArchive"
-    ]
+    "variants": ["FileArchive"]
   },
   {
     "id": "icon-2cb459ca503eea",
@@ -2393,9 +2004,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/file-image.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-image.js",
     "type": "icon",
-    "variants": [
-      "FileImage"
-    ]
+    "variants": ["FileImage"]
   },
   {
     "id": "icon-29f032a045608c",
@@ -2404,9 +2013,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/file-plus-corner.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-plus-corner.js",
     "type": "icon",
-    "variants": [
-      "FilePlus2"
-    ]
+    "variants": ["FilePlus2"]
   },
   {
     "id": "icon-7d2b2846362cd0",
@@ -2415,9 +2022,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/files.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/files.js",
     "type": "icon",
-    "variants": [
-      "Files"
-    ]
+    "variants": ["Files"]
   },
   {
     "id": "icon-0d632cf88b02d6",
@@ -2426,9 +2031,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/file-text.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-text.js",
     "type": "icon",
-    "variants": [
-      "FileText"
-    ]
+    "variants": ["FileText"]
   },
   {
     "id": "icon-8bc44b86c58219",
@@ -2437,9 +2040,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/file-exclamation-point.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-exclamation-point.js",
     "type": "icon",
-    "variants": [
-      "FileWarning"
-    ]
+    "variants": ["FileWarning"]
   },
   {
     "id": "icon-52c2c7bf5c887c",
@@ -2448,9 +2049,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/folder.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder.js",
     "type": "icon",
-    "variants": [
-      "Folder"
-    ]
+    "variants": ["Folder"]
   },
   {
     "id": "icon-31de05c7d7a264",
@@ -2459,9 +2058,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/folder-git-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-git-2.js",
     "type": "icon",
-    "variants": [
-      "FolderGit2"
-    ]
+    "variants": ["FolderGit2"]
   },
   {
     "id": "icon-4a679807d38a4a",
@@ -2470,9 +2067,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/folder-input.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-input.js",
     "type": "icon",
-    "variants": [
-      "FolderInput"
-    ]
+    "variants": ["FolderInput"]
   },
   {
     "id": "icon-8c9e792cd48a8c",
@@ -2481,9 +2076,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/folder-open.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-open.js",
     "type": "icon",
-    "variants": [
-      "FolderOpen"
-    ]
+    "variants": ["FolderOpen"]
   },
   {
     "id": "icon-a3c4549d2e62d8",
@@ -2492,9 +2085,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/folder-tree.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-tree.js",
     "type": "icon",
-    "variants": [
-      "FolderTree"
-    ]
+    "variants": ["FolderTree"]
   },
   {
     "id": "icon-94558ce4ba3df4",
@@ -2503,9 +2094,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/gauge.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/gauge.js",
     "type": "icon",
-    "variants": [
-      "Gauge"
-    ]
+    "variants": ["Gauge"]
   },
   {
     "id": "icon-f34ecfa426ab09",
@@ -2514,9 +2103,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/gem.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/gem.js",
     "type": "icon",
-    "variants": [
-      "Gem"
-    ]
+    "variants": ["Gem"]
   },
   {
     "id": "icon-f41462a95e245c",
@@ -2525,9 +2112,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/git-branch.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/git-branch.js",
     "type": "icon",
-    "variants": [
-      "GitBranch"
-    ]
+    "variants": ["GitBranch"]
   },
   {
     "id": "icon-a12b281c5afe5b",
@@ -2536,9 +2121,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/github.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/github.js",
     "type": "icon",
-    "variants": [
-      "Github"
-    ]
+    "variants": ["Github"]
   },
   {
     "id": "icon-892d14798518a1",
@@ -2547,9 +2130,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/git-merge.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/git-merge.js",
     "type": "icon",
-    "variants": [
-      "GitMerge"
-    ]
+    "variants": ["GitMerge"]
   },
   {
     "id": "icon-c1607eaba88b52",
@@ -2558,9 +2139,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/globe.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/globe.js",
     "type": "icon",
-    "variants": [
-      "Globe"
-    ]
+    "variants": ["Globe"]
   },
   {
     "id": "icon-be864f6cd928eb",
@@ -2569,9 +2148,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/graduation-cap.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/graduation-cap.js",
     "type": "icon",
-    "variants": [
-      "GraduationCap"
-    ]
+    "variants": ["GraduationCap"]
   },
   {
     "id": "icon-cb134fdf3bfa45",
@@ -2580,9 +2157,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/grid-2x2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/grid-2x2.js",
     "type": "icon",
-    "variants": [
-      "Grid2X2"
-    ]
+    "variants": ["Grid2X2"]
   },
   {
     "id": "icon-171aa74c33d7e8",
@@ -2591,9 +2166,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/hard-drive.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/hard-drive.js",
     "type": "icon",
-    "variants": [
-      "HardDrive"
-    ]
+    "variants": ["HardDrive"]
   },
   {
     "id": "icon-0a6d38d96e85e1",
@@ -2602,9 +2175,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/hash.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/hash.js",
     "type": "icon",
-    "variants": [
-      "Hash"
-    ]
+    "variants": ["Hash"]
   },
   {
     "id": "icon-06e575609425b2",
@@ -2613,9 +2184,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/headphones.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/headphones.js",
     "type": "icon",
-    "variants": [
-      "Headphones"
-    ]
+    "variants": ["Headphones"]
   },
   {
     "id": "icon-9129eb8923e72d",
@@ -2624,9 +2193,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/heart.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/heart.js",
     "type": "icon",
-    "variants": [
-      "Heart"
-    ]
+    "variants": ["Heart"]
   },
   {
     "id": "icon-27e06801e61d03",
@@ -2635,9 +2202,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-question-mark.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-question-mark.js",
     "type": "icon",
-    "variants": [
-      "HelpCircle"
-    ]
+    "variants": ["HelpCircle"]
   },
   {
     "id": "icon-913a809c017622",
@@ -2646,9 +2211,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/history.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/history.js",
     "type": "icon",
-    "variants": [
-      "History"
-    ]
+    "variants": ["History"]
   },
   {
     "id": "icon-9ca6299b74e5f2",
@@ -2657,9 +2220,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/house.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/house.js",
     "type": "icon",
-    "variants": [
-      "Home"
-    ]
+    "variants": ["Home"]
   },
   {
     "id": "icon-f83f1059027260",
@@ -2668,10 +2229,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/image.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/image.js",
     "type": "icon",
-    "variants": [
-      "Image",
-      "ImageIcon"
-    ]
+    "variants": ["Image", "ImageIcon"]
   },
   {
     "id": "icon-aa38e1578a98db",
@@ -2680,9 +2238,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/inbox.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/inbox.js",
     "type": "icon",
-    "variants": [
-      "Inbox"
-    ]
+    "variants": ["Inbox"]
   },
   {
     "id": "icon-f962972555ad8c",
@@ -2691,9 +2247,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/info.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/info.js",
     "type": "icon",
-    "variants": [
-      "Info"
-    ]
+    "variants": ["Info"]
   },
   {
     "id": "icon-b61b97b4a5fd77",
@@ -2702,9 +2256,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/italic.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/italic.js",
     "type": "icon",
-    "variants": [
-      "Italic"
-    ]
+    "variants": ["Italic"]
   },
   {
     "id": "icon-4e6834618fad0d",
@@ -2713,9 +2265,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/keyboard.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/keyboard.js",
     "type": "icon",
-    "variants": [
-      "Keyboard"
-    ]
+    "variants": ["Keyboard"]
   },
   {
     "id": "icon-318a4708b8ba76",
@@ -2724,9 +2274,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/key-round.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/key-round.js",
     "type": "icon",
-    "variants": [
-      "KeyRound"
-    ]
+    "variants": ["KeyRound"]
   },
   {
     "id": "icon-bc2ba00aeab4e0",
@@ -2735,9 +2283,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/landmark.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/landmark.js",
     "type": "icon",
-    "variants": [
-      "Landmark"
-    ]
+    "variants": ["Landmark"]
   },
   {
     "id": "icon-b18ff2639f718a",
@@ -2746,9 +2292,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/languages.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/languages.js",
     "type": "icon",
-    "variants": [
-      "Languages"
-    ]
+    "variants": ["Languages"]
   },
   {
     "id": "icon-ef2ba88564de14",
@@ -2757,9 +2301,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/laptop.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/laptop.js",
     "type": "icon",
-    "variants": [
-      "Laptop"
-    ]
+    "variants": ["Laptop"]
   },
   {
     "id": "icon-74d787da695cff",
@@ -2768,9 +2310,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/layers.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/layers.js",
     "type": "icon",
-    "variants": [
-      "Layers"
-    ]
+    "variants": ["Layers"]
   },
   {
     "id": "icon-ef74f537f73fbc",
@@ -2779,9 +2319,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/layout-grid.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/layout-grid.js",
     "type": "icon",
-    "variants": [
-      "LayoutGrid"
-    ]
+    "variants": ["LayoutGrid"]
   },
   {
     "id": "icon-74aaf6568b8b36",
@@ -2790,9 +2328,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/lightbulb.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/lightbulb.js",
     "type": "icon",
-    "variants": [
-      "Lightbulb"
-    ]
+    "variants": ["Lightbulb"]
   },
   {
     "id": "icon-7810ce6834ae2c",
@@ -2801,9 +2337,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/link.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/link.js",
     "type": "icon",
-    "variants": [
-      "Link"
-    ]
+    "variants": ["Link"]
   },
   {
     "id": "icon-712b05e92d298d",
@@ -2812,9 +2346,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/link-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/link-2.js",
     "type": "icon",
-    "variants": [
-      "Link2"
-    ]
+    "variants": ["Link2"]
   },
   {
     "id": "icon-8e4decd0714feb",
@@ -2823,9 +2355,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/list.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list.js",
     "type": "icon",
-    "variants": [
-      "List"
-    ]
+    "variants": ["List"]
   },
   {
     "id": "icon-fe8d9db0d53e43",
@@ -2834,9 +2364,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/list-checks.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list-checks.js",
     "type": "icon",
-    "variants": [
-      "ListChecks"
-    ]
+    "variants": ["ListChecks"]
   },
   {
     "id": "icon-f725f71440b6c2",
@@ -2845,9 +2373,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/list-filter.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list-filter.js",
     "type": "icon",
-    "variants": [
-      "ListFilter"
-    ]
+    "variants": ["ListFilter"]
   },
   {
     "id": "icon-f0908f9144bfe9",
@@ -2856,9 +2382,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/list-ordered.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list-ordered.js",
     "type": "icon",
-    "variants": [
-      "ListOrdered"
-    ]
+    "variants": ["ListOrdered"]
   },
   {
     "id": "icon-d03eb6c75bade6",
@@ -2867,9 +2391,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/loader.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/loader.js",
     "type": "icon",
-    "variants": [
-      "Loader"
-    ]
+    "variants": ["Loader"]
   },
   {
     "id": "icon-31108a7870c354",
@@ -2878,10 +2400,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/loader-circle.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/loader-circle.js",
     "type": "icon",
-    "variants": [
-      "Loader2",
-      "LoaderCircle"
-    ]
+    "variants": ["Loader2", "LoaderCircle"]
   },
   {
     "id": "icon-01ca48bf44b23f",
@@ -2890,9 +2409,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/lock.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/lock.js",
     "type": "icon",
-    "variants": [
-      "Lock"
-    ]
+    "variants": ["Lock"]
   },
   {
     "id": "icon-b13f1fa7644f1e",
@@ -2901,9 +2418,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/lock-keyhole.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/lock-keyhole.js",
     "type": "icon",
-    "variants": [
-      "LockKeyhole"
-    ]
+    "variants": ["LockKeyhole"]
   },
   {
     "id": "icon-79f01a0d4778b1",
@@ -2912,9 +2427,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/log-out.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/log-out.js",
     "type": "icon",
-    "variants": [
-      "LogOut"
-    ]
+    "variants": ["LogOut"]
   },
   {
     "id": "icon-b0b7aa1e990715",
@@ -2923,9 +2436,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/mail.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mail.js",
     "type": "icon",
-    "variants": [
-      "Mail"
-    ]
+    "variants": ["Mail"]
   },
   {
     "id": "icon-9e2a50574b9b57",
@@ -2934,9 +2445,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/mail-check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mail-check.js",
     "type": "icon",
-    "variants": [
-      "MailCheck"
-    ]
+    "variants": ["MailCheck"]
   },
   {
     "id": "icon-05bcae1b8124b8",
@@ -2945,9 +2454,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/maximize-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/maximize-2.js",
     "type": "icon",
-    "variants": [
-      "Maximize2"
-    ]
+    "variants": ["Maximize2"]
   },
   {
     "id": "icon-28e272de6d7813",
@@ -2956,9 +2463,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/megaphone.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/megaphone.js",
     "type": "icon",
-    "variants": [
-      "Megaphone"
-    ]
+    "variants": ["Megaphone"]
   },
   {
     "id": "icon-486b5331311fb8",
@@ -2967,9 +2472,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-circle.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-circle.js",
     "type": "icon",
-    "variants": [
-      "MessageCircle"
-    ]
+    "variants": ["MessageCircle"]
   },
   {
     "id": "icon-bbb23664b4c636",
@@ -2978,9 +2481,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-circle-question-mark.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-circle-question-mark.js",
     "type": "icon",
-    "variants": [
-      "MessageCircleQuestion"
-    ]
+    "variants": ["MessageCircleQuestion"]
   },
   {
     "id": "icon-deb9566b81a7de",
@@ -2989,9 +2490,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-square.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square.js",
     "type": "icon",
-    "variants": [
-      "MessageSquare"
-    ]
+    "variants": ["MessageSquare"]
   },
   {
     "id": "icon-a0e8503cf8e996",
@@ -3000,9 +2499,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-square-dashed.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-dashed.js",
     "type": "icon",
-    "variants": [
-      "MessageSquareDashed"
-    ]
+    "variants": ["MessageSquareDashed"]
   },
   {
     "id": "icon-c8f0b3524f0749",
@@ -3011,9 +2508,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-square-reply.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-reply.js",
     "type": "icon",
-    "variants": [
-      "MessageSquareReply"
-    ]
+    "variants": ["MessageSquareReply"]
   },
   {
     "id": "icon-8f95d729b8a9ba",
@@ -3022,9 +2517,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-square-text.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-text.js",
     "type": "icon",
-    "variants": [
-      "MessageSquareText"
-    ]
+    "variants": ["MessageSquareText"]
   },
   {
     "id": "icon-5916516e3708ef",
@@ -3033,9 +2526,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/message-square-warning.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-warning.js",
     "type": "icon",
-    "variants": [
-      "MessageSquareWarning"
-    ]
+    "variants": ["MessageSquareWarning"]
   },
   {
     "id": "icon-14fa64295ae692",
@@ -3044,9 +2535,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/messages-square.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/messages-square.js",
     "type": "icon",
-    "variants": [
-      "MessagesSquare"
-    ]
+    "variants": ["MessagesSquare"]
   },
   {
     "id": "icon-eafd4bede9a0ed",
@@ -3055,9 +2544,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/mic.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mic.js",
     "type": "icon",
-    "variants": [
-      "Mic"
-    ]
+    "variants": ["Mic"]
   },
   {
     "id": "icon-5a12771d167e2e",
@@ -3066,9 +2553,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/mic-off.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mic-off.js",
     "type": "icon",
-    "variants": [
-      "MicOff"
-    ]
+    "variants": ["MicOff"]
   },
   {
     "id": "icon-7be193a7101247",
@@ -3077,9 +2562,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/microchip.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/microchip.js",
     "type": "icon",
-    "variants": [
-      "Microchip"
-    ]
+    "variants": ["Microchip"]
   },
   {
     "id": "icon-fb29f91e015c3c",
@@ -3088,9 +2571,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/minimize-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/minimize-2.js",
     "type": "icon",
-    "variants": [
-      "Minimize2"
-    ]
+    "variants": ["Minimize2"]
   },
   {
     "id": "icon-e5f86480b6d3d0",
@@ -3099,9 +2580,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/minus.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/minus.js",
     "type": "icon",
-    "variants": [
-      "Minus"
-    ]
+    "variants": ["Minus"]
   },
   {
     "id": "icon-4cd610d9a3129d",
@@ -3110,9 +2589,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/monitor.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/monitor.js",
     "type": "icon",
-    "variants": [
-      "Monitor"
-    ]
+    "variants": ["Monitor"]
   },
   {
     "id": "icon-d024d3cc9f146f",
@@ -3121,9 +2598,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/moon.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/moon.js",
     "type": "icon",
-    "variants": [
-      "Moon"
-    ]
+    "variants": ["Moon"]
   },
   {
     "id": "icon-b2f434c0fd6f0e",
@@ -3132,9 +2607,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/ellipsis.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/ellipsis.js",
     "type": "icon",
-    "variants": [
-      "MoreHorizontal"
-    ]
+    "variants": ["MoreHorizontal"]
   },
   {
     "id": "icon-240d12af8c53ca",
@@ -3143,9 +2616,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/mouse-pointer-click.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mouse-pointer-click.js",
     "type": "icon",
-    "variants": [
-      "MousePointerClick"
-    ]
+    "variants": ["MousePointerClick"]
   },
   {
     "id": "icon-cbff02e9f6022d",
@@ -3154,9 +2625,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/music.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/music.js",
     "type": "icon",
-    "variants": [
-      "Music"
-    ]
+    "variants": ["Music"]
   },
   {
     "id": "icon-0d5fb8688093c9",
@@ -3165,9 +2634,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/network.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/network.js",
     "type": "icon",
-    "variants": [
-      "Network"
-    ]
+    "variants": ["Network"]
   },
   {
     "id": "icon-0fc0c87545127f",
@@ -3176,9 +2643,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/notebook-pen.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/notebook-pen.js",
     "type": "icon",
-    "variants": [
-      "NotebookPen"
-    ]
+    "variants": ["NotebookPen"]
   },
   {
     "id": "icon-27f1062e4619c9",
@@ -3187,9 +2652,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/orbit.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/orbit.js",
     "type": "icon",
-    "variants": [
-      "Orbit"
-    ]
+    "variants": ["Orbit"]
   },
   {
     "id": "icon-ec42b3b3f0f211",
@@ -3198,9 +2661,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/package.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/package.js",
     "type": "icon",
-    "variants": [
-      "Package"
-    ]
+    "variants": ["Package"]
   },
   {
     "id": "icon-eb5d2928b708dd",
@@ -3209,9 +2670,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/palette.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/palette.js",
     "type": "icon",
-    "variants": [
-      "Palette"
-    ]
+    "variants": ["Palette"]
   },
   {
     "id": "icon-6d9c7b958d245c",
@@ -3220,9 +2679,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/panel-right-close.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/panel-right-close.js",
     "type": "icon",
-    "variants": [
-      "PanelRightClose"
-    ]
+    "variants": ["PanelRightClose"]
   },
   {
     "id": "icon-52fc0cceeccb08",
@@ -3231,9 +2688,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/panel-right-open.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/panel-right-open.js",
     "type": "icon",
-    "variants": [
-      "PanelRightOpen"
-    ]
+    "variants": ["PanelRightOpen"]
   },
   {
     "id": "icon-d5b89eaba36f58",
@@ -3242,9 +2697,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/panels-top-left.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/panels-top-left.js",
     "type": "icon",
-    "variants": [
-      "PanelsTopLeft"
-    ]
+    "variants": ["PanelsTopLeft"]
   },
   {
     "id": "icon-6b52dd30cee7b9",
@@ -3253,9 +2706,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/paperclip.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/paperclip.js",
     "type": "icon",
-    "variants": [
-      "Paperclip"
-    ]
+    "variants": ["Paperclip"]
   },
   {
     "id": "icon-b2388f634ec5ca",
@@ -3264,9 +2715,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/pause.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pause.js",
     "type": "icon",
-    "variants": [
-      "Pause"
-    ]
+    "variants": ["Pause"]
   },
   {
     "id": "icon-12c2b3e355b1b7",
@@ -3275,9 +2724,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/pencil.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pencil.js",
     "type": "icon",
-    "variants": [
-      "Pencil"
-    ]
+    "variants": ["Pencil"]
   },
   {
     "id": "icon-4b6490dc85169a",
@@ -3286,9 +2733,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/pencil-line.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pencil-line.js",
     "type": "icon",
-    "variants": [
-      "PencilLine"
-    ]
+    "variants": ["PencilLine"]
   },
   {
     "id": "icon-a7a4096a864842",
@@ -3297,9 +2742,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/pen-line.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pen-line.js",
     "type": "icon",
-    "variants": [
-      "PenLine"
-    ]
+    "variants": ["PenLine"]
   },
   {
     "id": "icon-c52dcf0eb00e84",
@@ -3308,9 +2751,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/phone.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/phone.js",
     "type": "icon",
-    "variants": [
-      "Phone"
-    ]
+    "variants": ["Phone"]
   },
   {
     "id": "icon-92dce557cb7640",
@@ -3319,9 +2760,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/plane-takeoff.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/plane-takeoff.js",
     "type": "icon",
-    "variants": [
-      "PlaneTakeoff"
-    ]
+    "variants": ["PlaneTakeoff"]
   },
   {
     "id": "icon-2b64603547fe5a",
@@ -3330,9 +2769,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/play.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/play.js",
     "type": "icon",
-    "variants": [
-      "Play"
-    ]
+    "variants": ["Play"]
   },
   {
     "id": "icon-6306e437831601",
@@ -3341,9 +2778,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/plus.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/plus.js",
     "type": "icon",
-    "variants": [
-      "Plus"
-    ]
+    "variants": ["Plus"]
   },
   {
     "id": "icon-1245abff101665",
@@ -3352,9 +2787,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/quote.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/quote.js",
     "type": "icon",
-    "variants": [
-      "Quote"
-    ]
+    "variants": ["Quote"]
   },
   {
     "id": "icon-3e04557ee6280f",
@@ -3363,9 +2796,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/radio.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/radio.js",
     "type": "icon",
-    "variants": [
-      "Radio"
-    ]
+    "variants": ["Radio"]
   },
   {
     "id": "icon-b1ea4462df2e13",
@@ -3374,9 +2805,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/receipt.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/receipt.js",
     "type": "icon",
-    "variants": [
-      "Receipt"
-    ]
+    "variants": ["Receipt"]
   },
   {
     "id": "icon-f08d0e9e59bac3",
@@ -3385,9 +2814,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/redo-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/redo-2.js",
     "type": "icon",
-    "variants": [
-      "Redo2"
-    ]
+    "variants": ["Redo2"]
   },
   {
     "id": "icon-97201fa4478439",
@@ -3396,9 +2823,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/refresh-cw.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/refresh-cw.js",
     "type": "icon",
-    "variants": [
-      "RefreshCw"
-    ]
+    "variants": ["RefreshCw"]
   },
   {
     "id": "icon-863db9b5194a50",
@@ -3407,9 +2832,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/remove-formatting.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/remove-formatting.js",
     "type": "icon",
-    "variants": [
-      "RemoveFormatting"
-    ]
+    "variants": ["RemoveFormatting"]
   },
   {
     "id": "icon-673abd0dfcfa6e",
@@ -3418,9 +2841,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/rocket.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/rocket.js",
     "type": "icon",
-    "variants": [
-      "Rocket"
-    ]
+    "variants": ["Rocket"]
   },
   {
     "id": "icon-47c7e2760e3698",
@@ -3429,9 +2850,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/rotate-ccw.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/rotate-ccw.js",
     "type": "icon",
-    "variants": [
-      "RotateCcw"
-    ]
+    "variants": ["RotateCcw"]
   },
   {
     "id": "icon-7cdce378a8485b",
@@ -3440,9 +2859,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/rotate-cw.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/rotate-cw.js",
     "type": "icon",
-    "variants": [
-      "RotateCw"
-    ]
+    "variants": ["RotateCw"]
   },
   {
     "id": "icon-588923acc777a7",
@@ -3451,9 +2868,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/search.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/search.js",
     "type": "icon",
-    "variants": [
-      "Search"
-    ]
+    "variants": ["Search"]
   },
   {
     "id": "icon-bf46727a7aa800",
@@ -3462,9 +2877,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/search-x.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/search-x.js",
     "type": "icon",
-    "variants": [
-      "SearchX"
-    ]
+    "variants": ["SearchX"]
   },
   {
     "id": "icon-e5c8b5e60de416",
@@ -3473,9 +2886,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/send.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/send.js",
     "type": "icon",
-    "variants": [
-      "Send"
-    ]
+    "variants": ["Send"]
   },
   {
     "id": "icon-9b4f6b42a01b12",
@@ -3484,9 +2895,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/send-horizontal.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/send-horizontal.js",
     "type": "icon",
-    "variants": [
-      "SendHorizonal"
-    ]
+    "variants": ["SendHorizonal"]
   },
   {
     "id": "icon-0ef16fe56771ce",
@@ -3495,9 +2904,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/server.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/server.js",
     "type": "icon",
-    "variants": [
-      "Server"
-    ]
+    "variants": ["Server"]
   },
   {
     "id": "icon-fff0c72be38cd1",
@@ -3506,9 +2913,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/settings-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/settings-2.js",
     "type": "icon",
-    "variants": [
-      "Settings2"
-    ]
+    "variants": ["Settings2"]
   },
   {
     "id": "icon-39de2e7ddb9a36",
@@ -3517,9 +2922,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/shapes.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shapes.js",
     "type": "icon",
-    "variants": [
-      "Shapes"
-    ]
+    "variants": ["Shapes"]
   },
   {
     "id": "icon-3017aa58153516",
@@ -3528,9 +2931,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/share-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/share-2.js",
     "type": "icon",
-    "variants": [
-      "Share2"
-    ]
+    "variants": ["Share2"]
   },
   {
     "id": "icon-25c701b133ede4",
@@ -3539,9 +2940,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/shield-alert.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shield-alert.js",
     "type": "icon",
-    "variants": [
-      "ShieldAlert"
-    ]
+    "variants": ["ShieldAlert"]
   },
   {
     "id": "icon-bb5f8a536f18ee",
@@ -3550,9 +2949,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/shield-check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shield-check.js",
     "type": "icon",
-    "variants": [
-      "ShieldCheck"
-    ]
+    "variants": ["ShieldCheck"]
   },
   {
     "id": "icon-188cc43b72f075",
@@ -3561,9 +2958,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/shield-x.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shield-x.js",
     "type": "icon",
-    "variants": [
-      "ShieldX"
-    ]
+    "variants": ["ShieldX"]
   },
   {
     "id": "icon-5191c8acca9fbf",
@@ -3572,9 +2967,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/shopping-cart.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shopping-cart.js",
     "type": "icon",
-    "variants": [
-      "ShoppingCart"
-    ]
+    "variants": ["ShoppingCart"]
   },
   {
     "id": "icon-f882cc8bf58db8",
@@ -3583,9 +2976,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/slack.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/slack.js",
     "type": "icon",
-    "variants": [
-      "Slack"
-    ]
+    "variants": ["Slack"]
   },
   {
     "id": "icon-ec7b9f54c275d6",
@@ -3594,9 +2985,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/sliders-horizontal.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/sliders-horizontal.js",
     "type": "icon",
-    "variants": [
-      "SlidersHorizontal"
-    ]
+    "variants": ["SlidersHorizontal"]
   },
   {
     "id": "icon-ead9f36d5778d0",
@@ -3605,9 +2994,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/sparkles.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/sparkles.js",
     "type": "icon",
-    "variants": [
-      "Sparkles"
-    ]
+    "variants": ["Sparkles"]
   },
   {
     "id": "icon-dbc95ba4d5b3ad",
@@ -3616,9 +3003,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/square-split-horizontal.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/square-split-horizontal.js",
     "type": "icon",
-    "variants": [
-      "SplitSquareHorizontal"
-    ]
+    "variants": ["SplitSquareHorizontal"]
   },
   {
     "id": "icon-fb549c981c4075",
@@ -3627,9 +3012,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/square.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/square.js",
     "type": "icon",
-    "variants": [
-      "Square"
-    ]
+    "variants": ["Square"]
   },
   {
     "id": "icon-c28a046a9039fb",
@@ -3638,9 +3021,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/star.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/star.js",
     "type": "icon",
-    "variants": [
-      "Star"
-    ]
+    "variants": ["Star"]
   },
   {
     "id": "icon-2c23b4bb9a6e3d",
@@ -3649,9 +3030,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-stop.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-stop.js",
     "type": "icon",
-    "variants": [
-      "StopCircle"
-    ]
+    "variants": ["StopCircle"]
   },
   {
     "id": "icon-8d6bbf86cccfc5",
@@ -3660,9 +3039,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/store.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/store.js",
     "type": "icon",
-    "variants": [
-      "Store"
-    ]
+    "variants": ["Store"]
   },
   {
     "id": "icon-c5d759651583d5",
@@ -3671,9 +3048,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/strikethrough.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/strikethrough.js",
     "type": "icon",
-    "variants": [
-      "Strikethrough"
-    ]
+    "variants": ["Strikethrough"]
   },
   {
     "id": "icon-a5e0a5c5934bd7",
@@ -3682,9 +3057,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/sun.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/sun.js",
     "type": "icon",
-    "variants": [
-      "Sun"
-    ]
+    "variants": ["Sun"]
   },
   {
     "id": "icon-70cda5386da58e",
@@ -3693,9 +3066,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/table-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/table-2.js",
     "type": "icon",
-    "variants": [
-      "Table2"
-    ]
+    "variants": ["Table2"]
   },
   {
     "id": "icon-cffdf91bc353f9",
@@ -3704,9 +3075,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/tags.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/tags.js",
     "type": "icon",
-    "variants": [
-      "Tags"
-    ]
+    "variants": ["Tags"]
   },
   {
     "id": "icon-3e110703d687a6",
@@ -3715,9 +3084,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/target.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/target.js",
     "type": "icon",
-    "variants": [
-      "Target"
-    ]
+    "variants": ["Target"]
   },
   {
     "id": "icon-132bc32e077f58",
@@ -3726,9 +3093,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/terminal.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/terminal.js",
     "type": "icon",
-    "variants": [
-      "Terminal"
-    ]
+    "variants": ["Terminal"]
   },
   {
     "id": "icon-7eb6b546b24501",
@@ -3737,9 +3102,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/square-terminal.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/square-terminal.js",
     "type": "icon",
-    "variants": [
-      "TerminalSquare"
-    ]
+    "variants": ["TerminalSquare"]
   },
   {
     "id": "icon-d2304631c141cf",
@@ -3748,9 +3111,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/timer.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/timer.js",
     "type": "icon",
-    "variants": [
-      "Timer"
-    ]
+    "variants": ["Timer"]
   },
   {
     "id": "icon-7921b896b00188",
@@ -3759,9 +3120,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/trash.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/trash.js",
     "type": "icon",
-    "variants": [
-      "Trash"
-    ]
+    "variants": ["Trash"]
   },
   {
     "id": "icon-c16a838ecb857e",
@@ -3770,9 +3129,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/trash-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/trash-2.js",
     "type": "icon",
-    "variants": [
-      "Trash2"
-    ]
+    "variants": ["Trash2"]
   },
   {
     "id": "icon-0b9171a8b47e28",
@@ -3781,9 +3138,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/trending-up.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/trending-up.js",
     "type": "icon",
-    "variants": [
-      "TrendingUp"
-    ]
+    "variants": ["TrendingUp"]
   },
   {
     "id": "icon-9ae640cdf75325",
@@ -3792,9 +3147,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/type.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/type.js",
     "type": "icon",
-    "variants": [
-      "Type"
-    ]
+    "variants": ["Type"]
   },
   {
     "id": "icon-dadd6b8e11eede",
@@ -3803,9 +3156,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/underline.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/underline.js",
     "type": "icon",
-    "variants": [
-      "Underline"
-    ]
+    "variants": ["Underline"]
   },
   {
     "id": "icon-faac6288c32239",
@@ -3814,9 +3165,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/undo-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/undo-2.js",
     "type": "icon",
-    "variants": [
-      "Undo2"
-    ]
+    "variants": ["Undo2"]
   },
   {
     "id": "icon-d2e3078369eaa8",
@@ -3825,9 +3174,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/unplug.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/unplug.js",
     "type": "icon",
-    "variants": [
-      "Unplug"
-    ]
+    "variants": ["Unplug"]
   },
   {
     "id": "icon-182e921b5427eb",
@@ -3836,9 +3183,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/cloud-upload.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/cloud-upload.js",
     "type": "icon",
-    "variants": [
-      "UploadCloud"
-    ]
+    "variants": ["UploadCloud"]
   },
   {
     "id": "icon-18d4c1bfef70e8",
@@ -3847,9 +3192,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/user.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user.js",
     "type": "icon",
-    "variants": [
-      "User"
-    ]
+    "variants": ["User"]
   },
   {
     "id": "icon-94a431b60ab5a9",
@@ -3858,9 +3201,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/user-check.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user-check.js",
     "type": "icon",
-    "variants": [
-      "UserCheck"
-    ]
+    "variants": ["UserCheck"]
   },
   {
     "id": "icon-fb3684c23e26c2",
@@ -3869,9 +3210,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/user-plus.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user-plus.js",
     "type": "icon",
-    "variants": [
-      "UserPlus"
-    ]
+    "variants": ["UserPlus"]
   },
   {
     "id": "icon-c8bb0c4c392ac8",
@@ -3880,9 +3219,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/user-round.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user-round.js",
     "type": "icon",
-    "variants": [
-      "UserRound"
-    ]
+    "variants": ["UserRound"]
   },
   {
     "id": "icon-ea8cf3d1982645",
@@ -3891,9 +3228,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/users.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/users.js",
     "type": "icon",
-    "variants": [
-      "Users"
-    ]
+    "variants": ["Users"]
   },
   {
     "id": "icon-0efb7864020ef0",
@@ -3902,9 +3237,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/users-round.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/users-round.js",
     "type": "icon",
-    "variants": [
-      "UsersRound"
-    ]
+    "variants": ["UsersRound"]
   },
   {
     "id": "icon-11c897b928ca68",
@@ -3913,9 +3246,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/video.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/video.js",
     "type": "icon",
-    "variants": [
-      "Video"
-    ]
+    "variants": ["Video"]
   },
   {
     "id": "icon-cfdd3b94bfe784",
@@ -3924,9 +3255,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/volume-2.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/volume-2.js",
     "type": "icon",
-    "variants": [
-      "Volume2"
-    ]
+    "variants": ["Volume2"]
   },
   {
     "id": "icon-94d521d78e034c",
@@ -3935,10 +3264,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/wand-sparkles.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/wand-sparkles.js",
     "type": "icon",
-    "variants": [
-      "Wand2",
-      "WandSparkles"
-    ]
+    "variants": ["Wand2", "WandSparkles"]
   },
   {
     "id": "icon-9f286779e9cca1",
@@ -3947,9 +3273,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/wifi-off.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/wifi-off.js",
     "type": "icon",
-    "variants": [
-      "WifiOff"
-    ]
+    "variants": ["WifiOff"]
   },
   {
     "id": "icon-fcba53471fb8c3",
@@ -3958,9 +3282,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/workflow.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/workflow.js",
     "type": "icon",
-    "variants": [
-      "Workflow"
-    ]
+    "variants": ["Workflow"]
   },
   {
     "id": "icon-401662101423f8",
@@ -3969,9 +3291,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/wrench.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/wrench.js",
     "type": "icon",
-    "variants": [
-      "Wrench"
-    ]
+    "variants": ["Wrench"]
   },
   {
     "id": "icon-dd0d6201d799ca",
@@ -3980,10 +3300,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/x.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/x.js",
     "type": "icon",
-    "variants": [
-      "X",
-      "XIcon"
-    ]
+    "variants": ["X", "XIcon"]
   },
   {
     "id": "icon-ae4e1daa38ba48",
@@ -3992,9 +3309,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/circle-x.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-x.js",
     "type": "icon",
-    "variants": [
-      "XCircle"
-    ]
+    "variants": ["XCircle"]
   },
   {
     "id": "icon-1edf37094079b1",
@@ -4003,9 +3318,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/zap.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/zap.js",
     "type": "icon",
-    "variants": [
-      "Zap"
-    ]
+    "variants": ["Zap"]
   },
   {
     "id": "icon-7bf85d636c626d",
@@ -4014,9 +3327,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/zoom-in.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/zoom-in.js",
     "type": "icon",
-    "variants": [
-      "ZoomIn"
-    ]
+    "variants": ["ZoomIn"]
   },
   {
     "id": "icon-94a9c66b8f1178",
@@ -4025,9 +3336,7 @@
     "source": "node_modules/lucide-solid/dist/esm/icons/zoom-out.js",
     "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/zoom-out.js",
     "type": "icon",
-    "variants": [
-      "ZoomOut"
-    ]
+    "variants": ["ZoomOut"]
   },
   {
     "id": "icon-579ceb27467eaf",
@@ -4036,9 +3345,7 @@
     "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.calendar",
     "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.calendar",
     "type": "icon",
-    "variants": [
-      "calendar"
-    ]
+    "variants": ["calendar"]
   },
   {
     "id": "asset-cbe13b0860458b",
@@ -4047,9 +3354,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "discord"
-    ]
+    "variants": ["discord"]
   },
   {
     "id": "icon-7025d7ea0c9b7b",
@@ -4058,9 +3363,7 @@
     "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.docs",
     "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.docs",
     "type": "icon",
-    "variants": [
-      "docs"
-    ]
+    "variants": ["docs"]
   },
   {
     "id": "icon-222cdcb80a3059",
@@ -4069,9 +3372,7 @@
     "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.drive",
     "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.drive",
     "type": "icon",
-    "variants": [
-      "drive"
-    ]
+    "variants": ["drive"]
   },
   {
     "id": "asset-1df2e833043a2e",
@@ -4080,9 +3381,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "github"
-    ]
+    "variants": ["github"]
   },
   {
     "id": "icon-08829f182902eb",
@@ -4091,9 +3390,7 @@
     "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.gmail",
     "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.gmail",
     "type": "icon",
-    "variants": [
-      "gmail"
-    ]
+    "variants": ["gmail"]
   },
   {
     "id": "asset-f98fe59d8d9fb4",
@@ -4102,9 +3399,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "googlemessages"
-    ]
+    "variants": ["googlemessages"]
   },
   {
     "id": "asset-b82759dc70077e",
@@ -4113,9 +3408,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "messenger"
-    ]
+    "variants": ["messenger"]
   },
   {
     "id": "icon-aac833bd448ae7",
@@ -4124,9 +3417,7 @@
     "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.sheets",
     "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.sheets",
     "type": "icon",
-    "variants": [
-      "sheets"
-    ]
+    "variants": ["sheets"]
   },
   {
     "id": "icon-3cf92d036d4be8",
@@ -4223,9 +3514,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "signal"
-    ]
+    "variants": ["signal"]
   },
   {
     "id": "icon-afd0ac568a5ed7",
@@ -4362,9 +3651,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "slack"
-    ]
+    "variants": ["slack"]
   },
   {
     "id": "asset-d9f726deb1c3d7",
@@ -4373,9 +3660,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "telegram"
-    ]
+    "variants": ["telegram"]
   },
   {
     "id": "asset-59b6654db8585f",
@@ -4384,9 +3669,7 @@
     "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
     "type": "icon",
-    "variants": [
-      "whatsapp"
-    ]
+    "variants": ["whatsapp"]
   },
   {
     "id": "svg-592bb2f43c4465",
