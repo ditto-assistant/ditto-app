@@ -702,3 +702,25 @@ describe("image and media viewing", () => {
     )
   })
 })
+
+it("refuses authenticated recovery for an incomplete artifact namespace", () => {
+  let viewer!: ReturnType<typeof useImageViewer>
+  const Harness = () => {
+    viewer = useImageViewer()
+    return <ImageViewer />
+  }
+  render(() => (
+    <ImageViewerProvider>
+      <Harness />
+    </ImageViewerProvider>
+  ))
+  viewer.setMediaUrl("https://images.example/expired.png", {
+    filename: "Incomplete artifact",
+    artifact: { id: "collision", agentId: "", kg: "" },
+  })
+  fireEvent.error(screen.getByAltText("Incomplete artifact"))
+  expect(contentFetch).not.toHaveBeenCalled()
+  expect(
+    screen.getByText("Wait for the workspace to load, then try again.")
+  ).toBeInTheDocument()
+})

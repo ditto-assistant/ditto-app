@@ -167,14 +167,14 @@ function MediaViewer(props: MediaViewerProps) {
       setImageAttempt((attempt) => attempt + 1)
       return
     }
-    if (artifact.kg === undefined) {
+    if (artifact.kg === undefined || !artifact.agentId) {
       setImageError(t(msg("Wait for the workspace to load, then try again.")))
       setImageStatus("error")
       return
     }
     try {
       const response = await fetchAgentArtifactContent(
-        artifact.agentId || "main",
+        artifact.agentId,
         artifact.id,
         { kg: artifact.kg, download: true, signal: requestController.signal }
       )
