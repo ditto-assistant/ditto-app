@@ -8838,6 +8838,13 @@ async function main() {
                 (!clickMark || frame.t >= clickMark.t) &&
                 Math.abs(frame.top - scrollBeforeMemory) > 2
             )
+            // No verdict without coverage: a drawer whose clearance never
+            // painted, or a truncated record, did not observe the resize.
+            if (!trace || !clearanceSeen || trace.truncated) {
+              throw new Error(
+                `${connector.provider} Memory drawer frames did not cover its clearance: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
+              )
+            }
             if (movedFrames.length > 0) {
               throw new Error(
                 `${connector.provider} Memory drawer moved connector history after opening: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
