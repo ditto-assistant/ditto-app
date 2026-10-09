@@ -105,7 +105,7 @@ describe("useChatApps error handling", () => {
       chatApps = useChatApps()
       return <p>ready</p>
     })
-    expect(chatApps!.requiresPaidPlan()).toBe(false)
+    expect(chatApps!.requiresPaidPlan()).toBe(true)
     await chatApps!.handleConnect("telegram", {})
     expect(mocks.refetchBilling).toHaveBeenCalledOnce()
     expect(mocks.connectProvider).toHaveBeenCalledOnce()

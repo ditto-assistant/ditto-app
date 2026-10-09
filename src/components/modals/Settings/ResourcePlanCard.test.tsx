@@ -68,13 +68,21 @@ vi.mock("@/api/payg", () => ({
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
-function renderCard(companyId?: string, canManage = true) {
+function renderCard(
+  companyId?: string,
+  canManage = true,
+  onCatalogReady?: (enabled: boolean) => void
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <ResourcePlanCard companyId={companyId} canManage={canManage} />
+      <ResourcePlanCard
+        companyId={companyId}
+        canManage={canManage}
+        onCatalogReady={onCatalogReady}
+      />
     </QueryClientProvider>
   ))
 }
@@ -141,6 +149,20 @@ describe("resource plans and voluntary migrations", () => {
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     })
     mocks.spaceConfirm.mockReset().mockResolvedValue({})
+  })
+  it("keeps retired legacy checkout unavailable on catalog failure and offers an explicit retry", async () => {
+    const onCatalogReady = vi.fn()
+    mocks.plans
+      .mockRejectedValueOnce(new Error("catalog unavailable"))
+      .mockResolvedValue(plansFixture())
+    renderCard(undefined, true, onCatalogReady)
+    await screen.findByRole("alert")
+    expect(onCatalogReady).not.toHaveBeenCalled()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(onCatalogReady).toHaveBeenCalledWith(true))
+    expect(onCatalogReady).not.toHaveBeenCalledWith(false)
+    expect(mocks.checkout).not.toHaveBeenCalled()
   })
   it("keeps an unreadable legacy subscription price distinct from a free price", async () => {
     mocks.subscription.mockResolvedValue(

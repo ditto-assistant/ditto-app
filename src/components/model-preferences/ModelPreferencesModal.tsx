@@ -96,11 +96,10 @@ export const ModelPreferencesModal: Component = () => {
   const region = useRegionStatus()
   const autoModel = useAutoModel()
   const billing = useResourceBilling()
-  const fusion = useFusionModels(
-    () =>
-      billing.snapshot() !== undefined &&
-      !flexiblePlanRestricts(billing.snapshot(), "manualModels")
-  )
+  const canWriteModels = () =>
+    billing.snapshot() !== undefined &&
+    !flexiblePlanRestricts(billing.snapshot(), "manualModels")
+  const fusion = useFusionModels(canWriteModels)
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
@@ -775,6 +774,7 @@ export const ModelPreferencesModal: Component = () => {
             }
           >
             <ModelList
+              canWrite={canWriteModels()}
               models={filteredModels()}
               activeTab="main"
               groupedModels={groupedModels()}

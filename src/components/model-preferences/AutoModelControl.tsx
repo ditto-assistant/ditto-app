@@ -81,10 +81,10 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
     return 0
   }
   const onRadioKeyDown = (event: KeyboardEvent, index: number) => {
-    if (props.disabled) return
     const step = stepFor(event.key)
     if (step === 0) return
     event.preventDefault()
+    if (props.disabled) return
     const count = AUTO_LEVELS.length
     const next = (index + step + count) % count
     radios[next]?.focus()

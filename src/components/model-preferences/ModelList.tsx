@@ -28,6 +28,7 @@ import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
+  canWrite: boolean
   models: (LLMModel | ImageModel)[]
   activeTab: "main"
   groupedModels: Record<string, unknown>
@@ -143,6 +144,7 @@ export const ModelList = (props: ModelListProps) => {
   }
   const accessTier = () => effectivePlanTier(user())
   const isLLMModelAccessible = (model: LLMModel) => {
+    if (!props.canWrite) return false
     if (isOpenRouterRoutedModel(model)) {
       return true
     }
@@ -170,12 +172,14 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   const selectLLMModel = (model: LLMModel) => {
+    if (!props.canWrite) return
     track("model_preferences", {
       action: "select",
       context: model.name,
     })
     triggerHaptic(VibrationPatterns.Success)
     maybeWarnBeforeModelSelect(model, () => {
+      if (!props.canWrite) return
       modelPrefs.updatePreferences({
         mainModel: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
@@ -234,6 +238,7 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   const toggleFusionModel = (model: LLMModel) => {
+    if (!props.canWrite) return
     triggerHaptic(VibrationPatterns.Success)
     if (!props.onToggleFusionModel(model)) {
       toast.error(
@@ -378,11 +383,12 @@ export const ModelList = (props: ModelListProps) => {
                         onToggleCompare={props.onToggleCompare}
                         isCompared={props.isCompared}
                         comparisonFull={props.comparisonFull}
-                        onReasoningChange={(effort) =>
+                        onReasoningChange={(effort) => {
+                          if (!props.canWrite) return
                           modelPrefs.updatePreferences({
                             reasoningEffort: effort as any,
                           })
-                        }
+                        }}
                         onSelectPill={(name) => {
                           const model = family.flavors.find(
                             (flavor) => flavor.name === name

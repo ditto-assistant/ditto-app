@@ -23,7 +23,13 @@ describe("AutoModelControl", () => {
     expect(selected).toHaveAttribute("tabindex", "0")
     selected.focus()
     expect(selected).toHaveFocus()
-    fireEvent.keyDown(selected, { key: "ArrowRight" })
+    const arrow = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    })
+    selected.dispatchEvent(arrow)
+    expect(arrow.defaultPrevented).toBe(true)
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
     expect(onChange).not.toHaveBeenCalled()
     expect(selected).toHaveFocus()

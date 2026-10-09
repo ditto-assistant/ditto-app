@@ -402,8 +402,7 @@ export const AutomationForm: Component<{
     !isAutoModel(f.model)
       ? ""
       : f.model
-  const removesSavedModel = () =>
-    !!props.automation && !!f.model && selectedModelName() !== f.model
+  const removesSavedModel = () => !!f.model && selectedModelName() !== f.model
   const currentSpec = () => ({ ...toSpec(f), model: selectedModelName() })
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready

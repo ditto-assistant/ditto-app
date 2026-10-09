@@ -14,7 +14,10 @@ import type { ModelCurationResponse } from "@/api/modelCuration"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { ModelPreferences } from "@/types/llm"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+import {
+  paygPlansFixture,
+  resourcesFixture,
+} from "@/components/modals/Settings/resourceBilling.test.fixtures"
 
 interface CatalogState {
   models: LLMModel[]
@@ -52,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   updatePreferences: vi.fn(),
   readFusion: (): boolean => false,
   desktop: false,
+  manualModelsAccess: true as boolean | undefined,
   setEnabled: vi.fn(),
   readCatalog: undefined as undefined | (() => CatalogState),
   writeCatalog: undefined as undefined | ((value: CatalogState) => void),
@@ -64,11 +68,20 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
-    snapshot: () =>
-      resourcesFixture({
+    snapshot: () => {
+      if (mocks.manualModelsAccess === undefined) return undefined
+      const pro = paygPlansFixture().plans.find(
+        (plan) => plan.planKey === (mocks.manualModelsAccess ? "pro" : "free")
+      )!
+      return resourcesFixture({
         billingModel: "flexible_credits",
-        features: { ...resourcesFixture().features, manualModels: true },
-      }),
+        planKey: pro.planKey,
+        planName: pro.name,
+        planVersion: pro.planVersion,
+        paidSeats: pro.includedSeats,
+        features: pro.features,
+      })
+    },
   }),
 }))
 
@@ -182,6 +195,7 @@ vi.mock("@/lib/brand-icons", () => {
 vi.mock("./ModelList", () => ({
   ModelList: (props: {
     paginationKey: string
+    canWrite: boolean
     models: LLMModel[]
     isCatalogLoading: boolean
     onToggleCompare: (model: LLMModel) => void
@@ -190,6 +204,7 @@ vi.mock("./ModelList", () => ({
   }) => (
     <div
       data-testid="model-list"
+      data-can-write={String(props.canWrite)}
       data-pagination-key={props.paginationKey}
       data-loading={props.isCatalogLoading}
     >
@@ -264,6 +279,7 @@ function makeVisibleForFocus(element: HTMLElement) {
 
 describe("Models settings controls", () => {
   beforeEach(() => {
+    mocks.manualModelsAccess = true
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
     const [preferences, setPreferences] = createSignal<ModelPreferences>({
@@ -449,6 +465,17 @@ describe("Models settings controls", () => {
     ).toBeNull()
   })
 
+  it.each([false, undefined])(
+    "passes a disabled manual-selection contract for unresolved or restricted access: %s",
+    (access) => {
+      mocks.manualModelsAccess = access
+      render(() => <ModelPreferencesModal />)
+      expect(screen.getByTestId("model-list")).toHaveAttribute(
+        "data-can-write",
+        "false"
+      )
+    }
+  )
   it("renders each named action as one semantic button without nested buttons", () => {
     const { container } = render(() => <ModelPreferencesModal />)
 

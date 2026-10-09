@@ -47,7 +47,6 @@ export function useChatApps(
   const queryClient = useQueryClient()
   const resourceBilling = useResourceBilling()
   const requiresPaidPlan = () =>
-    !!resourceBilling.snapshot() &&
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
