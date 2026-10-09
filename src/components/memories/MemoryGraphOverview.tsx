@@ -36,7 +36,7 @@ const MemoryGraphOverview: Component<{
   const [selected, setSelected] = createSignal<Selection | null>(null)
   const [topicView, setTopicView] = createSignal<"list" | "map">(
     typeof window !== "undefined" &&
-      window.matchMedia("(min-width: 768px)").matches
+      window.matchMedia?.("(min-width: 768px)")?.matches
       ? "map"
       : "list"
   )

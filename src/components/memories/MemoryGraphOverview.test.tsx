@@ -180,3 +180,17 @@ describe("MemoryGraphOverview search and map", () => {
     expect(after.style.width).toBe("152px")
   })
 })
+
+it("defaults to topic list when the host has no matchMedia API", async () => {
+  vi.stubGlobal("matchMedia", undefined)
+  try {
+    await open([cluster(1, "Travel")])
+    expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(topicButtons()).toHaveLength(1)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
