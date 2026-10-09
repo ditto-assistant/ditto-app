@@ -259,3 +259,38 @@ it("opens malformed optional Word settings conservatively as view-only", () => {
   expect(result.editLimitation).toContain("unreadable editing protection")
   expect(result.warnings.join(" ")).toContain("settings could not be read")
 })
+
+it.each([
+  ["external", "https://example.com/guide"],
+  ["unsafe", undefined],
+  ["internal", undefined],
+])("preserves nested wrapper hyperlink metadata safely: %s", (kind, href) => {
+  const rels =
+    kind === "unsafe"
+      ? relationships.replace(
+          "https://example.com/guide",
+          "javascript:alert(1)"
+        )
+      : kind === "internal"
+        ? relationships.replace('TargetMode="External"', "")
+        : relationships
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p><w:r><w:t>Before </w:t></w:r><w:sdt><w:sdtContent><w:hyperlink r:id="rLink"><w:r><w:t>guide</w:t></w:r></w:hyperlink></w:sdtContent></w:sdt><w:r><w:t> after</w:t></w:r></w:p></w:body>`
+  )
+  const model = parseDocx(
+    fixture({ "word/_rels/document.xml.rels": strToU8(rels) }, xml)
+  )
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("Before guide after")
+  expect(block.paragraph.runs).toHaveLength(3)
+  expect(block.paragraph.runs[1]).toEqual({
+    text: "guide",
+    bold: false,
+    italic: false,
+    underline: false,
+    ...(href ? { href } : {}),
+  })
+  expect(model.editable).toBe(false)
+})

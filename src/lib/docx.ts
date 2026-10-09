@@ -347,16 +347,16 @@ const parseParagraph = (
       })
     }
   }
-  for (const element of Array.from(paragraph.children)) {
-    if (localName(element) === "hyperlink") {
+  const appendInline = (element: Element) => {
+    const tag = localName(element)
+    if (tag === "hyperlink") {
       const rel = relationships.get(attr(element, "id") ?? "")
       appendRuns(element, rel?.external ? safeHref(rel.target) : undefined)
-    } else if (localName(element) !== "pPr") {
-      // Content controls and other inline wrappers can contain visible runs.
-      // Reading only direct runs silently drops their text from AI context.
-      appendRuns(element)
-    }
+    } else if (tag === "r") appendRuns(element)
+    else if (tag !== "pPr")
+      for (const nested of Array.from(element.children)) appendInline(nested)
   }
+  for (const element of Array.from(paragraph.children)) appendInline(element)
 
   let image: DocxParagraph["image"]
   const blip = elements(paragraph, "blip")[0]
