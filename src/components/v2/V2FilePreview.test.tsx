@@ -114,6 +114,9 @@ vi.mock("@/hooks/useDocumentAssistant", () => ({
   useDocumentAssistant: () => ({
     busy: () => false,
     error: () => null,
+    failedInstructions: () => [],
+    failedRequestLimitReached: () => false,
+    discardFailedInstruction: vi.fn(),
     result: () => null,
     messages: () => [],
     submit: vi.fn(async () => null),
