@@ -97,6 +97,21 @@ describe("useHomeScreen settings navigation", () => {
     expect(activeSubjectData()).toEqual(subject)
   })
 
+  it("clears a subject when leaving Memories and keeps a newly requested subject", () => {
+    const subject = { id: "library-subject", name: "Project notes" }
+    requestSubjectView(subject)
+    requestFiles()
+    expect(activeSubjectData()).toBeNull()
+    requestMemories()
+    expect(mainSurface()).toBe("memories")
+    expect(memoriesTab()).toBe("subjects")
+    expect(activeSubjectData()).toBeNull()
+    requestNewChat()
+    requestSubjectView(subject)
+    expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()).toEqual(subject)
+  })
+
   it("keeps the original return target when settings is requested twice", () => {
     requestFiles()
     requestSettings()

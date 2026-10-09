@@ -76,6 +76,8 @@ const setMainSurface = (next: MainSurface): MainSurface => {
     rememberChatSurfaceDeparture()
   }
   return batch(() => {
+    if (mainSurface() === "memories" && next !== "memories")
+      setActiveSubjectData(null)
     if (mainSurface() === "new-chat" && next !== "new-chat")
       clearPendingAgentThread()
     return setMainSurfaceSignal(next)
