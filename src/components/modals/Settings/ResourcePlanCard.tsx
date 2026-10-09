@@ -331,8 +331,7 @@ const WebResourcePlanCard: Component<{
     (noRecurringContract() || retainedCanceledPeriod())
   createEffect(() => {
     const savedFlex = pendingRestoredFlex()
-    if (savedFlex === undefined || !catalog() || !subscription()?.available)
-      return
+    if (savedFlex === undefined || !catalog() || !subscription()) return
     setFlexSelected(savedFlex && guidedSelection() && paygEligible())
     setReviewingPlan(true)
     setHasReviewedPlan(true)

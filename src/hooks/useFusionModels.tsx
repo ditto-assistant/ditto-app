@@ -68,12 +68,10 @@ export function useFusionModels(
       return { previous, key }
     },
     onError: (error, _next, context) => {
-      if (context) {
-        queryClient.setQueryData(
-          context.key,
-          context.previous ?? EMPTY_SELECTION
-        )
-      }
+      if (context?.previous)
+        queryClient.setQueryData(context.key, context.previous)
+      else if (context)
+        void queryClient.resetQueries({ queryKey: context.key, exact: true })
       console.error("Fusion selection update error:", error)
     },
     onSettled: (_result, _error, next) => {

@@ -625,7 +625,7 @@ describe("Models settings controls", () => {
         const fusion = screen.getByRole("switch", {
           name: "Toggle Fusion mode",
         })
-        expect(fusion).toBeDisabled()
+        expect(fusion).toHaveAttribute("aria-disabled", "true")
         expect(screen.getByText("Read-only workspace")).toBeTruthy()
         expect(screen.queryByText("Checking model access…")).toBeNull()
         fireEvent.click(fusion)

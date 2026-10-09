@@ -84,11 +84,25 @@ it("rolls back an uncached optimistic selection when its write fails", async () 
   })
   reject(new Error("Write failed; refetch unavailable"))
   await waitFor(() =>
-    expect(client.getQueryData(["fusion-models", "member"])).toEqual({
-      models: [],
-      enabled: false,
-    })
+    expect(client.getQueryData(["fusion-models", "member"])).toBeUndefined()
   )
+})
+it("reserves false for a full selection without mutating", () => {
+  mocks.selection = {
+    models: Array.from({ length: 5 }, (_, index) => `model/${index}`),
+    enabled: false,
+  }
+  let fusion: ReturnType<typeof useFusionModels> | undefined
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      {(() => {
+        fusion = useFusionModels(undefined, () => true)
+        return null
+      })()}
+    </QueryClientProvider>
+  ))
+  expect(fusion!.toggleModel("another/model")).toBe(false)
+  expect(update).not.toHaveBeenCalled()
 })
 it("preserves actor-global selections while using the current KG for write authorization", async () => {
   const [kg, setKG] = createSignal("first-kg")

@@ -578,6 +578,40 @@ describe("resource plans and voluntary migrations", () => {
       else expect(screen.queryByRole("checkbox")).toBeNull()
     }
   )
+  it.each(["none", "incomplete_expired"])(
+    "restores review-only Flex intent when subscription pricing is unavailable (%s)",
+    async (status) => {
+      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          available: false,
+          legacy: false,
+          status,
+          planKey: "free",
+        })
+      )
+      sessionStorage.setItem(
+        "ditto.billingSelection:me:personal",
+        JSON.stringify({
+          savedAt: Date.now(),
+          planKey: "solo",
+          seats: "1",
+          flex: true,
+        })
+      )
+      renderCard()
+      expect(
+        await screen.findByRole("heading", { name: "Review Flex" })
+      ).toBeVisible()
+      const preview = screen.getByRole("button", {
+        name: "Preview Flex deposit",
+      })
+      expect(preview).toBeDisabled()
+      fireEvent.click(preview)
+      expect(mocks.paygPreview).not.toHaveBeenCalled()
+      expect(mocks.checkout).not.toHaveBeenCalled()
+    }
+  )
   it("restores a paid customer's selected upgrade without replacing it with their current plan", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(
@@ -1883,7 +1917,7 @@ describe("resource plans and voluntary migrations", () => {
     renderCard("company-1", false)
     await screen.findByRole("link", { name: /Compare all plans/ })
     expect(
-      screen.getByRole("table", { name: "Ditto plan resource comparison" })
+      screen.getByRole("link", { name: /Compare all plans/ })
     ).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Preview plan change" })

@@ -60,7 +60,7 @@ it("does not report an unauthenticated Fusion toggle as applied", () => {
   mocks.actor = null
   mocks.update.mockClear()
   const client = new QueryClient()
-  let toggle: (slug: string) => boolean = () => true
+  let toggle: (slug: string) => boolean | undefined = () => true
   function Controls() {
     const fusion = useFusionModels(undefined, () => true)
     toggle = fusion.toggleModel
@@ -71,8 +71,8 @@ it("does not report an unauthenticated Fusion toggle as applied", () => {
       <Controls />
     </QueryClientProvider>
   ))
-  expect(toggle("another/model")).toBe(false)
-  expect(toggle("provider/model")).toBe(false)
+  expect(toggle("another/model")).toBeUndefined()
+  expect(toggle("provider/model")).toBeUndefined()
   expect(mocks.update).not.toHaveBeenCalled()
   expect(client.getQueryData(["fusion-models", "member"])).toBeUndefined()
 })

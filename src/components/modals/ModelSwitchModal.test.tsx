@@ -351,7 +351,9 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(screen.getByText("Read-only workspace")).toBeTruthy()
     expect(
       screen.getByRole("switch", { name: "Toggle Fusion mode" })
-    ).toBeDisabled()
+    ).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    expect(mocks.fusionToggle).not.toHaveBeenCalled()
     expect(screen.queryByText("Checking model access…")).toBeNull()
   })
   afterEach(() => {
@@ -447,6 +449,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         })
         open()
         expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+        expect(mocks.autoOnly?.()).toBe(true)
         expect(screen.queryByPlaceholderText("Search models")).toBeNull()
         fireEvent.click(screen.getByRole("button", { name: "auto off" }))
         expect(mocks.updatePreferences).not.toHaveBeenCalled()
