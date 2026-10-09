@@ -1054,6 +1054,7 @@ describe("resource plans and voluntary migrations", () => {
       })
     )
     renderCard()
+    await choosePlan("Flex")
     const preview = await screen.findByRole("button", {
       name: "Preview Flex deposit",
     })
