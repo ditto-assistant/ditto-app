@@ -29,7 +29,12 @@ export function compatibleWorkbook(): ExcelJS.Workbook {
         names,
         model.filter(
           (entry) =>
-            !expressions.some((expression) => expression.name === entry.name)
+            !expressions.some(
+              (expression) =>
+                expression.name === entry.name &&
+                (expression as { localSheetId?: number }).localSheetId ===
+                  (entry as { localSheetId?: number }).localSheetId
+            )
         )
       )
     },
@@ -61,7 +66,11 @@ export function expandWorkbookFormula(
     /"(?:[^"]|"")*"|'(?:[^']|'')*'!|[A-Za-z_\\][A-Za-z0-9_.\\]*(?:\[[^\]]+\])?/g,
     (token, offset: number) => {
       if (token.startsWith('"') || token.endsWith("!")) return token
-      if (/^\s*[(!]/.test(formula.slice(offset + token.length))) return token
+      if (
+        /^\s*[(!:]/.test(formula.slice(offset + token.length)) ||
+        /:\s*$/.test(formula.slice(0, offset))
+      )
+        return token
       const tableMatch = token.match(/^([^[]+)\[([^\]]+)\]$/)
       if (tableMatch) {
         for (const sheet of book.worksheets) {

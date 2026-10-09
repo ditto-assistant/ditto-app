@@ -86,6 +86,12 @@ const borderSides = [
   ["bottom", "b"],
   ["left", "l"],
 ] as const
+const recoveryWarnings = new WeakMap<ExcelJS.Workbook, string>()
+export function legacyWorkbookRecoveryWarning(
+  book: ExcelJS.Workbook
+): string | undefined {
+  return recoveryWarnings.get(book)
+}
 export function recoverLegacyWorkbook(
   data: LegacyWorkbookSnapshot
 ): ExcelJS.Workbook {
@@ -93,9 +99,43 @@ export function recoverLegacyWorkbook(
   const resource = data.resources?.find(
     (item) => item.name === "SHEET_DATA_VALIDATION_PLUGIN"
   )
-  const validation = resource?.data
-    ? (JSON.parse(resource.data) as Record<string, LegacyRule[]>)
-    : {}
+  let validation: Record<string, LegacyRule[]> = {}
+  if (resource?.data) {
+    try {
+      const parsed: unknown = JSON.parse(resource.data)
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        !Object.values(parsed).every(
+          (rules) =>
+            Array.isArray(rules) &&
+            rules.every(
+              (rule) =>
+                rule &&
+                typeof rule === "object" &&
+                Array.isArray(rule.ranges) &&
+                rule.ranges.every((range: LegacyRange) =>
+                  [
+                    range.startRow,
+                    range.endRow,
+                    range.startColumn,
+                    range.endColumn,
+                  ].every(Number.isSafeInteger)
+                )
+            )
+        )
+      ) {
+        throw new Error("Invalid validation metadata")
+      }
+      validation = parsed as Record<string, LegacyRule[]>
+    } catch {
+      recoveryWarnings.set(
+        book,
+        "Some saved validation rules could not be recovered. This spreadsheet is view-only; download the original file to inspect it."
+      )
+    }
+  }
   for (const id of data.sheetOrder) {
     const source = data.sheets[id]
     if (!source) continue
@@ -233,7 +273,9 @@ export function parseLegacyWorkbook(
     typeof data.id !== "string" ||
     !Array.isArray(data.sheetOrder) ||
     !data.sheetOrder.length ||
+    !data.sheets ||
     typeof data.sheets !== "object" ||
+    Array.isArray(data.sheets) ||
     !data.styles
   )
     throw new Error("The saved spreadsheet snapshot is invalid.")

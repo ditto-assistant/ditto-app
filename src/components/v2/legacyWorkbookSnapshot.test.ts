@@ -2,6 +2,7 @@ import { expect, it } from "vitest"
 import {
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
+  legacyWorkbookRecoveryWarning,
 } from "./legacyWorkbookSnapshot"
 it("recovers saved preview cells, formulas, styles and multiple sheets without the engine", () => {
   const snapshot = {
@@ -31,3 +32,27 @@ it("recovers saved preview cells, formulas, styles and multiple sheets without t
 it("rejects invalid saved snapshots instead of opening a blank workbook", () => {
   expect(() => parseLegacyWorkbook('```univer\n{"id":"broken"}\n```')).toThrow()
 })
+
+it("rejects a null sheets object with the descriptive snapshot error", () => {
+  expect(() =>
+    parseLegacyWorkbook(
+      '```univer\n{"id":"bad","sheetOrder":["one"],"styles":{},"sheets":null}\n```'
+    )
+  ).toThrow("snapshot is invalid")
+})
+it.each(["{broken", "null", '{"one":{}}'])(
+  "recovers cells read-only when optional validations are malformed: %s",
+  (data) => {
+    const book = recoverLegacyWorkbook({
+      id: "one",
+      styles: {},
+      sheetOrder: ["one"],
+      sheets: {
+        one: { name: "Keep", cellData: { 0: { 0: { v: "Recover me" } } } },
+      },
+      resources: [{ name: "SHEET_DATA_VALIDATION_PLUGIN", data }],
+    })
+    expect(book.worksheets[0]!.getCell("A1").value).toBe("Recover me")
+    expect(legacyWorkbookRecoveryWarning(book)).toContain("view-only")
+  }
+)

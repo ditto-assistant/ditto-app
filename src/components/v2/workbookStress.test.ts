@@ -1,5 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import JSZip from "jszip"
@@ -41,11 +40,10 @@ describe("large business workbook round trips", () => {
     expect(reopened.worksheets[0].getCell("I5000").result).toBe(175007)
     expect(reopened.worksheets[0].getCell("I5000").numFmt).toBe("$#,##0.00")
     expect(reopened.worksheets[0].actualRowCount).toBe(5000)
+    const metricsDirectory = join(process.cwd(), ".tmp", "workbook-stress")
+    mkdirSync(metricsDirectory, { recursive: true })
     writeFileSync(
-      join(
-        mkdtempSync(join(tmpdir(), "ditto-workbook-stress-")),
-        "metrics.json"
-      ),
+      join(metricsDirectory, "metrics.json"),
       JSON.stringify({
         rows: 5000,
         cells: 45000,
