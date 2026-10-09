@@ -199,11 +199,15 @@ const NotificationsTabContent: Component = () => {
       >
         <V2SettingsGroup
           title={t(msg("Native delivery"))}
-          description={t(
-            msg(
-              "Control alerts delivered by the native iPhone and Android apps."
-            )
-          )}
+          description={
+            nativeApp || !deviceNotifications
+              ? t(
+                  msg(
+                    "Control alerts delivered by the native iPhone and Android apps."
+                  )
+                )
+              : t(msg("Control alerts delivered to this installed app."))
+          }
           action={
             <Show
               when={

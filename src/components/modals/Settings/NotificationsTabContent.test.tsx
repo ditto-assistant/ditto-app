@@ -96,6 +96,9 @@ it("offers device notifications in an installed web app and explains a block", (
     </TranslationProvider>
   ))
   expect(screen.getByText("Device notifications")).toBeInTheDocument()
+  expect(
+    screen.getByText("Control alerts delivered to this installed app.")
+  ).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument()
   setPermission("denied")
   expect(
