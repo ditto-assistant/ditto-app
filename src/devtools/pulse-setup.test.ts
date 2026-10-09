@@ -23,6 +23,8 @@ describe("Pulse query diagnostics", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.stubEnv("VITE_SIMULATOR", "")
+    vi.stubEnv("VITE_PULSE_FEATURES", "")
+    window.history.replaceState(null, "", "/")
     pulse = initPulse({
       bridge: false,
       banner: false,
@@ -36,6 +38,7 @@ describe("Pulse query diagnostics", () => {
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
     vi.useRealTimers()
+    window.history.replaceState(null, "", "/")
   })
 
   it("records fetching and invalidation in Pulse without floating badges", async () => {
@@ -89,6 +92,31 @@ describe("Pulse query diagnostics", () => {
       ])
     )
   })
+
+  it.each(["build", "query"])(
+    "preserves explicit %s overlay opt-in during setup",
+    async (source) => {
+      if (source === "build")
+        vi.stubEnv("VITE_PULSE_FEATURES", '{"queryOverlay":true}')
+      else {
+        vi.stubEnv("VITE_SIMULATOR", "true")
+        window.history.replaceState(
+          null,
+          "",
+          "/?pulseFeatures=dom,queryOverlay"
+        )
+      }
+      pulse.controller.setFeature("queryOverlay", true)
+      const badge = vi.spyOn(pulse.overlay!, "badge")
+      setup(pulse)
+      await queryClient.fetchQuery({
+        queryKey: ["preset-query"],
+        queryFn: async () => "loaded",
+      })
+      await vi.advanceTimersByTimeAsync(20)
+      expect(badge).toHaveBeenCalledOnce()
+    }
+  )
 
   it("lets developers explicitly enable query badges through Pulse", async () => {
     const badge = vi.spyOn(pulse.overlay!, "badge")
