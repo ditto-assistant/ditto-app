@@ -30121,6 +30121,10 @@
     "Retry preview": {
       "hash": "ceba352728693758",
       "source": "Retry preview"
+    },
+    "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": {
+      "hash": "f702d9256c591d8d",
+      "source": "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription."
     }
   }
 }

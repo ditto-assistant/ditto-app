@@ -7530,5 +7530,6 @@
   "Storage, retained memories and workflow limits are concurrent capacities.": "Les limites de stockage, de souvenirs conservés et de workflows s’appliquent à la capacité utilisée simultanément.",
   "This reward is no longer available.": "Cette récompense n’est plus disponible.",
   "Retry preview": "Réessayer l’aperçu",
-  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "Enregistrez d’abord votre adresse de facturation et votre carte avec Stripe. Vous vérifierez le montant du dépôt et les crédits nets avant de payer. La recharge automatique reste désactivée."
+  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "Enregistrez d’abord votre adresse de facturation et votre carte avec Stripe. Vous vérifierez le montant du dépôt et les crédits nets avant de payer. La recharge automatique reste désactivée.",
+  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Votre dépôt Flex est confirmé. Vos crédits existants restent dans votre portefeuille lorsque vous choisissez un abonnement."
 }

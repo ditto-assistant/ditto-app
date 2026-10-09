@@ -7530,5 +7530,6 @@
   "Storage, retained memories and workflow limits are concurrent capacities.": "저장 공간, 보관된 메모리 및 워크플로 제한은 동시에 사용 중인 용량에 적용됩니다.",
   "This reward is no longer available.": "이 보상은 더 이상 이용할 수 없습니다.",
   "Retry preview": "미리 보기 재시도",
-  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "먼저 Stripe에 청구 주소와 카드를 저장하세요. 결제 전에 입금액과 수수료를 뺀 크레딧을 확인할 수 있습니다. 자동 충전은 꺼진 상태로 유지됩니다."
+  "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "먼저 Stripe에 청구 주소와 카드를 저장하세요. 결제 전에 입금액과 수수료를 뺀 크레딧을 확인할 수 있습니다. 자동 충전은 꺼진 상태로 유지됩니다.",
+  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Flex 입금이 확정되었습니다. 구독을 선택해도 기존 크레딧은 지갑에 유지됩니다."
 }

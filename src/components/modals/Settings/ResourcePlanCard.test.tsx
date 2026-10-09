@@ -1492,6 +1492,46 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
     expect(mocks.spaceConfirm).not.toHaveBeenCalled()
   })
+  it("restores the extra-space selection after funding setup without restoring a quote or consent", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "active", planKey: "pro" })
+    )
+    mocks.spacePreview.mockRejectedValue({
+      payload: { code: "billing_details_required" },
+      status: 400,
+    })
+    const view = renderCard()
+    fireEvent.input(await screen.findByLabelText("Total extra space slots"), {
+      target: { value: "2" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Preview extra spaces" })
+    )
+    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
+    expect(
+      JSON.parse(sessionStorage.getItem("ditto.billingSelection:me:personal")!)
+        .spaceQuantity
+    ).toBe("2")
+    view.unmount()
+    renderCard()
+    expect(await screen.findByLabelText("Total extra space slots")).toHaveValue(
+      2
+    )
+    expect(
+      screen.queryByRole("button", { name: "Confirm extra spaces" })
+    ).toBeNull()
+    expect(
+      screen.queryByLabelText(/I authorize this recurring space add-on change/)
+    ).toBeNull()
+    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
+    mocks.spacePreview.mockClear()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Preview extra spaces" })
+    )
+    await waitFor(() =>
+      expect(mocks.spacePreview).toHaveBeenCalledWith(2, undefined)
+    )
+  })
   it("does not sell new space add-ons to a grandfathered contract", async () => {
     renderCard()
     await screen.findByText(/Current legacy subscription/)

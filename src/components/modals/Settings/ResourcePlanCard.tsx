@@ -113,6 +113,7 @@ const WebResourcePlanCard: Component<{
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
+  let spaceSelectionRestored = false
   createEffect(() => {
     const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
     if (next !== identity) {
@@ -135,6 +136,7 @@ const WebResourcePlanCard: Component<{
       setSpaceQuantity("0")
       subscriptionInitialized = false
       selectionRestored = false
+      spaceSelectionRestored = false
       setPlanKey(props.companyId ? "business" : "solo")
       setSeats("1")
       setInterval("month")
@@ -163,6 +165,14 @@ const WebResourcePlanCard: Component<{
           setEffective(
             saved.effective === "immediate" ? "immediate" : "renewal"
           )
+          if (
+            typeof saved.spaceQuantity === "string" &&
+            /^\d+$/.test(saved.spaceQuantity) &&
+            Number.isSafeInteger(Number(saved.spaceQuantity))
+          ) {
+            setSpaceQuantity(saved.spaceQuantity)
+            spaceSelectionRestored = true
+          }
           setFlexSelected(saved.flex === true)
           selectionRestored = true
           sessionStorage.removeItem(`ditto.billingSelection:${next}`)
@@ -202,7 +212,8 @@ const WebResourcePlanCard: Component<{
           setSeats(
             String(Math.max(current.paidSeats, target()?.minimumSeats ?? 1))
           )
-        setSpaceQuantity(String(current.extraSpaceSlots ?? 0))
+        if (!spaceSelectionRestored)
+          setSpaceQuantity(String(current.extraSpaceSlots ?? 0))
       }
     }
   })
@@ -234,6 +245,7 @@ const WebResourcePlanCard: Component<{
     const choices = selectablePlans()
     if (choices.length && !choices.some((plan) => plan.planKey === planKey())) {
       selectionRestored = false
+      spaceSelectionRestored = false
       const current = subscription()
       const currentPlan = choices.find(
         (plan) => plan.planKey === current?.planKey
@@ -568,6 +580,7 @@ const WebResourcePlanCard: Component<{
             interval: interval(),
             effective: effective(),
             flex: flexSelected(),
+            spaceQuantity: spaceQuantity(),
             savedAt: Date.now(),
           })
         )
