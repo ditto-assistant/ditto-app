@@ -131,7 +131,8 @@
   flex: 1;
   max-width: min(78%, 44rem);
   align-items: flex-start;
-  gap: 3px;
+  --v2-connector-column-gap: 3px;
+  gap: var(--v2-connector-column-gap);
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
@@ -162,7 +163,7 @@
 .v2-product-shell
   .v2-connector-chat[data-conversation-layout="channel"]
   .connector-transcript[data-platform]
-  .connector-message
+  .connector-message:not(.is-unattributed)
   .connector-bubble {
   max-width: 100%;
   padding: 8px 12px;
@@ -194,11 +195,19 @@
 }
 
 .v2-connector-chat[data-conversation-layout="channel"] .connector-message {
-  margin-block: 2px;
+  margin-bottom: 2px;
+}
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:not(.is-continuation) {
+  margin-top: 2px;
+}
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-continuation {
+  margin-top: -6px;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
-  .connector-message:not(.is-own):not(.is-continuation)
+  .connector-message:not(.is-own):not(.is-continuation):not(.is-unattributed)
   .connector-bubble-column {
   max-width: min(78%, 44rem);
 }
