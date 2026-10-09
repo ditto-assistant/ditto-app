@@ -2785,3 +2785,66 @@ it.each(["Enter", " "])(
     expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, undefined)
   }
 )
+
+it.each([false, true])(
+  "suppresses generated-only artifact cards but preserves mixed lists=%s",
+  (mixed) => {
+    const imageId = "11111111-1111-4111-8111-111111111111"
+    const otherId = "22222222-2222-4222-8222-222222222222"
+    const image = {
+      id: imageId,
+      title: "Generated image",
+      path: "images/a.png",
+    }
+    const listed = mixed
+      ? [image, { id: otherId, title: "Other document", path: "docs/b.md" }]
+      : [image]
+    render(() => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix="mixed-image-list"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/a.png",
+            toolCallResponse: {
+              id: "generated",
+              output: JSON.stringify({
+                artifactId: imageId,
+                title: "Generated image",
+              }),
+            },
+          },
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "list-artifacts", name: "artifacts", args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "list-artifacts",
+              output: JSON.stringify({ artifact: image, artifacts: listed }),
+            },
+          },
+        ]}
+      />
+    ))
+    openActivity()
+    const expand = screen.queryByRole("button", {
+      name: "Toggle artifact result details",
+    })
+    if (!mixed) {
+      expect(expand).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Open artifact Generated image" })
+      ).toBeVisible()
+    } else {
+      expect(expand).not.toBeNull()
+      fireEvent.click(expand!)
+      fireEvent.click(screen.getByRole("button", { name: /Other document/ }))
+      expect(mockViewArtifact).toHaveBeenCalledWith(otherId)
+    }
+  }
+)

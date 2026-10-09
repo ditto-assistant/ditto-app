@@ -2030,11 +2030,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 : "")
           // Generated-image results already expose this artifact in the
           // message action row; do not repeat it as a separate artifact card.
+          const cardArtifactIds =
+            artifactCount > 0
+              ? listedArtifacts.map(
+                  (item) => artifactOpenTarget(item).artifactId
+                )
+              : [primaryArtifactId]
           if (
             props.compactAssistant &&
-            primaryArtifactId &&
-            imageResultActions().some(
-              (image) => image.artifactId === primaryArtifactId
+            cardArtifactIds.length > 0 &&
+            cardArtifactIds.every(
+              (id) =>
+                !!id &&
+                imageResultActions().some((image) => image.artifactId === id)
             )
           ) {
             return null
