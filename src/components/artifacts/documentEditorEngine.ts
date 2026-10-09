@@ -310,7 +310,11 @@ const canonicalDittoHref = (element: HTMLElement): string => {
 
 // The existing codec owns Ditto links, fenced code and safe styled HTML.
 // Marked only supplies recursive list boundaries missing from that codec.
-const tokenHTML = (token: Token, recoverClipboard = false): string => {
+const tokenHTML = (
+  token: Token,
+  recoverClipboard = false,
+  insideMarkdownList = false
+): string => {
   if (token.type === "space") return ""
   if (
     token.type === "html" &&
@@ -324,10 +328,16 @@ const tokenHTML = (token: Token, recoverClipboard = false): string => {
   if (token.type === "html") {
     // Repair malformed legacy list wrappers after Markdown identifies HTML.
     // Reinterpret supported heading/paragraph content only for actual clipboard input.
-    const recovered = recoverRichClipboardMarkdown(token.raw, recoverClipboard)
+    const recovered = recoverRichClipboardMarkdown(
+      token.raw,
+      recoverClipboard,
+      insideMarkdownList
+    )
     if (recovered !== token.raw)
       return lexer(recovered)
-        .map((nested) => tokenHTML(nested, recoverClipboard))
+        .map((nested) =>
+          tokenHTML(nested, recoverClipboard, insideMarkdownList)
+        )
         .join("")
     for (const element of container(token.raw).querySelectorAll("*")) {
       if (!documentHtmlInputTags.has(element.tagName.toLowerCase()))
@@ -370,7 +380,7 @@ const tokenHTML = (token: Token, recoverClipboard = false): string => {
     }
     const content =
       lexer(item.text)
-        .map((nested) => tokenHTML(nested, recoverClipboard))
+        .map((nested) => tokenHTML(nested, recoverClipboard, true))
         .join("") || "<p><br></p>"
     current.push(
       `<li${task ? ` data-type="taskItem" data-checked="${!!item.checked}"` : ""}>${content}</li>`
@@ -570,8 +580,12 @@ function hasMarkdownClipboardSyntax(text: string): boolean {
 /** Recover Markdown that older rich clipboard handling wrapped in HTML blocks. */
 function recoverRichClipboardMarkdown(
   markdown: string,
-  recoverClipboard: boolean
+  recoverClipboard: boolean,
+  insideMarkdownList: boolean
 ): string {
+  // Persisted HTML remains literal, while already-tokenized Markdown lists
+  // retain recovery of legacy paragraph-wrapped nested list items.
+  if (!recoverClipboard && !insideMarkdownList) return markdown
   const recovered = markdown.replace(
     /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
     (_match, indent: string, marker: string, body: string) =>

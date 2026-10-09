@@ -97,7 +97,13 @@ export default function V2DocumentWorkspace(props: {
   onMount(() => {
     readHeadings()
     const closeOutline = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !narrow() || !mobileOpen()) return
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        !narrow() ||
+        !mobileOpen()
+      )
+        return
       if (
         !(event.target instanceof Node) ||
         !(
@@ -111,8 +117,8 @@ export default function V2DocumentWorkspace(props: {
       setMobileOpen(false)
       outlineToggle?.focus()
     }
-    document.addEventListener("keydown", closeOutline, true)
-    onCleanup(() => document.removeEventListener("keydown", closeOutline, true))
+    document.addEventListener("keydown", closeOutline)
+    onCleanup(() => document.removeEventListener("keydown", closeOutline))
     const sizeOutline = () => {
       const width = workspaceRef?.clientWidth ?? 0
       setNarrow(width < 900)

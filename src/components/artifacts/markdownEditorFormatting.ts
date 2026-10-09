@@ -22,7 +22,30 @@ export const editorFontFamilyCSS = (family: string) => {
   const unquoted = family.trim().replace(/^(["'])(.*)\1$/, "$2")
   if (unquoted.toLowerCase() === "ditto brand local")
     return '"Ditto Brand Local", Arial, sans-serif'
-  return /\d/.test(unquoted) ? JSON.stringify(unquoted) : family
+  const families: string[] = []
+  let start = 0
+  let quote = ""
+  for (let index = 0; index < family.length; index++) {
+    const character = family[index]
+    if (
+      (character === '"' || character === "'") &&
+      family[index - 1] !== "\\"
+    ) {
+      if (!quote) quote = character
+      else if (quote === character) quote = ""
+    } else if (character === "," && !quote) {
+      families.push(family.slice(start, index).trim())
+      start = index + 1
+    }
+  }
+  families.push(family.slice(start).trim())
+  return families
+    .map((part) => {
+      // Already quoted names can contain commas or escaped characters.
+      if (/^(["']).*\1$/.test(part)) return part
+      return /\d/.test(part) ? JSON.stringify(part) : part
+    })
+    .join(", ")
 }
 
 export const escapeEditorHTML = (value: string) =>

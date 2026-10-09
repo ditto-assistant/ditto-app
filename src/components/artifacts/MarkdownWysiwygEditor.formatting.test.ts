@@ -8,6 +8,7 @@ import {
   editorTableHTML,
   editorFontFamilyCSS,
   moveEditorTableCell,
+  normalizeNativeFontElements,
 } from "./markdownEditorFormatting"
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -339,4 +340,22 @@ it("keeps standard adjacent lists separated by exactly one blank line", () => {
     '<ul data-markdown-standard="true"><li>First</li></ul><ol data-markdown-standard="true"><li>Second</li></ol>'
   )
   expect(editableElementToMarkdown(root)).toBe("- First\n\n1. Second")
+})
+
+it("preserves fallback families and quoted commas when normalizing numeric font stacks", () => {
+  expect(editorFontFamilyCSS("Source Serif 4, serif")).toBe(
+    '"Source Serif 4", serif'
+  )
+  expect(editorFontFamilyCSS('"Family, Version 2", sans-serif')).toBe(
+    '"Family, Version 2", sans-serif'
+  )
+  expect(editorFontFamilyCSS("Ditto Brand Local")).toBe(
+    '"Ditto Brand Local", Arial, sans-serif'
+  )
+  const root = host('<font face="Source Serif 4, serif">Text</font>')
+  normalizeNativeFontElements(root)
+  expect(root.querySelector("span")?.style.fontFamily).toBe(
+    '"Source Serif 4", serif'
+  )
+  expect(root.textContent).toBe("Text")
 })

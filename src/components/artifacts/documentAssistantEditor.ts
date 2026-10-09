@@ -592,7 +592,9 @@ export function createDocumentAssistantEditorBridge(
             before: block.node.textContent,
             after: operation.content,
           })
-          changedCharacters += block.node.textContent.length + content.size
+          changedCharacters +=
+            block.node.textContent.length +
+            content.textBetween(0, content.size).length
         } else {
           const position =
             operation.type === "insert_before" ? block.from : block.to
@@ -604,7 +606,7 @@ export function createDocumentAssistantEditorBridge(
             before: "",
             after: operation.content,
           })
-          changedCharacters += content.size
+          changedCharacters += content.textBetween(0, content.size).length
         }
       }
       // Adjacent blocks share an insertion boundary. Preserve proposal order

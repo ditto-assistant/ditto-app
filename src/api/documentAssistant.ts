@@ -86,6 +86,7 @@ export async function requestDocumentAssistant({
         bytes += value.byteLength
         if (bytes > MAX_RESPONSE_BYTES) {
           controller.abort()
+          if (!response.ok) throw parseDittoErrorResponse(response, output)
           throw new ResponseValidationError(
             "The edit was too large. Try editing a smaller section."
           )

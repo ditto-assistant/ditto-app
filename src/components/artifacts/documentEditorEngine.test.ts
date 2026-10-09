@@ -1012,3 +1012,42 @@ describe("restack rich clipboard and insertion regressions", () => {
     expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
   })
 })
+
+describe("late document review regressions", () => {
+  it("counts text rather than block positions for multi-paragraph replacement and insertion", () => {
+    const editor = mount("Original")
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const replacement = bridge.prepareProposal(snapshot, [
+      {
+        type: "replace_block",
+        blockId: snapshot.blocks[0]!.id,
+        content: "One\n\nTwo",
+      },
+    ])
+    expect(replacement.changedCharacters).toBe("OriginalOneTwo".length)
+    const insertion = bridge.prepareProposal(snapshot, [
+      {
+        type: "insert_after",
+        blockId: snapshot.blocks[0]!.id,
+        content: "One\n\nTwo",
+      },
+    ])
+    expect(insertion.changedCharacters).toBe("OneTwo".length)
+  })
+  it("does not reinterpret persisted HTML list wrappers as clipboard Markdown", () => {
+    const source = "<p>Literal</p>\n- <p>Existing</p>"
+    const html = documentEditorHTML(source)
+    expect(html).not.toContain("<ul>")
+    expect(html).toContain("Existing")
+    const editor = mount("Start")
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/html" ? source : ""),
+      },
+    })
+    editor.view.pasteText(source, event as ClipboardEvent)
+    expect(editor.view.dom.querySelector("ul")).not.toBeNull()
+  })
+})
