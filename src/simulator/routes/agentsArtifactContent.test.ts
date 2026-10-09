@@ -54,4 +54,25 @@ describe("simulator artifact bytes", () => {
     expect(await response?.text()).toBe("asset bytes")
     expect(response?.headers.get("X-Artifact-Revision")).toBe("0")
   })
+  it("returns unavailable when an OK asset body transfer fails", async () => {
+    artifact({ content: "", fileURL: "/interrupted-upload" })
+    const asset = new Response("unreadable")
+    vi.spyOn(asset, "blob").mockRejectedValue(new TypeError("interrupted body"))
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(asset))
+    const response = await simulatorArtifactContentResponse(url, "GET")
+    expect(response?.status).toBe(404)
+    expect(await response?.json()).toEqual({
+      error: "file content unavailable",
+    })
+  })
+  it("does not read an unsuccessful asset response body", async () => {
+    artifact({ content: "", fileURL: "/missing-upload" })
+    const asset = new Response("missing", { status: 404 })
+    const body = vi.spyOn(asset, "blob")
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(asset))
+    expect((await simulatorArtifactContentResponse(url, "GET"))?.status).toBe(
+      404
+    )
+    expect(body).not.toHaveBeenCalled()
+  })
 })

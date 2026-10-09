@@ -40,12 +40,12 @@ export function AgentTasksSurface() {
                 classList={{ "is-desktop": isDesktop() }}
               >
                 <div>
-                  <h1
+                  <h2
                     class="text-xl font-semibold tracking-tight"
                     classList={{ "sr-only": !isDesktop() }}
                   >
                     <T>Tasks</T>
-                  </h1>
+                  </h2>
                   <div
                     ref={setStatusActionTarget}
                     class="min-w-0 max-w-48"

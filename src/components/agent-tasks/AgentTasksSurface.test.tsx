@@ -74,7 +74,7 @@ describe("Tasks folder surface", () => {
       "agent-tasks"
     )
     expect(
-      screen.getByRole("heading", { name: "Tasks", level: 1 })
+      screen.getByRole("heading", { name: "Tasks", level: 2 })
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "New Task" }))
     expect(mocks.newTask).toHaveBeenCalledOnce()
@@ -99,7 +99,7 @@ describe("Tasks folder surface", () => {
     const taskAction = screen.getByRole("button", { name: "New Task" })
     expect(screen.getByTestId("task-content")).toContainElement(taskAction)
     expect(
-      screen.getByRole("heading", { name: "Tasks", level: 1 }).closest("header")
+      screen.getByRole("heading", { name: "Tasks", level: 2 }).closest("header")
     ).not.toContainElement(taskAction)
   })
 
@@ -111,7 +111,7 @@ describe("Tasks folder surface", () => {
       screen.queryByRole("group", { name: "File folders" })
     ).not.toBeInTheDocument()
     const fileActions = screen.getByRole("group", { name: "File actions" })
-    const title = screen.getByRole("heading", { name: "Tasks", level: 1 })
+    const title = screen.getByRole("heading", { name: "Tasks", level: 2 })
     expect(title.closest("header")).toContainElement(fileActions)
     expect(fileActions).toHaveAttribute("data-tasks-selected", "true")
     expect(screen.getByRole("button", { name: "New file" })).toBeInTheDocument()
@@ -129,7 +129,7 @@ describe("Tasks folder surface", () => {
     render(() => <AgentTasksSurface />)
     const taskContent = screen.getByTestId("task-content")
     const header = screen
-      .getByRole("heading", { name: "Tasks", level: 1 })
+      .getByRole("heading", { name: "Tasks", level: 2 })
       .closest("header")
 
     setIsDesktop(false)

@@ -61,19 +61,18 @@ export async function simulatorArtifactContentResponse(
         (candidate.startsWith("blob:") || candidate.startsWith("data:")))
   )
   if (!artifact.content && assetURL) {
-    let asset: Response
     try {
-      asset = await fetch(assetURL)
+      const asset = await fetch(assetURL)
+      if (!asset.ok) return json({ error: "file content unavailable" }, 404)
+      return new Response(await asset.blob(), {
+        headers: {
+          ...headers,
+          "Content-Type": artifact.contentType || "application/octet-stream",
+        },
+      })
     } catch {
       return json({ error: "file content unavailable" }, 404)
     }
-    if (!asset.ok) return json({ error: "file content unavailable" }, 404)
-    return new Response(await asset.blob(), {
-      headers: {
-        ...headers,
-        "Content-Type": artifact.contentType || "application/octet-stream",
-      },
-    })
   }
 
   return new Response(artifact.content, {

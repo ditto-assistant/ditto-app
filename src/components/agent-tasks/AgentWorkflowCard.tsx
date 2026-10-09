@@ -144,7 +144,12 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
         >
           {truncate(props.workflow.goal)}
         </p>
-        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+        <div
+          class={cn(
+            "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground",
+            isRunning() && props.canMutate && "pr-12"
+          )}
+        >
           <WorkflowStatusBadge status={props.workflow.status} />
           <Show when={subtaskCount() > 0}>
             <span class="inline-flex items-center gap-1">
