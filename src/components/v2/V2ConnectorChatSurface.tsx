@@ -1127,6 +1127,7 @@ const MessageActions: Component<{
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
   const [copied, setCopied] = createSignal(false)
+  let copyRun = 0
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(copiedTimer))
   createEffect(() => {
@@ -1139,8 +1140,10 @@ const MessageActions: Component<{
     const target = props.message
     const targetText = target.text
     const targetID = target.messageId
+    const run = ++copyRun
     void props.actions.onCopy(target).then((ok) => {
       if (
+        run !== copyRun ||
         target !== props.message ||
         targetText !== props.message.text ||
         targetID !== props.message.messageId

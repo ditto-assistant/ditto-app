@@ -768,11 +768,13 @@ button.v2-connector-attachment-state {
    renders inside it. */
 @media (hover: none) {
   .v2-connector-message-actions,
-  .connector-message:is(:hover, :focus-within) .v2-connector-message-actions {
+  .connector-message:is(:hover, :focus-within) .v2-connector-message-actions,
+  .v2-connector-message-actions:is(:has([aria-expanded="true"])) {
     opacity: 1;
     flex: 0 0 0;
     width: 0;
     max-height: none;
+    overflow: visible;
     gap: 0;
     /* Cancel the bubble column's gap, which is reserved even for a
        0-high item. */

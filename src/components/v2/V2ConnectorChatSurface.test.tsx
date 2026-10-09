@@ -1654,6 +1654,42 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(copy).toHaveAttribute("aria-label", "Copy message")
   })
 
+  it("keeps the newest copy confirmation when an older same-message write fails", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    const previousExecCommand = document.execCommand
+    onTestFinished(() => {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+      document.execCommand = previousExecCommand
+    })
+    let rejectFirst!: (error: Error) => void
+    const writeText = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirst = reject
+          })
+      )
+      .mockResolvedValueOnce(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    document.execCommand = vi.fn().mockReturnValue(false)
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const copy = screen.getByTestId("action-copy-inline")
+    fireEvent.click(copy)
+    fireEvent.click(copy)
+    await waitFor(() => expect(copy).toHaveAttribute("aria-label", "Copied!"))
+    rejectFirst(new Error("older write failed"))
+    await waitFor(() => expect(document.execCommand).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(copy).toHaveAttribute("aria-label", "Copied!")
+  })
+
   it("does not confirm a copy the clipboard rejected", async () => {
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(
       navigator,
