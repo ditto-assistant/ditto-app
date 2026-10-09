@@ -2,7 +2,26 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
-import { SubjectRows } from "./SubjectSurface"
+import { SubjectRows, V2SubjectDirectory } from "./SubjectSurface"
+import {
+  activeSubjectData,
+  mainSurface,
+  requestFiles,
+  setActiveSubject,
+} from "@/hooks/useHomeScreen"
+
+vi.mock("@/hooks/useTopSubjects", () => ({
+  useTopSubjects: () => ({
+    subjects: () => [subject("Library subject", 2)],
+    error: () => null,
+    isLoading: () => false,
+    hasNextPage: () => false,
+    isFetchingNextPage: () => false,
+  }),
+}))
+vi.mock("@/hooks/useAtlasStatus", () => ({
+  useAtlasStatus: () => ({ status: () => null, pendingCount: () => 0 }),
+}))
 
 afterEach(cleanup)
 
@@ -36,5 +55,33 @@ describe("SubjectRows identity", () => {
 
     setSubjects([])
     expect(screen.queryByRole("button", { name: /View subject:/ })).toBeNull()
+  })
+})
+
+describe("Library subject navigation", () => {
+  it("opens the full subject from the file tray", async () => {
+    requestFiles()
+    setActiveSubject(null)
+    render(() => <V2SubjectDirectory fileTray />)
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "View memory subject: Library subject",
+      })
+    )
+    expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()?.id).toBe("subject-1")
+  })
+
+  it("keeps embedded sidebar selection on its current surface", async () => {
+    requestFiles()
+    setActiveSubject(null)
+    render(() => <V2SubjectDirectory />)
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "View memory subject: Library subject",
+      })
+    )
+    expect(mainSurface()).toBe("files")
+    expect(activeSubjectData()?.id).toBe("subject-1")
   })
 })
