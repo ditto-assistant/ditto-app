@@ -7483,5 +7483,8 @@
   "Enter at least {0} licensed seats.": "Introduce al menos {0} licencias de usuarios.",
   "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": "Tu período pagado termina el {0}. No puedes cambiar de plan hasta entonces; aún puedes comprar créditos.",
   "Manual model will be removed on save": "El modelo seleccionado manualmente se eliminará al guardar",
-  "Unable to verify billing": "No se pudo verificar la facturación"
+  "Unable to verify billing": "No se pudo verificar la facturación",
+  "Fusion requires Pro": "Fusion requiere Pro",
+  "Unable to verify org funding": "No se pudo verificar la financiación de la organización",
+  "Checking model access…": "Comprobando el acceso a los modelos…"
 }
