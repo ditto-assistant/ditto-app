@@ -1307,6 +1307,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         categoryPending,
         categoryError,
         retryListing: () => {
+          setDrainedPages(0)
           void artifactsQuery.refetch()
           if (driveListingActive()) void library.refetch()
           if (category() === "projects") void projectsQuery.refetch()

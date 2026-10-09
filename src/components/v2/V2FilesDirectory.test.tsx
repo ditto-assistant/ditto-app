@@ -100,6 +100,7 @@ const mocks = vi.hoisted(() => ({
     loaded: [] as Array<{ items: unknown[] }>,
     remaining: [] as Array<{ items: unknown[] }>,
     fetches: 0,
+    failAt: 0,
     // Set by the test file once Solid is imported; the mock factory cannot
     // import it itself.
     revision: (() => 0) as () => number,
@@ -214,14 +215,22 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         return false
       },
       fetchNextPage: () => {
-        const next = mocks.feed.remaining.shift()
-        if (!next) return
+        if (!mocks.feed.remaining.length) return
         mocks.feed.fetches += 1
+        if (mocks.feed.fetches === mocks.feed.failAt) {
+          mocks.artifactsError = true
+          mocks.feed.bump()
+          return
+        }
+        const next = mocks.feed.remaining.shift()!
         mocks.feed.loaded = [...mocks.feed.loaded, next]
         mocks.feed.bump()
       },
       refetch: mocks.refetchArtifacts,
-      isError: mocks.artifactsError,
+      get isError() {
+        mocks.feed.revision()
+        return mocks.artifactsError
+      },
       isLoading: false,
       isPending: false,
     }
@@ -784,6 +793,7 @@ describe("V2FilesDirectory", () => {
     mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
+    mocks.feed.failAt = 0
     mocks.sidebarAgents = []
     mocks.chatAgents = []
     mocks.feed.bump()
@@ -1298,6 +1308,45 @@ describe("V2FilesDirectory", () => {
 
     expect(mocks.feed.fetches).toBe(1)
     expect(screen.getByTestId("matches")).toHaveTextContent("")
+  })
+
+  it("retries the failed final page after exhausting the filter-drain budget", async () => {
+    mocks.sidebarAgents = [telegramAgent]
+    mocks.feed.loaded = [{ items: [artifact] }]
+    mocks.feed.remaining = [
+      ...Array.from({ length: 19 }, () => ({ items: [] })),
+      { items: [telegramArtifact] },
+    ]
+    mocks.feed.failAt = 20
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectAgentFilter("connector:telegram")
+    await waitFor(() => expect(mocks.feed.fetches).toBe(20))
+    expect(directory.categoryError()).toBe(true)
+    expect(directory.filterDraining()).toBe(false)
+    expect(directory.hasMoreFiles()).toBe(true)
+    expect(directory.artifacts()).toHaveLength(0)
+    mocks.refetchArtifacts.mockImplementationOnce(() => {
+      mocks.artifactsError = false
+      mocks.feed.bump()
+    })
+    directory.retryListing()
+    await waitFor(() => expect(mocks.feed.fetches).toBe(21))
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    expect(directory.categoryError()).toBe(false)
+    expect(directory.artifacts().map((row) => row.id)).toContain(
+      telegramArtifact.id
+    )
+    expect(directory.hasMoreFiles()).toBe(false)
   })
   it.each([
     { id: "agent-9", mainThreadId: "launch-main" },
