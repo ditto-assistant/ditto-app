@@ -7050,6 +7050,19 @@ button.v2-search-result {
   flex: 1;
 }
 
+.v2-memories-surface .v2-subject-browser.is-mobile {
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.v2-memories-surface .v2-subject-browser.is-mobile > * {
+  flex: none;
+}
+
+.v2-memory-subject-surface .v2-subject-inline-directory {
+  overflow-y: auto;
+}
+
 .v2-memory-graph-button,
 .v2-memory-overview-header > button,
 .v2-sidebar-section-header > .v2-sidebar-graph-action {

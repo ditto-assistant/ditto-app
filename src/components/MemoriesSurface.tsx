@@ -262,9 +262,14 @@ const MemoriesSurface: Component = () => {
           />
         }
       >
-        <SidebarErrorBoundary context="memories_subjects">
-          <SubjectBrowser v2 onBack={() => setActiveSubject(null)} />
-        </SidebarErrorBoundary>
+        <section
+          class="v2-depth-surface v2-memories-surface v2-memory-subject-surface"
+          data-main-surface="memories"
+        >
+          <SidebarErrorBoundary context="memories_subjects">
+            <SubjectBrowser v2 onBack={() => setActiveSubject(null)} />
+          </SidebarErrorBoundary>
+        </section>
       </Show>
     </Show>
   )
