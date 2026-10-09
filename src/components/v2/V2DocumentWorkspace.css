@@ -59,7 +59,7 @@
 }
 .v2-document-workspace:has(.v2-doc-canvas) .v2-document-outline {
   grid-column: 2;
-  grid-row: 1 / -1;
+  grid-row: 2 / -1;
   padding-top: 0;
   border-right: 0;
   border-left: 1px solid var(--v2-line);
@@ -124,13 +124,23 @@
   }
 }
 
-.v2-document-workspace.is-outline-open:not(.is-outline-narrow)
-  > .v2-document-outline {
-  grid-column: 2;
-  grid-row: 1;
-}
-.v2-document-workspace.is-outline-open:not(.is-outline-narrow)
-  > .v2-document-workspace-content {
-  grid-column: 1;
-  grid-row: 1;
+/* Compatibility fallback has one content row, unlike display: contents canvas
+   wrappers whose toolbar and canvas occupy separate grid rows. */
+@media (min-width: 768px) {
+  @container v2-document-pane (min-width: 760px) {
+    .v2-document-workspace.is-outline-open:not(:has(.v2-doc-canvas))
+      > .v2-document-outline {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .v2-document-workspace.is-outline-open:not(:has(.v2-doc-canvas))
+      > .v2-document-workspace-content {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    /* Reading has no formatting-toolbar shell to place the canvas. */
+    .v2-document-workspace.is-outline-open:has(.v2-doc-canvas) .v2-doc-canvas {
+      grid-column: 1;
+    }
+  }
 }
