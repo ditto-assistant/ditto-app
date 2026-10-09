@@ -1,3 +1,5 @@
+import { type Accessor } from "solid-js"
+import type { User } from "firebase/auth"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   type FusionSelection,
@@ -9,16 +11,22 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 
+type FusionMutation = FusionSelection & { billingKGID?: string; actor: User }
+
 const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
 
 /**
  * Fusion mode selection + mutation.
+ * Selection is actor-global; kgId scopes write authorization, not saved data.
  *
  * Projects data outside render tracking so consumers never register an ancestor
  * Suspense, including on cached mounts and background refreshes. Mutations update the
  * `["fusion-models", userId]` cache, mirroring `useModelPreferences`.
  */
-export function useFusionModels() {
+export function useFusionModels(
+  kgId: Accessor<string | undefined> | undefined,
+  canWrite: () => boolean
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -42,31 +50,47 @@ export function useFusionModels() {
   const isModelInFusion = (slug: string): boolean =>
     selection().models.includes(slug)
 
-  const fusionQueryKey = () => ["fusion-models", user()?.uid]
-
   const mutation = useMutation(() => ({
-    mutationFn: (next: FusionSelection) => updateFusionSelection(next),
-    onMutate: async (next: FusionSelection) => {
-      const key = fusionQueryKey()
+    mutationFn: (next: FusionMutation) =>
+      updateFusionSelection(
+        { models: next.models, enabled: next.enabled },
+        next.billingKGID,
+        next.actor
+      ),
+    onMutate: async (next: FusionMutation) => {
+      const key = ["fusion-models", next.actor.uid]
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<FusionSelection>(key)
-      queryClient.setQueryData<FusionSelection>(key, next)
-      return { previous }
+      queryClient.setQueryData<FusionSelection>(key, {
+        models: next.models,
+        enabled: next.enabled,
+      })
+      return { previous, key }
     },
     onError: (error, _next, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(fusionQueryKey(), context.previous)
-      }
+      if (context?.previous)
+        queryClient.setQueryData(context.key, context.previous)
+      else if (context)
+        void queryClient.resetQueries({ queryKey: context.key, exact: true })
       console.error("Fusion selection update error:", error)
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: fusionQueryKey() })
+    onSettled: (_result, _error, next) => {
+      queryClient.invalidateQueries({
+        queryKey: ["fusion-models", next.actor.uid],
+      })
     },
   }))
 
+  const persist = (next: FusionSelection) => {
+    const actor = user()
+    if (!actor || !canWrite()) return false
+    mutation.mutate({ ...next, billingKGID: kgId?.(), actor })
+    return true
+  }
+
   /** Persist a full new selection. */
   const setModels = (slugs: string[]) => {
-    mutation.mutate({
+    return persist({
       models: slugs.slice(0, MAX_FUSION_MODELS),
       enabled: enabled(),
     })
@@ -74,30 +98,30 @@ export function useFusionModels() {
 
   /** Flip the enabled flag while leaving the saved set intact. */
   const setEnabled = (value: boolean) => {
-    mutation.mutate({ models: models(), enabled: value })
+    return persist({ models: models(), enabled: value })
   }
 
   /**
    * Toggle a model in/out of the fusion set.
    *
-   * @returns `true` if the toggle was applied, `false` if it was rejected
+   * @returns `true` if the toggle was applied, `undefined` if writes are unavailable,
+   *   or `false` if it was rejected
    *   because the set is already at the {@link MAX_FUSION_MODELS} cap (the
    *   caller should surface a toast in that case).
    */
-  const toggleModel = (slug: string): boolean => {
+  const toggleModel = (slug: string): boolean | undefined => {
+    if (!user() || !canWrite()) return undefined
     const current = models()
     if (current.includes(slug)) {
-      mutation.mutate({
+      return persist({
         models: current.filter((m) => m !== slug),
         enabled: enabled(),
       })
-      return true
     }
     if (current.length >= MAX_FUSION_MODELS) {
       return false
     }
-    mutation.mutate({ models: [...current, slug], enabled: enabled() })
-    return true
+    return persist({ models: [...current, slug], enabled: enabled() })
   }
 
   return {
@@ -108,6 +132,7 @@ export function useFusionModels() {
     setEnabled,
     setModels,
     toggleModel,
+    canPersist: () => !!user() && canWrite(),
     get isPending() {
       return mutation.isPending
     },

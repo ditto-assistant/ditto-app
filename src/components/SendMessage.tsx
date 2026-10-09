@@ -182,6 +182,8 @@ import {
   resolveThreadTitlePending,
 } from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -1098,8 +1100,27 @@ export default function SendMessage(props: SendMessageProps) {
   const currentComposerMessage = () =>
     textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
-  const preferences = useModelPreferences()
-  const fusion = useFusionModels()
+  const modelBilling = useResourceBilling(() => activeGraph().companyID)
+  const preferences = useModelPreferences(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  )
+  const storedFusion = useFusionModels(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  )
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    // Display the retained selection during a billing refresh. Mutation access
+    // remains fail closed in useFusionModels above; execution is server-gated.
+    enabled: () =>
+      (modelBilling.snapshot() === undefined ||
+        !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")) &&
+      storedFusion.enabled(),
+  }
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {
@@ -1131,7 +1152,10 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     lastMissingModelFallback = modelName
-    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
+    preferences.updatePreferences({
+      mainModel: DEFAULT_PREFERENCES.mainModel,
+      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+    })
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
@@ -1681,6 +1705,18 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const currentPlanTier = createMemo(() =>
     user.isPending ? 0 : effectivePlanTier(user.data)
+  )
+  const hasRecurringSubscription = createMemo(
+    () =>
+      !user.isPending &&
+      currentPlanTier() > 0 &&
+      ![
+        "free",
+        "none",
+        "canceled",
+        "incomplete",
+        "incomplete_expired",
+      ].includes(user.data?.subscriptionStatus ?? "none")
   )
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
@@ -7682,6 +7718,7 @@ export default function SendMessage(props: SendMessageProps) {
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
         showPlanOption={showUpgradeCta()}
+        hasSubscription={hasRecurringSubscription()}
         onOpenChange={setUsageLimitDialogOpen}
         onBuyCredits={handleBuyTokens}
         onAddApiKey={handleAddApiKey}
@@ -7889,7 +7926,12 @@ export default function SendMessage(props: SendMessageProps) {
                       onClick={handleChangeSubscription}
                     >
                       <Sparkles class="mr-2 h-4 w-4" />
-                      <T>Change subscription</T>
+                      <Show
+                        when={hasRecurringSubscription()}
+                        fallback={<T>Subscribe to keep using Ditto</T>}
+                      >
+                        <T>Change subscription</T>
+                      </Show>
                     </Button>
                   </Show>
                 </CardFooter>

@@ -18,6 +18,12 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Button } from "@/components/ui/button"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { useAutoModel } from "@/hooks/useAutoModel"
+import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +34,6 @@ import {
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
-import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -77,6 +82,148 @@ const MAX_COLLECTION_AUTO_PAGES = 3
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
+  const activeGraph = useActiveGraphState()
+  const billingKGID = () =>
+    activeGraph().companyID ? activeGraph().kgID : undefined
+  const billing = useResourceBilling(() => activeGraph().companyID)
+  const { user, isLoading } = useAuth()
+  return (
+    <Show
+      when={!isLoading()}
+      fallback={
+        <p class="p-4" role="status">
+          <T>Loading your account…</T>
+        </p>
+      }
+    >
+      <Show
+        when={user()}
+        fallback={
+          <div class="space-y-3 p-4" role="status">
+            <p>
+              <T>Sign in to view your model options.</T>
+            </p>
+            <Button as="a" href="/login?redirect=%2Fai%2Fmodels">
+              <T>Sign in</T>
+            </Button>
+          </div>
+        }
+      >
+        <Show
+          when={activeGraph().ready && billing.snapshot()}
+          fallback={
+            <div class="space-y-3 p-4" role="status">
+              <Show
+                when={activeGraph().status === "missing"}
+                fallback={
+                  <Show
+                    when={
+                      activeGraph().ready &&
+                      !billing.query.isPending &&
+                      !billing.query.isFetching
+                    }
+                    fallback={<T>Checking model access…</T>}
+                  >
+                    <p>
+                      <T>Could not check model access. Please try again.</T>
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() => void billing.query.refetch()}
+                    >
+                      <T>Retry</T>
+                    </Button>
+                  </Show>
+                }
+              >
+                <T>This workspace is unavailable. Choose another workspace.</T>
+              </Show>
+            </div>
+          }
+        >
+          <Show
+            when={!flexiblePlanRestricts(billing.snapshot(), "manualModels")}
+            fallback={
+              <AutoOnlyModelPreferences
+                billingKGID={billingKGID()}
+                canWrite={() => activeGraph().canWrite}
+              />
+            }
+          >
+            <ManualModelPreferences
+              billingKGID={billingKGID()}
+              readOnly={() => activeGraph().ready && !activeGraph().canWrite}
+              canWrite={() =>
+                activeGraph().ready &&
+                activeGraph().canWrite &&
+                billing.snapshot() !== undefined &&
+                !flexiblePlanRestricts(billing.snapshot(), "manualModels")
+              }
+            />
+          </Show>
+        </Show>
+      </Show>
+    </Show>
+  )
+}
+
+const AutoOnlyModelPreferences: Component<{
+  billingKGID?: string
+  canWrite: () => boolean
+}> = (props) => {
+  const auto = useAutoModel(
+    () => props.billingKGID,
+    () => true
+  )
+  return (
+    <section class="space-y-4 p-4" data-model-preferences="true">
+      <Show
+        when={!auto.isLoading && !auto.isError}
+        fallback={
+          <Show
+            when={auto.isError && !auto.isLoading}
+            fallback={
+              <p role="status">
+                <T>Loading your model preference…</T>
+              </p>
+            }
+          >
+            <p role="alert">
+              <T>Your model preference could not be loaded.</T>
+            </p>
+            <Button variant="outline" onClick={() => void auto.refetch()}>
+              <T>Retry</T>
+            </Button>
+          </Show>
+        }
+      >
+        <AutoModelControl
+          level={auto.level() ?? DEFAULT_AUTO_LEVEL}
+          lockedToAuto
+          disabled={!props.canWrite()}
+          onChange={(level) => {
+            if (props.canWrite() && level) auto.setLevel(level)
+          }}
+        />
+      </Show>
+      <p class="text-sm text-muted-foreground">
+        <T>
+          Auto chooses the model for you. Pro unlocks manual model selection and
+          Fusion.
+        </T>
+      </p>
+      <Button variant="outline" onClick={() => setSettingsSurfaceTab("usage")}>
+        <T>Compare plans</T>
+      </Button>
+    </section>
+  )
+}
+
+const ManualModelPreferences: Component<{
+  billingKGID?: string
+  readOnly: () => boolean
+  canWrite: () => boolean
+}> = (props) => {
   const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
   const isDesktop = useMediaQuery("(min-width: 1024px)")
@@ -92,8 +239,8 @@ export const ModelPreferencesModal: Component = () => {
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
-  const autoModel = useAutoModel()
-  const fusion = useFusionModels()
+  const autoModel = useAutoModel(() => props.billingKGID)
+  const fusion = useFusionModels(() => props.billingKGID, props.canWrite)
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
@@ -342,7 +489,7 @@ export const ModelPreferencesModal: Component = () => {
       >
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
-            <SelectedModel compact />
+            <SelectedModel compact manualModelsAllowed={props.canWrite()} />
           </div>
           <Button
             type="button"
@@ -365,7 +512,9 @@ export const ModelPreferencesModal: Component = () => {
         <AutoModelControl
           class="mt-2"
           level={autoModel.level()}
+          disabled={!props.canWrite()}
           onChange={(level) => {
+            if (!props.canWrite()) return
             track("settings", { action: "update", context: "model" })
             autoModel.setLevel(level)
           }}
@@ -381,6 +530,14 @@ export const ModelPreferencesModal: Component = () => {
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
           >
             <FusionModeControl
+              disabled={!props.canWrite()}
+              disabledReason={
+                props.readOnly()
+                  ? t(msg("Read-only workspace"))
+                  : !props.canWrite()
+                    ? t(msg("Checking model access…"))
+                    : undefined
+              }
               compact
               enabled={fusion.enabled()}
               count={fusion.count()}
@@ -768,6 +925,8 @@ export const ModelPreferencesModal: Component = () => {
             }
           >
             <ModelList
+              canWrite={props.canWrite()}
+              billingKGID={props.billingKGID}
               models={filteredModels()}
               activeTab="main"
               groupedModels={groupedModels()}

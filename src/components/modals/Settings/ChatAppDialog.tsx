@@ -131,6 +131,10 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+  billingError?: boolean
+  onRetryBilling?: () => void
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -140,6 +144,8 @@ export const ChatAppDialog: Component<{
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
+  const billingAvailable = () =>
+    !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
   createEffect(
@@ -172,6 +178,39 @@ export const ChatAppDialog: Component<{
           description={app().description}
           status={chatAppStatus(app())}
         >
+          <Show when={props.billingChecking}>
+            <p role="status" class="p-3 text-sm">
+              <T>Checking plan access…</T>
+            </p>
+          </Show>
+          <Show when={props.billingError}>
+            <div role="alert" class="p-3 text-sm">
+              <p>
+                <T>Could not check plan access. Please try again.</T>
+              </p>
+              <Button
+                variant="outline"
+                class="mt-2"
+                onClick={() => props.onRetryBilling?.()}
+              >
+                <T>Retry plan access</T>
+              </Button>
+            </div>
+          </Show>
+          <Show
+            when={
+              props.paidPlanRequired &&
+              !props.billingChecking &&
+              !props.billingError
+            }
+          >
+            <p role="status" class="p-3 text-sm">
+              <T>
+                Chat connections require a paid plan. Compare plans in Settings
+                › Usage to connect this app.
+              </T>
+            </p>
+          </Show>
           <SettingsAppSection
             title={<T>Chat history</T>}
             description={
@@ -181,12 +220,15 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <ConnectPanel
-              app={app()}
-              onCancel={() => props.onOpenChange(false)}
-              onConnect={props.onConnect}
-              onDisconnect={props.onDisconnect}
-            />
+            <Show when={billingAvailable() || app().connection}>
+              <ConnectPanel
+                app={app()}
+                canReconnect={billingAvailable()}
+                onCancel={() => props.onOpenChange(false)}
+                onConnect={props.onConnect}
+                onDisconnect={props.onDisconnect}
+              />
+            </Show>
           </SettingsAppSection>
 
           <SettingsAppSection
@@ -198,27 +240,62 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <Switch
+            <Show
+              when={
+                billingAvailable() ||
+                app().bot === null ||
+                app().botInstalls > 0
+              }
               fallback={
-                <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  <MessageSquareDashed
-                    class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <T>
-                    Ditto doesn't have a bot for this app yet. History sync
-                    above still works.
-                  </T>
+                <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                  <Show
+                    when={!props.billingChecking && !props.billingError}
+                    fallback={
+                      <Show
+                        when={props.billingError}
+                        fallback={<T>Checking plan access…</T>}
+                      >
+                        <T>Could not check plan access. Please try again.</T>
+                      </Show>
+                    }
+                  >
+                    <T>
+                      Using the Ditto bot in this app requires a paid plan.
+                      Compare plans in Settings › Usage.
+                    </T>
+                  </Show>
                 </p>
               }
             >
-              <Match when={app().bot === "slack"}>
-                <SlackBotPanel />
-              </Match>
-              <Match when={app().bot === "discord"}>
-                <DiscordBotPanel />
-              </Match>
-            </Switch>
+              <Switch
+                fallback={
+                  <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                    <MessageSquareDashed
+                      class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <T>Ditto doesn't have a bot for this app yet.</T>
+                  </p>
+                }
+              >
+                <Match when={app().bot === "slack"}>
+                  <SlackBotPanel
+                    paidPlanRequired={props.paidPlanRequired}
+                    billingChecking={
+                      props.billingChecking || props.billingError
+                    }
+                  />
+                </Match>
+                <Match when={app().bot === "discord"}>
+                  <DiscordBotPanel
+                    paidPlanRequired={props.paidPlanRequired}
+                    billingChecking={
+                      props.billingChecking || props.billingError
+                    }
+                  />
+                </Match>
+              </Switch>
+            </Show>
           </SettingsAppSection>
         </SettingsAppDialog>
       )}
@@ -283,6 +360,7 @@ const ReconnectSlack: Component<{
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
+  canReconnect: boolean
   onCancel: () => void
   onConnect: (
     provider: string,
@@ -317,7 +395,7 @@ const ConnectPanel: Component<{
             </p>
           </Show>
           <div class="flex flex-wrap justify-end gap-2">
-            <Show when={props.app.id === "slack"}>
+            <Show when={props.app.id === "slack" && props.canReconnect}>
               <ReconnectSlack onConnect={props.onConnect} />
             </Show>
             <Button

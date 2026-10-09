@@ -42,23 +42,98 @@ export type BackendSelection = {
   value: string
   /** True only for the no-marker default, which may fall back to production. */
   implicit?: true
+  /** Reuse an already deployed backend revision without restoring its database. */
+  sha?: string
 }
 
 /** One unambiguous title marker; preserve case in Git branch names. */
 export function parseBackendSelection(title: string): BackendSelection {
+  const pins = [...title.matchAll(/\[backend-sha[=:]\s*([^\]]*)\]/gi)]
+  if (pins.length > 1) throw new Error("Use only one [backend-sha:...] marker")
+  const sha = pins[0]?.[1].trim()
+  if (sha !== undefined && !/^[a-f0-9]{40}$/.test(sha))
+    throw new Error("Backend revision must be a full lowercase commit SHA")
+  if ([...title.matchAll(/\[backend-sha[=:]/gi)].length > pins.length)
+    throw new Error("Unclosed backend revision marker")
   const markers = [...title.matchAll(/\[backend[=:]\s*([^\]]*)\]/gi)]
   if (markers.length > 1) throw new Error("Use only one [backend:...] marker")
   if (!markers.length) {
+    if (sha)
+      throw new Error("Backend revision requires an explicit branch marker")
     if (/\[backend[=:]/i.test(title)) throw new Error("Unclosed backend marker")
     return { kind: "alias", value: "qa", implicit: true }
   }
   const value = markers[0][1].trim()
   if (backendAliases.has(value.toLowerCase())) {
+    if (sha) throw new Error("Backend revision reuse requires a branch preview")
     return { kind: "alias", value: value.toLowerCase() }
   }
   if (!isValidBackendBranch(value))
     throw new Error("Invalid backend branch in PR title")
-  return { kind: "branch", value }
+  return { kind: "branch", value, ...(sha ? { sha } : {}) }
+}
+
+/** Invalid revision-file shapes must fail before a backend is selected. */
+export function parseFrontendBackendRevisions(
+  text: string
+): Record<string, unknown> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error("Invalid JSON in .github/preview-backend-revisions.json")
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error(
+      ".github/preview-backend-revisions.json must contain a JSON object"
+    )
+  return parsed as Record<string, unknown>
+}
+
+/** Preview-only pins preserve a manual-QA database across frontend changes. */
+export function pinFrontendBackend(
+  selection: BackendSelection,
+  pr: number,
+  revisions: Record<string, unknown>,
+  action = "deploy"
+): BackendSelection {
+  if (action === "destroy") return selection
+  const pin = revisions[String(pr)]
+  if (pin === undefined) return selection
+  if (
+    !pin ||
+    typeof pin !== "object" ||
+    !("branch" in pin) ||
+    !("sha" in pin) ||
+    selection.kind !== "branch" ||
+    pin.branch !== selection.value ||
+    typeof pin.sha !== "string" ||
+    !/^[a-f0-9]{40}$/.test(pin.sha) ||
+    (selection.sha && selection.sha !== pin.sha)
+  )
+    throw new Error("Invalid or conflicting PR backend revision pin")
+  return { ...selection, sha: pin.sha }
+}
+
+/** A pinned UI-only refresh must never provision or restore a backend. */
+export function frontendBackendAction(
+  action: string,
+  selection: BackendSelection
+) {
+  return action === "deploy" && selection.sha ? "status" : action
+}
+
+export function verifyPinnedBackend(
+  selection: BackendSelection,
+  manifest: { sha?: string; branch?: string }
+) {
+  if (
+    selection.sha &&
+    (manifest.sha !== selection.sha || manifest.branch !== selection.value)
+  )
+    throw new Error(
+      "The pinned backend revision is not deployed; refusing to reset the preview database"
+    )
 }
 
 /**
@@ -278,7 +353,10 @@ export async function probeLane(
   try {
     const api = await laneHealthPayload(laneHost(lane, "api"), fetchImpl)
     if (api.serving !== true) {
-      return { ready: false, detail: laneHost(lane, "api") + " is not serving" }
+      return {
+        ready: false,
+        detail: laneHost(lane, "api") + " is not serving",
+      }
     }
     let commit: string | undefined
     try {

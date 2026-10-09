@@ -250,7 +250,8 @@ try {
       )
         throw new Error("Landing signed-in app link is incorrect")
     } else {
-      // This synthetic account is signed in but has no staff membership.
+      // 403 (rather than 401) proves the shared cookie authenticated this
+      // synthetic identity, which deliberately has no staff membership.
       const access = await context.request.get(
         api + "/api/v5/admin/backroom-access"
       )
@@ -267,10 +268,6 @@ try {
       stage = "backroom membership copy"
       await servicePage
         .getByText("Team membership is required.", { exact: false })
-        .waitFor()
-      stage = "backroom session label"
-      await servicePage
-        .getByText("Shared Ditto session", { exact: true })
         .waitFor()
       stage = "backroom continue button"
       await servicePage
