@@ -1,5 +1,6 @@
 import {
   createMemo,
+  createSignal,
   For,
   type JSX,
   Match,
@@ -598,10 +599,13 @@ function emptyCopy(tab: string): { title: string; body: string } {
 function V2LibraryEntries() {
   const t = useT()
   const directory = useV2FilesDirectory()
+  const [activityNow, setActivityNow] = createSignal(Date.now())
   let listRef: HTMLDivElement | undefined
   onMount(() => {
     const dispose = createV2ListMotion(() => listRef)
     onCleanup(dispose)
+    const timer = window.setInterval(() => setActivityNow(Date.now()), 60_000)
+    onCleanup(() => window.clearInterval(timer))
   })
   const isGrid = () => directory.layout() === "grid"
   const entries = () => directory.libraryEntries()
@@ -669,14 +673,14 @@ function V2LibraryEntries() {
           </div>
           <ul class="v2-library-rows" aria-label={t(msg("Files"))}>
             <For each={entries()}>
-              {(entry) => <V2LibraryRow entry={entry} />}
+              {(entry) => <V2LibraryRow entry={entry} now={activityNow()} />}
             </For>
           </ul>
         </Match>
         <Match when={isGrid()}>
           <ul class="v2-library-grid" aria-label={t(msg("Files"))}>
             <For each={entries()}>
-              {(entry) => <V2LibraryCard entry={entry} />}
+              {(entry) => <V2LibraryCard entry={entry} now={activityNow()} />}
             </For>
           </ul>
         </Match>
@@ -887,7 +891,7 @@ function V2DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
   )
 }
 
-function V2LibraryRow(props: { entry: V2LibraryEntry }) {
+function V2LibraryRow(props: { entry: V2LibraryEntry; now: number }) {
   const t = useT()
   const directory = useV2FilesDirectory()
   const previewURL = () => entryPreviewURL(props.entry)
@@ -923,7 +927,7 @@ function V2LibraryRow(props: { entry: V2LibraryEntry }) {
           </Show>
         </span>
         <span class="v2-library-row-activity">
-          {formatV2LibraryActivity(props.entry, t)}
+          {formatV2LibraryActivity(props.entry, t, props.now)}
         </span>
       </button>
       <span class="v2-library-row-actions">
@@ -934,7 +938,7 @@ function V2LibraryRow(props: { entry: V2LibraryEntry }) {
   )
 }
 
-function V2LibraryCard(props: { entry: V2LibraryEntry }) {
+function V2LibraryCard(props: { entry: V2LibraryEntry; now: number }) {
   const t = useT()
   const directory = useV2FilesDirectory()
   const previewURL = () => entryPreviewURL(props.entry)
@@ -963,7 +967,7 @@ function V2LibraryCard(props: { entry: V2LibraryEntry }) {
           </Show>
         </span>
         <span class="v2-library-card-footer">
-          <span>{formatV2LibraryActivity(props.entry, t)}</span>
+          <span>{formatV2LibraryActivity(props.entry, t, props.now)}</span>
           <Show when={props.entry.source === "google_drive"}>
             <DriveLogo size={14} aria-hidden="true" />
           </Show>
@@ -972,8 +976,8 @@ function V2LibraryCard(props: { entry: V2LibraryEntry }) {
       <span class="v2-library-card-actions">
         <span
           class="v2-library-card-compact-activity"
-          title={formatV2LibraryActivity(props.entry, t)}
-          aria-label={formatV2LibraryActivity(props.entry, t)}
+          title={formatV2LibraryActivity(props.entry, t, props.now)}
+          aria-label={formatV2LibraryActivity(props.entry, t, props.now)}
         >
           <Show when={props.entry.source === "google_drive"}>
             <DriveLogo size={14} aria-hidden="true" />
@@ -988,7 +992,7 @@ function V2LibraryCard(props: { entry: V2LibraryEntry }) {
             </span>
           </Show>
           <span>
-            {formatV2LibraryActivity(props.entry, t, Date.now(), true)}
+            {formatV2LibraryActivity(props.entry, t, props.now, true)}
           </span>
         </span>
         <V2LibraryFavoriteButton entry={props.entry} />
