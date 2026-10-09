@@ -41,7 +41,7 @@ import {
 import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { V2Icon } from "@/components/v2/V2Brand"
-import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
+import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -1400,13 +1400,12 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
   // Hand off to the full Subjects tab (deep detail, edit, linked memories).
   const openFullSubject = (s: GraphNode) => {
-    setActiveSubject({
+    requestSubjectView({
       id: s.id,
       name: s.title,
       description: s.description,
       pairCount: s.pairCount,
     })
-    setMemoriesTab("subjects")
   }
 
   // Spotlight a topic region from the legend — drives the very same cluster

@@ -7,7 +7,11 @@ import { SubjectBrowser } from "@/components/SubjectSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
-import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
+import {
+  activeSubjectData,
+  memoriesTab,
+  setActiveSubject,
+} from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -250,9 +254,18 @@ const MemoriesSurface: Component = () => {
         </div>
       }
     >
-      <V2MemoriesDirectory
-        totalSubjects={() => atlas.status()?.totalSubjects ?? 0}
-      />
+      <Show
+        when={activeSubjectData()}
+        fallback={
+          <V2MemoriesDirectory
+            totalSubjects={() => atlas.status()?.totalSubjects ?? 0}
+          />
+        }
+      >
+        <SidebarErrorBoundary context="memories_subjects">
+          <SubjectBrowser v2 onBack={() => setActiveSubject(null)} />
+        </SidebarErrorBoundary>
+      </Show>
     </Show>
   )
 }
