@@ -1,4 +1,6 @@
-import { writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import JSZip from "jszip"
 import {
@@ -40,7 +42,10 @@ describe("large business workbook round trips", () => {
     expect(reopened.worksheets[0].getCell("I5000").numFmt).toBe("$#,##0.00")
     expect(reopened.worksheets[0].actualRowCount).toBe(5000)
     writeFileSync(
-      "/private/tmp/ditto-workbook-stress.json",
+      join(
+        mkdtempSync(join(tmpdir(), "ditto-workbook-stress-")),
+        "metrics.json"
+      ),
       JSON.stringify({
         rows: 5000,
         cells: 45000,

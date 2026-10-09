@@ -10,6 +10,9 @@ declare module "fast-formula-parser" {
     to: Reference
   }
   export default class FormulaParser {
+    static FormulaError: {
+      new (error: string): Error & { readonly error: string }
+    }
     constructor(options: {
       onCell: (reference: Reference) => unknown
       onRange: (reference: RangeReference) => unknown[][]

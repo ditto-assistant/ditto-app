@@ -67,6 +67,56 @@ describe("workbook editing", () => {
     )
     expect(sheet.getCell("A1").result).toBe(42)
   })
+  it("keeps literal leading-equals text distinct from formula cells", () => {
+    const workbook = newWorkbook()
+    const sheet = workbook.worksheets[0]
+    sheet.getCell("A1").value = "=1+2"
+    sheet.getCell("B1").value = { formula: "A1" }
+    expect(calculateWorkbook(workbook).get("Sheet1!B1")).toBe("=1+2")
+  })
+
+  it("retains blank-cell identity and trailing range cells in statistics", () => {
+    const workbook = newWorkbook()
+    const sheet = workbook.worksheets[0]
+    sheet.getCell("A1").value = 10
+    sheet.getCell("A3").value = 20
+    sheet.getCell("B1").value = { formula: "AVERAGE(A1:A4)" }
+    sheet.getCell("B2").value = { formula: "COUNT(A1:A4)" }
+    sheet.getCell("B3").value = { formula: "COUNTA(A1:A4)" }
+    sheet.getCell("B4").value = { formula: "COUNTBLANK(A1:A4)" }
+    const values = calculateWorkbook(workbook)
+    expect(values.get("Sheet1!B1")).toBe(15)
+    expect(values.get("Sheet1!B2")).toBe(2)
+    expect(values.get("Sheet1!B3")).toBe(2)
+    expect(values.get("Sheet1!B4")).toBe(2)
+  })
+
+  it("keeps cached formula errors typed for dependent formulas and IFERROR", () => {
+    const workbook = newWorkbook(),
+      sheet = workbook.worksheets[0]
+    sheet.getCell("A1").value = { formula: "1/0" }
+    sheet.getCell("B1").value = { formula: "A1+1" }
+    sheet.getCell("C1").value = { formula: "IFERROR(A1,42)" }
+    sheet.getCell("A2").value = { formula: "NA()" }
+    const values = calculateWorkbook(workbook)
+    expect(values.get("Sheet1!A1")).toBe("#DIV/0!")
+    expect(values.get("Sheet1!B1")).toBe("#DIV/0!")
+    expect(values.get("Sheet1!C1")).toBe(42)
+    expect(values.get("Sheet1!A2")).toBe("#N/A")
+  })
+  it.each(["#tag", "#VALUE!"])(
+    "exports formula string %s as text rather than an error",
+    async (text) => {
+      const workbook = newWorkbook()
+      const sheet = workbook.worksheets[0]
+      sheet.getCell("A1").value = { formula: `"${text}"`, result: text }
+      sheet.getCell("A2").value = { formula: `"${text}"` }
+      const reopened = await readWorkbook(await writeWorkbook(workbook))
+      expect(reopened.worksheets[0].getCell("A1").result).toBe(text)
+      expect(reopened.worksheets[0].getCell("A2").result).toBe(text)
+    }
+  )
+
   it("validates every patch before mutating anything", () => {
     const workbook = newWorkbook()
     expect(() =>

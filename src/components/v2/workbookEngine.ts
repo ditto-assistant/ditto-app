@@ -188,7 +188,8 @@ export function applyEdits(
   }
 }
 export function calculateWorkbook(
-  workbook: ExcelJS.Workbook
+  workbook: ExcelJS.Workbook,
+  calculationErrors = new Set<string>()
 ): Map<string, string | number | boolean> {
   const cache = new Map<string, string | number | boolean>()
   const visiting = new Set<string>()
@@ -196,13 +197,18 @@ export function calculateWorkbook(
   // depth so independent cells avoid rebuilding the grammar without sharing
   // mutable parser state with a nested evaluation.
   const parserPool = new Map<string, FormulaParser[]>()
+  const unwrap = (arg: unknown): unknown =>
+    arg && typeof arg === "object" && "value" in arg ? arg.value : arg
+  const flattened = (args: unknown[]) => args.map(unwrap).flat(Infinity)
   let dependencyError = ""
   const evaluate = (
     sheetName: string,
     row: number,
     col: number
-  ): string | number | boolean => {
+  ): string | number | boolean | null => {
     const key = `${sheetName}!${columnName(col)}${row}`
+    if (calculationErrors.has(key))
+      throw new FormulaParser.FormulaError(String(cache.get(key)))
     if (cache.has(key)) return cache.get(key)!
     if (visiting.has(key)) {
       dependencyError = "#CIRC!"
@@ -211,7 +217,7 @@ export function calculateWorkbook(
     const sheet = workbook.getWorksheet(sheetName)
     if (!sheet) throw new Error("#REF!")
     const cell = sheet.findCell(row, col)
-    if (!cell) return 0
+    if (!cell) return null
     if (cell.value instanceof Date) {
       const serial =
         cell.value.getTime() / 86_400_000 +
@@ -220,7 +226,7 @@ export function calculateWorkbook(
       return !workbook.properties.date1904 && serial < 61 ? serial - 1 : serial
     }
     const input = cellInput(cell)
-    if (typeof input !== "string" || !input.startsWith("=")) return input ?? 0
+    if (cell.type !== ExcelJS.ValueType.Formula) return input
     if (visiting.size > 100) throw new Error("#LIMIT!")
     visiting.add(key)
     try {
@@ -232,11 +238,15 @@ export function calculateWorkbook(
         (parsers[depth] = new FormulaParser({
           functions: {
             ...calendarFunctions(!!workbook.properties.date1904),
+            COUNTA: (...args: unknown[]) =>
+              flattened(args).filter(
+                (value) => value !== null && value !== undefined
+              ).length,
+            COUNTBLANK: (...args: unknown[]) =>
+              flattened(args).filter(
+                (value) => value === null || value === undefined || value === ""
+              ).length,
             TEXT: (...args: unknown[]) => {
-              const unwrap = (arg: unknown): unknown =>
-                arg && typeof arg === "object" && "value" in arg
-                  ? arg.value
-                  : arg
               return workbookText(
                 unwrap(args[0]),
                 unwrap(args[1]),
@@ -274,35 +284,53 @@ export function calculateWorkbook(
                 }
               : { sheet, ...from }
           },
-          onCell: (ref) => evaluate(ref.sheet || sheetName, ref.row, ref.col),
+          onCell: (ref) => {
+            try {
+              return evaluate(ref.sheet || sheetName, ref.row, ref.col)
+            } catch (error) {
+              if (error instanceof FormulaParser.FormulaError) return error
+              throw error
+            }
+          },
           onRange: (ref) => {
             const target = workbook.getWorksheet(ref.sheet || sheetName)
             if (!target) throw new Error("#REF!")
-            const maxRow = Math.min(ref.to.row, Math.max(target.rowCount, 1))
-            const maxCol = Math.min(ref.to.col, Math.max(target.columnCount, 1))
+            const maxRow = ref.to.row
+            const maxCol = ref.to.col
             if (
               (maxRow - ref.from.row + 1) * (maxCol - ref.from.col + 1) >
               100_000
             )
               throw new Error("#LIMIT!")
-            const values: Array<Array<string | number | boolean>> = []
+            const values: unknown[][] = []
             for (let r = ref.from.row; r <= maxRow; r++) {
               const valuesRow = []
               for (let c = ref.from.col; c <= maxCol; c++)
-                valuesRow.push(evaluate(ref.sheet || sheetName, r, c))
+                try {
+                  valuesRow.push(evaluate(ref.sheet || sheetName, r, c))
+                } catch (error) {
+                  if (error instanceof FormulaParser.FormulaError)
+                    valuesRow.push(error)
+                  else throw error
+                }
               values.push(valuesRow)
             }
             return values
           },
         }))
       const result = parser.parse(
-        expandWorkbookFormula(workbook, input.slice(1), sheetName),
+        expandWorkbookFormula(workbook, cell.formula, sheetName),
         {
           sheet: sheetName,
           row,
           col,
         }
       )
+      if (result instanceof Error) throw result
+      if (result === null) {
+        cache.set(key, 0)
+        return 0
+      }
       if (
         !(
           typeof result === "string" ||
@@ -326,14 +354,17 @@ export function calculateWorkbook(
           dependencyError = ""
           cache.set(
             key,
-            evaluate(sheet.name, Number(cell.row), Number(cell.col))
+            evaluate(sheet.name, Number(cell.row), Number(cell.col)) ?? 0
           )
         } catch (error) {
+          calculationErrors.add(key)
           const message = String(error)
           cache.set(
             key,
             dependencyError ||
-              message.match(/#[A-Z/0-9]+[!?]/)?.[0] ||
+              (error instanceof FormulaParser.FormulaError
+                ? error.error
+                : message.match(/#[A-Z/0-9]+[!?]?/)?.[0]) ||
               "#VALUE!"
           )
         }
@@ -344,7 +375,8 @@ export function calculateWorkbook(
 export async function writeWorkbook(
   workbook: ExcelJS.Workbook
 ): Promise<ArrayBuffer> {
-  const calculated = calculateWorkbook(workbook)
+  const calculationErrors = new Set<string>()
+  const calculated = calculateWorkbook(workbook, calculationErrors)
   // Refuse to replace valid imported formula results with calculation errors.
   // This catches unsupported names/functions before modifying the workbook.
   for (const sheet of workbook.worksheets)
@@ -353,8 +385,7 @@ export async function writeWorkbook(
         if (cell.type !== ExcelJS.ValueType.Formula) return
         const result = calculated.get(`${sheet.name}!${cell.address}`)
         if (
-          typeof result === "string" &&
-          result.startsWith("#") &&
+          calculationErrors.has(`${sheet.name}!${cell.address}`) &&
           cell.result !== undefined &&
           !(
             typeof cell.result === "object" &&
@@ -375,10 +406,9 @@ export async function writeWorkbook(
         const result = calculated.get(`${sheet.name}!${cell.address}`)
         cell.value = {
           formula,
-          result:
-            typeof result === "string" && result.startsWith("#")
-              ? { error: result as ExcelJS.CellErrorValue["error"] }
-              : result,
+          result: calculationErrors.has(`${sheet.name}!${cell.address}`)
+            ? { error: result as ExcelJS.CellErrorValue["error"] }
+            : result,
         }
       })
     )
