@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   settingsTabRead: undefined as (() => string) | undefined,
   profileRevisionRead: undefined as (() => number) | undefined,
   profilePending: false,
+  profileMissing: false,
   authUIDRead: undefined as (() => string) | undefined,
   preferencesPending: undefined as Promise<string> | undefined,
   openSidebar: vi.fn(),
@@ -159,7 +160,7 @@ vi.mock("@/hooks/useUser", () => ({
     get data() {
       mocks.profileRevisionRead?.()
       if (mocks.profilePending) throw new Error("Pending profile data read")
-      return mocks.profileData
+      return mocks.profileMissing ? undefined : mocks.profileData
     },
     get dataUpdatedAt() {
       return mocks.profileRevisionRead?.() ?? 1
@@ -356,6 +357,7 @@ describe("V2AccountSurface", () => {
   beforeEach(() => {
     mocks.profileRevisionRead = undefined
     mocks.profilePending = false
+    mocks.profileMissing = false
     mocks.authUIDRead = undefined
     mocks.settingsTabRead = undefined
     mocks.preferencesPending = undefined
@@ -421,6 +423,15 @@ describe("V2AccountSurface", () => {
       screen.queryByRole("heading", { name: "Private Storage" })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
+  })
+
+  it("shows an unavailable plan after an initial profile request settles without data", () => {
+    mocks.profileMissing = true
+    mocks.settingsTab = "general"
+    renderAccountLanding()
+    expect(screen.getByText("Plan unavailable")).toBeInTheDocument()
+    expect(screen.queryByText("Loading plan…")).not.toBeInTheDocument()
+    expect(screen.queryByText("Free plan")).not.toBeInTheDocument()
   })
 
   it("retains the identity above an open profile draft during an idle-pending query reset", async () => {

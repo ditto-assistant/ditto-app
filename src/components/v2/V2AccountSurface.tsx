@@ -422,7 +422,10 @@ function V2AccountLanding(props: {
   const profileLinks = createMemo(() => profileData()?.profileLinks ?? [])
   const plan = createMemo(() => {
     const data = profileData()
-    if (!data) return t(msg("Loading plan…"))
+    if (!data)
+      return profile.isPending || profile.isLoading
+        ? t(msg("Loading plan…"))
+        : t(msg("Plan unavailable"))
     const planTier = data.planTier ?? 0
     return data.subscriptionStatus === "active" || planTier > 0
       ? t(msg("{{tier}} · Active"), {
@@ -1027,7 +1030,7 @@ function V2AccountLanding(props: {
           </span>
           <span>
             {!profileData()
-              ? "…"
+              ? plan()
               : hasPaidPlan()
                 ? t(msg("Active"))
                 : t(msg("Plans"))}

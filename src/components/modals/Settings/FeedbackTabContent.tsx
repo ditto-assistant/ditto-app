@@ -126,7 +126,7 @@ const FeedbackTabContent: Component = () => {
           </T>
         </p>
       </Show>
-      <Show when={reports.isSuccess && (reports.data?.length ?? 0) > 0}>
+      <Show when={reports.isSuccess}>
         <div
           class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
           role="group"

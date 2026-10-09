@@ -171,6 +171,9 @@ describe("passport workspace safety", () => {
     render(() => <ExportPassportCard />)
 
     const error = await screen.findByRole("alert")
+    const metrics = document.querySelectorAll("output")
+    expect(metrics).toHaveLength(4)
+    for (const metric of metrics) expect(metric).toHaveTextContent("—")
     expect(error).toHaveAttribute("data-tone", "danger")
     expect(error).toHaveTextContent("Estimate service unavailable")
     expect(

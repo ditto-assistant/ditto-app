@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import FeedbackTabContent from "./FeedbackTabContent"
 
@@ -102,8 +103,8 @@ describe("FeedbackTabContent empty state", () => {
     render(() => <FeedbackTabContent />)
 
     expect(
-      screen.queryByRole("group", { name: "Filter feedback" })
-    ).not.toBeInTheDocument()
+      screen.getByRole("group", { name: "Filter feedback" })
+    ).toBeInTheDocument()
     expect(
       screen.getByText(/nothing is sent until you choose to send it/i)
     ).toBeInTheDocument()
@@ -151,6 +152,36 @@ describe("FeedbackTabContent empty state", () => {
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
+  })
+
+  it("keeps the filter reset when a successful report list becomes empty", async () => {
+    const [reports, setReports] = createSignal<unknown[]>([
+      {
+        id: "r1",
+        status: "closed",
+        title: "Example",
+        summary: "Done",
+        category: "bug",
+        createdAt: "2026-10-01T00:00:00Z",
+        attachments: [],
+      },
+    ])
+    Object.defineProperty(mocks.reports, "data", {
+      configurable: true,
+      get: reports,
+    })
+    render(() => <FeedbackTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Open", exact: true }))
+    setReports([])
+    await waitFor(() =>
+      expect(
+        screen.getByText("Nothing here for this filter.")
+      ).toBeInTheDocument()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "All", exact: true }))
+    expect(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    ).toBeInTheDocument()
   })
 
   it("uses Closed for the aggregate of resolved and closed reports", () => {

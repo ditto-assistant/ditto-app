@@ -450,7 +450,7 @@ function PassportEstimate(props: {
       <span class="min-w-0 text-muted-foreground">{props.label}</span>
       <Show when={!props.loading} fallback={<Skeleton class="h-4 w-10" />}>
         <output class="font-medium tabular-nums text-foreground">
-          {props.value}
+          {props.value ?? "—"}
         </output>
       </Show>
     </span>

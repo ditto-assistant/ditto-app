@@ -5,20 +5,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FeedbackReport, FeedbackReportSpec } from "@/api/feedbackReports"
 import {
   useCreateFeedbackReport,
+  useFeedbackReports,
+  useFeedbackSummary,
   useFeedbackReportByToolCall,
 } from "./useFeedbackReports"
 
 const mocks = vi.hoisted(() => ({
+  uid: "u1" as string | undefined,
+  listFeedbackReports: vi.fn(),
+  getFeedbackSummary: vi.fn(),
   createFeedbackReport: vi.fn(),
   getFeedbackReportByToolCall: vi.fn(),
 }))
 
 vi.mock("@/api/feedbackReports", () => ({
+  listFeedbackReports: mocks.listFeedbackReports,
+  getFeedbackSummary: mocks.getFeedbackSummary,
   createFeedbackReport: mocks.createFeedbackReport,
   getFeedbackReportByToolCall: mocks.getFeedbackReportByToolCall,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("sonner-solid", () => ({
@@ -49,6 +56,9 @@ describe("feedback report query cache", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    mocks.uid = "u1"
+    mocks.listFeedbackReports.mockReset()
+    mocks.getFeedbackSummary.mockReset()
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -57,6 +67,31 @@ describe("feedback report query cache", () => {
   })
 
   afterEach(() => cleanup())
+
+  it("keeps real feedback queries pending and disabled while auth is unresolved", async () => {
+    mocks.uid = undefined
+    let reports!: ReturnType<typeof useFeedbackReports>
+    let summary!: ReturnType<typeof useFeedbackSummary>
+    const Harness = () => {
+      reports = useFeedbackReports()
+      summary = useFeedbackSummary()
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(reports.status).toBe("pending")
+      expect(summary.status).toBe("pending")
+      expect(reports.fetchStatus).toBe("idle")
+      expect(summary.fetchStatus).toBe("idle")
+    })
+    expect(reports.isSuccess).toBe(false)
+    expect(mocks.listFeedbackReports).not.toHaveBeenCalled()
+    expect(mocks.getFeedbackSummary).not.toHaveBeenCalled()
+  })
 
   it("replaces the cached pre-approval null after Send succeeds", async () => {
     queryClient.setQueryData(
