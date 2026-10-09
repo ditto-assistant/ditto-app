@@ -651,7 +651,10 @@ export const markdownToEditableHtml = (
     root.innerHTML = DOMPurify.sanitize(
       marked
         .parse(markdown, { renderer, async: false, breaks: false })
-        .replace(/>\n+(?=<|$)/g, ">"),
+        .replace(
+          /(<\/?(?:p|h[1-6]|blockquote|ul|ol|li|pre|hr)\b[^>]*>)\n+(?=<|$)/g,
+          "$1"
+        ),
       { USE_PROFILES: { html: true } }
     )
     // CommonMark soft line endings render as spaces; explicit breaks and code

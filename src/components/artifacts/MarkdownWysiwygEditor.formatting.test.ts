@@ -306,3 +306,20 @@ describe("document formatting persistence", () => {
     }
   })
 })
+
+describe("compound Markdown soft endings between inline marks", () => {
+  it.each([
+    ["> # Heading\n> *foo*\n> *bar*", "foo bar", "em"],
+    ["&#65; **foo**\n**bar**", "A foo bar", "strong"],
+  ])("preserves exact inline whitespace in %s", (source, expected, mark) => {
+    let root = document.createElement("div")
+    root.innerHTML = markdownToEditableHtml(source)
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      expect(root.querySelector("p")?.textContent).toBe(expected)
+      expect(root.querySelectorAll(mark)).toHaveLength(2)
+      const serialized = editableElementToMarkdown(root)
+      root = document.createElement("div")
+      root.innerHTML = markdownToEditableHtml(serialized)
+    }
+  })
+})
