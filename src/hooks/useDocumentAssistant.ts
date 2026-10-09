@@ -39,6 +39,9 @@ export function useDocumentAssistant(options: {
   busy: Accessor<boolean>
   error: Accessor<string | null>
   failedInstruction: Accessor<string | null>
+  failedInstructions: Accessor<string[]>
+  failedRequestLimitReached: Accessor<boolean>
+  discardFailedInstruction: (instruction: string) => void
   messages: Accessor<DocumentAssistantMessage[]>
   result: Accessor<DocumentAssistantSubmission | null>
   submit: (
@@ -53,9 +56,14 @@ export function useDocumentAssistant(options: {
   const t = useT()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string | null>(null)
-  const [failedInstruction, setFailedInstruction] = createSignal<string | null>(
-    null
-  )
+  const [failedInstructions, setFailedInstructions] = createSignal<string[]>([])
+  const failedInstruction = () => failedInstructions().at(-1) ?? null
+  // Bound retained request text without silently evicting an unhandled failure.
+  const failedRequestLimitReached = () => failedInstructions().length >= 8
+  const discardFailedInstruction = (instruction: string) =>
+    setFailedInstructions((current) =>
+      current.filter((value) => value !== instruction)
+    )
   const [messages, setMessages] = createSignal<DocumentAssistantMessage[]>([])
   const [result, setResult] = createSignal<DocumentAssistantSubmission | null>(
     null
@@ -97,7 +105,7 @@ export function useDocumentAssistant(options: {
     setResult(null)
     setMessages([])
     setError(null)
-    setFailedInstruction(null)
+    setFailedInstructions([])
   }
 
   createEffect(on(options.scopeKey, reset, { defer: true }))
@@ -110,6 +118,15 @@ export function useDocumentAssistant(options: {
     if (busy()) return null
     const instruction = rawInstruction.trim()
     if (!instruction) return null
+    if (
+      failedRequestLimitReached() &&
+      !failedInstructions().includes(instruction)
+    ) {
+      setError(
+        t(msg("Retry or discard a failed request before sending another."))
+      )
+      return null
+    }
     if (instruction.length > 4_000) {
       setError(t(msg("Keep the request under 4,000 characters.")))
       return null
@@ -181,7 +198,7 @@ export function useDocumentAssistant(options: {
         instruction,
         response,
       }
-      if (failedInstruction() === instruction) setFailedInstruction(null)
+      discardFailedInstruction(instruction)
       setResult(submission)
       setMessages((current) => [
         ...current.slice(-14),
@@ -200,7 +217,9 @@ export function useDocumentAssistant(options: {
         options.scopeKey() !== context.scopeKey
       )
         return null
-      setFailedInstruction(instruction)
+      setFailedInstructions((current) =>
+        current.includes(instruction) ? current : [...current, instruction]
+      )
       if (cause instanceof DocumentAssistantValidationError) {
         setError(documentAssistantValidationMessage(cause, t))
       } else {
@@ -239,6 +258,9 @@ export function useDocumentAssistant(options: {
     busy,
     error,
     failedInstruction,
+    failedInstructions,
+    failedRequestLimitReached,
+    discardFailedInstruction,
     messages,
     result,
     submit,

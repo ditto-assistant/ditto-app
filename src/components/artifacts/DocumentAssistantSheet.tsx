@@ -45,7 +45,9 @@ export default function DocumentAssistantSheet(props: {
   loadArtifactImageURL?: ArtifactImageURLLoader
   busy: boolean
   error: string
-  failedInstruction?: string | null
+  failedInstructions?: string[]
+  failedRequestLimitReached?: boolean
+  onDiscardFailedInstruction?: (instruction: string) => void
   messages: Array<{ role: "user" | "assistant"; content: string }>
   clarification?: { message: string; choices: string[] }
   variants: DocumentAssistantReviewVariant[]
@@ -128,7 +130,13 @@ export default function DocumentAssistantSheet(props: {
     })
   })
   const send = async (value = instruction(), fromComposer = true) => {
-    if (submitting || props.busy || props.requestDisabled || !value.trim())
+    if (
+      submitting ||
+      props.busy ||
+      props.requestDisabled ||
+      (fromComposer && props.failedRequestLimitReached) ||
+      !value.trim()
+    )
       return
     submitting = true
     conversationPinned = true
@@ -445,24 +453,39 @@ export default function DocumentAssistantSheet(props: {
                 </Show>
               </div>
             </Show>
-            <Show
-              when={
-                props.failedInstruction &&
-                props.failedInstruction !== instruction()
-              }
-            >
-              <div class="v2-document-assistant-question">
-                <p>{props.failedInstruction}</p>
-                <button
-                  type="button"
-                  disabled={props.busy || props.requestDisabled}
-                  onClick={() =>
-                    void send(props.failedInstruction ?? "", false)
-                  }
-                >
-                  {t(msg("Retry"))}
-                </button>
-              </div>
+            <For each={props.failedInstructions ?? []}>
+              {(failedInstruction) => (
+                <div class="v2-document-assistant-question">
+                  <p>{failedInstruction}</p>
+                  <div>
+                    <button
+                      type="button"
+                      disabled={props.busy || props.requestDisabled}
+                      onClick={() => void send(failedInstruction, false)}
+                    >
+                      {t(msg("Retry"))}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={props.busy}
+                      onClick={() =>
+                        props.onDiscardFailedInstruction?.(failedInstruction)
+                      }
+                    >
+                      {t(msg("Discard request"))}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </For>
+            <Show when={props.failedRequestLimitReached}>
+              <p class="v2-document-assistant-summary" role="status">
+                {t(
+                  msg(
+                    "Retry or discard a failed request before sending another."
+                  )
+                )}
+              </p>
             </Show>
             <Show when={props.error || props.reviewError}>
               <p class="v2-document-assistant-error" role="alert">
@@ -512,7 +535,11 @@ export default function DocumentAssistantSheet(props: {
                   type="submit"
                   class="v2-document-assistant-send"
                   aria-label={t(msg("Send editing request"))}
-                  disabled={!instruction().trim() || props.requestDisabled}
+                  disabled={
+                    !instruction().trim() ||
+                    props.requestDisabled ||
+                    props.failedRequestLimitReached
+                  }
                 >
                   <ArrowUp size={20} aria-hidden="true" />
                 </button>
