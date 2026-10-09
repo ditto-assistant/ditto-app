@@ -13,6 +13,37 @@ const appShell = readFileSync(
 )
 
 describe("V2 shared settings panel styles", () => {
+  it("does not apply bounded form row rules to the Apps catalog", () => {
+    const studio = readFileSync(
+      resolve("src/components/v2/V2StudioSettings.css"),
+      "utf8"
+    )
+    const formRules = studio.slice(
+      studio.indexOf("/* The same bounded form rhythm"),
+      studio.indexOf(".v2-studio-shell .v2-instructions-page")
+    )
+    const root = document.createElement("div")
+    root.className = "v2-studio-shell"
+    root.innerHTML = `<div class="v2-studio-settings-content"><div class="v2-settings-page"><div class="v2-settings-group-heading"><h3>Heading</h3></div><div class="v2-settings-row-copy"></div><div class="v2-settings-row-title"></div><div class="v2-settings-row-description"></div><div class="v2-settings-row-action"><button role="switch"></button></div></div></div>`
+    const page = root.querySelector(".v2-settings-page")!
+    const selectors = [...formRules.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .map((match) => match[1].trim())
+      .filter((selector) => !selector.includes(".v2-settings-page:not"))
+    expect(selectors).toHaveLength(6)
+    document.body.append(root)
+    try {
+      for (const selector of selectors) {
+        expect(document.querySelector(selector), selector).not.toBeNull()
+      }
+      page.classList.add("settings-apps-content")
+      for (const selector of selectors) {
+        expect(document.querySelector(selector), selector).toBeNull()
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
   it("keeps full-width AI and Connections compositions outside the new form cap", () => {
     const studio = readFileSync(
       resolve("src/components/v2/V2StudioSettings.css"),

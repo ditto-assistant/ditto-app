@@ -1904,30 +1904,41 @@ html
   width: 100%;
   max-width: 760px;
 }
-.v2-studio-shell .v2-studio-settings-content .v2-settings-group-heading h3 {
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-group-heading
+  h3 {
   font-size: 1.125rem;
   line-height: 1.5;
   font-weight: 600;
 }
-.v2-studio-shell .v2-studio-settings-content .v2-settings-row-copy {
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-copy {
   min-width: 0;
   max-width: 52ch;
 }
-.v2-studio-shell .v2-studio-settings-content .v2-settings-row-title {
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-title {
   font-size: var(--v2-font-control, 0.875rem);
   line-height: 1.5;
   font-weight: 500;
 }
-.v2-studio-shell .v2-studio-settings-content .v2-settings-row-description {
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-description {
   font-size: 0.8125rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.v2-studio-shell .v2-studio-settings-content .v2-settings-row-action {
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-action {
   max-width: min(100%, 340px);
 }
 .v2-studio-shell
-  .v2-studio-settings-content
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
   .v2-settings-row-action:has([role="switch"], .ditto-switch-hit) {
   margin-inline-start: auto;
   flex: none;

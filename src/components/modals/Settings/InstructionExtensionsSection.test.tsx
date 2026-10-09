@@ -199,8 +199,11 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   const scopeTrigger = screen.getByRole("button", {
-    name: "Apply instructions to",
+    name: "Apply to",
   })
+  expect(screen.getByText("Apply to", { selector: "label" }).textContent).toBe(
+    scopeTrigger.getAttribute("aria-label")
+  )
   press(scopeTrigger)
   const mainAgent = await screen.findByRole("menuitemradio", {
     name: "Main Agent",

@@ -186,7 +186,7 @@ export default function InstructionExtensionsSection() {
         </label>
         <ThemedSelect
           id="instruction-scope"
-          aria-label="Apply instructions to"
+          aria-label="Apply to"
           value={agentId()}
           disabled={dirty() || save.isPending}
           options={[
