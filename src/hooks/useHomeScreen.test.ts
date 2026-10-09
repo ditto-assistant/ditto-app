@@ -1,3 +1,4 @@
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   pendingAgentThread,
@@ -32,6 +33,7 @@ import {
   returnFromAgentTasks,
   returnFromFiles,
   returnFromSettings,
+  setActiveSubject,
   setMainSurface,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
@@ -403,3 +405,45 @@ describe("configuration destination ownership", () => {
     expect(mainSurface()).toBe("archived")
   })
 })
+
+it("opens the Memories directory after a Files selection survives through Chat", () => {
+  requestFiles()
+  const subject = { id: "files-selection", name: "Old Files subject" }
+  setActiveSubject(subject)
+  requestNewChat()
+  expect(activeSubjectData()).toEqual(subject)
+  requestMemories()
+  expect(mainSurface()).toBe("memories")
+  expect(activeSubjectData()).toBeNull()
+  requestSubjectView({ id: "fresh-subject", name: "Fresh explicit subject" })
+  expect(activeSubjectData()?.id).toBe("fresh-subject")
+})
+it.each([false, true])(
+  "preserves selected subject until the explicit directory leave is approved (%s)",
+  async (allowed) => {
+    requestFiles()
+    const subject = { id: "guarded-subject", name: "Guarded subject" }
+    setActiveSubject(subject)
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      requestMemories()
+      expect(mainSurface()).toBe("files")
+      expect(activeSubjectData()).toEqual(subject)
+      resolve(allowed)
+      await pending
+      await Promise.resolve()
+      expect(mainSurface()).toBe(allowed ? "memories" : "files")
+      expect(activeSubjectData()).toEqual(allowed ? null : subject)
+    } finally {
+      unregister()
+      setActiveSubject(null)
+    }
+  }
+)

@@ -238,7 +238,15 @@ const returnFromAgentTasks = () => {
 const requestAutomations = () => {
   requestAI("workflows")
 }
-const requestMemories = () => setMainSurface("memories")
+// An explicit Memories request opens its requested tab, not a retained subject.
+// Subject entry points use requestSubjectView and preserve their own selection.
+const requestMemories = () => {
+  if (deferSurfaceLeave(requestMemories)) return
+  batch(() => {
+    setActiveSubjectData(null)
+    setMainSurface("memories")
+  })
+}
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
