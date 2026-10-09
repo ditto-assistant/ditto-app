@@ -34,10 +34,10 @@ describe("V2 material style contract", () => {
     expect(vermilionDark).toMatch(
       /--v2-header-surface:\s*var\(--ditto-action\);/
     )
-    // The attached memory drawer restores the dark surface it would
-    // otherwise inherit from the coral header.
+    // Every attached drawer restores dark roles instead of inheriting
+    // the coral chrome palette.
     expect(vermilionDark).toMatch(
-      /\.v2-shell-header \.v2-header-memory-drawer\s*\{[^}]*--v2-header-surface:\s*var\(--ditto-surface\);/
+      /\.v2-shell-header\s*:is\(\s*\.v2-header-memory-drawer,\s*\.v2-header-notifications-drawer,\s*\.v2-header-context-drawer\s*\)\s*\{[^}]*--v2-header-surface:\s*var\(--ditto-surface\);/
     )
   })
   it("reserves active backdrop blur for the paired mobile edge cards", () => {
