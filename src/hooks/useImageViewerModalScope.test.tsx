@@ -1,0 +1,94 @@
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, Show, type Component } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { LazyShow } from "@/lib/LazyShow"
+import {
+  MediaViewerProvider,
+  MediaViewerModalScope,
+  useMediaViewer,
+} from "./useImageViewer"
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe("eager media viewer modal lifetime", () => {
+  it.each([true, false])(
+    "releases only owned media on close before the lazy module mounts (owned=%s)",
+    (owned) => {
+      const revoke = vi
+        .spyOn(URL, "revokeObjectURL")
+        .mockImplementation(() => {})
+      const [opened, setOpened] = createSignal(true)
+      let viewer!: ReturnType<typeof useMediaViewer>
+      const Harness = () => {
+        viewer = useMediaViewer()
+        viewer.setMediaUrl("blob:cold-preview", { ownedObjectURL: owned })
+        return (
+          <Show when={opened()}>
+            <MediaViewerModalScope>
+              <LazyShow
+                load={() => new Promise<{ default: Component }>(() => {})}
+                fallback={<div>Loading viewer</div>}
+              >
+                {(Viewer) => <Viewer />}
+              </LazyShow>
+            </MediaViewerModalScope>
+          </Show>
+        )
+      }
+      render(() => (
+        <MediaViewerProvider>
+          <Harness />
+        </MediaViewerProvider>
+      ))
+      expect(screen.getByText("Loading viewer")).toBeInTheDocument()
+      setOpened(false)
+      if (owned) {
+        expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:cold-preview")
+        expect(viewer.mediaUrl()).toBe("")
+      } else {
+        expect(revoke).not.toHaveBeenCalled()
+        expect(viewer.mediaUrl()).toBe("blob:cold-preview")
+      }
+    }
+  )
+
+  it("retains owned media through the skeleton-to-loaded transition and releases it once on close", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const [opened, setOpened] = createSignal(true)
+    let resolveModule!: (module: { default: Component }) => void
+    const load = () =>
+      new Promise<{ default: Component }>((resolve) => {
+        resolveModule = resolve
+      })
+    const Harness = () => {
+      useMediaViewer().setMediaUrl("blob:loaded-preview", {
+        ownedObjectURL: true,
+      })
+      return (
+        <Show when={opened()}>
+          <MediaViewerModalScope>
+            <LazyShow load={load} fallback={<div>Loading viewer</div>}>
+              {(Viewer) => <Viewer />}
+            </LazyShow>
+          </MediaViewerModalScope>
+        </Show>
+      )
+    }
+    render(() => (
+      <MediaViewerProvider>
+        <Harness />
+      </MediaViewerProvider>
+    ))
+    expect(screen.getByText("Loading viewer")).toBeInTheDocument()
+    resolveModule({ default: () => <div>Loaded viewer</div> })
+    await screen.findByText("Loaded viewer")
+    expect(revoke).not.toHaveBeenCalled()
+    setOpened(false)
+    await waitFor(() =>
+      expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:loaded-preview")
+    )
+  })
+})

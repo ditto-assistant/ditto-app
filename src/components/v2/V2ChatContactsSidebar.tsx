@@ -1923,7 +1923,7 @@ function StreamingSubtitle(props: { streaming: boolean; text: string }) {
   )
 }
 
-function ContactImages(props: {
+export function ContactImages(props: {
   contact: V2ChatContact
   activeThreadId: string | null
 }) {
@@ -2020,7 +2020,7 @@ function ConnectorConversationImages(props: {
           {t(msg("Loading images…"))}
         </div>
       </Show>
-      <Show when={query.isError}>
+      <Show when={query.isError && imageAttachments().length === 0}>
         <ContactEmptyState
           icon={<ImageIcon size={20} />}
           title={t(msg("Images could not be loaded"))}
@@ -2038,6 +2038,7 @@ function ConnectorConversationImages(props: {
         when={
           (!user()?.uid || !query.isPending) &&
           !query.isError &&
+          !query.hasNextPage &&
           imageAttachments().length === 0
         }
       >
@@ -2078,7 +2079,7 @@ export function ConnectorChatImage(props: {
 }) {
   const t = useT()
   const modal = useModal()
-  const { setMediaUrl } = useMediaViewer()
+  const { setMediaUrl, setReturnFocusTo } = useMediaViewer()
   const [imageURL, setImageURL] = createSignal("")
   const [failed, setFailed] = createSignal(false)
   const [retryCount, setRetryCount] = createSignal(0)
@@ -2086,6 +2087,10 @@ export function ConnectorChatImage(props: {
   let objectURL = ""
   let controller: AbortController | undefined
   const attachmentURL = createMemo(() => props.attachment.url)
+  // A new element retries the exact URL, including provider signatures.
+  const imageSource = createMemo(() =>
+    imageURL() ? { url: imageURL(), attempt: retryCount() } : null
+  )
   createEffect(() => {
     void retryCount()
     const url = attachmentURL()
@@ -2129,12 +2134,13 @@ export function ConnectorChatImage(props: {
               sender: props.message.senderName || t(msg("chat")),
             })
       }
-      onClick={() => {
+      onClick={(event) => {
         if (failed()) {
           setRetryCount((count) => count + 1)
           return
         }
         if (!imageURL()) return
+        setReturnFocusTo(event.currentTarget)
         // The modal owns a separate URL so a cache refresh, account switch,
         // or tile disposal cannot revoke the image the reader has open.
         if (imageBlob)
@@ -2150,7 +2156,8 @@ export function ConnectorChatImage(props: {
       }}
     >
       <Show
-        when={imageURL()}
+        when={imageSource()}
+        keyed
         fallback={
           <ImageIcon
             size={20}
@@ -2160,9 +2167,9 @@ export function ConnectorChatImage(props: {
           />
         }
       >
-        {(url) => (
+        {(source) => (
           <img
-            src={url()}
+            src={source.url}
             alt={props.attachment.name || ""}
             loading="lazy"
             decoding="async"
@@ -2267,11 +2274,7 @@ function ContactArtifacts(props: {
           Loading {props.mode}…
         </div>
       </Show>
-      <Show
-        when={
-          !props.hideEmptyState && query.isError && artifacts().length === 0
-        }
-      >
+      <Show when={query.isError && artifacts().length === 0}>
         <ContactEmptyState
           icon={
             props.mode === "images" ? (

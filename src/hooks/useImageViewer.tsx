@@ -190,3 +190,13 @@ export function useMediaViewer() {
 
 // Legacy support - keep the old name for backward compatibility
 export const useImageViewer = useMediaViewer
+
+/** Eager modal lifetime: cleanup also runs when lazy content never mounts. */
+export function MediaViewerModalScope(props: { children: JSX.Element }) {
+  const { mediaMetadata, setMediaUrl, setReturnFocusTo } = useMediaViewer()
+  onCleanup(() => {
+    setReturnFocusTo(null)
+    if (mediaMetadata().ownedObjectURL) setMediaUrl("")
+  })
+  return props.children
+}

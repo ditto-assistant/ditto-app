@@ -6,30 +6,58 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { SessionSchema } from "@/api/sessions"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConnectorMessageSchema } from "@/api/connectors"
-import { ConnectorChatImage } from "./V2ChatContactsSidebar"
+import { ContactImages, ConnectorChatImage } from "./V2ChatContactsSidebar"
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
+  list: vi.fn(),
+  setReturnFocusTo: vi.fn(),
+  artifactError: false,
   setMediaUrl: vi.fn(),
   open: vi.fn(),
 }))
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
   fetchConnectorAttachment: mocks.fetch,
+  listConnectorMessages: mocks.list,
 }))
 vi.mock("@/hooks/useImageViewer", () => ({
-  useMediaViewer: () => ({ setMediaUrl: mocks.setMediaUrl }),
+  useMediaViewer: () => ({
+    setMediaUrl: mocks.setMediaUrl,
+    setReturnFocusTo: mocks.setReturnFocusTo,
+  }),
 }))
 vi.mock("@/hooks/useModal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useModal")>()),
   useModal: () => ({ createOpenHandler: () => mocks.open }),
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "image-test" }) }),
+}))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifactsInfinite: () => ({
+    isPending: false,
+    isError: mocks.artifactError,
+    hasNextPage: false,
+    data: { pages: [{ items: [] }] },
+  }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
 beforeEach(() => {
   mocks.fetch.mockReset().mockResolvedValue({ ok: new Blob(["image"]) })
   mocks.setMediaUrl.mockReset()
   mocks.open.mockReset()
+  mocks.setReturnFocusTo.mockReset()
+  mocks.list
+    .mockReset()
+    .mockResolvedValue({ ok: { messages: [], hasMore: false } })
+  mocks.artifactError = false
 })
 afterEach(() => {
   cleanup()
@@ -132,5 +160,176 @@ describe("Chat Info image tiles", () => {
     expect(
       screen.getByRole("button", { name: "Open image from Sender" })
     ).toBeEnabled()
+  })
+  it("recreates a failed external image with its exact signed URL on retry", () => {
+    const url = "https://images.example/photo?signature=keep%2Fthis&expires=123"
+    render(() => (
+      <ConnectorChatImage
+        message={message}
+        attachment={{ type: "image", name: "Signed photo", url }}
+      />
+    ))
+    const original = screen.getByAltText("Signed photo")
+    fireEvent.error(original)
+    fireEvent.click(screen.getByRole("button", { name: "Retry image" }))
+    const retried = screen.getByAltText("Signed photo")
+    expect(retried).not.toBe(original)
+    expect(retried).toHaveAttribute("src", url)
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
+  it("captures the durable tile before the modal changes focus", () => {
+    render(() => (
+      <ConnectorChatImage
+        message={message}
+        attachment={{
+          type: "image",
+          name: "Photo",
+          url: "https://images.example/photo",
+        }}
+      />
+    ))
+    const tile = screen.getByRole("button", { name: "Open image from Sender" })
+    let focusAtOpen: HTMLElement | undefined
+    mocks.open.mockImplementation(() => {
+      focusAtOpen = mocks.setReturnFocusTo.mock.calls.at(-1)?.[0]
+    })
+    fireEvent.click(tile)
+    expect(mocks.open).toHaveBeenCalledOnce()
+    expect(focusAtOpen).toBe(tile)
+  })
+})
+
+const session = SessionSchema.parse({
+  id: "image-chat",
+  type: "external",
+  title: "Connected",
+  status: "active",
+  createdAt: "2026-10-08T00:00:00Z",
+  updatedAt: "2026-10-08T00:00:00Z",
+})
+function renderImages(withArtifacts = false) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rendered = render(() => (
+    <QueryClientProvider client={client}>
+      <ContactImages
+        activeThreadId={session.id}
+        contact={{
+          id: "app",
+          kind: "app",
+          name: "Connected",
+          subtitle: "",
+          status: "active",
+          updatedAt: session.updatedAt,
+          resourceAgentId: withArtifacts ? "ditto-agent" : undefined,
+          conversations: [
+            {
+              id: session.id,
+              title: session.title,
+              status: session.status,
+              updatedAt: session.updatedAt,
+              session,
+            },
+          ],
+        }}
+      />
+    </QueryClientProvider>
+  ))
+  return { ...rendered, client }
+}
+
+describe("Chat Info combined image states", () => {
+  it("waits for all connector pages before declaring the chat empty", async () => {
+    mocks.list.mockResolvedValueOnce({
+      ok: { messages: [], hasMore: true, nextCursor: "older" },
+    })
+    renderImages()
+    const older = await screen.findByRole("button", {
+      name: "Load older images",
+    })
+    expect(
+      screen.queryByText("No images in this chat yet")
+    ).not.toBeInTheDocument()
+    fireEvent.click(older)
+    await screen.findByText("No images in this chat yet")
+    expect(mocks.list).toHaveBeenLastCalledWith("image-chat", {
+      limit: 50,
+      cursor: "older",
+    })
+  })
+
+  it("keeps loaded images visible without an empty-load error after a later page fails", async () => {
+    mocks.list
+      .mockResolvedValueOnce({
+        ok: {
+          messages: [
+            {
+              ...message,
+              attachments: [
+                {
+                  type: "image",
+                  name: "Loaded photo",
+                  url: "https://images.example/photo",
+                },
+              ],
+            },
+          ],
+          hasMore: true,
+          nextCursor: "older",
+        },
+      })
+      .mockResolvedValueOnce({ err: new Error("later page failed") })
+    renderImages()
+    await screen.findByAltText("Loaded photo")
+    fireEvent.click(screen.getByRole("button", { name: "Load older images" }))
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Load older images" })
+      ).toBeEnabled()
+    )
+    expect(screen.getByAltText("Loaded photo")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Images could not be loaded")
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps loaded images visible without an empty-load error after a refresh fails", async () => {
+    mocks.list
+      .mockResolvedValueOnce({
+        ok: {
+          messages: [
+            {
+              ...message,
+              attachments: [
+                {
+                  type: "image",
+                  name: "Cached photo",
+                  url: "https://images.example/cached",
+                },
+              ],
+            },
+          ],
+          hasMore: false,
+        },
+      })
+      .mockResolvedValueOnce({ err: new Error("refresh failed") })
+    const { client } = renderImages()
+    await screen.findByAltText("Cached photo")
+    await client.invalidateQueries()
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
+    expect(screen.getByAltText("Cached photo")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Images could not be loaded")
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows a Ditto source failure even when the connector source succeeds empty", async () => {
+    mocks.artifactError = true
+    renderImages(true)
+    await screen.findByText("No images in this chat yet")
+    expect(screen.getByText("Images could not be loaded")).toBeInTheDocument()
   })
 })
