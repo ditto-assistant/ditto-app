@@ -5636,7 +5636,11 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
           const rect = element
             .closest("[data-slot=dialog-content]")!
             .getBoundingClientRect()
-          return { left: rect.left, right: rect.right, height: rect.height }
+          return {
+            left: rect.left,
+            right: rect.right,
+            height: element.getBoundingClientRect().height,
+          }
         })
         const filterHeight = filterBox.height
         if (
