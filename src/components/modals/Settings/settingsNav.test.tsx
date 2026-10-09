@@ -125,7 +125,14 @@ describe("settingsNavItems", () => {
     const expected: Record<SettingsSection, string[]> = {
       Account: ["general", "friends", "usage", "referrals", "companies"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      "Agents & AI": ["groups", "agents", "workflows", "models", "endpoints"],
+      "Agents & AI": [
+        "instructions",
+        "groups",
+        "agents",
+        "workflows",
+        "models",
+        "endpoints",
+      ],
       Connections: [
         "apps",
         "ditto-code",
@@ -486,7 +493,14 @@ describe("primary space navigation", () => {
   it("orders real AI and Connections pages and preserves feature gates", () => {
     expect(
       visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual(["agents", "groups", "workflows", "models", "endpoints"])
+    ).toEqual([
+      "agents",
+      "groups",
+      "workflows",
+      "models",
+      "instructions",
+      "endpoints",
+    ])
     expect(
       visibleNavigationSpaceItems("connections", () => false).map(
         (item) => item.id
