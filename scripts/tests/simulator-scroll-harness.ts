@@ -8291,10 +8291,14 @@ async function main() {
           const results: Record<string, unknown> = {}
 
           for (const connector of connectors) {
-            await page.evaluate(
-              (threadID) => window.__dittoSimulator!.openThread(threadID),
-              connector.id
-            )
+            await page.evaluate(async (threadID) => {
+              // The small default transcripts can fit entirely in a tablet
+              // viewport. Seed real history before claiming to test a reader
+              // parked midway through it.
+              await window.__dittoSimulator!.seedConnectorThread(threadID, 60)
+              await window.__dittoSimulator!.resetConnectorMessages(threadID)
+              window.__dittoSimulator!.openThread(threadID)
+            }, connector.id)
             await page
               .locator('[data-testid="v2-connector-chat"]')
               .waitFor({ state: "visible", timeout: 45_000 })
@@ -8303,9 +8307,44 @@ async function main() {
                 '.v2-shell-header[data-mobile-thread-layout="connector"]'
               )
               .waitFor({ state: "visible", timeout: 45_000 })
+            await page.waitForFunction(
+              () => {
+                const scroll = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-scroll"
+                )
+                return (
+                  !!scroll &&
+                  scroll.scrollHeight - scroll.clientHeight >
+                    scroll.clientHeight
+                )
+              },
+              undefined,
+              { timeout: 15_000 }
+            )
+            await page.locator(CONNECTOR_FIELD).evaluate((composer) => {
+              const field = composer as HTMLTextAreaElement
+              field.focus({ preventScroll: true })
+            })
+            // A real scroll gesture releases cold-open pinning. A bare
+            // scrollTop assignment is still subject to that pin while late
+            // layout changes the transcript's height.
+            await parkConnectorReader(page, 0.5)
+            const parked = await readConnector(page)
+            if (
+              !parked ||
+              parked.max <= 0 ||
+              parked.fraction === null ||
+              parked.fraction < 0.45 ||
+              parked.fraction > 0.55 ||
+              !parked.first
+            ) {
+              throw new Error(
+                `${connector.provider} did not establish a mid-history reader: ${JSON.stringify(parked)}`
+              )
+            }
 
             const metrics = await page.evaluate(
-              async ({ title, main }) => {
+              ({ title, main, parked }) => {
                 const header = document.querySelector<HTMLElement>(
                   '.v2-shell-header[data-mobile-thread-layout="connector"]'
                 )
@@ -8384,21 +8423,6 @@ async function main() {
                   )
                 }).length
 
-                composer.focus({ preventScroll: true })
-                // Exercise the drawer while the reader is deliberately in the
-                // middle of history. A pinned cold-open can keep changing its
-                // raw scrollTop as late layout grows the transcript, even
-                // though the visible bottom anchor is correctly preserved.
-                // Mid-history disables that expected pin-to-bottom behavior,
-                // so any subsequent movement belongs to the header control.
-                const maxScroll = scroll.scrollHeight - scroll.clientHeight
-                scroll.scrollTop = maxScroll * 0.5
-                scroll.dispatchEvent(new Event("scroll"))
-                await new Promise<void>((resolve) =>
-                  requestAnimationFrame(() =>
-                    requestAnimationFrame(() => resolve())
-                  )
-                )
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
@@ -8443,9 +8467,10 @@ async function main() {
                   ),
                   composerFocused: document.activeElement === composer,
                   scrollTop: scroll.scrollTop,
+                  reader: parked,
                 }
               },
-              { ...connector, main: mainContent }
+              { ...connector, main: mainContent, parked }
             )
 
             if (!metrics.sameMain) {
@@ -8491,7 +8516,7 @@ async function main() {
               .evaluate((element) => element.scrollTop)
             if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
               throw new Error(
-                `${connector.provider} Memory drawer moved connector history`
+                `${connector.provider} Memory drawer moved connector history: ${scrollBeforeMemory} -> ${scrollDuringMemory} (reader ${JSON.stringify(parked)})`
               )
             }
             await page.keyboard.press("Escape")
