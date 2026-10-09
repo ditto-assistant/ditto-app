@@ -5,8 +5,8 @@ import {
 } from "../../scripts/preview-account-provisioner"
 import {
   deriveAccounts,
-  parseRoster,
   observePreviewFixture,
+  parseRoster,
   reusablePreviewOutcomes,
 } from "../../scripts/preview-test-accounts"
 
