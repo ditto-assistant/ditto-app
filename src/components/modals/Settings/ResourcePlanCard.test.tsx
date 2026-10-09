@@ -1265,6 +1265,9 @@ describe("resource plans and voluntary migrations", () => {
     renderCard("company-1", false)
     await screen.findByRole("table")
     expect(
+      screen.getByRole("table", { name: "Ditto plan resource comparison" })
+    ).toBeVisible()
+    expect(
       screen.queryByRole("button", { name: "Preview plan change" })
     ).toBeNull()
     expect(mocks.subscription).not.toHaveBeenCalled()

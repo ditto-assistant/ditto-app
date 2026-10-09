@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   readUID: undefined as (() => string) | undefined,
   extraBillingFetch: false,
   subscription: vi.fn(),
+  mountCredits: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -79,15 +80,18 @@ vi.mock("@/components/modals/Settings/OrgSpendControlsCard", () => ({
   ),
 }))
 vi.mock("@/components/modals/Settings/CreditTopUpCard", () => ({
-  default: (props: { companyId?: string; showBalance: boolean }) => (
-    <div
-      data-testid="credits"
-      data-scope={props.companyId ?? "personal"}
-      data-show-balance={String(props.showBalance)}
-    >
-      Local credit purchase
-    </div>
-  ),
+  default: (props: { companyId?: string; showBalance: boolean }) => {
+    mocks.mountCredits(props.companyId)
+    return (
+      <div
+        data-testid="credits"
+        data-scope={props.companyId ?? "personal"}
+        data-show-balance={String(props.showBalance)}
+      >
+        Local credit purchase
+      </div>
+    )
+  },
 }))
 vi.mock("@/components/modals/Settings/AutoTopUpCard", () => ({
   default: () => <div>Local auto-top-up controls</div>,
@@ -118,7 +122,56 @@ describe("billing card account authority", () => {
     mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
     mocks.extraBillingFetch = false
     mocks.subscription.mockReset().mockResolvedValue({ current: true })
+    mocks.mountCredits.mockClear()
   })
+  it.each(["success", "error"])(
+    "never mounts financial controls from inactive destination cache before a fresh %s",
+    async (outcome) => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      clients.push(client)
+      client.setQueryData(
+        ["billingResources", "me", "org"],
+        resourcesFixture({ ownerFunded: false })
+      )
+      let finish!: (value: ReturnType<typeof resourcesFixture>) => void
+      let fail!: (error: Error) => void
+      const destination = new Promise<ReturnType<typeof resourcesFixture>>(
+        (resolve, reject) => {
+          finish = resolve
+          fail = reject
+        }
+      )
+      mocks.resources.mockImplementation((companyId?: string) =>
+        companyId === "org" ? destination : Promise.resolve(resourcesFixture())
+      )
+      const [control, setControl] = createSignal<BillingControl>({
+        kind: "billing",
+        view: "topup",
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <GenUIBillingControl control={control()} />
+        </QueryClientProvider>
+      ))
+      await screen.findByTestId("credits")
+      mocks.mountCredits.mockClear()
+      setControl({ kind: "billing", view: "topup", companyId: "org" })
+      await waitFor(() => expect(mocks.resources).toHaveBeenCalledWith("org"))
+      expect(screen.queryByTestId("credits")).toBeNull()
+      expect(mocks.mountCredits).not.toHaveBeenCalled()
+      if (outcome === "success")
+        finish(resourcesFixture({ enabled: false, ownerFunded: false }))
+      else fail(new Error("fresh authority denied"))
+      await screen.findByText(
+        outcome === "success"
+          ? /Only the billing manager/
+          : /Billing access could not be verified/
+      )
+      expect(mocks.mountCredits).not.toHaveBeenCalled()
+    }
+  )
   it.each(["pending", "error"])(
     "explains unresolved org permissions (%s) without denying the manager",
     async (state) => {

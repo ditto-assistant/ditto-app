@@ -3238,7 +3238,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       output,
       ...(typeof record.originToolName === "string"
         ? { originToolName: record.originToolName }
-        : {}),
+        : typeof record.OriginToolName === "string"
+          ? { originToolName: record.OriginToolName }
+          : {}),
     }
     if (!id) return
     mutateStream(

@@ -1304,7 +1304,7 @@ describe("remote stream ingestion", () => {
     )
   })
 
-  it.each(["local", "remote"])(
+  it.each(["local", "remote", "remote-PascalCase"])(
     "preserves code-mode billing provenance in %s streams",
     (source) => {
       const get = renderProvider()
@@ -1318,7 +1318,16 @@ describe("remote stream ingestion", () => {
         get().addToolResult(result)
       } else {
         get().startRemoteStream("main", "Show plans")
-        get().addRemoteToolResult("main", result)
+        get().addRemoteToolResult(
+          "main",
+          source === "remote-PascalCase"
+            ? {
+                id: result.id,
+                output: result.output,
+                OriginToolName: result.originToolName,
+              }
+            : result
+        )
       }
       expect(
         get()
@@ -1326,7 +1335,7 @@ describe("remote stream ingestion", () => {
           .output.find((part) => part.toolCallResponse?.id === result.id)
           ?.toolCallResponse
       ).toEqual(result)
-      if (source === "remote") {
+      if (source !== "local") {
         const updated = {
           id: result.id,
           output: '{"kind":"billing_control","updated":true}',
