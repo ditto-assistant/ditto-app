@@ -160,7 +160,11 @@ export function validateEdits(
       const options = rule.formulae[0].slice(1, -1).split(",")
       if (
         (parsed.value === null && rule.allowBlank === false) ||
-        (parsed.value !== null && !options.includes(String(parsed.value)))
+        (parsed.value !== null &&
+          !options.some(
+            (option) =>
+              option.toLowerCase() === String(parsed.value).toLowerCase()
+          ))
       )
         throw new Error(
           `${parsed.address}: ${rule.error || "Choose one of the cell's dropdown values."}`
@@ -254,10 +258,10 @@ export function calculateWorkbook(
               )
             },
             WEBSERVICE: () => {
-              throw new Error("#NAME?")
+              throw new FormulaParser.FormulaError("#NAME?")
             },
             HYPERLINK: () => {
-              throw new Error("#NAME?")
+              throw new FormulaParser.FormulaError("#NAME?")
             },
           },
           onVariable: (name) => {

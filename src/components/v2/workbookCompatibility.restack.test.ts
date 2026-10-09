@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   compatibleWorkbook,
   expandWorkbookFormula,
+  workbookText,
 } from "./workbookCompatibility"
 import { readWorkbook, writeWorkbook } from "./workbookEngine"
 
@@ -31,5 +32,19 @@ describe("scoped defined names", () => {
     expect(expandWorkbookFormula(book, "SUM(MyName)", "Budget")).toBe(
       "SUM(Budget!$A$1:$A$5)"
     )
+  })
+})
+
+describe("late meridiem literal regression", () => {
+  it.each([
+    ["h:mm a/p \\A", "12:00 p A"],
+    ['h:mm a/p "P"', "12:00 p P"],
+    ['h:mm a/p "A P"', "12:00 p A P"],
+  ])("preserves literal case in %s", (format, expected) => {
+    expect(workbookText(0.5, format, false)).toBe(expected)
+  })
+  it("preserves uppercase AM/PM and plain literal formats", () => {
+    expect(workbookText(0.5, 'h:mm AM/PM "A"', false)).toBe("12:00 PM A")
+    expect(workbookText(0.5, '"A P"', false)).toBe("A P")
   })
 })

@@ -225,3 +225,40 @@ describe("spreadsheet ranges", () => {
     )
   })
 })
+
+describe("late workbook formula and validation regressions", () => {
+  it.each(["WEBSERVICE", "HYPERLINK"])(
+    "keeps %s disabled but lets IFERROR handle its error directly and through cells",
+    (fn) => {
+      const book = newWorkbook(),
+        sheet = book.worksheets[0]
+      sheet.getCell("A1").value = { formula: `${fn}("http://x")` }
+      sheet.getCell("A2").value = {
+        formula: `IFERROR(${fn}("http://x"),"offline")`,
+      }
+      sheet.getCell("A3").value = { formula: 'IFERROR(A1,"offline")' }
+      const values = calculateWorkbook(book)
+      expect(values.get("Sheet1!A1")).toBe("#NAME?")
+      expect(values.get("Sheet1!A2")).toBe("offline")
+      expect(values.get("Sheet1!A3")).toBe("offline")
+    }
+  )
+  it("accepts list options irrespective of case while rejecting other values and forbidden blanks", () => {
+    const book = newWorkbook(),
+      sheet = book.worksheets[0]
+    sheet.getCell("A1").dataValidation = {
+      type: "list",
+      formulae: ['"Apple,Pear"'],
+      allowBlank: false,
+    }
+    applyEdits(book, [{ sheet: "Sheet1", address: "A1", value: "apple" }])
+    expect(sheet.getCell("A1").value).toBe("apple")
+    expect(() =>
+      applyEdits(book, [{ sheet: "Sheet1", address: "A1", value: "Banana" }])
+    ).toThrow()
+    expect(() =>
+      applyEdits(book, [{ sheet: "Sheet1", address: "A1", value: "" }])
+    ).toThrow()
+    expect(sheet.getCell("A1").value).toBe("apple")
+  })
+})

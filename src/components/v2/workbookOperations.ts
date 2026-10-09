@@ -114,7 +114,6 @@ export function summarizeRange(
   const groups = new Map<string, { count: number; values: number[] }>()
   for (let row = range.top + 1; row <= range.bottom; row++) {
     const label = sheet.getCell(row, range.left).text
-    if (!label) continue
     const group = groups.get(label) ?? {
       count: 0,
       values: Array.from({ length: range.right - range.left }, () => 0),
@@ -131,8 +130,7 @@ export function summarizeRange(
     }
     groups.set(label, group)
   }
-  if (!groups.size)
-    throw new Error("The selected range has no nonempty group values.")
+  if (!groups.size) throw new Error("The selected range has no data rows.")
   let index = 1
   while (book.getWorksheet(`Summary ${index}`)) index++
   const summary = book.addWorksheet(`Summary ${index}`)

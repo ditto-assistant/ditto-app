@@ -146,14 +146,31 @@ export function workbookText(
       return `s${token}`
     }
   )
-  let formatted = SSF.format(normalized, value, { date1904 })
+  const tokens = format.replace(/"(?:[^"]|"")*"|\\./g, "")
+  const abbreviatedMeridiem = tokens.includes("a/p")
+  const literals: string[] = []
+  // Protect literal output before correcting SSF's uppercased a/p marker.
+  // The placeholders are emitted from quoted SSF tokens, then restored exactly.
+  const protectedFormat = abbreviatedMeridiem
+    ? normalized.replace(/"(?:[^"]|"")*"|\\./g, (token) => {
+        const index = literals.push(SSF.format(token, value, { date1904 })) - 1
+        return `"\uE000${index}\uE001"`
+      })
+    : normalized
+  let formatted = SSF.format(protectedFormat, value, { date1904 })
   if (unpaddedFraction)
     formatted = formatted.replace(/(^|:)0(\d\.\d+)/g, "$1$2")
-  const tokens = format.replace(/"(?:[^"]|"")*"|\\./g, "")
   // Excel preserves the case of the abbreviated a/p marker; SSF uppercases it.
-  return tokens.includes("a/p")
-    ? formatted.replace(/\b([AP])\b/g, (marker) => marker.toLowerCase())
-    : formatted
+  if (abbreviatedMeridiem) {
+    formatted = formatted.replace(/\b([AP])\b/g, (marker) =>
+      marker.toLowerCase()
+    )
+    formatted = formatted.replace(
+      /\uE000(\d+)\uE001/g,
+      (_match, index: string) => literals[Number(index)] ?? ""
+    )
+  }
+  return formatted
 }
 
 /** Read names before the file engine filters expression definitions out. */

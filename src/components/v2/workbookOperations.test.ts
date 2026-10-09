@@ -100,3 +100,22 @@ it("groups selected records and totals calculated values into a separate summary
   expect(summary.getCell("C2").value).toBe(30)
   expect(sheet.getCell("B4").formula).toBe("B2*2")
 })
+
+it("includes blank group labels and their numeric rows in summaries", () => {
+  const book = new ExcelJS.Workbook(),
+    sheet = book.addWorksheet("Data")
+  sheet.addRows([
+    ["Group", "Value"],
+    [null, 5],
+    ["Other", 7],
+    [null, 3],
+  ])
+  const summary = summarizeRange(
+    book,
+    sheet,
+    { top: 1, bottom: 4, left: 1, right: 2 },
+    new Map()
+  )
+  expect(summary.getRow(2).values).toEqual([undefined, "", 2, 8])
+  expect(summary.getRow(3).values).toEqual([undefined, "Other", 1, 7])
+})
