@@ -136,7 +136,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         title={t(msg("Token usage and billing for this message"))}
       >
         <Coins class="h-3 w-3" />
-        <span class="chat-token-usage-summary min-w-max shrink-0 font-medium tabular-nums text-muted-foreground">
+        <span class="chat-token-usage-summary font-medium tabular-nums text-muted-foreground">
           {costLabel()}
         </span>
         <Show when={routing()}>

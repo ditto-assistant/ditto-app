@@ -372,3 +372,12 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByText(/1200 ms/)).toBeInTheDocument()
   })
 })
+
+it("keeps the billing summary shrinkable for narrow chat rails", () => {
+  const { container } = render(() => (
+    <TokenUsageDisplay usage={{ ...baseUsage, byok: true, billed: false }} />
+  ))
+  const summary = container.querySelector(".chat-token-usage-summary")!
+  expect(summary).not.toHaveClass("min-w-max")
+  expect(summary).not.toHaveClass("shrink-0")
+})

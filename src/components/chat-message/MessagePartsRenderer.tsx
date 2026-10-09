@@ -1705,6 +1705,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <img
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={imageTitle}
                     loading="lazy"
                     class="block h-auto max-w-full cursor-zoom-in rounded-sm"
                     style={{ "max-height": "70vh" }}
@@ -1733,6 +1736,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           })
                         })
                       )
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault()
+                        event.currentTarget.click()
+                      }
                     }}
                     onClick={(e) => {
                       e.stopPropagation()

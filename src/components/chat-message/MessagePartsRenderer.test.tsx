@@ -2754,3 +2754,31 @@ describe("Save as workflow", () => {
     expect(screen.queryByText(/relation chat_pairs/)).not.toBeInTheDocument()
   })
 })
+
+it.each(["Enter", " "])(
+  "opens a standalone generated artifact image with keyboard %s",
+  (key) => {
+    const artifactId = "11111111-1111-4111-8111-111111111111"
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="standalone-keyboard"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/image.png",
+            toolCallResponse: {
+              id: "image",
+              output: JSON.stringify({ title: "Keyboard image", artifactId }),
+            },
+          },
+        ]}
+      />
+    ))
+    const image = screen.getByRole("button", { name: /Keyboard image/ })
+    expect(image).toHaveAttribute("tabindex", "0")
+    image.focus()
+    expect(image).toHaveFocus()
+    fireEvent.keyDown(image, { key })
+    expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, undefined)
+  }
+)
