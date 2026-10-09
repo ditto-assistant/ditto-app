@@ -1144,7 +1144,6 @@ const MessageActions: Component<{
     void props.actions.onCopy(target).then((ok) => {
       if (
         run !== copyRun ||
-        target !== props.message ||
         targetText !== props.message.text ||
         targetID !== props.message.messageId
       )

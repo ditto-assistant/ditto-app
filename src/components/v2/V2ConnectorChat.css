@@ -1,3 +1,11 @@
+/* The collapsed action row cancels exactly its layout's column gap. */
+.v2-connector-chat {
+  --v2-connector-column-gap: 2px;
+}
+.v2-connector-chat[data-conversation-layout="channel"] {
+  --v2-connector-column-gap: 0px;
+}
+
 /* Native connector chat view (V2ConnectorChatSurface).
 
    DM bubbles reuse ConnectorTranscript.css; declared groups and channels use
@@ -752,7 +760,7 @@ button.v2-connector-attachment-state {
   display: flex;
   align-self: flex-start;
   gap: 2px;
-  margin: 0;
+  margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
   max-height: 0;
   overflow: hidden;
   opacity: 0;
@@ -843,7 +851,7 @@ button.v2-connector-attachment-state {
     gap: 0;
     /* Cancel the bubble column's gap, which is reserved even for a
        0-high item. */
-    margin: -3px 0 0;
+    margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
     align-self: flex-end;
   }
 
