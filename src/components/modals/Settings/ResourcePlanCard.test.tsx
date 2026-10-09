@@ -1877,7 +1877,7 @@ describe("resource plans and voluntary migrations", () => {
       expect(mocks.assign).toHaveBeenCalledWith("company-1", "member-1", true)
     )
   })
-  it("opens billing-details recovery when assigning a purchased license requires billing details", async () => {
+  it("keeps the member license intent visible when billing details must be added first", async () => {
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
@@ -1894,8 +1894,13 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(
       await screen.findByRole("checkbox", { name: "Active member" })
     )
-    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
-    expect(mocks.assign).toHaveBeenCalledWith("company-1", "member-1", true)
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledWith("company-1", "member-1", true)
+    )
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("checkbox", { name: "Active member" })
+    ).not.toBeChecked()
     expect(
       await screen.findByRole("button", { name: "Prepare billing details" })
     ).toBeEnabled()

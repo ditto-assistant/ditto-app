@@ -6,6 +6,33 @@ import { paygPlansFixture } from "./resourceBilling.test.fixtures"
 
 describe("billing price disclosures", () => {
   it.each([1, 3])(
+    "keeps seat/storage details without inventing monthly credits for a nonrecurring legacy plan (%s)",
+    (seats) => {
+      const plan = paygPlansFixture().plans.find(
+        (plan) => plan.planKey === "free"
+      )!
+      plan.purchaseType = undefined
+      plan.monthlyAmountCents = 0
+      plan.resources = []
+      render(() => (
+        <BillingPriceSummary
+          compact
+          plan={plan}
+          seats={seats}
+          creditUnitsPerUSD={1_000_000_000}
+        />
+      ))
+      const summary = screen.getByRole("region", {
+        name: `${plan.name} pricing summary`,
+      })
+      expect(summary).toHaveTextContent("No monthly fee")
+      expect(summary).not.toHaveTextContent("of credits each month")
+      expect(summary).toHaveTextContent(
+        `${seats} ${seats === 1 ? "seat" : "seats"} ·`
+      )
+    }
+  )
+  it.each([1, 3])(
     "keeps the complete compact summary with %s licensed seats",
     (seats) => {
       const plan = paygPlansFixture().plans.find(

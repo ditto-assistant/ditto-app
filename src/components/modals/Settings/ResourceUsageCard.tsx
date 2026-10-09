@@ -328,7 +328,7 @@ const ResourceUsageCard: Component<{
               }
             >
               <T>
-                Your wallet funds usage. There is no monthly credit reset.
+                Your wallet funds usage. There is no monthly credit reset.{" "}
                 <Var>{capacitySummary()}</Var>
               </T>
             </Show>

@@ -232,7 +232,9 @@ describe("resource spending controls", () => {
         flexibleAllowance: undefined,
       })
       render(() => <ResourceUsageCard />)
-      expect(screen.getByText(/There is no monthly credit reset/)).toBeTruthy()
+      expect(
+        screen.getByText(/There is no monthly credit reset\. Storage/)
+      ).toBeTruthy()
       expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
       expect(
         screen.queryByRole("progressbar", { name: "Flexible usage allowance" })

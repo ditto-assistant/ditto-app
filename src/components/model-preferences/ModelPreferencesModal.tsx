@@ -114,22 +114,29 @@ export const ModelPreferencesModal: Component = () => {
           fallback={
             <div class="space-y-3 p-4" role="status">
               <Show
-                when={
-                  activeGraph().ready &&
-                  !billing.query.isPending &&
-                  !billing.query.isFetching
+                when={activeGraph().status === "missing"}
+                fallback={
+                  <Show
+                    when={
+                      activeGraph().ready &&
+                      !billing.query.isPending &&
+                      !billing.query.isFetching
+                    }
+                    fallback={<T>Checking model access…</T>}
+                  >
+                    <p>
+                      <T>Could not check model access. Please try again.</T>
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() => void billing.query.refetch()}
+                    >
+                      <T>Retry</T>
+                    </Button>
+                  </Show>
                 }
-                fallback={<T>Checking model access…</T>}
               >
-                <p>
-                  <T>Could not check model access. Please try again.</T>
-                </p>
-                <Button
-                  variant="outline"
-                  onClick={() => void billing.query.refetch()}
-                >
-                  <T>Retry</T>
-                </Button>
+                <T>This workspace is unavailable. Choose another workspace.</T>
               </Show>
             </div>
           }

@@ -92,7 +92,14 @@ export default function CampaignReward() {
     // A failed claim invalidates its pending offer. Resource loading/error gates
     // redemption, and Solid discards this refresh if its account/token changes.
     try {
-      await refetch()
+      const refreshed = await refetch()
+      if (
+        refreshed?.ok &&
+        user()?.uid === accountUID &&
+        token() === claimToken &&
+        generation === claimGeneration
+      )
+        setError("")
     } catch {
       // The resource exposes its failed preview through the explicit retry UI.
     }

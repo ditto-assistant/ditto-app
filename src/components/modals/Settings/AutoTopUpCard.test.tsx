@@ -173,6 +173,7 @@ describe("automatic credit top-up controls", () => {
     fireEvent.click(enableButton())
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
     setCurrentUser({ uid: "other-user" })
+    await loaded()
     await waitFor(() => expect(budgetInput().value).toBe(""))
     const updated = configuration({
       enabled: true,

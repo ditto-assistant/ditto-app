@@ -801,7 +801,12 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) {
         if (getErrorCode(error) === "billing_details_required") {
           setNeedsBillingDetails(true)
-          await prepareFunding()
+          notifyError(error, t, {
+            operation: t(
+              msg("Add billing details, then update this member's license")
+            ),
+            where: "Settings › Organization billing",
+          })
         } else
           notifyError(error, t, {
             operation: t(msg("Unable to update this member's license")),
@@ -1810,9 +1815,15 @@ const WebResourcePlanCard: Component<{
                         (subscription()?.assignedSeats ?? 0) >=
                           (subscription()?.paidSeats ?? 0))
                     }
-                    onChange={(event) =>
-                      void toggleSeat(member, event.currentTarget.checked)
-                    }
+                    onChange={(event) => {
+                      const assigned = event.currentTarget.checked
+                      // Display the confirmed assignment until the server accepts it.
+                      event.currentTarget.checked =
+                        subscription()?.assignedMemberUIDs.includes(
+                          member.userUid
+                        ) ?? false
+                      void toggleSeat(member, assigned)
+                    }}
                   />
                   <span>{member.name || member.email || member.userUid}</span>
                 </label>
