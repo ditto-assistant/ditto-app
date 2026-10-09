@@ -16,7 +16,15 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { ArrowLeft, Download, ExternalLink, Eye, FileText, Pencil, WandSparkles } from "lucide-solid"
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Pencil,
+  WandSparkles,
+} from "lucide-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -1524,9 +1532,11 @@ export default function V2FilePreview(props: {
             <V2Icon name="more" />
           </button>
           <Show when={displayKind() === "markdown"}>
-            <span class="v2-document-header-control" ref={setDocumentOutlineHost} />
+            <span
+              class="v2-document-header-control"
+              ref={setDocumentOutlineHost}
+            />
           </Show>
-
         </div>
       </header>
       <Show when={actionsOpen()}>

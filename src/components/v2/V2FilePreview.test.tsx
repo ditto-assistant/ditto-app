@@ -706,7 +706,6 @@ describe("V2FilePreview", () => {
     expect(
       screen.getByRole("textbox", { name: "Document content" })
     ).toBeVisible()
-
   })
 
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
