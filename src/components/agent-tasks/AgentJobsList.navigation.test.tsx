@@ -169,6 +169,70 @@ describe("task detail dismissal across surface lifecycles", () => {
     requestAgentTasks()
   })
 
+  it("keeps an approval task visible after returning to the persisted Active filter", async () => {
+    mocks.jobs = () => [
+      {
+        id: "approval-task",
+        status: "awaiting_approval",
+        kgId: "kg-a",
+        title: "Fix crash on save",
+        prompt: "login page styling",
+      } as AgentJob,
+      { id: "finished-task", status: "completed", kgId: "kg-a" } as AgentJob,
+    ]
+    mocks.workflows = () => [
+      {
+        id: "approval-workflow",
+        status: "awaiting_approval",
+        goal: "Approve launch",
+        kgId: "kg-a",
+        jobIds: [],
+      } as unknown as AgentWorkflow,
+    ]
+    render(() => <AgentJobsList />)
+    const status = screen.getByRole("button", { name: "Task status" })
+    status.focus()
+    fireEvent.keyDown(status, { key: "ArrowDown" })
+    const active = await screen.findByRole("menuitemradio", { name: "Active" })
+    active.focus()
+    fireEvent.keyDown(active, { key: "Enter" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Task status" })
+      ).toHaveTextContent("Active")
+    )
+    expect(
+      screen.queryByRole("button", { name: "Open job finished-task" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open workflow approval-workflow" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(
+      screen.getByRole("button", { name: "Task status" })
+    ).toHaveTextContent("Active")
+    expect(
+      screen.getByRole("button", { name: "Open job approval-task" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open job finished-task" })
+    ).not.toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search recent tasks" }),
+      { target: { value: "save login" } }
+    )
+    expect(
+      screen.queryByRole("button", { name: "Open job approval-task" })
+    ).not.toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search recent tasks" }),
+      { target: { value: "login page" } }
+    )
+    expect(
+      screen.getByRole("button", { name: "Open job approval-task" })
+    ).toBeInTheDocument()
+  })
+
   it("keeps the header create action gated and preserves the list when its target changes", async () => {
     const [writable, setWritable] = createSignal(false)
     const [target, setTarget] = createSignal<HTMLElement>()

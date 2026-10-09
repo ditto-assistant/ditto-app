@@ -489,6 +489,7 @@ function CombinedListView(props: {
     if (props.statusFilter === "active") {
       return [
         "pending",
+        "awaiting_approval",
         "planning",
         "fanning_out",
         "running",
@@ -511,7 +512,7 @@ function CombinedListView(props: {
     props.standaloneJobs.filter(
       (job) =>
         matchesStatus(job.status) &&
-        matchesSearch(`${job.title ?? ""} ${job.prompt}`)
+        (matchesSearch(job.title) || matchesSearch(job.prompt))
     )
   )
   const filtersActive = () =>
