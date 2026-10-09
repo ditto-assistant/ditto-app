@@ -173,6 +173,45 @@ describe("document formatting persistence", () => {
     expect(restored.querySelectorAll("td")).toHaveLength(2)
     expect(restored.querySelector("td")?.style.fontSize).toBe("32px")
   })
+  it.each(["~~~", "~~literal~~", "<span>literal</span>"])(
+    "preserves standard Markdown literal %s and the following paragraph",
+    (literal) => {
+      let root = host(
+        markdownToEditableHtml("Original\n\nFollowing paragraph\n\n> # Heading")
+      )
+      root.querySelector("p")!.textContent = literal
+      for (let round = 0; round < 3; round += 1) {
+        const { restored } = roundtrip(root)
+        expect(restored.querySelector("p")?.textContent).toBe(literal)
+        expect(restored.querySelectorAll("p")[1]?.textContent).toBe(
+          "Following paragraph"
+        )
+        expect(restored.querySelector("pre,del,s,strike")).toBeNull()
+        expect(restored.querySelectorAll("blockquote")).toHaveLength(1)
+        root = restored
+      }
+    }
+  )
+  it("preserves a standard Markdown literal setext underline within a paragraph", () => {
+    let root = host(
+      markdownToEditableHtml("Original\n\nFollowing paragraph\n\n> # Heading")
+    )
+    root.querySelector("p")!.innerHTML = "Title<br>==="
+    for (let round = 0; round < 3; round += 1) {
+      const { restored } = roundtrip(root)
+      expect(restored.querySelector("p")?.textContent?.replace(/\s/g, "")).toBe(
+        "Title==="
+      )
+      expect(restored.querySelectorAll("p")[1]?.textContent).toBe(
+        "Following paragraph"
+      )
+      expect(restored.querySelectorAll("h1")).toHaveLength(1)
+      expect(restored.querySelector("blockquote h1")?.textContent).toBe(
+        "Heading"
+      )
+      root = restored
+    }
+  })
   it("keeps code literal, strike semantic and removes unsafe HTML attributes", () => {
     const markdown = "~~Old~~\n```ts\nconst value = `<span>literal</span>`\n```"
     const root = host(markdownToEditableHtml(markdown))

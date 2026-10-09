@@ -203,7 +203,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   const escapedMarkdown = preprocessed
 
   function protectEscapedMarkdown(markdown: string) {
-    const escapable = new Set("\\`*_[]{}()#+.!|>~-".split(""))
+    const escapable = new Set("\\`*_[]{}()#+.!|<>~=-".split(""))
     let result = ""
 
     for (let index = 0; index < markdown.length; index += 1) {
@@ -553,9 +553,9 @@ const editableCodeBlockHtml = (
 }
 
 const safeStyledHtmlTagPattern =
-  /<(\/)?(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b[^>]*>/gi
+  /(?<!\\)(?:\\\\)*<(\/)?(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b[^>]*>/gi
 const safeStyledHtmlCandidatePattern =
-  /(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b/i
+  /(?<!\\)(?:\\\\)*(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b/i
 
 const safeStyledHtmlMultilineEnds = (lines: string[]) => {
   const openTagLines = new Map<string, number[]>()
@@ -634,7 +634,7 @@ export const markdownToEditableHtml = (
     )
   if (
     compoundMarkdown &&
-    !/<[A-Za-z/!]|&lt;[A-Za-z/!]|^\s*\||ditto:\/\/|!\[|^\s*[-*+] \[([ xX])\]/m.test(
+    !/(?<!\\)(?:\\\\)*<[A-Za-z/!]|&lt;[A-Za-z/!]|^\s*\||ditto:\/\/|!\[|^\s*[-*+] \[([ xX])\]/m.test(
       markdown
     )
   ) {
@@ -805,7 +805,7 @@ const markdownTextFromNode = (node: Node): string => {
       node.parentElement?.closest("code,pre,[data-markdown-escaped]")
     )
       return text
-    return text.replace(/([\\`*_#[\]<>+().-])/g, "\\$1")
+    return text.replace(/([\\`*_#[\]<>+()~=.-])/g, "\\$1")
   }
   if (!(node instanceof Element)) return ""
 
