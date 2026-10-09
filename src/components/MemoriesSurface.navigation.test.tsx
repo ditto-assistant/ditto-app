@@ -1,3 +1,4 @@
+import { createResource, Show, Suspense } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import MemoriesSurface from "./MemoriesSurface"
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   activeSubject: null as null | { id: string; name: string },
   activeTab: "subjects" as "map" | "subjects" | "insights",
   desktop: false,
+  subjectsRequest: null as Promise<string> | null,
   memoryCount: 1,
   totalSubjects: 1,
   openFiles: vi.fn(),
@@ -41,18 +43,25 @@ vi.mock("@/components/SidebarErrorBoundary", () => ({
   SidebarErrorBoundary: (props: { children: unknown }) => props.children,
 }))
 
-vi.mock("@/components/SubjectSurface", () => ({
-  SubjectBrowser: (props: { onBack?: () => void; v2?: boolean }) => (
-    <div>
-      <div>Subject browser</div>
-      {activeSubjectData() && (
-        <button type="button" onClick={props.onBack}>
-          All memories
-        </button>
-      )}
-    </div>
-  ),
-}))
+vi.mock("@/components/SubjectSurface", () => {
+  const SubjectList = () => {
+    if (!mocks.subjectsRequest) return <div>Subjects loaded</div>
+    const [subjects] = createResource(() => mocks.subjectsRequest!)
+    return <div>{subjects()}</div>
+  }
+  return {
+    SubjectBrowser: (props: { onBack?: () => void; v2?: boolean }) => (
+      <div>
+        <div>Subject browser</div>
+        <Show when={activeSubjectData()} fallback={<SubjectList />}>
+          <button type="button" onClick={props.onBack}>
+            All memories
+          </button>
+        </Show>
+      </div>
+    ),
+  }
+})
 
 vi.mock("@/components/v2/V2ProfileMenu", () => ({
   default: () => <button type="button">Profile</button>,
@@ -140,6 +149,7 @@ describe("MemoriesSurface V2 navigation", () => {
     mocks.activeSubject = null
     setMemoriesTab("subjects")
     setActiveSubject(null)
+    mocks.subjectsRequest = null
     mocks.desktop = false
     mocks.memoryCount = 1
     mocks.totalSubjects = 1
@@ -171,6 +181,29 @@ describe("MemoriesSurface V2 navigation", () => {
       expect(screen.getByText("Subject browser")).toBeInTheDocument()
     }
   )
+
+  it("keeps the return heading connected and focused while the subjects query suspends", async () => {
+    let resolveSubjects!: (value: string) => void
+    mocks.subjectsRequest = new Promise((resolve) => {
+      resolveSubjects = resolve
+    })
+    requestSubjectView({ id: "library-subject", name: "Project notes" })
+    render(() => (
+      <Suspense fallback={<div>Entire surface loading</div>}>
+        <MemoriesSurface />
+      </Suspense>
+    ))
+    const heading = screen.getByRole("heading", { name: "Memories" })
+    const back = screen.getByRole("button", { name: "All memories" })
+    back.focus()
+    await fireEvent.click(back)
+    expect(heading).toBeInTheDocument()
+    expect(heading).toHaveFocus()
+    expect(screen.queryByText("Entire surface loading")).toBeNull()
+    resolveSubjects("Subjects ready")
+    expect(await screen.findByText("Subjects ready")).toBeInTheDocument()
+    expect(heading).toHaveFocus()
+  })
 
   it("renders a requested subject instead of the graph directory", () => {
     requestSubjectView({ id: "library-subject", name: "Project notes" })

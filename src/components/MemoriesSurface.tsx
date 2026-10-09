@@ -1,9 +1,10 @@
-import { type Component, lazy, Match, Show, Switch } from "solid-js"
+import { type Component, lazy, Match, Show, Suspense, Switch } from "solid-js"
 import { Network, Share2 } from "@/components/v2/V2AppIcons"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
+import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
@@ -211,13 +212,23 @@ const MemoriesSurface: Component = () => {
           </button>
         </header>
         <SidebarErrorBoundary context="memories_subjects">
-          <SubjectBrowser
-            v2
-            onBack={() => {
-              setActiveSubject(null)
-              focusSubjectsHeading()
-            }}
-          />
+          {/* A newly mounted mobile list refetches its subjects. Keep its loading
+          boundary below the return-focus heading so the heading stays connected. */}
+          <Suspense
+            fallback={
+              <div role="status" aria-label={t(msg("Loading memories"))}>
+                <V2SurfaceSkeleton />
+              </div>
+            }
+          >
+            <SubjectBrowser
+              v2
+              onBack={() => {
+                setActiveSubject(null)
+                focusSubjectsHeading()
+              }}
+            />
+          </Suspense>
         </SidebarErrorBoundary>
       </section>
     </Show>
