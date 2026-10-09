@@ -1,5 +1,13 @@
 import { createMutation } from "@tanstack/solid-query"
-import { type Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  batch,
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   type OrgSpendControlChange,
   type OrgSpendControls,
@@ -94,11 +102,38 @@ const OrgSpendControlsCard: Component<{
   const [resetMembers, setResetMembers] = createSignal<string[]>([])
   const [dirty, setDirty] = createSignal(false)
   const [fundingConsent, setFundingConsent] = createSignal(false)
+  const [pending, setPending] = createSignal(false)
+  let operation = 0
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    operation++
+  })
+  const applyDraft = (data: OrgSpendControls) => {
+    setOrgLimit(limitInput(data.orgLimitCreditUnits))
+    setOrgAutomatic(data.orgLimitAutomatic ?? false)
+    setDefaultAutomatic(data.defaultMemberLimitAutomatic ?? false)
+    setDefaultLimit(limitInput(data.defaultMemberLimitCreditUnits))
+    setMemberLimits(
+      Object.fromEntries(
+        data.members.map((member) => [
+          member.userUID,
+          limitInput(member.limitCreditUnits),
+        ])
+      )
+    )
+    setEditedMembers([])
+    setResetMembers([])
+    setOrgDirty(false)
+    setDefaultDirty(false)
+  }
   let identity = ""
   createEffect(() => {
-    const next = `${user()?.uid ?? ""}:${props.companyId}`
+    const next = `${user()?.uid ?? ""}:${props.companyId}:${props.canManage}:${props.creditUnitsPerUSD}`
     if (next !== identity) {
       identity = next
+      operation++
+      setPending(false)
       setSnapshot(undefined)
       setOrgLimit("")
       setDefaultLimit("")
@@ -113,22 +148,7 @@ const OrgSpendControlsCard: Component<{
     if (query.isSuccess && query.data && rateReady()) {
       setSnapshot(query.data)
       if (!dirty()) {
-        setOrgLimit(limitInput(query.data.orgLimitCreditUnits))
-        setOrgAutomatic(query.data.orgLimitAutomatic ?? false)
-        setDefaultAutomatic(query.data.defaultMemberLimitAutomatic ?? false)
-        setDefaultLimit(limitInput(query.data.defaultMemberLimitCreditUnits))
-        setMemberLimits(
-          Object.fromEntries(
-            query.data.members.map((member) => [
-              member.userUID,
-              limitInput(member.limitCreditUnits),
-            ])
-          )
-        )
-        setEditedMembers([])
-        setResetMembers([])
-        setOrgDirty(false)
-        setDefaultDirty(false)
+        applyDraft(query.data)
       }
     }
     if (query.isError || !rateReady()) setSnapshot(undefined)
@@ -184,40 +204,59 @@ const OrgSpendControlsCard: Component<{
     }) => updateOrgSpendControls(input.companyId, input.settings),
   }))
   const save = async () => {
-    const settings = change(),
-      currentIdentity = identity
+    const settings = change()
     if (
       !settings ||
+      !dirty() ||
       !props.canManage ||
       !snapshot() ||
       query.isError ||
-      mutation.isPending
+      pending()
     )
       return
+    const currentOperation = ++operation
+    const ownerUID = snapshot()!.ownerUID
+    const isCurrent = () =>
+      !disposed && currentOperation === operation && props.canManage
+    setPending(true)
     try {
       await mutation.mutateAsync({ companyId: props.companyId, settings })
-      if (currentIdentity !== identity) return
-      setDirty(false)
-      await query.refetch()
+      if (!isCurrent()) return
+      // A successful PATCH is not proof that this form has refreshed. Keep the
+      // draft and controls locked until the authoritative scoped read succeeds.
+      const refreshed = await query.refetch()
+      if (!isCurrent()) return
+      if (!refreshed.isSuccess || !refreshed.data)
+        throw refreshed.error ?? new Error("Org spending limits refresh failed")
+      if (refreshed.data.ownerUID !== ownerUID)
+        throw new Error("Org funding owner changed during refresh")
+      batch(() => {
+        setSnapshot(refreshed.data)
+        setDirty(false)
+        applyDraft(refreshed.data)
+      })
     } catch (error) {
-      if (currentIdentity === identity)
+      if (isCurrent())
         notifyError(error, t, {
           operation: t(msg("Unable to save org spending limits")),
           where: "Settings › Org usage",
         })
+    } finally {
+      if (isCurrent()) setPending(false)
     }
   }
   const fundOrg = async () => {
-    const currentIdentity = identity
     if (
       !props.canManage ||
       !fundingConsent() ||
       !snapshot() ||
       snapshot()?.ownerFunded ||
       query.isError ||
-      mutation.isPending
+      pending()
     )
       return
+    const currentOperation = ++operation
+    setPending(true)
     try {
       await mutation.mutateAsync({
         companyId: props.companyId,
@@ -227,16 +266,21 @@ const OrgSpendControlsCard: Component<{
           memberLimits: [],
         },
       })
-      if (currentIdentity !== identity) return
+      if (disposed || currentOperation !== operation || !props.canManage) return
       setFundingConsent(false)
-      await query.refetch()
+      const refreshed = await query.refetch()
+      if (disposed || currentOperation !== operation || !props.canManage) return
+      if (!refreshed.isSuccess || !refreshed.data)
+        throw refreshed.error ?? new Error("Org funding refresh failed")
       props.onFundingChanged?.()
     } catch (error) {
-      if (currentIdentity === identity)
+      if (!disposed && currentOperation === operation && props.canManage)
         notifyError(error, t, {
           operation: t(msg("Unable to fund the org from your plan")),
           where: "Settings › Org usage",
         })
+    } finally {
+      if (!disposed && currentOperation === operation) setPending(false)
     }
   }
   return (
@@ -277,7 +321,7 @@ const OrgSpendControlsCard: Component<{
                     <input
                       type="checkbox"
                       checked={fundingConsent()}
-                      disabled={mutation.isPending}
+                      disabled={pending()}
                       onChange={(event) =>
                         setFundingConsent(event.currentTarget.checked)
                       }
@@ -288,9 +332,7 @@ const OrgSpendControlsCard: Component<{
                     </T>
                   </label>
                   <Button
-                    disabled={
-                      !fundingConsent() || query.isError || mutation.isPending
-                    }
+                    disabled={!fundingConsent() || query.isError || pending()}
                     onClick={() => void fundOrg()}
                   >
                     <T>Fund org from my shared credits</T>
@@ -328,7 +370,7 @@ const OrgSpendControlsCard: Component<{
                     <Input
                       inputmode="decimal"
                       value={orgLimit()}
-                      disabled={!props.canManage || mutation.isPending}
+                      disabled={!props.canManage || pending()}
                       onInput={(event) => {
                         setOrgLimit(event.currentTarget.value)
                         setOrgAutomatic(false)
@@ -359,7 +401,7 @@ const OrgSpendControlsCard: Component<{
                       <input
                         type="checkbox"
                         checked={orgAutomatic()}
-                        disabled={mutation.isPending}
+                        disabled={pending()}
                         onChange={(event) => {
                           setOrgAutomatic(event.currentTarget.checked)
                           setOrgDirty(true)
@@ -374,7 +416,7 @@ const OrgSpendControlsCard: Component<{
                     <Input
                       inputmode="decimal"
                       value={defaultLimit()}
-                      disabled={!props.canManage || mutation.isPending}
+                      disabled={!props.canManage || pending()}
                       onInput={(event) => {
                         setDefaultLimit(event.currentTarget.value)
                         setDefaultAutomatic(false)
@@ -405,7 +447,7 @@ const OrgSpendControlsCard: Component<{
                       <input
                         type="checkbox"
                         checked={defaultAutomatic()}
-                        disabled={mutation.isPending}
+                        disabled={pending()}
                         onChange={(event) => {
                           setDefaultAutomatic(event.currentTarget.checked)
                           setDefaultDirty(true)
@@ -442,7 +484,7 @@ const OrgSpendControlsCard: Component<{
                           <Input
                             inputmode="decimal"
                             value={memberLimits()[member.userUID] ?? ""}
-                            disabled={!props.canManage || mutation.isPending}
+                            disabled={!props.canManage || pending()}
                             onInput={(event) => {
                               setMemberLimits((previous) => ({
                                 ...previous,
@@ -486,7 +528,7 @@ const OrgSpendControlsCard: Component<{
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={mutation.isPending}
+                            disabled={pending()}
                             onClick={() => {
                               setEditedMembers((previous) => [
                                 ...new Set([...previous, member.userUID]),
@@ -520,10 +562,7 @@ const OrgSpendControlsCard: Component<{
                     <Button
                       type="submit"
                       disabled={
-                        !dirty() ||
-                        !change() ||
-                        query.isError ||
-                        mutation.isPending
+                        !dirty() || !change() || query.isError || pending()
                       }
                     >
                       <T>Save org spending limits</T>

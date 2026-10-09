@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OrgSpendControls } from "@/api/orgSpendControls"
+import { notifyError } from "@/lib/errors"
 import OrgSpendControlsCard from "./OrgSpendControlsCard"
 
 const mocks = vi.hoisted(() => ({
@@ -38,15 +39,19 @@ vi.mock("@/api/orgSpendControls", async (original) => ({
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
-function card(canManage = true, creditUnitsPerUSD = 1_000_000_000) {
+function card(
+  canManage: boolean | (() => boolean) = true,
+  creditUnitsPerUSD = 1_000_000_000,
+  companyId: string | (() => string) = "org"
+) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   })
   render(() => (
     <QueryClientProvider client={client}>
       <OrgSpendControlsCard
-        companyId="org"
-        canManage={canManage}
+        companyId={typeof companyId === "function" ? companyId() : companyId}
+        canManage={typeof canManage === "function" ? canManage() : canManage}
         creditUnitsPerUSD={creditUnitsPerUSD}
       />
     </QueryClientProvider>
@@ -57,7 +62,13 @@ describe("owner-funded org spend controls", () => {
     spendSnapshotAccessor = () => mocks.snapshot
     mocks.error = false
     mocks.save.mockReset().mockResolvedValue({})
-    mocks.refetch.mockReset()
+    mocks.refetch
+      .mockReset()
+      .mockImplementation(async () => ({
+        isSuccess: true,
+        data: spendSnapshotAccessor(),
+      }))
+    vi.mocked(notifyError).mockClear()
     mocks.snapshot = {
       ownerFunded: true,
       ownerUID: "owner",
@@ -81,6 +92,142 @@ describe("owner-funded org spend controls", () => {
         },
       ],
     }
+  })
+  it("keeps the submitted draft locked until the authoritative refresh arrives", async () => {
+    const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
+    spendSnapshotAccessor = snapshot
+    let complete!: (result: unknown) => void
+    mocks.refetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve
+        })
+    )
+    card()
+    const input = screen.getByLabelText("Monthly org spending limit (USD)")
+    const save = screen.getByRole("button", {
+      name: "Save org spending limits",
+    })
+    fireEvent.input(input, { target: { value: "75" } })
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
+    expect(input).toHaveValue("75")
+    expect(input).toBeDisabled()
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(mocks.save).toHaveBeenCalledOnce()
+    const fresh = {
+      ...mocks.snapshot!,
+      orgLimitCreditUnits: 74_000_000_000,
+      orgLimitAutomatic: false,
+    }
+    setSnapshot(fresh)
+    expect(input).toHaveValue("75")
+    complete({ isSuccess: true, data: fresh })
+    await waitFor(() => expect(input).toHaveValue("74"))
+    expect(input).toBeEnabled()
+    expect(save).toBeDisabled()
+  })
+  it.each(["resolved error", "rejected read"])(
+    "retains the dirty draft after a %s refresh",
+    async (failure) => {
+      const error = new Error("Refresh denied")
+      if (failure === "resolved error")
+        mocks.refetch.mockResolvedValue({ isSuccess: false, error })
+      else mocks.refetch.mockRejectedValue(error)
+      card()
+      const input = screen.getByLabelText("Monthly org spending limit (USD)")
+      const save = screen.getByRole("button", {
+        name: "Save org spending limits",
+      })
+      fireEvent.input(input, { target: { value: "75" } })
+      fireEvent.click(save)
+      await waitFor(() =>
+        expect(notifyError).toHaveBeenCalledWith(
+          error,
+          expect.anything(),
+          expect.anything()
+        )
+      )
+      expect(input).toHaveValue("75")
+      expect(save).toBeEnabled()
+    }
+  )
+  it("ignores an old refresh after switching orgs away and back", async () => {
+    const [company, setCompany] = createSignal("org")
+    const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
+    spendSnapshotAccessor = snapshot
+    let complete!: (result: unknown) => void
+    mocks.refetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve
+        })
+    )
+    card(true, 1_000_000_000, company)
+    const input = screen.getByLabelText("Monthly org spending limit (USD)")
+    fireEvent.input(input, { target: { value: "75" } })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
+    setCompany("other")
+    setCompany("org")
+    fireEvent.input(input, { target: { value: "90" } })
+    complete({
+      isSuccess: true,
+      data: { ...mocks.snapshot!, orgLimitCreditUnits: 75_000_000_000 },
+    })
+    await Promise.resolve()
+    setSnapshot({ ...mocks.snapshot!, orgLimitCreditUnits: 80_000_000_000 })
+    expect(input).toHaveValue("90")
+    expect(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    ).toBeEnabled()
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+  it("rejects a refresh from a changed funding owner without discarding the draft", async () => {
+    mocks.refetch.mockResolvedValue({
+      isSuccess: true,
+      data: { ...mocks.snapshot!, ownerUID: "new-owner" },
+    })
+    card()
+    const input = screen.getByLabelText("Monthly org spending limit (USD)")
+    fireEvent.input(input, { target: { value: "75" } })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() => expect(notifyError).toHaveBeenCalledOnce())
+    expect(input).toHaveValue("75")
+  })
+  it("ignores refresh completion after management authority is lost", async () => {
+    const [canManage, setCanManage] = createSignal(true)
+    let complete!: (result: unknown) => void
+    mocks.refetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve
+        })
+    )
+    card(canManage)
+    const input = screen.getByLabelText("Monthly org spending limit (USD)")
+    fireEvent.input(input, { target: { value: "75" } })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
+    setCanManage(false)
+    complete({
+      isSuccess: true,
+      data: { ...mocks.snapshot!, orgLimitCreditUnits: 75_000_000_000 },
+    })
+    await Promise.resolve()
+    expect(input).toBeDisabled()
+    expect(input).toHaveValue("60")
+    expect(
+      screen.queryByRole("button", { name: "Save org spending limits" })
+    ).toBeNull()
+    expect(notifyError).not.toHaveBeenCalled()
   })
   it("drops removed members from pending edits while preserving a valid org change", async () => {
     const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
