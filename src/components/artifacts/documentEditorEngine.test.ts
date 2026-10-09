@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
 import { closeHistory } from "@tiptap/pm/history"
+import { Plugin } from "@tiptap/pm/state"
+import { createDocumentAssistantEditorBridge } from "./documentAssistantEditor"
 import {
   clearDocumentEditorSearch,
   createDocumentEditor,
@@ -627,6 +629,40 @@ describe("document editor engine", () => {
     expect(onUpdate).not.toHaveBeenCalled()
     expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
     await Promise.resolve()
+  })
+
+  it("keeps a changed assistant dispatch separate from the next manual undo group", () => {
+    const editor = mount("Original")
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const prepared = bridge.prepareProposal(snapshot, [
+      {
+        type: "replace_text",
+        blockId: snapshot.blocks[0].id,
+        before: "Original",
+        after: "Updated",
+      },
+    ])
+    editor.registerPlugin(
+      new Plugin({
+        appendTransaction(transactions, _old, state) {
+          if (
+            transactions.some((tx) => tx.docChanged) &&
+            state.doc.textContent === "Updated"
+          )
+            return state.tr.insertText("!", state.doc.content.size - 1)
+        },
+      })
+    )
+    expect(() => bridge.applyPreparedProposal(prepared)).toThrow(
+      /changed this proposal/
+    )
+    expect(documentEditorMarkdown(editor)).toBe("Updated!")
+    editor.commands.insertContentAt(1, "Later")
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe("Updated!")
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe("Original")
   })
 
   it("restores an external revision with fresh undo history", () => {

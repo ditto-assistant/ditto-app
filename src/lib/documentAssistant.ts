@@ -226,7 +226,8 @@ export function buildDocumentAssistantPrompt(
     selectedText: hasSelection ? snapshot.selection.text : undefined,
     blocks,
     pendingProposal,
-    lastEditOutcome: messages.findLast((message) => message.outcome)?.outcome,
+    lastEditOutcome: [...messages].reverse().find((message) => message.outcome)
+      ?.outcome,
     conversation: messages.slice(-8).map((message) => ({
       role: message.role,
       content: message.content.slice(0, 4_000),

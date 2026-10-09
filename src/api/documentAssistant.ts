@@ -67,6 +67,8 @@ export async function requestDocumentAssistant({
     })
     if (response.status === 401) throw new AuthRequiredError()
 
+    if (!response.ok && !response.body)
+      throw parseDittoErrorResponse(response, "")
     const reader = response.body?.getReader()
     if (!reader) {
       throw new ResponseValidationError(

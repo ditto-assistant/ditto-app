@@ -99,6 +99,10 @@ afterEach(() => {
 })
 
 describe("document formatting toolbar", () => {
+  it("keeps a mounted zero-width toolbar in its narrow layout", () => {
+    mount("A document", 0)
+    expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
+  })
   it("labels H4–H6 accurately and exposes the selected menu style to assistive technology", async () => {
     const { editor } = mount("##### Fifth heading")
     select(editor, "Fifth")

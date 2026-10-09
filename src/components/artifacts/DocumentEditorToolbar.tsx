@@ -130,7 +130,7 @@ export default function DocumentEditorToolbar(
     const updateLayout = () =>
       setNarrow(
         mobileLayout.matches ||
-          (toolbar()?.clientWidth || window.innerWidth) < 900
+          (toolbar()?.clientWidth ?? window.innerWidth) < 900
       )
     updateLayout()
     mobileLayout.addEventListener("change", updateLayout)

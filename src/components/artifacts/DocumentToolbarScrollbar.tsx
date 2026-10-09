@@ -178,7 +178,7 @@ export default function DocumentToolbarScrollbar(
         next = 0
         break
       case "End":
-        next = maxOffset()
+        next = Math.max(0, props.target.scrollWidth - props.target.clientWidth)
         break
       default:
         return

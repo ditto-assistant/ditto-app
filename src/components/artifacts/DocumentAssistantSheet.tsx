@@ -313,6 +313,7 @@ export default function DocumentAssistantSheet(props: {
                     </h3>
                     <div
                       class="v2-document-assistant-compare-switch"
+                      role="group"
                       aria-label={t(msg("Preview version"))}
                     >
                       <button

@@ -5,6 +5,7 @@
  */
 import { agentRoutes } from "./agents"
 import { connectionRoutes } from "./connections"
+import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
 import { onboardingProfileRoutes } from "./onboarding"
 import { createRouter } from "./router"
@@ -12,6 +13,7 @@ import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
   ...memoryRoutes,
+  ...documentAssistantRoutes,
   ...agentRoutes,
   ...workspaceRoutes,
   ...connectionRoutes,

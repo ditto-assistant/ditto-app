@@ -667,12 +667,19 @@ export function createDocumentAssistantEditorBridge(
       for (const step of record.transform.steps) transaction.step(step)
       // The transaction maps the user's current selection, without replacing the
       // EditorState or clearing the normal undo/redo stack.
-      editor.view.dispatch(transaction)
-      if (!editor.state.doc.eq(record.transform.doc))
-        throw new DocumentAssistantEditError(
-          "The editor could not apply this proposal without changing its content. Your document was not replaced."
-        )
-      editor.view.dispatch(closeHistory(editor.state.tr))
+      try {
+        editor.view.dispatch(transaction)
+        if (!editor.state.doc.eq(record.transform.doc))
+          throw new DocumentAssistantEditError(
+            editor.state.doc.eq(record.original)
+              ? "The editor could not apply this proposal. Your draft is unchanged."
+              : "The editor changed this proposal while applying it. Review your document and use Undo if needed."
+          )
+      } finally {
+        // A filter or appended transaction can reject/change the prepared edit.
+        // Keep its undo boundary separate from the user's next manual edit.
+        editor.view.dispatch(closeHistory(editor.state.tr))
+      }
       record.appliedAt = documentVersion
       record.appliedUndoDepth = undoDepth(editor.state)
     },

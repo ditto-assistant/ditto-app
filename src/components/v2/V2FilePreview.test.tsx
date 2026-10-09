@@ -691,6 +691,24 @@ describe("V2FilePreview", () => {
     expect(editor).toHaveTextContent("Revised brief")
   })
 
+  it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
+    renderPreview()
+    const toggle = screen.getByRole("button", { name: "Show document outline" })
+    toggle.focus()
+    await fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(
+      document.querySelector(".v2-document-outline")
+    )
+    await fireEvent.keyDown(toggle, { key: "Escape" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.activeElement).toBe(toggle)
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toBeVisible()
+
+  })
+
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
     mocks.read.data = {

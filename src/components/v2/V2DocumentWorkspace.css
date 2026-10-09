@@ -36,7 +36,8 @@
   grid-column: 1;
 }
 @container v2-document-pane (max-width: 759px) {
-  .v2-document-workspace.is-outline-narrow {
+  .v2-document-workspace.is-outline-narrow,
+  .v2-document-workspace.is-outline-narrow.is-outline-open {
     grid-template-columns: minmax(0, 1fr);
   }
   .v2-document-workspace.is-outline-narrow.is-outline-open
