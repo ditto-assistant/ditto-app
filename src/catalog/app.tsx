@@ -13,6 +13,13 @@ if (destination.origin === location.origin) {
 }
 const root = document.getElementById("root")!
 if (import.meta.env.VITE_SIMULATOR === "true") {
-  const { default: App } = await import("@/App")
-  render(() => <App />, root)
+  try {
+    const { default: App } = await import("@/App")
+    render(() => <App />, root)
+  } catch {
+    const error = document.createElement("div")
+    error.dataset.catalogError = ""
+    error.textContent = "Failed to load app"
+    root.replaceChildren(error)
+  }
 } else root.textContent = "Catalog simulator required"

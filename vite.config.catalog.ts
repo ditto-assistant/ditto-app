@@ -1,8 +1,11 @@
+import { fileURLToPath } from "node:url"
 import { existsSync, readFileSync } from "node:fs"
 import { extname, resolve } from "node:path"
 import { defineConfig, type Plugin } from "vite"
 import appConfig from "./vite.config"
 import { catalogDataRoute } from "./src/catalog/catalogRoutes"
+
+const catalogRoot = fileURLToPath(new URL(".", import.meta.url))
 
 const catalogFiles: Plugin = {
   name: "ditto-catalog-files",
@@ -11,7 +14,7 @@ const catalogFiles: Plugin = {
       const match = catalogDataRoute(req.url)
       if (!match) return next()
       res.setHeader("Content-Type", "application/json")
-      res.end(readFileSync(resolve(`src/catalog/${match}.json`)))
+      res.end(readFileSync(resolve(catalogRoot, `src/catalog/${match}.json`)))
     })
   },
   generateBundle() {
@@ -19,15 +22,15 @@ const catalogFiles: Plugin = {
       this.emitFile({
         type: "asset",
         fileName: `catalog-data/${name}.json`,
-        source: readFileSync(resolve(`src/catalog/${name}.json`)),
+        source: readFileSync(resolve(catalogRoot, `src/catalog/${name}.json`)),
       })
     }
     const assets = JSON.parse(
-      readFileSync(resolve("src/catalog/assets.json"), "utf8")
+      readFileSync(resolve(catalogRoot, "src/catalog/assets.json"), "utf8")
     ) as { id: string; source: string; url: string; type: string }[]
     for (const asset of assets) {
       if (asset.type === "icon" || asset.url.startsWith("data:")) continue
-      const path = resolve(asset.source)
+      const path = resolve(catalogRoot, asset.source)
       if (!existsSync(path)) continue
       this.emitFile({
         type: "asset",
@@ -68,10 +71,10 @@ export default defineConfig(async (env) => {
       outDir: "build/catalog",
       rolldownOptions: {
         input: {
-          main: resolve("index.html"),
-          catalog: resolve("catalog.html"),
-          element: resolve("catalog-frame.html"),
-          screen: resolve("catalog-app.html"),
+          main: resolve(catalogRoot, "index.html"),
+          catalog: resolve(catalogRoot, "catalog.html"),
+          element: resolve(catalogRoot, "catalog-frame.html"),
+          screen: resolve(catalogRoot, "catalog-app.html"),
         },
       },
     },

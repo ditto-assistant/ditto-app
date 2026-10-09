@@ -570,6 +570,9 @@ window.addEventListener("popstate", () => {
       : "screens"
   ) as Tab
   selectedId = p.get("id") || ""
+  mode = normalizeCatalogDevice(p.get("device"))
+  theme = normalizeCatalogTheme(p.get("theme"))
+  query = ""
   updateURL()
   shell()
 })
