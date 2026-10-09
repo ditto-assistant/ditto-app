@@ -29,6 +29,7 @@ describe("ThemedSelect disabled state", () => {
       />
     ))
     const trigger = screen.getByRole("button", { name: "QA choice" })
+    trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     await screen.findByRole("menuitemradio", { name: "Second" })
     setDisabled(true)
@@ -39,10 +40,13 @@ describe("ThemedSelect disabled state", () => {
     })
     expect(change).not.toHaveBeenCalled()
     setDisabled(false)
+    trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
-    await fireEvent.click(
-      await screen.findByRole("menuitemradio", { name: "Second" })
+    const option = await screen.findByRole("menuitemradio", { name: "Second" })
+    option.focus()
+    await fireEvent.keyDown(option, { key: "Enter" })
+    await waitFor(() =>
+      expect(change).toHaveBeenCalledExactlyOnceWith("second")
     )
-    expect(change).toHaveBeenCalledExactlyOnceWith("second")
   })
 })
