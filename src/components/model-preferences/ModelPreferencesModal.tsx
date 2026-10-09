@@ -145,6 +145,7 @@ export const ModelPreferencesModal: Component = () => {
           >
             <ManualModelPreferences
               billingKGID={billingKGID()}
+              readOnly={() => activeGraph().ready && !activeGraph().canWrite}
               canWrite={() =>
                 activeGraph().ready &&
                 activeGraph().canWrite &&
@@ -213,6 +214,7 @@ const AutoOnlyModelPreferences: Component<{
 
 const ManualModelPreferences: Component<{
   billingKGID?: string
+  readOnly: () => boolean
   canWrite: () => boolean
 }> = (props) => {
   const t = useT()
@@ -523,7 +525,11 @@ const ManualModelPreferences: Component<{
             <FusionModeControl
               disabled={!props.canWrite()}
               disabledReason={
-!props.canWrite() ? t(msg("Read-only workspace")) : undefined
+                props.readOnly()
+                  ? t(msg("Read-only workspace"))
+                  : !props.canWrite()
+                    ? t(msg("Checking model access…"))
+                    : undefined
               }
               compact
               enabled={fusion.enabled()}

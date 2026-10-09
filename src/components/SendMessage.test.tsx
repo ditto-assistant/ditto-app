@@ -4205,6 +4205,17 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
+    it("recovers a missing manual model to Auto with Auto reasoning", () => {
+      mockModelPreferences.mainModel = "missing/provider-model"
+      mockModelPreferences.reasoningEffort = "high"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+      renderSendMessage()
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      })
+    })
     it("keeps showing Auto, not a failed model, when its details fail to load", () => {
       // Auto's details are the base model's. Their failing to load does not
       // make Auto unusable, and must not read as a broken selection.

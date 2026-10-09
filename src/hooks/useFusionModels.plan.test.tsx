@@ -1,24 +1,38 @@
 import { render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { expect, it, vi } from "vitest"
-const { update, selection } = vi.hoisted(() => ({
+import { beforeEach, expect, it, vi } from "vitest"
+const mocks = vi.hoisted(() => ({
   update: vi.fn(),
-  selection: { models: ["provider/model"], enabled: false },
+  selection: { models: ["provider/model"], enabled: false } as
+    | { models: string[]; enabled: boolean }
+    | undefined,
+  options: [] as Array<{ queryKey: string; url: string }>,
 }))
+const update = mocks.update
+beforeEach(() => {
+  update.mockReset().mockResolvedValue(undefined)
+  mocks.selection = { models: ["provider/model"], enabled: false }
+  mocks.options = []
+})
 vi.mock("@/api/fusion", async (original) => ({
   ...(await original<typeof import("@/api/fusion")>()),
-  updateFusionSelection: update,
+  updateFusionSelection: mocks.update,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "member" }) }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
-    isLoading: false,
-    isPending: false,
-    data: selection,
-  }),
+  useDittoQuery: (options: { queryKey: string; url: string }) => {
+    mocks.options.push(options)
+    return {
+      isLoading: false,
+      isPending: false,
+      get data() {
+        return mocks.selection
+      },
+    }
+  },
 }))
 import { useFusionModels } from "./useFusionModels"
 it("blocks every Fusion writer while entitlement is unresolved or restricted and allows it after resolution", async () => {
@@ -42,18 +56,76 @@ it("blocks every Fusion writer while entitlement is unresolved or restricted and
   fusion!.setEnabled(true)
   await waitFor(() => expect(update).toHaveBeenCalledOnce())
 })
-it("reserves false for a full selection and performs no mutation", () => {
-  update.mockClear()
-  selection.models = Array.from({ length: 5 }, (_, index) => `model/${index}`)
+
+it("rolls back an uncached optimistic selection when its write fails", async () => {
+  mocks.selection = undefined
+  let reject: (error: Error) => void = () => {}
+  update.mockImplementation(
+    () =>
+      new Promise((_done, fail) => {
+        reject = fail
+      })
+  )
+  const client = new QueryClient()
   let fusion: ReturnType<typeof useFusionModels> | undefined
   render(() => (
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       {(() => {
-        fusion = useFusionModels(() => true)
+        fusion = useFusionModels(undefined, () => true)
         return null
       })()}
     </QueryClientProvider>
   ))
-  expect(fusion!.toggleModel("another/model")).toBe(false)
-  expect(update).not.toHaveBeenCalled()
+  fusion!.setModels(["unsaved/model"])
+  await waitFor(() => expect(update).toHaveBeenCalledOnce())
+  expect(client.getQueryData(["fusion-models", "member"])).toEqual({
+    models: ["unsaved/model"],
+    enabled: false,
+  })
+  reject(new Error("Write failed; refetch unavailable"))
+  await waitFor(() =>
+    expect(client.getQueryData(["fusion-models", "member"])).toEqual({
+      models: [],
+      enabled: false,
+    })
+  )
+})
+it("preserves actor-global selections while using the current KG for write authorization", async () => {
+  const [kg, setKG] = createSignal("first-kg")
+  const client = new QueryClient()
+  client.setQueryData(["fusion-models", "member"], mocks.selection)
+  let fusion: ReturnType<typeof useFusionModels> | undefined
+  render(() => (
+    <QueryClientProvider client={client}>
+      {(() => {
+        fusion = useFusionModels(kg, () => true)
+        return null
+      })()}
+    </QueryClientProvider>
+  ))
+  setKG("second-kg")
+  expect(fusion!.models()).toEqual(["provider/model"])
+  expect(mocks.options).toEqual([
+    {
+      queryKey: "fusion-models",
+      url: "/api/v5/models/fusion",
+      schema: expect.anything(),
+      fallback: expect.anything(),
+    },
+  ])
+  fusion!.setEnabled(true)
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      { models: ["provider/model"], enabled: true },
+      "second-kg",
+      expect.objectContaining({ uid: "member" })
+    )
+  )
+  expect(client.getQueryData(["fusion-models", "member"])).toEqual({
+    models: ["provider/model"],
+    enabled: true,
+  })
+  expect(
+    client.getQueryData(["fusion-models", "second-kg", "member"])
+  ).toBeUndefined()
 })

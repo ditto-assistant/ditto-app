@@ -1149,7 +1149,10 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     lastMissingModelFallback = modelName
-    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
+    preferences.updatePreferences({
+      mainModel: DEFAULT_PREFERENCES.mainModel,
+      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+    })
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"

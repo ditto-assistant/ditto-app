@@ -626,6 +626,8 @@ describe("Models settings controls", () => {
           name: "Toggle Fusion mode",
         })
         expect(fusion).toBeDisabled()
+        expect(screen.getByText("Read-only workspace")).toBeTruthy()
+        expect(screen.queryByText("Checking model access…")).toBeNull()
         fireEvent.click(fusion)
         expect(mocks.setEnabled).not.toHaveBeenCalled()
       }

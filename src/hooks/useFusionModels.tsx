@@ -17,6 +17,7 @@ const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
 
 /**
  * Fusion mode selection + mutation.
+ * Selection is actor-global; kgId scopes write authorization, not saved data.
  *
  * Projects data outside render tracking so consumers never register an ancestor
  * Suspense, including on cached mounts and background refreshes. Mutations update the
@@ -67,8 +68,11 @@ export function useFusionModels(
       return { previous, key }
     },
     onError: (error, _next, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(context.key, context.previous)
+      if (context) {
+        queryClient.setQueryData(
+          context.key,
+          context.previous ?? EMPTY_SELECTION
+        )
       }
       console.error("Fusion selection update error:", error)
     },

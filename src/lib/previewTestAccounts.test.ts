@@ -361,6 +361,12 @@ describe("sticky comment", () => {
         expected
       ).size
     ).toBe(1)
+    expect(
+      reusablePreviewOutcomes(
+        { ...state, outcomes: [{ ...outcome, balance: undefined }] },
+        expected
+      ).size
+    ).toBe(1)
     // A roster without a requested balance may retain its authored outcome.
     expect(
       reusablePreviewOutcomes(state, {
@@ -1002,6 +1008,12 @@ describe("preview consent fixtures", () => {
       expect(
         reusablePreviewFixture({ ...current, fixtureState }, "fresh")
       ).toBe(true)
+    expect(
+      confirmedPreviewFixture({ ...current, fixtureState: "mixed" }, "fresh")
+    ).toBe(false)
+    expect(
+      confirmedPreviewFixture({ ...current, fixtureState: "ready" }, "fresh")
+    ).toBe(false)
     expect(
       reusablePreviewFixture({ ...current, fixtureState: "mixed" }, "ready")
     ).toBe(false)
