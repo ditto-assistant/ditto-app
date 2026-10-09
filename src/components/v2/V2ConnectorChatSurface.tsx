@@ -1129,8 +1129,23 @@ const MessageActions: Component<{
   const [copied, setCopied] = createSignal(false)
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(copiedTimer))
+  createEffect(() => {
+    props.message.text
+    props.message.messageId
+    clearTimeout(copiedTimer)
+    setCopied(false)
+  })
   const copy = (): void => {
-    void props.actions.onCopy(props.message).then((ok) => {
+    const target = props.message
+    const targetText = target.text
+    const targetID = target.messageId
+    void props.actions.onCopy(target).then((ok) => {
+      if (
+        target !== props.message ||
+        targetText !== props.message.text ||
+        targetID !== props.message.messageId
+      )
+        return
       // A failed write already shows an error toast; never claim "Copied!",
       // including a check left over from an earlier successful copy.
       clearTimeout(copiedTimer)

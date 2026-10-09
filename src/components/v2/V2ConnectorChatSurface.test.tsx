@@ -1618,6 +1618,42 @@ describe("V2ConnectorChatSurface message actions", () => {
     await waitFor(() => expect(copy).toHaveAttribute("aria-label", "Copied!"))
   })
 
+  it("ignores a pending copy after the retained row changes its message", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    onTestFinished(() => {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    })
+    let finish!: () => void
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      theirMessage,
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    render(() => <V2ConnectorChatSurface session={currentSession} />)
+    const copy = screen.getByTestId("action-copy-inline")
+    fireEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    setMessages([{ ...theirMessage, text: "different message contents" }])
+    await waitFor(() =>
+      expect(screen.getByText("different message contents")).toBeInTheDocument()
+    )
+    expect(screen.getByTestId("action-copy-inline")).toBe(copy)
+    finish()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(copy).toHaveAttribute("aria-label", "Copy message")
+  })
+
   it("does not confirm a copy the clipboard rejected", async () => {
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(
       navigator,
