@@ -1995,8 +1995,13 @@ function ConnectorConversationImages(props: {
   const messages = createMemo(() => {
     void user()?.uid
     void props.sessionId
-    return (
-      untrackedQueryData(query)?.pages.flatMap((page) => page.messages) ?? []
+    const seen = new Set<string>()
+    return (untrackedQueryData(query)?.pages ?? []).flatMap((page) =>
+      page.messages.filter((message) => {
+        if (seen.has(message.id)) return false
+        seen.add(message.id)
+        return true
+      })
     )
   })
   const imageAttachments = createMemo(() =>
@@ -2020,12 +2025,14 @@ function ConnectorConversationImages(props: {
           {t(msg("Loading images…"))}
         </div>
       </Show>
-      <Show when={query.isError && imageAttachments().length === 0}>
-        <ContactEmptyState
-          icon={<ImageIcon size={20} />}
-          title={t(msg("Images could not be loaded"))}
-          detail={t(msg("Try again when the connected chat is available."))}
-        />
+      <Show when={query.isError}>
+        <Show when={imageAttachments().length === 0}>
+          <ContactEmptyState
+            icon={<ImageIcon size={20} />}
+            title={t(msg("Images could not be loaded"))}
+            detail={t(msg("Try again when the connected chat is available."))}
+          />
+        </Show>
         <button
           type="button"
           disabled={query.isFetching}

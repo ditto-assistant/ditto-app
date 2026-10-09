@@ -321,9 +321,40 @@ describe("Chat Info combined image states", () => {
     await client.invalidateQueries()
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
     expect(screen.getByAltText("Cached photo")).toBeInTheDocument()
+    const retry = await screen.findByRole("button", { name: "Retry images" })
+    mocks.list.mockResolvedValueOnce({ ok: { messages: [], hasMore: false } })
+    fireEvent.click(retry)
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3))
     expect(
       screen.queryByText("Images could not be loaded")
     ).not.toBeInTheDocument()
+  })
+
+  it("deduplicates overlapping image pages by message identity", async () => {
+    const entry = {
+      ...message,
+      attachments: [
+        {
+          type: "image",
+          name: "Overlapping photo",
+          url: "https://images.example/overlap",
+        },
+      ],
+    }
+    mocks.list
+      .mockResolvedValueOnce({
+        ok: { messages: [entry], hasMore: true, nextCursor: "older" },
+      })
+      .mockResolvedValueOnce({ ok: { messages: [entry], hasMore: false } })
+    renderImages()
+    await screen.findByAltText("Overlapping photo")
+    fireEvent.click(screen.getByRole("button", { name: "Load older images" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Load older images" })
+      ).toBeNull()
+    )
+    expect(screen.getAllByAltText("Overlapping photo")).toHaveLength(1)
   })
 
   it("shows a Ditto source failure even when the connector source succeeds empty", async () => {
