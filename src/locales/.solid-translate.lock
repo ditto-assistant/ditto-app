@@ -29994,10 +29994,6 @@
       "hash": "d632c37cb7db003d",
       "source": "Credits and auto-top-up"
     },
-    "Included storage": {
-      "hash": "418564251849aebf",
-      "source": "Included storage"
-    },
     "Included usage each month": {
       "hash": "87bc5f7bddd5069f",
       "source": "Included usage each month"
@@ -30033,10 +30029,6 @@
     "Sign in to view current billing and authorize payments.": {
       "hash": "954f445ddecacb43",
       "source": "Sign in to view current billing and authorize payments."
-    },
-    "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time.": {
-      "hash": "31d9aafa5902e49d",
-      "source": "Storage above your included allowance: {0} of credits per GB-month, based on storage size and time."
     },
     "Stripe shows tax and any proration before payment. Taxes do not add credits.": {
       "hash": "ed8f4c13d32f9131",
@@ -30110,14 +30102,6 @@
       "hash": "ca566c8968e7e881",
       "source": "Signed in"
     },
-    "Storage, retained memories and workflows have separate capacity limits.": {
-      "hash": "c8712852ef157a30",
-      "source": "Storage, retained memories and workflows have separate capacity limits."
-    },
-    "Storage, retained memories and workflow limits are concurrent capacities.": {
-      "hash": "8de4309926539ad1",
-      "source": "Storage, retained memories and workflow limits are concurrent capacities."
-    },
     "This reward is no longer available.": {
       "hash": "2747931cdb66cf89",
       "source": "This reward is no longer available."
@@ -30129,6 +30113,10 @@
     "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": {
       "hash": "f702d9256c591d8d",
       "source": "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription."
+    },
+    "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": {
+      "hash": "f8c2a16b4e69150a",
+      "source": "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off."
     }
   }
 }
