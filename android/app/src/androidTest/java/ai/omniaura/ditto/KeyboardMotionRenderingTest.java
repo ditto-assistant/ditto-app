@@ -7,7 +7,6 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.PixelCopy;
@@ -31,9 +30,6 @@ import java.util.Set;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -68,12 +64,9 @@ public class KeyboardMotionRenderingTest {
     }
 
     private static int[] readRenderedFrame(Bitmap bitmap, int contentBottom) {
-        return readRenderedFrame(bitmap, contentBottom, new int[bitmap.getWidth() * bitmap.getHeight()]);
-    }
-
-    private static int[] readRenderedFrame(Bitmap bitmap, int contentBottom, int[] pixels) {
         int composer = -1, marker = -1, source = -1, width = bitmap.getWidth();
-        // Moving captures reuse this scratch buffer on the readback worker.
+        // Read once; thousands of getPixel JNI calls would block the UI thread.
+        int[] pixels = new int[width * bitmap.getHeight()];
         bitmap.getPixels(pixels, 0, width, 0, 0, width, bitmap.getHeight());
         // Exclude the separate native navigation area, which also uses the
         // composer color. Both measured positions come from this one bitmap.
@@ -111,120 +104,9 @@ public class KeyboardMotionRenderingTest {
         return frame[0];
     }
 
-    /** Bounded observer work: never allocate or decode a strip on an animation vsync. */
-    private static final class FrameCopies implements AutoCloseable {
-        private static final class Buffer {
-            final Bitmap bitmap;
-            final int[] pixels;
-            boolean busy; // Main looper owns slot admission/release.
-            Buffer(int height) {
-                bitmap = Bitmap.createBitmap(7, height, Bitmap.Config.ARGB_8888);
-                pixels = new int[7 * height];
-            }
-        }
-        private static final class Result {
-            int status;
-            int[] decoded;
-            long completedAt, decodedAt;
-            Throwable error;
-        }
-        private final HandlerThread thread = new HandlerThread("KeyboardFrameCopies");
-        private final Handler main = new Handler(Looper.getMainLooper());
-        private final Handler worker;
-        private final AtomicBoolean closing = new AtomicBoolean();
-        private final AtomicInteger pending = new AtomicInteger();
-        private final Object drained = new Object();
-        // The worker writes before posting completion to main. The existing
-        // inFlight/onActivity handshake finishes before phase artifact reads;
-        // close drains any remaining work only after those reads (or on failure).
-        final Bitmap[] firstCopies = new Bitmap[4];
-        private final Buffer[] buffers = new Buffer[3];
-        Throwable failure; // Main looper publishes decode failures before decrementing inFlight.
-
-        FrameCopies() {
-            thread.start();
-            worker = new Handler(thread.getLooper());
-        }
-        void initialize(int height) {
-            for (int i = 0; i < buffers.length; i++) buffers[i] = new Buffer(height);
-        }
-        Buffer acquire() {
-            if (closing.get()) return null;
-            for (Buffer buffer : buffers) {
-                if (!buffer.busy) { buffer.busy = true; return buffer; }
-            }
-            return null;
-        }
-        void request(android.view.Window window, Rect rect, Buffer buffer, int contentBottom,
-            int direction, Consumer<Result> completed) {
-            pending.incrementAndGet();
-            // PixelCopy scales into the destination dimensions. A resize must
-            // fail explicitly rather than reinterpret the fixed marker geometry.
-            if (buffer.bitmap.getWidth() != rect.width() || buffer.bitmap.getHeight() != rect.height()) {
-                Result rejected = new Result();
-                rejected.status = PixelCopy.ERROR_DESTINATION_INVALID;
-                rejected.error = new AssertionError("Frame-copy geometry changed: source "
-                    + rect.width() + "x" + rect.height() + ", buffer "
-                    + buffer.bitmap.getWidth() + "x" + buffer.bitmap.getHeight());
-                rejected.completedAt = rejected.decodedAt = SystemClock.uptimeMillis();
-                failure = rejected.error;
-                try { completed.accept(rejected); } finally { release(buffer); }
-                return;
-            }
-            try {
-                PixelCopy.request(window, rect, buffer.bitmap, status -> {
-                    Result result = new Result();
-                    result.status = status;
-                    result.completedAt = SystemClock.uptimeMillis();
-                    try {
-                        if (status == PixelCopy.SUCCESS) {
-                            if (firstCopies[direction] == null)
-                                firstCopies[direction] = buffer.bitmap.copy(Bitmap.Config.ARGB_8888, false);
-                            result.decoded = readRenderedFrame(buffer.bitmap, contentBottom, buffer.pixels);
-                        }
-                    } catch (Throwable error) { result.error = error; }
-                    result.decodedAt = SystemClock.uptimeMillis();
-                    main.post(() -> {
-                        try {
-                            if (result.error != null) failure = result.error;
-                            completed.accept(result);
-                        } finally { release(buffer); }
-                    });
-                }, worker);
-            } catch (RuntimeException error) { release(buffer); throw error; }
-        }
-        private void release(Buffer buffer) {
-            buffer.busy = false;
-            synchronized (drained) { pending.decrementAndGet(); drained.notifyAll(); }
-        }
-        @Override public void close() throws Exception {
-            closing.set(true);
-            long deadline = SystemClock.uptimeMillis() + 5_000;
-            try {
-                synchronized (drained) {
-                    while (pending.get() != 0 && SystemClock.uptimeMillis() < deadline)
-                        drained.wait(Math.max(1, deadline - SystemClock.uptimeMillis()));
-                }
-                assertEquals("All frame-copy evidence must drain before cleanup", 0, pending.get());
-            } finally {
-                thread.quitSafely();
-                thread.join(5_000);
-                // Never recycle a buffer that a late native copy still owns.
-                if (pending.get() == 0) {
-                    for (Buffer buffer : buffers)
-                        if (buffer != null && !buffer.bitmap.isRecycled()) buffer.bitmap.recycle();
-                    for (Bitmap bitmap : firstCopies)
-                        if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-                }
-                assertFalse("Frame-copy worker must terminate within its cleanup deadline", thread.isAlive());
-            }
-        }
-    }
-
     @Test
     public void renderedComposerFollowsRepeatedOpeningAndClosing() throws Exception {
-        try (FrameCopies copies = new FrameCopies();
-            ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             NativeTestGeometry.awaitExpectedRotation(scenario);
             int[] alignmentTolerance = {0};
             scenario.onActivity(activity -> {
@@ -269,7 +151,7 @@ public class KeyboardMotionRenderingTest {
             // marker, copies completed after animation, failed PixelCopy,
             // capacity skips, repeated source-frame skips.
             int[][] diagnostics = new int[4][9];
-            Bitmap[] firstCopies = copies.firstCopies;
+            Bitmap[] firstCopies = new Bitmap[4];
             boolean[] running = {false};
             int[] inFlight = {0}, nativeFrame = {0}, lastRequestedFrame = {-1};
             int[] ended = new int[4];
@@ -278,7 +160,6 @@ public class KeyboardMotionRenderingTest {
             scenario.onActivity(activity -> {
                 WebView web = activity.getBridge().getWebView();
                 View decor = activity.getWindow().getDecorView();
-                copies.initialize(decor.getHeight());
                 View marker = new View(activity);
                 markerView[0] = marker;
                 marker.setBackgroundColor(Color.GREEN);
@@ -323,8 +204,6 @@ public class KeyboardMotionRenderingTest {
                     if (!running[0]) return true;
                     if (inFlight[0] >= 3) { diagnostics[phase[0]][7]++; return true; }
                     if (lastRequestedFrame[0] == nativeFrame[0]) { diagnostics[phase[0]][8]++; return true; }
-                    FrameCopies.Buffer buffer = copies.acquire();
-                    if (buffer == null) return true;
                     lastRequestedFrame[0] = nativeFrame[0];
                     inFlight[0]++;
                     int requestedFrame = nativeFrame[0];
@@ -335,30 +214,34 @@ public class KeyboardMotionRenderingTest {
                         .getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
                     // A narrow strip avoids slowing the renderer with full-screen
                     // readback. Both positions belong to the SAME surface frame.
-                    copies.request(activity.getWindow(), new Rect(center - 6, 0, center + 1, decor.getHeight()),
-                        buffer, contentBottom, direction, result -> {
+                    Bitmap bitmap = Bitmap.createBitmap(7, decor.getHeight(), Bitmap.Config.ARGB_8888);
+                    PixelCopy.request(activity.getWindow(), new Rect(center - 6, 0, center + 1, decor.getHeight()), bitmap, result -> {
+                        long completedAt = SystemClock.uptimeMillis();
                         int sourceFrame = -1;
-                        if (result.status == PixelCopy.SUCCESS) diagnostics[direction][2]++;
-                        else {
+                        if (result == PixelCopy.SUCCESS) {
+                            diagnostics[direction][2]++;
+                            if (firstCopies[direction] == null) firstCopies[direction] = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                        } else {
                             diagnostics[direction][6]++;
-                            android.util.Log.i("KeyboardMotionTest", "PixelCopy result=" + result.status);
+                            android.util.Log.i("KeyboardMotionTest", "PixelCopy result=" + result);
                         }
                         if (!running[0]) diagnostics[direction][5]++;
-                        if (result.decoded != null) {
-                            int[] decoded = result.decoded;
+                        if (result == PixelCopy.SUCCESS) {
+                            int[] decoded = readRenderedFrame(bitmap, contentBottom);
                             int composerBottom = decoded[0], markerBottom = decoded[1];
                             sourceFrame = decoded[2];
                             if (composerBottom < 0) diagnostics[direction][3]++;
                             if (markerBottom < 0) diagnostics[direction][4]++;
                             if (composerBottom >= 0 && markerBottom >= 0 && sourceFrame > 0
                                 && capturedFrames.get(direction).add(sourceFrame)) {
-                                frames.get(direction).add(decoded);
+                                frames.get(direction).add(new int[] {composerBottom, markerBottom, sourceFrame});
                             }
                         }
-                        copyTimings.get(direction).add(new long[] {requestedFrame, requestedAt, result.completedAt,
-                            result.decodedAt, sourceFrame});
+                        copyTimings.get(direction).add(new long[] {requestedFrame, requestedAt, completedAt,
+                            SystemClock.uptimeMillis(), sourceFrame});
+                        bitmap.recycle();
                         inFlight[0]--;
-                    });
+                    }, new Handler(Looper.getMainLooper()));
                     return true;
                 });
             });
@@ -416,7 +299,6 @@ public class KeyboardMotionRenderingTest {
                     if (!finished[0]) SystemClock.sleep(20);
                 }
                 assertTrue("Native animation and frame copies must finish: transition " + current, finished[0]);
-                assertNull("Moving frame evidence must decode successfully", copies.failure);
                 int[] endpointSource = {0};
                 scenario.onActivity(activity -> {
                     expectedBounds[current][1] = nativeKeyboardBoundary(activity);
