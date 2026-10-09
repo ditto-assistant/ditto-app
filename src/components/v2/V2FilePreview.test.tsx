@@ -360,6 +360,43 @@ describe("V2FilePreview", () => {
     expect(trigger).toHaveFocus()
   })
 
+  it("restores drawer focus after an unfocusable outside click without stealing input focus", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(document.body)
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+
+    const input = document.createElement("input")
+    document.body.append(input)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(input)
+    input.focus()
+    expect(input).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    input.remove()
+  })
+
+  it("dismisses the drawer when null-relatedTarget focus leaves the document", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    const details = await screen.findByRole("menuitem", { name: "Details" })
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    await fireEvent.focusOut(details, { relatedTarget: null })
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    )
+    focused.mockRestore()
+  })
+
   it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
     const toggle = screen.getByRole("button", { name: "Exit full screen" })

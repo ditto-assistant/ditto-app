@@ -530,7 +530,14 @@ export default function V2FilePreview(props: {
       const target = event.target as Node
       if (actionsDrawer?.contains(target) || actionsTrigger?.contains(target))
         return
-      closeActions()
+      // A pointer on an input or link will move focus there after this event.
+      // Otherwise removing the focused menu item strands focus on the body.
+      const acceptsFocus =
+        target instanceof Element &&
+        !!target.closest(
+          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex], [contenteditable="true"]'
+        )
+      closeActions(!acceptsFocus)
     }
     document.addEventListener("pointerdown", dismiss)
     onCleanup(() => document.removeEventListener("pointerdown", dismiss))
@@ -1248,12 +1255,22 @@ export default function V2FilePreview(props: {
           }}
           onKeyDown={onActionsKeyDown}
           onFocusOut={(event) => {
-            // Tabbing out closes the drawer. A null relatedTarget is a click
-            // on something unfocusable (Safari buttons included); the
-            // outside-pointer handler owns that case.
             const next = event.relatedTarget as Node | null
-            if (!next || actionsDrawer?.contains(next)) return
-            closeActions()
+            if (next) {
+              if (!actionsDrawer?.contains(next)) closeActions()
+              return
+            }
+            // Browsers omit relatedTarget when focus leaves the document.
+            // Defer until focus settles so Safari clicks inside the drawer
+            // can still activate their action.
+            queueMicrotask(() => {
+              if (!actionsOpen()) return
+              if (
+                !document.hasFocus() ||
+                !actionsDrawer?.contains(document.activeElement)
+              )
+                closeActions(document.hasFocus())
+            })
           }}
         >
           <div class="v2-preview-drawer-group" role="none">
