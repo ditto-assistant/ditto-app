@@ -14,7 +14,7 @@ vi.mock("@/hooks/useTopSubjects", () => ({
   useTopSubjects: () => ({
     subjects: () => [subject("Library subject", 2)],
     error: () => null,
-    isLoading: () => false,
+    isPending: () => false,
     hasNextPage: () => false,
     isFetchingNextPage: () => false,
   }),
