@@ -1311,7 +1311,7 @@ describe("V2FilesDirectory", () => {
   })
 
   it("retries the failed final page after exhausting the filter-drain budget", async () => {
-    mocks.sidebarAgents = [telegramAgent]
+    mocks.sidebarAgents = [telegramAgent, telegramSibling]
     mocks.feed.loaded = [{ items: [artifact] }]
     mocks.feed.remaining = [
       ...Array.from({ length: 19 }, () => ({ items: [] })),
