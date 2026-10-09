@@ -650,7 +650,10 @@ function CombinedListView(props: {
       </Show>
 
       <Show
-        when={props.standaloneJobs.length >= 50 || workflows().length >= 50}
+        when={
+          (props.jobsQuery.data?.jobs.length ?? 0) >= 50 ||
+          workflows().length >= 50
+        }
       >
         <p class="text-xs text-muted-foreground">
           {t(msg("Search covers the latest 50 items in each task group."))}

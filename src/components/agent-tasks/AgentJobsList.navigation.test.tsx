@@ -196,6 +196,40 @@ describe("task detail dismissal across surface lifecycles", () => {
     )
   })
 
+  it.each([
+    [50, 30, 1, true],
+    [49, 30, 1, false],
+    [50, 50, 1, true],
+    [0, 0, 50, true],
+  ] as const)(
+    "reports the fetched window with %s jobs, %s children and %s workflows",
+    (jobCount, childCount, workflowCount, truncated) => {
+      const jobs = Array.from({ length: jobCount }, (_, index) => ({
+        id: `window-job-${index}`,
+        status: "completed",
+        kgId: "kg-a",
+        prompt: "Window task",
+      })) as AgentJob[]
+      mocks.jobs = () => jobs
+      mocks.workflows = () =>
+        Array.from({ length: workflowCount }, (_, index) => ({
+          id: `window-workflow-${index}`,
+          status: "completed",
+          kgId: "kg-a",
+          goal: "Window workflow",
+          jobIds: index === 0 ? jobs.slice(0, childCount).map((j) => j.id) : [],
+        })) as AgentWorkflow[]
+      render(() => <AgentJobsList />)
+      expect(
+        screen.queryAllByRole("button", { name: /^Open job / })
+      ).toHaveLength(jobCount - childCount)
+      const hint = screen.queryByText(
+        "Search covers the latest 50 items in each task group."
+      )
+      expect(Boolean(hint)).toBe(truncated)
+    }
+  )
+
   it("keeps an approval task visible after returning to the persisted Active filter", async () => {
     mocks.jobs = () => [
       {
