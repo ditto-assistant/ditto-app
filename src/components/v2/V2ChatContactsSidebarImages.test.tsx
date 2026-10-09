@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { SessionSchema } from "@/api/sessions"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConnectorMessageSchema } from "@/api/connectors"
-import { ContactImages, ConnectorChatImage } from "./V2ChatContactsSidebar"
+import { ConnectorChatImage, ContactImages } from "./V2ChatContactsSidebar"
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -345,16 +345,48 @@ describe("Chat Info combined image states", () => {
       .mockResolvedValueOnce({
         ok: { messages: [entry], hasMore: true, nextCursor: "older" },
       })
-      .mockResolvedValueOnce({ ok: { messages: [entry], hasMore: false } })
-    renderImages()
+      .mockResolvedValueOnce({
+        ok: {
+          messages: [
+            {
+              ...entry,
+              attachments: [
+                {
+                  ...entry.attachments[0],
+                  name: "Stale overlapping photo",
+                  url: "https://images.example/stale",
+                },
+                {
+                  ...entry.attachments[0],
+                  name: "Extra stale photo",
+                  url: "https://images.example/stale-extra",
+                },
+              ],
+            },
+          ],
+          hasMore: false,
+        },
+      })
+    const { client } = renderImages()
     await screen.findByAltText("Overlapping photo")
     fireEvent.click(screen.getByRole("button", { name: "Load older images" }))
+    await waitFor(() =>
+      expect(
+        client.getQueryData<{ pages: unknown[] }>([
+          "connector-chat-info-images",
+          "image-test",
+          session.id,
+        ])?.pages
+      ).toHaveLength(2)
+    )
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Load older images" })
       ).toBeNull()
     )
     expect(screen.getAllByAltText("Overlapping photo")).toHaveLength(1)
+    expect(screen.queryByAltText("Stale overlapping photo")).toBeNull()
+    expect(screen.queryByAltText("Extra stale photo")).toBeNull()
   })
 
   it("shows a Ditto source failure even when the connector source succeeds empty", async () => {
