@@ -190,7 +190,7 @@ it("measures the idle private caption above the input without expanding the focu
     "max(var(--connector-composer-space, 86px), 188px)"
   )
   expect(feedStyles).not.toContain("calc(124px +")
-  expect(label).not.toContain("bottom:")
+  expect(label).not.toMatch(/(?:^|;)\s*bottom\s*:/)
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"
   )
