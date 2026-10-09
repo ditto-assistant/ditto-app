@@ -38,6 +38,7 @@ import {
 } from "./genUIProtocol"
 import { GenUIField, genUIOptionLabel } from "./GenUIFields"
 import { GenUISettingControl } from "./GenUISettingControl"
+import { GenUIBillingControl } from "./GenUIBillingControl"
 
 const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
   <span
@@ -631,30 +632,40 @@ export const GenUICard: Component<{
         <p class="v2-gen-ui-summary">{props.value.summary}</p>
       </Show>
 
-      <Show
-        when={props.value.settingControl}
-        fallback={
-          <div class="v2-gen-ui-sections">
-            <For each={props.value.sections}>
-              {(section) => (
-                <GenUISectionView
-                  section={section}
-                  onItemActivate={props.onItemActivate}
-                  selectable={
-                    isChoiceSection(section) && !isResolved() && !sent()
-                  }
-                  isSelected={(itemId) => pickedItems().includes(itemId)}
-                  onToggle={togglePicked}
-                />
-              )}
-            </For>
-          </div>
-        }
-      >
+      <Show when={props.value.billingControl}>
+        {(control) => <GenUIBillingControl control={control()} />}
+      </Show>
+      <Show when={!props.value.billingControl && props.value.settingControl}>
         {(control) => <GenUISettingControl control={control()} />}
       </Show>
+      <Show when={!props.value.settingControl || props.value.billingControl}>
+        <div class="v2-gen-ui-sections">
+          <For each={props.value.sections}>
+            {(section) => (
+              <GenUISectionView
+                section={section}
+                onItemActivate={props.onItemActivate}
+                selectable={
+                  !props.value.billingControl &&
+                  isChoiceSection(section) &&
+                  !isResolved() &&
+                  !sent()
+                }
+                isSelected={(itemId) => pickedItems().includes(itemId)}
+                onToggle={togglePicked}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
 
-      <Show when={!isResolved() && props.value.inputs.length > 0}>
+      <Show
+        when={
+          !props.value.billingControl &&
+          !isResolved() &&
+          props.value.inputs.length > 0
+        }
+      >
         <div class="v2-gen-ui-fields">
           <For each={fieldGroups()}>
             {(group) => (
@@ -690,7 +701,13 @@ export const GenUICard: Component<{
         </div>
       </Show>
 
-      <Show when={!isResolved() && props.value.actions.length > 1}>
+      <Show
+        when={
+          !props.value.billingControl &&
+          !isResolved() &&
+          props.value.actions.length > 1
+        }
+      >
         <div
           class="v2-gen-ui-choices"
           role="group"
@@ -720,6 +737,7 @@ export const GenUICard: Component<{
       <Show
         when={
           !isResolved() &&
+          !props.value.billingControl &&
           (props.value.actions.length > 0 || props.value.inputs.length > 0)
         }
       >
@@ -754,6 +772,7 @@ export const GenUICard: Component<{
           those plus the single Submit above are the one way to answer. */}
       <Show
         when={
+          !props.value.billingControl &&
           !isResolved() &&
           props.value.inputs.length === 0 &&
           props.value.actions.length === 0

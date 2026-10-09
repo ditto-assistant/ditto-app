@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   A2UI_PROTOCOL_VERSION,
   type A2UIEnvelope,
+  BillingControlTransportSchema,
   buildA2UIClientAction,
   DITTO_GEN_UI_CATALOG_ID,
+  GenUIBillingControlSchema,
   GenUICardTransportSchema,
   type GenUICardValue,
   materializeA2UIGenUICard,
@@ -46,6 +48,124 @@ const semanticCard: GenUICardValue = {
   ],
   inputs: [],
 }
+
+describe("trusted billing wire control", () => {
+  it("accepts only a view and a real org scope, without executable payment data", () => {
+    const control = {
+      kind: "billing",
+      view: "plans",
+      companyId: "82a312ca-1a9e-4de0-b9a8-31ff4274c11d",
+    }
+    expect(
+      BillingControlTransportSchema.parse({
+        ...semanticCard,
+        kind: "billing_control",
+        actions: [],
+        billingControl: control,
+      }).billingControl
+    ).toEqual(control)
+    expect(
+      GenUICardTransportSchema.safeParse({
+        ...semanticCard,
+        billingControl: control,
+      }).success
+    ).toBe(false)
+    expect(
+      BillingControlTransportSchema.safeParse({
+        ...semanticCard,
+        kind: "billing_control",
+        billingControl: control,
+      }).success
+    ).toBe(false)
+    for (const field of [
+      "amountCents",
+      "payerUID",
+      "quoteId",
+      "returnUrl",
+      "url",
+      "enabled",
+    ]) {
+      expect(
+        GenUIBillingControlSchema.safeParse({
+          ...control,
+          [field]: "model supplied",
+        }).success
+      ).toBe(false)
+    }
+    expect(
+      GenUIBillingControlSchema.safeParse({
+        kind: "billing",
+        view: "charge",
+        companyId: control.companyId,
+      }).success
+    ).toBe(false)
+    expect(
+      GenUIBillingControlSchema.safeParse({
+        ...control,
+        companyId: "https://attacker.test",
+      }).success
+    ).toBe(false)
+    expect(
+      GenUIBillingControlSchema.parse({ ...control, companyId: "org" })
+        .companyId
+    ).toBe("org")
+  })
+  it("materializes the trusted billing control through the fixed A2UI topology", () => {
+    const billingEnvelope = cloneEnvelope()
+    const components = billingEnvelope.messages.find(
+      (message) => "updateComponents" in message
+    )
+    const data = billingEnvelope.messages.find(
+      (message) => "updateDataModel" in message
+    )
+    if (
+      !components ||
+      !("updateComponents" in components) ||
+      !data ||
+      !("updateDataModel" in data)
+    )
+      throw new Error("incomplete fixture")
+    const root = components.updateComponents.components.find(
+      (component) => component.id === "root"
+    )
+    if (!root || root.component !== "DittoCard") throw new Error("missing root")
+    root.children.push("billing-control")
+    root.children = root.children.filter((id) => id !== "action-0")
+    components.updateComponents.components =
+      components.updateComponents.components.filter(
+        (component) => component.id !== "action-0"
+      )
+    components.updateComponents.components.push({
+      id: "billing-control",
+      component: "DittoBillingControl",
+      value: { path: "/billingControl" },
+    })
+    const model = data.updateDataModel.value as Record<string, unknown>
+    model.actions = []
+    model.billingControl = { kind: "billing", view: "topup" }
+    expect(
+      BillingControlTransportSchema.parse({
+        ...semanticCard,
+        kind: "billing_control",
+        actions: [],
+        a2ui: billingEnvelope,
+      }).billingControl
+    ).toEqual(model.billingControl)
+    model.billingControl = {
+      kind: "billing",
+      view: "topup",
+      amountCents: 999999,
+    }
+    expect(
+      BillingControlTransportSchema.safeParse({
+        ...semanticCard,
+        kind: "billing_control",
+        actions: [],
+        a2ui: billingEnvelope,
+      }).success
+    ).toBe(false)
+  })
+})
 
 const envelope = {
   mimeType: "application/a2ui+json" as const,

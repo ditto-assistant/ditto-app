@@ -56,6 +56,7 @@ vi.mock("@/hooks/useAuth", () => ({
 globalThis.fetch = mocks.mockFetch as unknown as typeof fetch
 
 import { useDittoQuery } from "./useDittoQuery"
+import { invalidateBillingQueries } from "./invalidateBillingQueries"
 
 const ConsentSchema = z.object({
   consentRequest: z.object({ consentID: z.string() }),
@@ -367,3 +368,24 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
     ).toBeUndefined()
   })
 })
+
+it.each(["orgSpendControls", "companyCredits"])(
+  "UID-scopes and invalidates authenticated %s org queries",
+  async (family) => {
+    mocks.authHookUser = { uid: "actor", email: null, getIdToken: vi.fn() }
+    renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: () => [family, "org-1"],
+        url: "/api/v5/companies/org-1/billing",
+        schema: z.unknown(),
+        enabled: false,
+      })
+    )
+    expect(cacheKeys()).toContainEqual([family, "org-1", "actor"])
+    expect(cacheKeys()).not.toContainEqual([family, "org-1"])
+    await invalidateBillingQueries(queryClient, "actor")
+    expect(
+      queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
+    ).toBe(true)
+  }
+)

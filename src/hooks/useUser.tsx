@@ -88,7 +88,7 @@ export function useUserPreferences() {
   const queryClient = useQueryClient()
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
-    mutationFn: updateUserPreferences,
+    mutationFn: (preferences) => updateUserPreferences(preferences),
     onSuccess: (updatedUser) => {
       toast.success(t(msg("Preferences updated successfully")))
       // Directly update user data in cache instead of invalidating

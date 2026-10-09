@@ -5,6 +5,7 @@ import {
 } from "../../scripts/preview-account-provisioner"
 import {
   deriveAccounts,
+  observePreviewFixture,
   parseRoster,
   reusablePreviewOutcomes,
 } from "../../scripts/preview-test-accounts"
@@ -47,6 +48,76 @@ describe("provisionConcurrently", () => {
 })
 
 describe("revalidateReadyAccounts", () => {
+  it("keeps an authenticated progressed fresh fixture out of the provisioning queue", async () => {
+    const account = deriveAccounts(
+      parseRoster({
+        accounts: [
+          {
+            handle: "fresh",
+            fixtureState: "fresh",
+            balanceTokens: 1_000_000_000,
+          },
+        ],
+      }),
+      "pr3220",
+      "unit-test-secret-that-is-long-enough"
+    )[0]!
+    const outcome = {
+      handle: account.handle,
+      email: account.email,
+      uid: account.uid,
+      planTier: account.planTier,
+      status: "ready" as const,
+      fixtureState: "fresh" as const,
+      termsVersion: "1.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    const previous = reusablePreviewOutcomes(
+      {
+        pr: 3220,
+        scope: "pr3220",
+        backendSHA: "old",
+        apiURL: "https://pr-3220-api.heyditto.ai",
+        uids: [account.uid],
+        outcomes: [outcome],
+      },
+      {
+        pr: 3220,
+        scope: "pr3220",
+        backendSHA: "new",
+        apiURL: "https://pr-3220-api.heyditto.ai",
+        accounts: [account],
+      }
+    )
+    const probes: string[] = []
+    const result = await revalidateReadyAccounts(
+      [account],
+      previous,
+      async (current) => {
+        probes.push(current.uid)
+        Object.assign(
+          previous.get(current.handle)!,
+          observePreviewFixture(outcome, {
+            fixtureState: "mixed",
+            termsVersion: "1.1",
+            aiConsentVersion: outcome.aiConsentVersion,
+          })
+        )
+      }
+    )
+    const provisioned: string[] = []
+    await provisionConcurrently(result.pending, async (current) => {
+      provisioned.push(current.uid)
+    })
+    expect(probes).toEqual([account.uid])
+    expect(provisioned).toEqual([])
+    expect(result.reusable.get("fresh")).toMatchObject({
+      fixtureState: "fresh",
+      observedFixtureState: "mixed",
+      termsVersion: "1.1",
+    })
+  })
+
   it("resumes a rerun with only failed personas pending", async () => {
     const accounts = deriveAccounts(
       parseRoster({

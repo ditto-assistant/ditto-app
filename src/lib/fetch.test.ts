@@ -38,6 +38,13 @@ vi.mock("./sessionRevocation", () => ({ revalidateCredential }))
 globalThis.fetch = mockFetch as unknown as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
+import {
+  getResourceSubscription,
+  resourceSubscriptionURL,
+} from "@/api/resourceSubscriptions"
+import { AuthRequiredError } from "@/types/errors"
+import { updateOrgSpendControls } from "@/api/orgSpendControls"
+import { assignBusinessSeat } from "@/api/resourceSubscriptions"
 
 // ============================================================================
 // Helpers
@@ -305,6 +312,42 @@ describe("fetchWithDittoHeaders", () => {
       expect(body).toEqual({ error: "User not logged in" })
     })
 
+    it("requires an authenticated actor before any company billing request reaches fetch", async () => {
+      auth.currentUser = null
+      setupAuthCallback(null)
+      const response = await fetchWithDittoHeaders(
+        resourceSubscriptionURL("org/one")
+      )
+      expect(response.status).toBe(401)
+      await expect(getResourceSubscription("org/one")).rejects.toBeInstanceOf(
+        AuthRequiredError
+      )
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+    it("blocks signed-out spend-control and seat mutations before network access", async () => {
+      await expect(
+        updateOrgSpendControls("org/one", { memberLimits: [] })
+      ).rejects.toBeInstanceOf(AuthRequiredError)
+      await expect(
+        assignBusinessSeat("org/one", "member/two", true)
+      ).rejects.toBeInstanceOf(AuthRequiredError)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+    it("keeps encoded company and member paths for authenticated seat mutations", async () => {
+      auth.currentUser = {
+        uid: "actor",
+        email: "actor@test.com",
+        getIdToken: vi.fn().mockResolvedValue("actor-token"),
+      }
+      await assignBusinessSeat("org/one", "member/two", true)
+      expect(mockFetch).toHaveBeenCalledWith(
+        "http://localhost:3400/api/v5/companies/org%2Fone/billing/subscription/seats/member%2Ftwo",
+        expect.objectContaining({ method: "PUT" })
+      )
+      expect(mockFetch.mock.calls[0][1].headers.get("Authorization")).toBe(
+        "Bearer actor-token"
+      )
+    })
     it("should not call fetch when URL builder is used and user is not logged in", async () => {
       auth.currentUser = null
 

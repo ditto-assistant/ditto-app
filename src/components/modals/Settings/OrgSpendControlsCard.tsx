@@ -1,0 +1,633 @@
+import { createMutation } from "@tanstack/solid-query"
+import {
+  batch,
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
+import {
+  type OrgSpendControlChange,
+  type OrgSpendControls,
+  OrgSpendControlsSchema,
+  orgSpendControlsURL,
+  updateOrgSpendControls,
+} from "@/api/orgSpendControls"
+import { dollarsToCreditUnits } from "@/api/billingResources"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { useAuth } from "@/hooks/useAuth"
+import { useCompanyMembers } from "@/hooks/useCompanies"
+import { msg, T, useT, Var } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+/** Caps authorize shared-wallet spending; they never reserve separate balances. */
+const OrgSpendControlsCard: Component<{
+  companyId: string
+  canManage: boolean
+  creditUnitsPerUSD: number
+  onFundingChanged?: () => void
+}> = (props) => {
+  const t = useT()
+  const rateReady = () =>
+    Number.isSafeInteger(props.creditUnitsPerUSD) && props.creditUnitsPerUSD > 0
+  const dollars = (units: number) =>
+    rateReady() ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}` : "—"
+  // Use integer division so prefills never contain exponent notation or round
+  // an authorization up. A repeating quotient has a canonical bounded display;
+  // parseUnits preserves its original units when that display is unchanged.
+  const limitInput = (units: number) => {
+    if (!rateReady() || !Number.isSafeInteger(units) || units < 0) return ""
+    const rate = BigInt(props.creditUnitsPerUSD)
+    const amount = BigInt(units)
+    const whole = amount / rate
+    let remainder = amount % rate
+    let fraction = ""
+    for (let digit = 0; remainder > 0n && digit < 18; digit++) {
+      remainder *= 10n
+      fraction += String(remainder / rate)
+      remainder %= rate
+    }
+    fraction = fraction.replace(/0+$/, "")
+    return fraction ? `${whole}.${fraction}` : String(whole)
+  }
+  const parseUnits = (value: string, original?: number) => {
+    if (!rateReady()) return null
+    if (
+      original !== undefined &&
+      Number.isSafeInteger(original) &&
+      original >= 0 &&
+      value === limitInput(original)
+    )
+      return original
+    return dollarsToCreditUnits(value, props.creditUnitsPerUSD)
+  }
+  const { user } = useAuth()
+  const membersQuery = useCompanyMembers(() => props.companyId)
+  const [memberNames, setMemberNames] = createSignal<Record<string, string>>({})
+  createEffect(() => {
+    if (membersQuery.isSuccess && membersQuery.data)
+      setMemberNames(
+        Object.fromEntries(
+          membersQuery.data.members.map((member) => [
+            member.userUid,
+            member.name || member.email || t(msg("Member")),
+          ])
+        )
+      )
+    else if (membersQuery.isError) setMemberNames({})
+  })
+  const query = useDittoQuery({
+    queryKey: () => ["orgSpendControls", props.companyId],
+    url: () => orgSpendControlsURL(props.companyId),
+    schema: OrgSpendControlsSchema,
+    retry: false,
+    staleTime: 15_000,
+  })
+  const [snapshot, setSnapshot] = createSignal<OrgSpendControls>()
+  const [orgLimit, setOrgLimit] = createSignal("")
+  const [defaultLimit, setDefaultLimit] = createSignal("")
+  const [orgAutomatic, setOrgAutomatic] = createSignal(false)
+  const [defaultAutomatic, setDefaultAutomatic] = createSignal(false)
+  const [orgDirty, setOrgDirty] = createSignal(false)
+  const [defaultDirty, setDefaultDirty] = createSignal(false)
+  const [memberLimits, setMemberLimits] = createSignal<Record<string, string>>(
+    {}
+  )
+  const [editedMembers, setEditedMembers] = createSignal<string[]>([])
+  const [resetMembers, setResetMembers] = createSignal<string[]>([])
+  const [dirty, setDirty] = createSignal(false)
+  const [fundingConsent, setFundingConsent] = createSignal(false)
+  const [pending, setPending] = createSignal(false)
+  let operation = 0
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    operation++
+  })
+  const applyDraft = (data: OrgSpendControls) => {
+    setOrgLimit(limitInput(data.orgLimitCreditUnits))
+    setOrgAutomatic(data.orgLimitAutomatic ?? false)
+    setDefaultAutomatic(data.defaultMemberLimitAutomatic ?? false)
+    setDefaultLimit(limitInput(data.defaultMemberLimitCreditUnits))
+    setMemberLimits(
+      Object.fromEntries(
+        data.members.map((member) => [
+          member.userUID,
+          limitInput(member.limitCreditUnits),
+        ])
+      )
+    )
+    setEditedMembers([])
+    setResetMembers([])
+    setOrgDirty(false)
+    setDefaultDirty(false)
+  }
+  const resetDraft = () => {
+    setSnapshot(undefined)
+    setOrgLimit("")
+    setDefaultLimit("")
+    setMemberLimits({})
+    setEditedMembers([])
+    setResetMembers([])
+    setOrgDirty(false)
+    setDefaultDirty(false)
+    setDirty(false)
+    setFundingConsent(false)
+  }
+  let identity = ""
+  let authorityIdentity = ""
+  let lastCanManage = false
+  let revokedSaveOperation: number | undefined
+  let fundingOwnerUID = ""
+  createEffect(() => {
+    // Cached data remains available on a failed refetch. Only an observed new
+    // funding owner invalidates the old owner's draft and consent.
+    const ownerUID =
+      query.isSuccess || query.isError
+        ? (query.data?.ownerUID ?? fundingOwnerUID)
+        : fundingOwnerUID
+    const nextAuthority = JSON.stringify([
+      user()?.uid ?? "",
+      props.companyId,
+      props.creditUnitsPerUSD,
+      ownerUID,
+    ])
+    const next = `${nextAuthority}:${props.canManage}`
+    if (next !== identity) {
+      // Preserve notification eligibility only for the current operation whose
+      // sole invalidation was lost permission. Actor, org, owner or rate changes
+      // and a later permission restoration must fence the old result entirely.
+      revokedSaveOperation =
+        nextAuthority === authorityIdentity && lastCanManage && !props.canManage
+          ? operation
+          : undefined
+      authorityIdentity = nextAuthority
+      lastCanManage = props.canManage
+      identity = next
+      fundingOwnerUID = ownerUID
+      operation++
+      setPending(false)
+      resetDraft()
+    }
+    if (query.isSuccess && query.data && rateReady()) {
+      setSnapshot(query.data)
+      if (!untrack(dirty)) {
+        applyDraft(query.data)
+      }
+    }
+    if (query.isError || !rateReady()) setSnapshot(undefined)
+  })
+  const change = (): OrgSpendControlChange | undefined => {
+    if (!rateReady()) return undefined
+    const org = parseUnits(orgLimit(), snapshot()?.orgLimitCreditUnits),
+      member = parseUnits(
+        defaultLimit(),
+        snapshot()?.defaultMemberLimitCreditUnits
+      )
+    if (
+      (orgDirty() && !orgAutomatic() && org === null) ||
+      (defaultDirty() && !defaultAutomatic() && member === null)
+    )
+      return undefined
+    const currentEditedMembers = editedMembers().filter((uid) =>
+      snapshot()?.members.some((member) => member.userUID === uid)
+    )
+    const limits = currentEditedMembers.flatMap<{
+      userUID: string
+      limitCreditUnits: number | null
+    }>((userUID) => {
+      if (resetMembers().includes(userUID))
+        return [{ userUID, limitCreditUnits: null }]
+      const value = memberLimits()[userUID] ?? ""
+      const limitCreditUnits = parseUnits(
+        value,
+        snapshot()?.members.find((member) => member.userUID === userUID)
+          ?.limitCreditUnits
+      )
+      return limitCreditUnits === null ? [] : [{ userUID, limitCreditUnits }]
+    })
+    if (limits.length !== currentEditedMembers.length) return undefined
+    return {
+      ...(orgDirty()
+        ? orgAutomatic()
+          ? { orgLimitAutomatic: true }
+          : { orgLimitCreditUnits: org! }
+        : {}),
+      ...(defaultDirty()
+        ? defaultAutomatic()
+          ? { defaultMemberLimitAutomatic: true }
+          : { defaultMemberLimitCreditUnits: member! }
+        : {}),
+      memberLimits: limits,
+    }
+  }
+  const mutation = createMutation(() => ({
+    mutationFn: (input: {
+      companyId: string
+      settings: OrgSpendControlChange
+    }) => updateOrgSpendControls(input.companyId, input.settings),
+  }))
+  const save = async () => {
+    const settings = change()
+    if (
+      !settings ||
+      !dirty() ||
+      !props.canManage ||
+      !snapshot() ||
+      query.isError ||
+      pending()
+    )
+      return
+    const currentOperation = ++operation
+    const ownerUID = snapshot()!.ownerUID
+    const isCurrent = () =>
+      !disposed && currentOperation === operation && props.canManage
+    setPending(true)
+    try {
+      await mutation.mutateAsync({ companyId: props.companyId, settings })
+      if (!isCurrent()) return
+      // A successful PATCH is not proof that this form has refreshed. Keep the
+      // draft and controls locked until the authoritative scoped read succeeds.
+      const refreshed = await query.refetch()
+      if (!isCurrent()) return
+      if (!refreshed.isSuccess || !refreshed.data)
+        throw refreshed.error ?? new Error("Org spending limits refresh failed")
+      if (refreshed.data.ownerUID !== ownerUID) {
+        // Even if the observer has not published this result yet, never leave
+        // a previous owner's draft available for another authorization.
+        batch(() => {
+          operation++
+          setPending(false)
+          resetDraft()
+        })
+        return
+      }
+      batch(() => {
+        setSnapshot(refreshed.data)
+        setDirty(false)
+        applyDraft(refreshed.data)
+      })
+    } catch (error) {
+      if (
+        isCurrent() ||
+        (!disposed &&
+          !props.canManage &&
+          revokedSaveOperation === currentOperation)
+      )
+        notifyError(error, t, {
+          operation: t(msg("Unable to save org spending limits")),
+          where: "Settings › Org usage",
+        })
+    } finally {
+      if (isCurrent()) setPending(false)
+    }
+  }
+  const fundOrg = async () => {
+    if (
+      !props.canManage ||
+      !fundingConsent() ||
+      !snapshot() ||
+      snapshot()?.ownerFunded ||
+      query.isError ||
+      pending()
+    )
+      return
+    const currentOperation = ++operation
+    setPending(true)
+    let fundingCommitted = false
+    try {
+      await mutation.mutateAsync({
+        companyId: props.companyId,
+        settings: {
+          orgLimitAutomatic: true,
+          defaultMemberLimitAutomatic: true,
+          memberLimits: [],
+        },
+      })
+      fundingCommitted = true
+      if (disposed || currentOperation !== operation || !props.canManage) return
+      setFundingConsent(false)
+      const refreshed = await query.refetch()
+      if (disposed || currentOperation !== operation || !props.canManage) return
+      if (!refreshed.isSuccess || !refreshed.data)
+        throw refreshed.error ?? new Error("Org funding refresh failed")
+      if (!refreshed.data.ownerFunded)
+        throw new Error("Org funding refresh did not confirm funding")
+      props.onFundingChanged?.()
+    } catch (error) {
+      if (!disposed && currentOperation === operation && props.canManage)
+        notifyError(error, t, {
+          operation: fundingCommitted
+            ? t(msg("Unable to verify org funding"))
+            : t(msg("Unable to fund the org from your plan")),
+          where: "Settings › Org usage",
+        })
+    } finally {
+      if (!disposed && currentOperation === operation) setPending(false)
+    }
+  }
+  return (
+    <V2SettingsGroup
+      title={<T>Org spending limits</T>}
+      description={
+        <T>
+          Org work uses the owner's credits. Limits include completed and
+          reserved work; they do not create or reserve a separate org balance.
+        </T>
+      }
+    >
+      <div class="space-y-4 p-4">
+        <Show when={query.isError}>
+          <p role="alert">
+            <T>
+              Spending limits could not be verified. Changes remain disabled.
+            </T>
+          </p>
+          <Button variant="outline" onClick={() => void query.refetch()}>
+            <T>Try again</T>
+          </Button>
+        </Show>
+        <Show when={snapshot()}>
+          {(current) => (
+            <>
+              <Show when={!current().ownerFunded}>
+                <p class="text-sm">
+                  <T>
+                    This org has not joined your shared plan. A Pro or Business
+                    owner can authorize org work to use their credits. Existing
+                    org balances and financial commitments must be resolved
+                    through supported billing controls first.
+                  </T>
+                </p>
+                <Show when={props.canManage}>
+                  <label class="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={fundingConsent()}
+                      disabled={pending()}
+                      onChange={(event) =>
+                        setFundingConsent(event.currentTarget.checked)
+                      }
+                    />
+                    <T>
+                      I authorize this org to use my shared credits within the
+                      included-allowance cap and default member limits.
+                    </T>
+                  </label>
+                  <Button
+                    disabled={!fundingConsent() || query.isError || pending()}
+                    onClick={() => void fundOrg()}
+                  >
+                    <T>Fund org from my shared credits</T>
+                  </Button>
+                </Show>
+              </Show>
+              <Show when={current().ownerFunded}>
+                <p class="text-sm">
+                  <T>
+                    Org usage: <Var>{dollars(current().usedCreditUnits)}</Var>.
+                    Reserved:{" "}
+                    <Var>{dollars(current().reservedCreditUnits)}</Var>.
+                    Remaining under the cap:{" "}
+                    <Var>{dollars(current().remainingCreditUnits)}</Var>.
+                  </T>
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Limits reset{" "}
+                    <Var>{new Date(current().periodEnd).toLocaleString()}</Var>.
+                    Org billing never grants access to the owner's personal Main
+                    memories. Raising a limit authorizes spending only when the
+                    shared wallet has funding.
+                  </T>
+                </p>
+                <form
+                  class="space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void save()
+                  }}
+                >
+                  <label class="block text-sm">
+                    <T>Monthly org spending limit (USD)</T>
+                    <Input
+                      inputmode="decimal"
+                      value={orgLimit()}
+                      disabled={!props.canManage || pending()}
+                      onInput={(event) => {
+                        setOrgLimit(event.currentTarget.value)
+                        setOrgAutomatic(false)
+                        setOrgDirty(true)
+                        setDirty(true)
+                      }}
+                    />
+                  </label>
+                  <Show
+                    when={
+                      orgDirty() &&
+                      !orgAutomatic() &&
+                      parseUnits(
+                        orgLimit(),
+                        snapshot()?.orgLimitCreditUnits
+                      ) === null
+                    }
+                  >
+                    <p role="alert" class="text-xs text-destructive">
+                      <T>
+                        Enter a valid org limit at this account's credit
+                        precision.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={props.canManage}>
+                    <label class="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={orgAutomatic()}
+                        disabled={pending()}
+                        onChange={(event) => {
+                          setOrgAutomatic(event.currentTarget.checked)
+                          setOrgDirty(true)
+                          setDirty(true)
+                        }}
+                      />
+                      <T>Keep the org cap equal to the included allowance</T>
+                    </label>
+                  </Show>
+                  <label class="block text-sm">
+                    <T>Default monthly member limit (USD)</T>
+                    <Input
+                      inputmode="decimal"
+                      value={defaultLimit()}
+                      disabled={!props.canManage || pending()}
+                      onInput={(event) => {
+                        setDefaultLimit(event.currentTarget.value)
+                        setDefaultAutomatic(false)
+                        setDefaultDirty(true)
+                        setDirty(true)
+                      }}
+                    />
+                  </label>
+                  <Show
+                    when={
+                      defaultDirty() &&
+                      !defaultAutomatic() &&
+                      parseUnits(
+                        defaultLimit(),
+                        snapshot()?.defaultMemberLimitCreditUnits
+                      ) === null
+                    }
+                  >
+                    <p role="alert" class="text-xs text-destructive">
+                      <T>
+                        Enter a valid default member limit at this account's
+                        credit precision.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={props.canManage}>
+                    <label class="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={defaultAutomatic()}
+                        disabled={pending()}
+                        onChange={(event) => {
+                          setDefaultAutomatic(event.currentTarget.checked)
+                          setDefaultDirty(true)
+                          setDirty(true)
+                        }}
+                      />
+                      <T>
+                        Keep default member limits at an equal share of the
+                        included allowance
+                      </T>
+                    </label>
+                  </Show>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Default limits give members a share of the org allowance.
+                      The owner can adjust individual limits; unused headroom
+                      remains in the shared pool.
+                    </T>
+                  </p>
+                  <For each={current().members}>
+                    {(member) => (
+                      <div class="space-y-1 border-t pt-3">
+                        <label class="block text-sm">
+                          <T>
+                            Monthly limit for{" "}
+                            <Var>
+                              {memberNames()[member.userUID] ??
+                                (member.userUID === user()?.uid
+                                  ? t(msg("You"))
+                                  : t(msg("Member")))}
+                            </Var>{" "}
+                            (USD)
+                          </T>
+                          <Input
+                            inputmode="decimal"
+                            value={
+                              resetMembers().includes(member.userUID)
+                                ? defaultLimit()
+                                : (memberLimits()[member.userUID] ?? "")
+                            }
+                            disabled={!props.canManage || pending()}
+                            onInput={(event) => {
+                              setMemberLimits((previous) => ({
+                                ...previous,
+                                [member.userUID]: event.currentTarget.value,
+                              }))
+                              setEditedMembers((previous) => [
+                                ...new Set([...previous, member.userUID]),
+                              ])
+                              setResetMembers((previous) =>
+                                previous.filter((uid) => uid !== member.userUID)
+                              )
+                              setDirty(true)
+                            }}
+                          />
+                        </label>
+                        <Show
+                          when={
+                            editedMembers().includes(member.userUID) &&
+                            !resetMembers().includes(member.userUID) &&
+                            parseUnits(
+                              memberLimits()[member.userUID] ?? "",
+                              member.limitCreditUnits
+                            ) === null
+                          }
+                        >
+                          <p role="alert" class="text-xs text-destructive">
+                            <T>
+                              Enter a valid member limit at this account's
+                              credit precision.
+                            </T>
+                          </p>
+                        </Show>
+                        <Show
+                          when={
+                            props.canManage &&
+                            (member.override ||
+                              editedMembers().includes(member.userUID))
+                          }
+                        >
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={pending()}
+                            onClick={() => {
+                              setEditedMembers((previous) => [
+                                ...new Set([...previous, member.userUID]),
+                              ])
+                              setResetMembers((previous) => [
+                                ...new Set([...previous, member.userUID]),
+                              ])
+                              setMemberLimits((previous) => ({
+                                ...previous,
+                                [member.userUID]: defaultLimit(),
+                              }))
+                              setDirty(true)
+                            }}
+                          >
+                            <T>Use default member limit</T>
+                          </Button>
+                        </Show>
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            Used: <Var>{dollars(member.usedCreditUnits)}</Var>.
+                            Reserved:{" "}
+                            <Var>{dollars(member.reservedCreditUnits)}</Var>.
+                            Remaining:{" "}
+                            <Var>{dollars(member.remainingCreditUnits)}</Var>.
+                          </T>
+                        </p>
+                      </div>
+                    )}
+                  </For>
+                  <Show when={props.canManage}>
+                    <Button
+                      type="submit"
+                      disabled={
+                        !dirty() || !change() || query.isError || pending()
+                      }
+                    >
+                      <T>Save org spending limits</T>
+                    </Button>
+                  </Show>
+                </form>
+              </Show>
+            </>
+          )}
+        </Show>
+      </div>
+    </V2SettingsGroup>
+  )
+}
+export default OrgSpendControlsCard

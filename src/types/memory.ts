@@ -23,6 +23,8 @@ export interface ToolCallData {
 export interface ToolCallResponse {
   id: string
   output: string // JSON string or plain text
+  // Backend-authored tool identity for frontend-only Code Mode results.
+  originToolName?: string
 }
 
 export interface ContentSafety {

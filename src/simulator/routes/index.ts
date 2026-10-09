@@ -4,6 +4,7 @@
  * Group routes by the product surface that issues them.
  */
 import { agentRoutes } from "./agents"
+import { billingRoutes } from "./billing"
 import { connectionRoutes } from "./connections"
 import { memoryRoutes } from "./memory"
 import { onboardingProfileRoutes } from "./onboarding"
@@ -13,6 +14,7 @@ import { workspaceRoutes } from "./workspace"
 export const handleSimulatorRoutes = createRouter([
   ...memoryRoutes,
   ...agentRoutes,
+  ...billingRoutes,
   ...workspaceRoutes,
   ...connectionRoutes,
   ...onboardingProfileRoutes,

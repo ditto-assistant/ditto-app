@@ -1304,6 +1304,73 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("preserves image-result provenance when a later local result updates only its output", () => {
+    const get = renderProvider()
+    get().addOptimisticMessage([{ type: "text", content: "Make an image" }])
+    get().setImagePartial("image-tool", 0, "cHJldmlldw==")
+    get().addToolResult({
+      id: "image-tool",
+      output: "first",
+      originToolName: "manage_billing",
+    })
+    get().addToolResult({ id: "image-tool", output: "updated" })
+    const image = get()
+      .streamingAssistant()!
+      .output.find((part) => part.type === "tool_result_image")
+    expect(image?.toolCallResponse).toEqual({
+      id: "image-tool",
+      output: "updated",
+      originToolName: "manage_billing",
+    })
+  })
+
+  it.each(["local", "remote", "remote-PascalCase"])(
+    "preserves code-mode billing provenance in %s streams",
+    (source) => {
+      const get = renderProvider()
+      const result = {
+        id: "code:billing:1",
+        output: '{"kind":"billing_control"}',
+        originToolName: "manage_billing",
+      }
+      if (source === "local") {
+        get().addOptimisticMessage([{ type: "text", content: "Show plans" }])
+        get().addToolResult(result)
+      } else {
+        get().startRemoteStream("main", "Show plans")
+        get().addRemoteToolResult(
+          "main",
+          source === "remote-PascalCase"
+            ? {
+                id: result.id,
+                output: result.output,
+                OriginToolName: result.originToolName,
+              }
+            : result
+        )
+      }
+      expect(
+        get()
+          .streamingAssistant()!
+          .output.find((part) => part.toolCallResponse?.id === result.id)
+          ?.toolCallResponse
+      ).toEqual(result)
+      if (source !== "local") {
+        const updated = {
+          id: result.id,
+          output: '{"kind":"billing_control","updated":true}',
+        }
+        get().addRemoteToolResult("main", updated)
+        expect(
+          get()
+            .streamingAssistant()!
+            .output.find((part) => part.toolCallResponse?.id === result.id)
+            ?.toolCallResponse
+        ).toEqual({ ...result, ...updated })
+      }
+    }
+  )
+
   it("keeps remote tool argument buffers isolated by session", () => {
     const get = renderProvider()
     get().startRemoteStream("main", "Visible turn")

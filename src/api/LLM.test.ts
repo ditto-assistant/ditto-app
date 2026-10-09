@@ -851,6 +851,39 @@ describe("prompt SSE events", () => {
     })
   })
 
+  it("preserves backend provenance for code-mode billing results", async () => {
+    const onToolResult = vi.fn()
+    const data = {
+      id: "code:parent:1",
+      originToolName: "manage_billing",
+      output: '{"kind":"billing_control"}',
+    }
+    simulateSSE([{ event: "tool.result", data: JSON.stringify({ data }) }])
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith(data)
+  })
+
+  it("preserves Go-cased backend tool provenance", async () => {
+    const onToolResult = vi.fn()
+    simulateSSE([
+      {
+        event: "tool.result",
+        data: JSON.stringify({
+          data: {
+            ID: "direct-billing",
+            OriginToolName: "manage_billing",
+            Output: '{"kind":"billing_control"}',
+          },
+        }),
+      },
+    ])
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "direct-billing",
+      originToolName: "manage_billing",
+      output: '{"kind":"billing_control"}',
+    })
+  })
   it("serializes object tool outputs before invoking onToolResult", async () => {
     const onToolResult = vi.fn()
     const resultData = {

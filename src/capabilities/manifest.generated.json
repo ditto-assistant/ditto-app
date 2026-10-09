@@ -1497,6 +1497,42 @@
       "source": "curated"
     },
     {
+      "id": "agent.manage-billing",
+      "title": "Review billing in chat",
+      "summary": "Ditto can show current usage, compare account plans, and open credit purchase or auto-top-up controls in chat. You review current prices and authorize payments yourself.",
+      "category": "account",
+      "kind": "agent-tool",
+      "deepLink": "/settings/usage",
+      "exampleQueries": [
+        "show my usage and remaining credits",
+        "compare plans for my account",
+        "help me buy credits",
+        "help me set an auto-top-up budget"
+      ],
+      "howTo": [
+        "Ask Ditto to show billing for your current personal or org workspace",
+        "Review the refreshed account usage, prices and billing permissions",
+        "Choose a plan or credit amount and confirm its terms in the local billing controls"
+      ],
+      "keywords": [
+        "manage_billing",
+        "billing",
+        "credits",
+        "plans",
+        "auto-top-up",
+        "usage"
+      ],
+      "requires": [
+        "authenticated"
+      ],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "agent.recipes",
       "title": "Build a workflow by describing it",
       "summary": "Describe a job in plain words, in chat or on the Workflows page, and Ditto drafts the workflow: steps that gather what is needed (from the web, your memories, or your connected apps), a step where Ditto thinks and writes, and a step that delivers the result. You read it as an outline of sentences, try it once, and save it. More involved flows can branch, loop, or run steps side by side.",
