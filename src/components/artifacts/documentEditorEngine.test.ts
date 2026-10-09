@@ -16,6 +16,7 @@ import {
   replaceDocumentEditorContent,
   replaceDocumentEditorMatch,
   selectDocumentEditorMatch,
+  serializeDocumentEditorNode,
   setDocumentEditorLineHeight,
 } from "./documentEditorEngine"
 import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
@@ -761,6 +762,54 @@ describe("document editor engine", () => {
     expect(documentEditorMarkdown(editor)).toBe(original)
   })
 
+  it.each([
+    "~~~",
+    "~~literal~~",
+    "---",
+    "--",
+    "===",
+    "=",
+    "# Literal heading",
+    "  # Indented literal heading",
+    "- Literal item",
+    "+ Literal item",
+    "1. Literal item",
+    "1) Literal item",
+    "> Literal quote",
+  ])(
+    "preserves Find/Replace literal paragraph %s through repeated model saves",
+    (literal) => {
+      let current = mount(
+        "# Real heading\n\nTARGET\n\nFollowing paragraph\n\n- Real list\n\n~~Real strike~~\n\n```txt\nreal code\n```"
+      )
+      expect(replaceDocumentEditorMatch(current, "TARGET", literal)).toBe(true)
+      const expected = current.getJSON()
+      expect(current.state.doc.child(1).type.name).toBe("paragraph")
+      expect(current.state.doc.child(1).textContent).toBe(literal)
+      for (let round = 0; round < 3; round += 1) {
+        // Serialize the model directly on every cycle, including unchanged reopenings.
+        const source = serializeDocumentEditorNode(current.state.doc)
+        current = mount(source)
+        expect(current.getJSON()).toEqual(expected)
+        expect(current.state.doc.child(1).textContent).toBe(literal)
+        expect(current.state.doc.child(2).textContent).toBe(
+          "Following paragraph"
+        )
+        expect(current.view.dom.querySelector("h1")?.textContent).toBe(
+          "Real heading"
+        )
+        expect(current.view.dom.querySelector("li")?.textContent).toBe(
+          "Real list"
+        )
+        expect(current.view.dom.querySelector("s")?.textContent).toBe(
+          "Real strike"
+        )
+        expect(current.view.dom.querySelector("pre code")?.textContent).toBe(
+          "real code"
+        )
+      }
+    }
+  )
   it("keeps literal Markdown punctuation literal after editing and reopening", () => {
     const editor = mount("Plain text")
     select(editor, "Plain text")

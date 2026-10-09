@@ -896,7 +896,11 @@ const serializeOne = (element: Element): string => {
       const text = walker.currentNode as Text
       if (text.parentElement?.closest("pre,code,a,[data-markdown-link]"))
         continue
-      if (/[\\`*_[\]<>]|^(?:#{1,6}|[-+>]|\d+\.)\s/.test(text.data)) {
+      if (
+        /[\\`*_[\]<>~]|^[ \t]{0,3}(?:#{1,6}|[-+>]|\d+[.)])\s|^(?:-{3,}|=+)[ \t]*$/.test(
+          text.data
+        )
+      ) {
         copy.classList.add("markdown-html-block")
         break
       }
@@ -1087,6 +1091,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
     coreExtensionOptions: { tabindex: { value: "0" } },
     injectCSS: false,
     content: html,
+    parseOptions: { preserveWhitespace: true },
     extensions: [
       StarterKit.configure({
         trailingNode: false,
