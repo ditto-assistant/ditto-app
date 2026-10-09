@@ -113,7 +113,10 @@ export function useLibraryItems(options: {
       EMPTY
     )
   })
-  const available = () => query.isSuccess && query.dataUpdatedAt > 0
+  const available = () =>
+    query.dataUpdatedAt > 0 &&
+    (query.isSuccess ||
+      (query.isError && !hasErrorStatus(query.error, 404)))
   const sources = createMemo(() => (available() ? page().sources : []))
   // The server stops listing a switched-off source; filtering here as well
   // makes the switch take effect before that refetch lands.

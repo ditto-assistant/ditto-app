@@ -147,6 +147,37 @@ describe("useLibraryItems", () => {
     expect(screen.getByTestId("available")).toHaveTextContent("true")
   })
 
+  it("retains loaded Drive rows and reports a failed background refresh", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(page([item("a")]))
+      .mockRejectedValueOnce(new DittoHTTPError(503, "unavailable"))
+    const { controller, suspended } = renderLibrary()
+    await waitFor(() => expect(controller().items()).toHaveLength(1))
+    await controller().refetch()
+    await waitFor(() => expect(controller().isError()).toBe(true))
+    expect(controller().available()).toBe(true)
+    expect(controller().items()[0].name).toBe("File a")
+    expect(controller().driveSource()?.enabled).toBe(true)
+    expect(screen.getByTestId("names")).toHaveTextContent("File a")
+    expect(suspended).not.toHaveBeenCalled()
+  })
+
+  it("keeps a cached Library unavailable when its API starts returning 404", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(page([item("a")]))
+      .mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
+    const { controller } = renderLibrary()
+    await waitFor(() => expect(controller().items()).toHaveLength(1))
+    await controller().refetch()
+    await waitFor(() =>
+      expect(client.getQueryCache().getAll()[0]?.state.status).toBe("error")
+    )
+    expect(controller().available()).toBe(false)
+    expect(controller().items()).toEqual([])
+    expect(controller().driveSource()).toBeUndefined()
+    expect(controller().isError()).toBe(false)
+  })
+
   it("rolls a refused favorite back", async () => {
     mocks.fetch.mockResolvedValue(page([item("a")]))
     mocks.update.mockResolvedValue({ err: new Error("nope") })
