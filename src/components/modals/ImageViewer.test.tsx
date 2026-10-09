@@ -282,7 +282,21 @@ describe("Authenticated image recovery", () => {
   it("does not discard an initially mounted image before its identity changes", () => {
     const observer = new MutationObserver(() => {})
     observer.observe(document.body, { childList: true, subtree: true })
-    setup()
+    const OpenInitialImage = () => {
+      useImageViewer().setMediaUrl("https://storage.example/initial.png", {
+        filename: "Initial image",
+      })
+      return <ImageViewer />
+    }
+    render(() => (
+      <ImageViewerProvider>
+        <OpenInitialImage />
+      </ImageViewerProvider>
+    ))
+    expect(screen.getByAltText("Initial image")).toHaveAttribute(
+      "src",
+      "https://storage.example/initial.png"
+    )
     const removedImages = observer
       .takeRecords()
       .flatMap((record) => Array.from(record.removedNodes))
