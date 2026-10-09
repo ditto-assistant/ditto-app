@@ -439,6 +439,7 @@ describe("Models settings controls", () => {
   })
 
   it("renders each named action as one semantic button without nested buttons", () => {
+    mocks.desktop = true
     const { container } = render(() => <ModelPreferencesModal />)
 
     const listView = screen.getByRole("button", { name: "List view" })
@@ -448,7 +449,7 @@ describe("Models settings controls", () => {
       name: "What is Fusion?",
     })
     const moreFilters = screen.getByRole("button", {
-      name: "Filters",
+      name: "Filter and sort models",
     })
     fireEvent.click(moreFilters)
 
@@ -473,6 +474,7 @@ describe("Models settings controls", () => {
     expect(moreFilters).toHaveAttribute("aria-expanded", "false")
   })
   it("keeps the catalog and search mounted while filters are disclosed", () => {
+    mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const catalog = screen.getByTestId("model-list")
     const search = screen.getByRole("searchbox", { name: "Search models" })
@@ -483,7 +485,9 @@ describe("Models settings controls", () => {
       screen.queryByRole("switch", { name: "Toggle Fusion mode" })
     ).toBeNull()
     fireEvent.input(search, { target: { value: "Claude" } })
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter and sort models" })
+    )
     expect(screen.getByRole("heading", { name: "Filter models" })).toBeVisible()
     expect(screen.getByTestId("model-list")).toBe(catalog)
     expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
@@ -494,8 +498,40 @@ describe("Models settings controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }))
     expect(mocks.filters.pricing).toBeNull()
     expect(mocks.filters.search).toBe("Claude")
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter and sort models" })
+    )
     expect(screen.getByTestId("model-list")).toBe(catalog)
+  })
+
+  it("shows mobile filters in a dialog without replacing the catalog or search", async () => {
+    render(() => <ModelPreferencesModal />)
+    const list = screen.getByTestId("model-list")
+    const search = screen.getByRole("searchbox", { name: "Search models" })
+    fireEvent.input(search, { target: { value: "Claude" } })
+    const trigger = screen.getByRole("button", {
+      name: "Filter and sort models",
+    })
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("dialog", {
+      name: "Filter and sort models",
+    })
+    expect(list.isConnected).toBe(true)
+    expect(search.isConnected).toBe(true)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Free" }))
+    expect(mocks.filters.pricing).toBe("free")
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reset filters" })
+    )
+    expect(mocks.filters.pricing).toBeNull()
+    expect(mocks.filters.search).toBe("Claude")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show models" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByTestId("model-list")).toBe(list)
+    expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
+      search
+    )
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it("opens the themed connection menu with the keyboard and preserves filters when selecting", async () => {
@@ -567,6 +603,7 @@ describe("Models settings controls", () => {
   })
 
   it("keeps release sorting separate from filters and preserves it on reset", () => {
+    mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
     const initialKey = list.getAttribute("data-pagination-key")
@@ -574,7 +611,9 @@ describe("Models settings controls", () => {
     fireEvent.change(sort, { target: { value: "release_asc" } })
     expect(mocks.filters.releaseSort).toBe("release_asc")
     expect(list.getAttribute("data-pagination-key")).not.toBe(initialKey)
-    const filters = screen.getByRole("button", { name: "Filters" })
+    const filters = screen.getByRole("button", {
+      name: "Filter and sort models",
+    })
     expect(filters.textContent).toBe("Filters")
     expect(screen.queryByRole("button", { name: /Clear filters/ })).toBeNull()
 
@@ -602,7 +641,9 @@ describe("Models settings controls", () => {
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
     ).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter and sort models" })
+    )
     const panel = screen.getByRole("complementary", { name: "Model filters" })
     expect(panel).toBeVisible()
     expect(
@@ -619,7 +660,9 @@ describe("Models settings controls", () => {
       capability: "reasoning",
       inputModality: "image",
     })
-    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter and sort models" })
+    )
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
     ).not.toBeInTheDocument()
@@ -656,6 +699,7 @@ describe("Models settings controls", () => {
   })
 
   it("combines Ditto picks with Reasoning and preserves the capability when returning to All models", () => {
+    mocks.desktop = true
     setCatalog({
       models: [
         model("Picked reasoning", { recommended: true, maxReasoningLevel: 3 }),
@@ -673,7 +717,9 @@ describe("Models settings controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ditto picks" }))
     expect(screen.getByText("Picked basic")).toBeVisible()
     expect(screen.queryByText("Other reasoning")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter and sort models" })
+    )
     fireEvent.click(screen.getByRole("button", { name: /^Reasoning/ }))
 
     expect(mocks.filters.capability).toBe("reasoning")

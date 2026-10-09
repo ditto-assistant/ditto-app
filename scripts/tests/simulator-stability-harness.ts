@@ -5561,7 +5561,7 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
     )
     const list = page.locator("[data-model-list-scroll='true']")
     const search = page.getByPlaceholder("Search models", { exact: true })
-    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const filters = page.getByRole("button", { name: "Filter and sort models" })
     const panel = page.locator("#model-filter-panel")
     await list.waitFor({ state: "visible", timeout: 30_000 })
     await list.locator("button[aria-label^='Select ']").first().waitFor({
@@ -5607,7 +5607,9 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
     ]) {
       await page.setViewportSize(viewport)
       if ((await filters.getAttribute("aria-expanded")) === "true")
-        await filters.click()
+        await page
+          .getByRole("button", { name: "Show models", exact: true })
+          .click()
       await panel.waitFor({ state: "hidden" })
       await settleLayout()
       for (const locator of [list, search])
@@ -5637,13 +5639,14 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
           `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
         )
 
-      await filters.click()
+      await page
+        .getByRole("button", { name: "Show models", exact: true })
+        .click()
       await panel.waitFor({ state: "hidden" })
       await settleLayout()
       const closed = await snapshot()
       if (
         Math.abs(closed.height - before.height) > 2 ||
-        closed.height <= opened.height ||
         closed.bottom > viewport.height + 0.5 ||
         closed.horizontalOverflow ||
         !closed.sameList ||
