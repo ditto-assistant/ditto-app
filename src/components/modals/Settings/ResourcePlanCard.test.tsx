@@ -1824,6 +1824,7 @@ describe("resource plans and voluntary migrations", () => {
         .mockRejectedValueOnce({ code: "funding_policy_unavailable" })
         .mockResolvedValue(deposit)
       renderCard()
+      await choosePlan("Flex")
       const depositButton = await screen.findByRole("button", {
         name: "Preview Flex deposit",
       })

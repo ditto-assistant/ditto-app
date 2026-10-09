@@ -281,7 +281,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                       when={editing()}
                       fallback={<T>Configure auto-top-up</T>}
                     >
-                      <T>Close configuration</T>
+                      <T>Hide configuration</T>
                     </Show>
                   </Button>
                   <Show when={current().enabled}>

@@ -103,7 +103,7 @@ describe("automatic credit top-up controls", () => {
     ).toBeTruthy()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     fireEvent.click(screen.getByRole("checkbox"))
-    fireEvent.click(screen.getByRole("button", { name: "Close configuration" }))
+    fireEvent.click(screen.getByRole("button", { name: "Hide configuration" }))
     fireEvent.click(
       screen.getByRole("button", { name: "Configure auto-top-up" })
     )

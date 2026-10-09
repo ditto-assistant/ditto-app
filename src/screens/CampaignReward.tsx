@@ -46,7 +46,7 @@ export default function CampaignReward() {
   let claimGeneration = 0
   createEffect(
     on(
-      token,
+      () => [user()?.uid, token()] as const,
       () => {
         claimGeneration++
         setPending(false)
@@ -76,6 +76,27 @@ export default function CampaignReward() {
       : !preview.loading && preview()?.err
         ? getErrorMessage(preview()?.err)
         : "")
+  async function refreshRejectedClaim(
+    accountUID: string,
+    claimToken: string,
+    generation: number,
+    cause: unknown
+  ) {
+    if (
+      user()?.uid !== accountUID ||
+      token() !== claimToken ||
+      generation !== claimGeneration
+    )
+      return
+    setError(getErrorMessage(cause))
+    // A failed claim invalidates its pending offer. Resource loading/error gates
+    // redemption, and Solid discards this refresh if its account/token changes.
+    try {
+      await refetch()
+    } catch {
+      // The resource exposes its failed preview through the explicit retry UI.
+    }
+  }
   async function claim() {
     const account = user()
     if (!account || offer()?.status !== "pending" || pending() || switching())
@@ -93,7 +114,12 @@ export default function CampaignReward() {
       )
         return
       if (result.err) {
-        setError(getErrorMessage(result.err))
+        await refreshRejectedClaim(
+          account.uid,
+          claimToken,
+          generation,
+          result.err
+        )
         return
       }
       setClaimed({
@@ -105,12 +131,7 @@ export default function CampaignReward() {
       // receipt. It grants nothing automatically and stays bound to its recipient.
       void invalidateBillingQueries(queryClient, account.uid)
     } catch (cause) {
-      if (
-        user()?.uid === account.uid &&
-        token() === claimToken &&
-        generation === claimGeneration
-      )
-        setError(getErrorMessage(cause))
+      await refreshRejectedClaim(account.uid, claimToken, generation, cause)
     } finally {
       if (generation === claimGeneration) setPending(false)
     }
@@ -207,8 +228,8 @@ export default function CampaignReward() {
                   </p>
                   <Show
                     when={
-                      !error() &&
-                      (preview.error || (!preview.loading && preview()?.err))
+                      !preview.loading &&
+                      (error() || preview.error || preview()?.err)
                     }
                   >
                     <Button

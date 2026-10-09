@@ -453,7 +453,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       )
       expect(screen.queryByPlaceholderText("Search models")).toBeNull()
       expect(screen.queryByTestId("fusion-mode-control")).toBeNull()
-      fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+      expect(screen.queryByTestId("auto-model-control")).toBeNull()
       expect(mocks.updatePreferences).not.toHaveBeenCalled()
     })
 

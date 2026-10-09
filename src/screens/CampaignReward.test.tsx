@@ -298,13 +298,83 @@ describe("campaign reward confirmation", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
     await screen.findByRole("alert")
     expect(screen.getByRole("alert")).toHaveTextContent("Please sign in again")
-    expect(
-      screen.getByRole("button", { name: "Claim reward" })
-    ).not.toBeDisabled()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Claim reward" })).toBeEnabled()
+    )
     expect(mocks.clear).not.toHaveBeenCalled()
-    expect(screen.queryByRole("button", { name: "Retry preview" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Retry preview" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
     await screen.findByText("Reward claimed")
+  })
+  it("refreshes a rejected claim before offering redemption again", async () => {
+    let finishPreview!: (value: unknown) => void
+    mocks.preview
+      .mockResolvedValueOnce({ ok: { reward: offer } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPreview = resolve
+          })
+      )
+    mocks.redeem.mockResolvedValueOnce({ err: new Error("Already claimed") })
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
+    finishPreview({ ok: { reward: { ...offer, status: "redeemed" } } })
+    await screen.findByText("Reward claimed")
+    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
+    expect(mocks.redeem).toHaveBeenCalledTimes(1)
+  })
+  it("offers preview recovery after both a claim and its refresh fail", async () => {
+    const account = {
+      ...recipient,
+      reload: vi.fn().mockResolvedValue(undefined),
+      getIdToken: vi.fn().mockResolvedValue("disposable-token"),
+    } as User
+    mocks.account = createSignal<User | null>(account)[0]
+    mocks.preview
+      .mockResolvedValueOnce({ ok: { reward: offer } })
+      .mockRejectedValueOnce(new Error("Preview unavailable"))
+      .mockResolvedValue({ ok: { reward: { ...offer, status: "redeemed" } } })
+    mocks.redeem.mockResolvedValueOnce({ err: new Error("Claim rejected") })
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    const retry = await screen.findByRole("button", { name: "Retry preview" })
+    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
+    await waitFor(() => expect(retry).toBeEnabled())
+    fireEvent.click(retry)
+    await screen.findByText("Reward claimed")
+    expect(mocks.preview).toHaveBeenCalledTimes(3)
+    expect(mocks.redeem).toHaveBeenCalledTimes(1)
+  })
+  it("discards an old rejected-claim refresh after the reward token changes", async () => {
+    const [hash, setHash] = createSignal("")
+    mocks.hash = hash
+    let finishPreview!: (value: unknown) => void
+    mocks.preview
+      .mockResolvedValueOnce({ ok: { reward: offer } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPreview = resolve
+          })
+      )
+      .mockResolvedValue({ ok: { reward: offer } })
+    mocks.redeem.mockResolvedValueOnce({ err: new Error("Old claim rejected") })
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+    mocks.token = "next-private-token"
+    setHash("#next")
+    expect(
+      await screen.findByRole("button", { name: "Claim reward" })
+    ).toBeEnabled()
+    finishPreview({ ok: { reward: { ...offer, status: "redeemed" } } })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText("Reward claimed")).toBeNull()
+    expect(screen.queryByText("Old claim rejected")).toBeNull()
+    expect(screen.getByRole("button", { name: "Claim reward" })).toBeEnabled()
   })
   it("pins an in-flight redemption to its original identity and ignores the receipt after account switching", async () => {
     const [account, setAccount] = createSignal<User | null>(recipient)
