@@ -9,7 +9,6 @@ it("invalidates the affected actor's billing while preserving unrelated and othe
     ["balance", "me"],
     ["resourceSubscription", "me", "personal"],
     ["orgSpendControls", "org", "me"],
-    ["companyCredits", "org", "me"],
     ["resourceBillingPlans"],
   ]
   const untouched = [
@@ -19,6 +18,9 @@ it("invalidates the affected actor's billing while preserving unrelated and othe
     ["balance", "other"],
     ["orgSpendControls", "org", "other"],
     ["companyCredits", "org", "other"],
+    // Org ledgers refresh only for orgs the billing action named.
+    ["companyCredits", "org", "me"],
+    ["companyUsage", "org", "leg", "me"],
     ["balance"],
   ]
   for (const key of [...affected, ...untouched])
@@ -36,11 +38,16 @@ it("invalidates real org-credit and usage key shapes only for explicitly affecte
   const yes = [
     ["companyCredits", "org"],
     ["companyUsage", "org", "leg"],
+    ["companyCredits", "org", "me"],
+    ["companyUsage", "org", "leg", "me"],
   ]
   const no = [
     ["companyCredits", "elsewhere"],
     ["companyUsage", "elsewhere", "leg"],
+    ["companyCredits", "elsewhere", "me"],
+    ["companyUsage", "elsewhere", "leg", "me"],
     ["companyCredits", "org", "other"],
+    ["companyUsage", "org", "leg", "other"],
   ]
   for (const key of [...yes, ...no]) client.setQueryData(key, { cached: true })
   await invalidateBillingQueries(client, "me", ["org"])

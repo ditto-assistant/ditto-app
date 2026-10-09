@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isNativePlatform } from "@/lib/platform"
 
 export const ResourceSubscriptionSchema = z.object({
   available: z.boolean(),
@@ -67,6 +68,16 @@ export function resourceSubscriptionURL(companyId?: string) {
       ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/subscription`
       : `/api/v5/users/${encodeURIComponent(userId)}/billing/subscription`
 }
+/**
+ * Stripe returns the browser here. Native builds hand subscription management
+ * to the external browser and never open web checkout, so their bundle origin
+ * (capacitor://localhost) is never sent as an unreachable return URL.
+ */
+function checkoutReturnUrl(): string {
+  if (isNativePlatform())
+    throw new Error("Manage subscriptions on the web on this platform.")
+  return `${window.location.origin}/settings/usage`
+}
 function subscriptionActionURL(action: string, companyId?: string) {
   const base = resourceSubscriptionURL(companyId)
   return (userId: string) => `${base(userId)}/${action}`
@@ -92,7 +103,7 @@ export function startResourceCheckout(
         planKey,
         interval,
         paidSeats,
-        returnUrl: `${window.location.origin}/settings/usage`,
+        returnUrl: checkoutReturnUrl(),
       },
     }
   )
@@ -125,7 +136,7 @@ export function previewResourceCheckout(
         paidSeats,
         interval,
         ...(planVersion ? { planVersion } : {}),
-        returnUrl: `${window.location.origin}/settings/usage`,
+        returnUrl: checkoutReturnUrl(),
       },
     }
   )
