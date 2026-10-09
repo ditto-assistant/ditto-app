@@ -108,7 +108,9 @@ export function installDevtools(): Pulse | null {
       // instruments at runtime (`solid-pulse features.set name=dom on=true`) or
       // per page load with `?pulseFeatures=dom,solid,network`. The dev server
       // keeps diagnostics on; query badges require opt-in from the panel.
-      // `VITE_PULSE_FEATURES` (JSON) overrides instrumentation at build time.
+      // `VITE_PULSE_FEATURES` (JSON) normally overrides simulator instruments.
+      // setup still honors an explicit simulator URL queryOverlay opt-in,
+      // even when the build preset omits or disables that overlay.
       features:
         parseFeaturePreset(import.meta.env.VITE_PULSE_FEATURES) ??
         (import.meta.env.VITE_SIMULATOR ? simulatorFeaturePreset() : undefined),
