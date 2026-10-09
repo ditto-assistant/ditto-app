@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import {
   cleanup,
   fireEvent,
@@ -568,6 +568,28 @@ describe("Login", () => {
     expect(scrollRoot).toHaveClass("overflow-y-auto")
     expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
     expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
+  it("loads the portal semantic colors without the full application shell", () => {
+    const loadCSS = (filename: string): string => {
+      const absolute = resolve(filename)
+      return readFileSync(absolute, "utf8").replace(
+        /@import "([^"]+)";/g,
+        (_, imported: string) => loadCSS(resolve(dirname(absolute), imported))
+      )
+    }
+    const standalone = loadCSS("src/components/v2/v2-auth.css")
+    const application = loadCSS("src/components/v2/v2.css")
+    const portalColors = (css: string) =>
+      /\.v2-product-shell,\s*\.v2-portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
+    expect(portalColors(standalone)).toBeDefined()
+    expect(portalColors(standalone)).toBe(portalColors(application))
+    expect(portalColors(standalone)).toContain("--input: var(--v2-line)")
+    expect(standalone).toContain("--v2-line:")
+    render(() => <Login />)
+    expect(document.querySelector("[data-login-scroll-root]")).toHaveClass(
+      "v2-portal-scope"
+    )
   })
 
   it("keeps login content below native safe areas", () => {
