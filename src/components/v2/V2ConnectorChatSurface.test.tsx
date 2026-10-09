@@ -1582,6 +1582,17 @@ describe("V2ConnectorChatSurface message actions", () => {
   }
 
   it("puts a Copy button in the action bar below the message", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard"
+    )
+    onTestFinished(() => {
+      if (clipboardDescriptor) {
+        Object.defineProperty(navigator, "clipboard", clipboardDescriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard")
+      }
+    })
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -1608,6 +1619,17 @@ describe("V2ConnectorChatSurface message actions", () => {
   })
 
   it("does not confirm a copy the clipboard rejected", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard"
+    )
+    onTestFinished(() => {
+      if (clipboardDescriptor) {
+        Object.defineProperty(navigator, "clipboard", clipboardDescriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard")
+      }
+    })
     const writeText = vi.fn().mockRejectedValue(new Error("denied"))
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
