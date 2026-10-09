@@ -595,8 +595,7 @@ function V2CodeRepoDrawer(props: {
         bottom,
         height,
         keyboardOpen:
-          bottom > 100 ||
-          (height < 500 && height < screenHeight * 0.65),
+          bottom > 100 || (height < 500 && height < screenHeight * 0.65),
       })
     }
     update()
