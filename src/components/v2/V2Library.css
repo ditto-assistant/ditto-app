@@ -912,9 +912,9 @@
     gap: 10px;
     padding: 16px 16px 40px;
   }
-  /* Title, New and settings share the first row; search takes the second
-     row's width with the filter and view controls beside it. The toolbar's
-     own box dissolves so its controls can join the header grid. */
+  /* Search leads the full-width first row. The second row follows DOM
+     order: New, filter, view and settings. The toolbar's own box dissolves
+     so its controls can join the header grid. */
   .v2-library-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto auto;
