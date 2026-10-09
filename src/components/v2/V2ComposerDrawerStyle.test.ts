@@ -45,10 +45,21 @@ describe("V2 mobile composer drawer styles", () => {
 
   it("centers destination choices and reveals them only while composing", () => {
     expect(feedStyles).toMatch(
-      /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
+      /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;/
     )
     expect(feedStyles).toMatch(
       /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/
+    )
+  })
+
+  it("keeps destination controls visible and clickable without :has support", () => {
+    const fallback = feedStyles.match(
+      /\.connector-destination-shelf\s*\{([^}]*)\}/
+    )?.[1]
+    expect(fallback).toContain("pointer-events: auto")
+    expect(fallback).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
+    expect(feedStyles).toMatch(
+      /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf\s*\{[^}]*pointer-events:\s*none;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
     )
   })
 

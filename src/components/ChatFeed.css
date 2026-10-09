@@ -28,12 +28,18 @@
   left: 20px;
   right: 20px;
   bottom: calc(8px + env(safe-area-inset-bottom));
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
+  pointer-events: auto;
   transition:
     opacity 120ms ease,
     visibility 120ms ease;
+}
+
+@supports selector(:has(*)) {
+  .connector-destination-shelf {
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+  }
 }
 
 .chat-feed-container:has(

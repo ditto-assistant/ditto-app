@@ -11899,7 +11899,8 @@ async function main() {
           const typingGeometry = await composerGeometry()
           for (const geometry of [focusedGeometry, typingGeometry]) {
             if (
-              Math.abs(geometry.composer - focusedGeometry.composer) > 1 ||
+              geometry.composer < 187.5 ||
+              geometry.composer > 189 ||
               Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
               geometry.shadow !== "none" ||
               geometry.caretFontHeight > 17 ||
@@ -11913,6 +11914,15 @@ async function main() {
                 `Focus or short typing changed composer geometry or added glow: ${JSON.stringify({ restingGeometry, focusedGeometry, typingGeometry })}`
               )
             }
+          }
+          // Focus intentionally discloses the 188px dock. Short typing must
+          // retain that documented size instead of creating another reflow.
+          if (
+            Math.abs(typingGeometry.composer - focusedGeometry.composer) > 1
+          ) {
+            throw new Error(
+              `Short typing changed the focused 188px dock: ${JSON.stringify({ focusedGeometry, typingGeometry })}`
+            )
           }
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
@@ -11940,7 +11950,7 @@ async function main() {
           await page.mouse.move(0, 0)
           if ((await visibleChoices.count()) !== 2) {
             throw new Error(
-              "Both destination choices must remain visible at rest"
+              "Tab focus within the destination shelf must keep both choices visible"
             )
           }
           await page.getByTestId("composer-mode-thread").click()
