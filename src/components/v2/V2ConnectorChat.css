@@ -114,7 +114,7 @@
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
-  .connector-message:is(.is-continuation, .is-unattributed) {
+  .connector-message:is(.is-continuation, .is-unattributed):not(.is-own) {
   padding-left: 36px;
 }
 
@@ -151,7 +151,11 @@
   border-radius: 50%;
 }
 
-.v2-connector-chat[data-conversation-layout="channel"] .connector-bubble {
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message
+  .connector-bubble {
   max-width: 100%;
   padding: 8px 12px;
   border-radius: 18px;
@@ -159,19 +163,23 @@
 }
 
 .v2-connector-chat .connector-bubble a {
-  color: var(--connector-accent-0);
+  color: inherit;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
 
-.v2-connector-chat[data-conversation-layout="channel"]
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
   .connector-message:not(.is-own):not(.is-continuation)
   .connector-bubble {
   border-start-start-radius: 6px;
 }
 
-.v2-connector-chat[data-conversation-layout="channel"]
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
   .connector-message.is-own:not(.is-continuation)
   .connector-bubble {
   border-start-end-radius: 6px;

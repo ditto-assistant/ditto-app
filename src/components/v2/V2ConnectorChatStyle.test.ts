@@ -13,7 +13,7 @@ describe("connected channel message layout", () => {
       /\.v2-connector-chat\[data-conversation-layout="channel"\]\s+\.connector-message\.is-own\s*\{[^}]*justify-content:\s*flex-end;/
     )
     expect(styles).toMatch(
-      /\.v2-connector-chat\[data-conversation-layout="channel"\]\s+\.connector-bubble\s*\{[^}]*padding:\s*8px 12px;[^}]*border-radius:\s*18px;/
+      /\.v2-connector-chat\[data-conversation-layout="channel"\]\s+\.connector-transcript\[data-platform\]\s+\.connector-message\s+\.connector-bubble\s*\{[^}]*padding:\s*8px 12px;[^}]*border-radius:\s*18px;/
     )
     expect(styles).not.toMatch(
       /\.v2-product-shell\s+\.v2-connector-chat\[data-conversation-layout="channel"\][\s\S]*?\.connector-bubble\s*\{[^}]*background:\s*transparent;/
