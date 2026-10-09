@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import MemoriesSurface from "./MemoriesSurface"
 
 const mocks = vi.hoisted(() => ({
+  activeSubject: null as null | { id: string; name: string },
   activeTab: "subjects" as "map" | "subjects" | "insights",
   desktop: false,
   memoryCount: 1,
@@ -82,6 +83,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  activeSubjectData: () => mocks.activeSubject,
   memoriesTab: () => mocks.activeTab,
   setActiveSubject: mocks.setActiveSubject,
   setMemoriesTab: mocks.setMemoriesTab,
@@ -137,6 +139,7 @@ vi.mock("@/lib/analytics", () => ({
 
 describe("MemoriesSurface V2 navigation", () => {
   afterEach(() => {
+    mocks.activeSubject = null
     mocks.activeTab = "subjects"
     mocks.desktop = false
     mocks.memoryCount = 1
@@ -172,6 +175,15 @@ describe("MemoriesSurface V2 navigation", () => {
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainGraph)
     expect(mocks.openMemories).toHaveBeenCalledWith("map")
+  })
+
+  it("renders a requested subject instead of the graph directory", () => {
+    mocks.activeSubject = { id: "library-subject", name: "Project notes" }
+    render(() => <MemoriesSurface />)
+    expect(screen.getByText("Subject browser")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Knowledge graphs" })
+    ).not.toBeInTheDocument()
   })
 
   it("uses the folder-share icon for unopened graph sharing", async () => {

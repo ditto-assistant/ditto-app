@@ -4,6 +4,7 @@ import {
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
+  activeSubjectData,
   agentTasksReturnSurface,
   autoOpenBrowser,
   browserOpen,
@@ -11,6 +12,7 @@ import {
   filesReturnSurface,
   getLastNavigationSpaceTab,
   mainSurface,
+  memoriesTab,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
@@ -84,6 +86,15 @@ describe("useHomeScreen settings navigation", () => {
     requestSettings()
     returnFromSettings()
     expect(mainSurface()).toBe("memories")
+  })
+
+  it("opens a full subject from the Library surface", () => {
+    requestFiles()
+    const subject = { id: "library-subject", name: "Project notes" }
+    requestSubjectView(subject)
+    expect(mainSurface()).toBe("memories")
+    expect(memoriesTab()).toBe("subjects")
+    expect(activeSubjectData()).toEqual(subject)
   })
 
   it("keeps the original return target when settings is requested twice", () => {
