@@ -41,6 +41,7 @@ import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
+  requestSubjectView,
   setActiveSubject,
   setSubjectsFilter,
   subjectsFilter,
@@ -581,14 +582,16 @@ const SubjectList: Component<{
                             "is-selected": isSelected(),
                             "is-pending": !!subject().pending,
                           }}
-                          onClick={() =>
-                            setActiveSubject({
+                          onClick={() => {
+                            const target = {
                               id: subject().id,
                               name: subject().subjectText,
                               description: subject().description,
                               pairCount: subject().pairCount,
-                            })
-                          }
+                            }
+                            if (props.fileTray) requestSubjectView(target)
+                            else setActiveSubject(target)
+                          }}
                           aria-current={isSelected() ? "page" : undefined}
                           aria-label={`View memory subject: ${subject().subjectText}`}
                         >
