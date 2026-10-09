@@ -398,6 +398,8 @@ export default function V2FilePreview(props: {
         setDraftSourceContent("")
         setDraftBaseRevision(null)
         setViewMode("preview")
+        // Cache acknowledgements and refetches must preserve the chosen mode.
+        setIsEditing(true)
         setRenaming(false)
         setSaveConflict(false)
         setSaveError("")
@@ -551,7 +553,6 @@ export default function V2FilePreview(props: {
         // Focused Files documents use the whole app shell on desktop. Mobile
         // opens them as a full-screen surface to preserve the narrow viewport.
         setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
-        setIsEditing(true)
       }
     )
   )
