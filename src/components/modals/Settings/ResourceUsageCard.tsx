@@ -90,7 +90,7 @@ const ResourceUsageCard: Component<{
   const billing = useResourceBilling(() => props.companyId)
   const hasRetainedMemoryCapacity = () => {
     const current = billing.snapshot()
-    return [...(current?.capacities ?? []), ...(current?.resources ?? [])].some(
+    return (current?.capacities ?? []).some(
       (resource) => resource.resource === "indexed_memories"
     )
   }

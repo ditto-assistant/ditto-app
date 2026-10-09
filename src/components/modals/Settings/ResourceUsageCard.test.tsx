@@ -114,6 +114,26 @@ describe("resource spending controls", () => {
       expect(mocks.save).not.toHaveBeenCalled()
     }
   )
+  it("does not describe a memory usage allowance as a concurrent capacity", () => {
+    const current = resourcesFixture({ billingModel: "flexible_credits" })
+    current.capacities = current.capacities.filter(
+      (c) => c.resource !== "indexed_memories"
+    )
+    current.resources.push({
+      ...current.resources[0]!,
+      resource: "indexed_memories",
+    })
+    mocks.snapshot = current
+    render(() => <ResourceUsageCard />)
+    expect(
+      screen.getByText(/Storage and workflows have separate capacity limits\./)
+    ).toBeTruthy()
+    expect(
+      screen.queryByText(
+        "Storage, retained memories and workflow limits are concurrent capacities."
+      )
+    ).toBeNull()
+  })
   it.each([false, true])(
     "describes retained memory capacity only when supplied by the catalog (%s)",
     (hasMemoryCapacity) => {

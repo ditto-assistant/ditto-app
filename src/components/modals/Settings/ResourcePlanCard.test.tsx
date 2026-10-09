@@ -521,6 +521,62 @@ describe("resource plans and voluntary migrations", () => {
     expect(screen.queryByText(/Quoted amount due/)).toBeNull()
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
+  it.each(["supported", "unsupported", "ineligible"])(
+    "defers saved Flex restoration until the authoritative catalog arrives (%s)",
+    async (mode) => {
+      let finish!: (value: ReturnType<typeof paygPlansFixture>) => void
+      mocks.plans.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          legacy: false,
+          status: mode === "ineligible" ? "active" : "none",
+          planKey: "free",
+        })
+      )
+      sessionStorage.setItem(
+        "ditto.billingSelection:me:personal",
+        JSON.stringify({
+          savedAt: Date.now(),
+          planKey: "solo",
+          seats: "1",
+          flex: true,
+        })
+      )
+      renderCard()
+      await waitFor(() => expect(mocks.plans).toHaveBeenCalledOnce())
+      finish(mode === "unsupported" ? plansFixture() : paygPlansFixture())
+      if (mode === "supported") {
+        expect(
+          await screen.findByRole("heading", { name: "Review Flex" })
+        ).toBeTruthy()
+        expect(
+          await screen.findByRole("button", { name: "Preview Flex deposit" })
+        ).toBeTruthy()
+      } else {
+        expect(
+          await screen.findByRole("button", {
+            name:
+              mode === "ineligible"
+                ? "Preview plan change"
+                : "Confirm and continue",
+          })
+        ).toBeTruthy()
+        expect(
+          screen.queryByRole("heading", { name: "Review Flex" })
+        ).toBeNull()
+      }
+      expect(mocks.checkout).not.toHaveBeenCalled()
+      expect(mocks.paygCheckout).not.toHaveBeenCalled()
+      if (mode === "unsupported")
+        expect(screen.getByRole("checkbox")).not.toBeChecked()
+      else expect(screen.queryByRole("checkbox")).toBeNull()
+    }
+  )
   it("restores a paid customer's selected upgrade without replacing it with their current plan", async () => {
     mocks.plans.mockResolvedValue(paygPlansFixture())
     mocks.subscription.mockResolvedValue(
@@ -1230,6 +1286,7 @@ describe("resource plans and voluntary migrations", () => {
     mocks.subscription.mockResolvedValue(subscriptionFixture({ legacy: false }))
     mocks.preview.mockRejectedValue({ code: "billing_details_required" })
     renderCard()
+    await choosePlan("Pro")
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )

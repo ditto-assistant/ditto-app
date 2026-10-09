@@ -110,6 +110,7 @@ const WebResourcePlanCard: Component<{
   const [flexSelected, setFlexSelected] = createSignal(false)
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
   const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
+  const [pendingRestoredFlex, setPendingRestoredFlex] = createSignal<boolean>()
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
@@ -144,6 +145,7 @@ const WebResourcePlanCard: Component<{
       setFlexSelected(false)
       setReviewingPlan(false)
       setHasReviewedPlan(false)
+      setPendingRestoredFlex(undefined)
       try {
         const saved = JSON.parse(
           sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
@@ -173,11 +175,9 @@ const WebResourcePlanCard: Component<{
             setSpaceQuantity(saved.spaceQuantity)
             spaceSelectionRestored = true
           }
-          setFlexSelected(saved.flex === true)
+          setPendingRestoredFlex(saved.flex === true)
           selectionRestored = true
           sessionStorage.removeItem(`ditto.billingSelection:${next}`)
-          setReviewingPlan(true)
-          setHasReviewedPlan(true)
         }
       } catch {
         /* A stored selection is optional; authoritative billing stays on the server. */
@@ -329,6 +329,15 @@ const WebResourcePlanCard: Component<{
   const paygEligible = () =>
     !subscription()?.legacy &&
     (noRecurringContract() || retainedCanceledPeriod())
+  createEffect(() => {
+    const savedFlex = pendingRestoredFlex()
+    if (savedFlex === undefined || !catalog() || !subscription()?.available)
+      return
+    setFlexSelected(savedFlex && guidedSelection() && paygEligible())
+    setReviewingPlan(true)
+    setHasReviewedPlan(true)
+    setPendingRestoredFlex(undefined)
+  })
   const paygActionReady = () =>
     purchaseReady() &&
     paygEligible() &&
