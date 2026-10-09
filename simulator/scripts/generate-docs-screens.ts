@@ -54,6 +54,32 @@ const DESKTOP = { width: 1600, height: 1000 }
 /** The Workflows page is captured from an account with realistic workflows. */
 const WORKFLOWS = { scenario: "workflows-docs" }
 
+/**
+ * The same account plus a workflow that asks questions, a run of it started
+ * from a chat and waiting for its answers, and a guide.
+ */
+const WORKFLOWS_INTERACTIVE = { scenario: "workflows-docs-interactive" }
+
+/** The chat the weekly review was started from (scenarios/workflowsDocs.ts). */
+const QUESTION_THREAD = "sim-workflow-question"
+
+/** A short skill with a file beside it, as someone would paste it. */
+const PACKING_SKILL = [
+  "---",
+  "name: trip-packing-coach",
+  "description: Helps you pack for a trip, one question at a time.",
+  "---",
+  "",
+  "# Trip packing coach",
+  "",
+  "Help the user pack for a trip, one question at a time.",
+  "",
+  "1. Ask where they are going, for how many nights, and what they plan to do.",
+  "2. Run scripts/weather.py to get the forecast for those dates.",
+  "3. Build the packing list in groups: clothes, toiletries, documents, electronics.",
+  "4. Ask what they already have ready, and take it off the list.",
+].join("\n")
+
 /** Opens "New workflow" and waits for the ready-made list under it. */
 async function openNewWorkflow(page: Page) {
   await page.getByRole("button", { name: "New workflow" }).first().click()
@@ -85,6 +111,33 @@ async function openThread(page: Page, threadId: string) {
     sim.openThread(id)
   }, threadId)
   await page.waitForTimeout(1500)
+}
+
+/**
+ * Scrolls the weekly review's chat to the start of its turn. The question
+ * form is taller than the window and a chat opens on its last line, so the
+ * card's own line ("Waiting for your answer") would be off the top.
+ */
+async function showQuestionTurnStart(page: Page) {
+  const heading = page.getByRole("heading", {
+    name: "Weekly review, with a few questions",
+  })
+  // Scrolled with the wheel, as a person would: the chat keeps itself on its
+  // last line until it sees someone scroll away from it.
+  await page.mouse.move(800, 500)
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    await page.mouse.wheel(0, -600)
+    await page.waitForTimeout(700)
+    const top = await heading.evaluate((el) => el.getBoundingClientRect().top)
+    // In view below the top bar, with the message that started it above.
+    if (top > 150) {
+      // Off the conversation, so no message shows its hover controls.
+      await page.mouse.move(1000, 24)
+      await page.waitForTimeout(300)
+      return
+    }
+  }
+  throw new Error("The chat did not stay at the start of the question turn")
 }
 
 const screens: DocScreenSpec[] = [
@@ -284,6 +337,92 @@ const screens: DocScreenSpec[] = [
     query: { scenario: "workflow-from-chat" },
     viewport: DESKTOP,
     prepare: (page) => openThread(page, "sim-workflow-from-chat"),
+  },
+  {
+    name: "workflows-question-chat",
+    title: "A workflow asking its questions in a chat in Ditto",
+    desc: "A chat where a workflow was started: its card says Waiting for your answer and holds the workflow's questions as a form, with two text boxes, a choice of Low, Okay, Good or Great, and one more question.",
+    snapshot: "chat",
+    query: WORKFLOWS_INTERACTIVE,
+    viewport: DESKTOP,
+    prepare: async (page) => {
+      await openThread(page, QUESTION_THREAD)
+      await page.locator("[data-run-question]").waitFor({ timeout: 15_000 })
+      await showQuestionTurnStart(page)
+    },
+  },
+  {
+    name: "workflows-question-run",
+    title: "A workflow run waiting for an answer in Ditto",
+    desc: "The page of a run that has stopped on a question: the workflow's name, a line saying it is waiting for your answer and was started from chat, and a Waiting for your answer box with the workflow's questions as a form.",
+    snapshot: "chat",
+    query: WORKFLOWS_INTERACTIVE,
+    viewport: DESKTOP,
+    prepare: async (page) => {
+      await openThread(page, QUESTION_THREAD)
+      await page.locator("[data-run-question]").waitFor({ timeout: 15_000 })
+      await page.getByRole("button", { name: "Open run" }).click()
+      await page
+        .getByRole("heading", { name: "Waiting for your answer" })
+        .waitFor({ timeout: 15_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    name: "workflows-mention-picker",
+    title: "Picking a workflow to run from a chat in Ditto",
+    desc: "The chat box with @ typed: a list opens above it, headed Run a workflow, with the saved workflows that can be started from this chat, above the files that can be attached.",
+    snapshot: "chat",
+    query: WORKFLOWS_INTERACTIVE,
+    viewport: DESKTOP,
+    prepare: async (page) => {
+      const composer = page.locator("textarea").last()
+      await composer.click()
+      await composer.pressSequentially("@")
+      await page.getByText("Run a workflow").waitFor({ timeout: 15_000 })
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    name: "workflows-guide",
+    title: "A guide in Ditto",
+    desc: "The page of a guide named Trip packing coach: a Start in a chat button, and under What Ditto follows, the instructions Ditto follows in the conversation.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS_INTERACTIVE,
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: async (page) => {
+      await page.getByText("Trip packing coach").first().click()
+      await page.getByText("What Ditto follows").waitFor({ timeout: 15_000 })
+      await page
+        .getByTestId("guide-instructions")
+        .getByText("Help me pack for a trip")
+        .waitFor()
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    name: "workflows-import-skill",
+    title: "Importing a skill as a workflow in Ditto",
+    desc: "The New workflow screen after importing a skill: the pasted skill, then the result saying Trip packing coach will run as a guide in chat, what was not brought over, and a Review it button.",
+    snapshot: "settings:workflows",
+    query: WORKFLOWS_INTERACTIVE,
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: async (page) => {
+      await openNewWorkflow(page)
+      await page.getByRole("button", { name: "Import a skill" }).click()
+      await page
+        .getByPlaceholder("Paste the contents of the skill's SKILL.md here")
+        .fill(PACKING_SKILL)
+      await page.getByRole("button", { name: "Import", exact: true }).click()
+      const result = page.locator("[data-skill-import-result]")
+      await result.waitFor({ timeout: 15_000 })
+      await page
+        .locator("[data-skill-import]")
+        .evaluate((el) => el.scrollIntoView({ block: "center" }))
+      await page.waitForTimeout(400)
+    },
   },
 ]
 
