@@ -512,6 +512,8 @@ describe("Models settings controls", () => {
     const trigger = screen.getByRole("button", {
       name: "Filter and sort models",
     })
+    makeVisibleForFocus(trigger)
+    trigger.focus()
     fireEvent.click(trigger)
     const dialog = await screen.findByRole("dialog", {
       name: "Filter and sort models",
