@@ -102,21 +102,16 @@
     .v2-connector-composer,
     .v2-mobile-command-region:not(.is-composer-hidden)
   ) {
-  /* The context controls need 124px above the measured destination shelf.
-     Reserve its label row in both modes so focus and destination switches
-     keep the transcript and button positions stable. */
-  min-height: max(
-    var(--connector-composer-space, 86px),
-    calc(124px + var(--connector-destination-space, 64px))
-  );
+  min-height: max(var(--connector-composer-space, 86px), 188px);
 }
 
-/* Include the idle label in the shelf ResizeObserver measurement so the
-   composer's reserved dock space contains the real font height and row gap. */
+/* The idle caption is a measured row above the private input. It must not
+   consume the destination shelf or change the documented focused dock. */
 .connector-private-context-label {
   position: static;
-  order: 1;
+  display: block;
   max-width: 100%;
+  margin-bottom: 6px;
   pointer-events: none;
   min-width: 0;
   overflow: hidden;
@@ -129,10 +124,9 @@
 
 /* The context chips take this same row once the private composer is active.
    Keep the shelf's width stable while removing the label from hit testing. */
-.connector-private-context-label[aria-hidden="true"],
 .has-inline-connector:has(.v2-composer-context-panel[data-active="true"])
   .connector-private-context-label {
-  visibility: hidden;
+  display: none;
 }
 
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {

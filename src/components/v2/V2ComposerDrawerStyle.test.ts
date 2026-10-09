@@ -171,7 +171,7 @@ describe("V2 rich composer mentions", () => {
   })
 })
 
-it("includes the idle private label in the measured destination shelf", () => {
+it("measures the idle private caption above the input without expanding the focused dock", () => {
   const shelf = feedStyles.match(
     /\.connector-destination-shelf\s*\{([^}]*)\}/
   )?.[1]
@@ -181,11 +181,15 @@ it("includes the idle private label in the measured destination shelf", () => {
   expect(shelf).toContain("flex-direction: column")
   expect(shelf).toContain("gap: 6px")
   expect(label).toContain("position: static")
-  expect(label).toContain("order: 1")
-  expect(feed).toContain("aria-hidden={!connectorDittoSession()}")
-  expect(feedStyles).toContain(
-    "calc(124px + var(--connector-destination-space, 64px))"
+  expect(label).toContain("display: block")
+  expect(label).toContain("margin-bottom: 6px")
+  expect(feed).toContain(
+    ".v2-primary-compose-shell .connector-private-context-label"
   )
+  expect(feedStyles).toContain(
+    "max(var(--connector-composer-space, 86px), 188px)"
+  )
+  expect(feedStyles).not.toContain("calc(124px +")
   expect(label).not.toContain("bottom:")
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"
