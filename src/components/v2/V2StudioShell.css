@@ -21,14 +21,15 @@
    corners would show the darker canvas as a notch. Paint the stage in the
    surface colour there; the page covers the rest of the stage, so only the
    corners change. Pages that sit on the canvas (home, Code, Settings) keep
-   it. Wider panes keep canvas gutters beside the 760px surface, which already
+   it; Settings shares the main-surface-shell element, hence the qualifier.
+   Wider panes keep canvas gutters beside the 760px surface, which already
    match the corners. */
 @media (max-width: 760px) {
   .v2-studio-shell
     .v2-shell-stage:has(
       .v2-files-surface,
       .v2-friends-surface,
-      .main-surface-shell
+      .main-surface-shell[data-main-surface="agent-tasks"]
     ) {
     background: var(--v2-surface);
   }
