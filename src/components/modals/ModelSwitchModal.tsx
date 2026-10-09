@@ -766,6 +766,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             />
             <Show when={activeProviderFilter() === "openrouter"}>
               <FusionModeControl
+                disabled={!resourceBilling.snapshot() || autoOnly()}
+                disabledReason={
+                  !resourceBilling.snapshot()
+                    ? t(msg("Checking model access…"))
+                    : autoOnly()
+                      ? t(msg("Fusion requires Pro"))
+                      : undefined
+                }
                 class="mt-2"
                 enabled={fusion.enabled()}
                 count={fusion.count()}

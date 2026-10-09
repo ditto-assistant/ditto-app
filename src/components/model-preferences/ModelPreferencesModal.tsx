@@ -412,6 +412,14 @@ export const ModelPreferencesModal: Component = () => {
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
           >
             <FusionModeControl
+              disabled={!canWriteModels()}
+              disabledReason={
+                !activeGraph().ready || !billing.snapshot()
+                  ? t(msg("Checking model access…"))
+                  : !canWriteModels()
+                    ? t(msg("Fusion requires Pro"))
+                    : undefined
+              }
               compact
               enabled={fusion.enabled()}
               count={fusion.count()}
@@ -800,6 +808,9 @@ export const ModelPreferencesModal: Component = () => {
           >
             <ModelList
               billingKGID={billingKGID()}
+              billingReady={
+                activeGraph().ready && billing.snapshot() !== undefined
+              }
               canWrite={canWriteModels()}
               models={filteredModels()}
               activeTab="main"

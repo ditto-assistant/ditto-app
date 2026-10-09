@@ -269,6 +269,30 @@ describe("ModelList identity", () => {
 })
 
 describe("manual-model write entitlement", () => {
+  it("shows a neutral access check until billing resolves without permitting writes", async () => {
+    const [ready, setReady] = createSignal(false)
+    const [allowed, setAllowed] = createSignal(false)
+    render(() => (
+      <ModelList
+        {...baseProps}
+        billingReady={ready()}
+        canWrite={allowed()}
+        viewMode="list"
+        models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
+      />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Checking model access…"
+    )
+    expect(screen.queryByRole("button", { name: "Select model" })).toBeNull()
+    expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+    setReady(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+    setAllowed(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).toHaveBeenCalledOnce()
+  })
   it.each(["unresolved", "restricted"])(
     "blocks model and reasoning writes when access is %s",
     async () => {

@@ -28,6 +28,7 @@ import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
+  billingReady?: boolean
   canWrite: boolean
   billingKGID?: string
   models: (LLMModel | ImageModel)[]
@@ -279,7 +280,16 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   return (
-    <Show when={modelPrefs.preferences} fallback={null}>
+    <Show
+      when={props.billingReady !== false && modelPrefs.preferences}
+      fallback={
+        props.billingReady === false ? (
+          <p class="p-4 text-sm text-muted-foreground" role="status">
+            <T>Checking model access…</T>
+          </p>
+        ) : null
+      }
+    >
       <div class="flex h-full min-h-0 w-full flex-col">
         {/* Keep the nested scroller mounted while a cold catalog resets. */}
         <div
