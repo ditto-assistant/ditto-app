@@ -512,12 +512,16 @@ describe("Models settings controls", () => {
     const trigger = screen.getByRole("button", {
       name: "Filter and sort models",
     })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
     makeVisibleForFocus(trigger)
     trigger.focus()
     fireEvent.click(trigger)
     const dialog = await screen.findByRole("dialog", {
       name: "Filter and sort models",
     })
+    expect(trigger).toHaveAttribute("aria-controls", "model-filter-panel")
+    expect(document.getElementById("model-filter-panel")).toBe(dialog)
     expect(list.isConnected).toBe(true)
     expect(search.isConnected).toBe(true)
     fireEvent.click(within(dialog).getByRole("button", { name: "Free" }))
@@ -529,6 +533,8 @@ describe("Models settings controls", () => {
     expect(mocks.filters.search).toBe("Claude")
     fireEvent.click(within(dialog).getByRole("button", { name: "Show models" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
     expect(screen.getByTestId("model-list")).toBe(list)
     expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
       search
@@ -640,6 +646,11 @@ describe("Models settings controls", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
+    const trigger = screen.getByRole("button", {
+      name: "Filter and sort models",
+    })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
     ).toBeNull()
@@ -647,6 +658,8 @@ describe("Models settings controls", () => {
       screen.getByRole("button", { name: "Filter and sort models" })
     )
     const panel = screen.getByRole("complementary", { name: "Model filters" })
+    expect(trigger).toHaveAttribute("aria-controls", "model-filter-panel")
+    expect(document.getElementById("model-filter-panel")).toBe(panel)
     expect(panel).toBeVisible()
     expect(
       within(panel).queryByRole("button", { name: /Oldest|Newest/ })
@@ -669,6 +682,8 @@ describe("Models settings controls", () => {
       screen.queryByRole("complementary", { name: "Model filters" })
     ).not.toBeInTheDocument()
     expect(screen.getByTestId("model-list")).toBe(list)
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
   })
 
   it("keeps Fusion in list view and disables incompatible catalog choices", async () => {
