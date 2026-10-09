@@ -141,7 +141,7 @@ export function V2CodeSurface(props: {
           } catch (err) {
             notifyError(err, t, {
               operation: t(msg("Couldn't delete the task")),
-              where: "code.deleteTask",
+              where: "Code › delete task",
             })
           }
         })()

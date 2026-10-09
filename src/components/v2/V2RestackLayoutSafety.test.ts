@@ -21,3 +21,9 @@ it("coarse thread controls override their later desktop base size", () => {
     /\.v2-studio-recent-row \.v2-thread-row-menu\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px;/
   )
 })
+
+it("uses a product location in delete task feedback", () => {
+  const source = readFileSync("src/components/code/V2CodeSurface.tsx", "utf8")
+  expect(source).toContain('where: "Code › delete task"')
+  expect(source).not.toContain('where: "code.deleteTask"')
+})
