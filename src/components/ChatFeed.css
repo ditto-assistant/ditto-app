@@ -23,7 +23,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 6px;
   max-width: calc(100% - 40px);
   left: 20px;
   right: 20px;
@@ -105,10 +106,13 @@
   min-height: max(var(--connector-composer-space, 86px), 188px);
 }
 
+/* Include the idle label in the shelf ResizeObserver measurement so the
+   composer's reserved dock space contains the real font height and row gap. */
 .connector-private-context-label {
-  position: absolute;
-  inset-inline: 0;
-  bottom: calc(100% + 6px);
+  position: static;
+  order: -1;
+  max-width: 100%;
+  pointer-events: none;
   min-width: 0;
   overflow: hidden;
   color: var(--v2-muted);

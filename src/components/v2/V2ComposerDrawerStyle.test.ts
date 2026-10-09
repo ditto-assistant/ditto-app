@@ -170,3 +170,20 @@ describe("V2 rich composer mentions", () => {
     expect(styles).toContain("padding: 13px 4px;")
   })
 })
+
+it("includes the idle private label in the measured destination shelf", () => {
+  const shelf = feedStyles.match(
+    /\.connector-destination-shelf\s*\{([^}]*)\}/
+  )?.[1]
+  const label = feedStyles.match(
+    /\.connector-private-context-label\s*\{([^}]*)\}/
+  )?.[1]
+  expect(shelf).toContain("flex-direction: column")
+  expect(shelf).toContain("gap: 6px")
+  expect(label).toContain("position: static")
+  expect(label).toContain("order: -1")
+  expect(label).not.toContain("bottom:")
+  expect(feed).toContain(
+    "Math.ceil(destination.getBoundingClientRect().height) + 16"
+  )
+})
