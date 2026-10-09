@@ -107,7 +107,8 @@ export function installDevtools(): Pulse | null {
       // panel, bridge and ditto.*/scenario.* commands stay live; enable
       // instruments at runtime (`solid-pulse features.set name=dom on=true`) or
       // per page load with `?pulseFeatures=dom,solid,network`. The dev server
-      // keeps everything on. `VITE_PULSE_FEATURES` (JSON) overrides at build time.
+      // keeps diagnostics on; query badges require opt-in from the panel.
+      // `VITE_PULSE_FEATURES` (JSON) overrides instrumentation at build time.
       features:
         parseFeaturePreset(import.meta.env.VITE_PULSE_FEATURES) ??
         (import.meta.env.VITE_SIMULATOR ? simulatorFeaturePreset() : undefined),
