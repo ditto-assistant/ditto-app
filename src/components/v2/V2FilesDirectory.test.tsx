@@ -445,6 +445,8 @@ describe("V2FilesDirectory", () => {
         }),
         gallery: [
           expect.objectContaining({
+            url: "https://example.com/original.jpg",
+            thumbnailURL: "https://example.com/thumbnail.jpg",
             artifact: expect.objectContaining({ id: "photo-a" }),
           }),
           expect.objectContaining({
