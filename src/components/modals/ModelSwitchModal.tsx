@@ -641,21 +641,24 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     <>
       <PickerSurface>
         <div class="v2-model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
-          <AutoModelControl
-            class="mb-2.5"
-            level={
-              autoOnly()
-                ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
-                : autoModel.level()
-            }
-            lockedToAuto={!!resourceBilling.snapshot() && autoOnly()}
-            disabled={!resourceBilling.snapshot()}
-            onChange={(level) => {
-              if (!resourceBilling.snapshot() || (autoOnly() && !level)) return
-              track("settings", { action: "update", context: "model" })
-              autoModel.setLevel(level)
-            }}
-          />
+          <Show when={resourceBilling.snapshot()}>
+            <AutoModelControl
+              class="mb-2.5"
+              level={
+                autoOnly()
+                  ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
+                  : autoModel.level()
+              }
+              lockedToAuto={!!resourceBilling.snapshot() && autoOnly()}
+              disabled={!resourceBilling.snapshot()}
+              onChange={(level) => {
+                if (!resourceBilling.snapshot() || (autoOnly() && !level))
+                  return
+                track("settings", { action: "update", context: "model" })
+                autoModel.setLevel(level)
+              }}
+            />
+          </Show>
           <Show when={!resourceBilling.snapshot()}>
             <p class="text-sm" role="status">
               <Show

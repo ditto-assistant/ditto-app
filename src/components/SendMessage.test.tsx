@@ -34,13 +34,20 @@ import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 
+const composerBilling = vi.hoisted(() => ({
+  read: undefined as undefined | (() => BillingResources | undefined),
+}))
 // Composer/cache tests exercise an explicitly grandfathered account. Pending
 // model entitlement is restricted and is covered by the model-picker tests.
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
-    snapshot: () => resourcesFixture({ status: "legacy" }),
+    snapshot: () =>
+      composerBilling.read
+        ? composerBilling.read()
+        : resourcesFixture({ status: "legacy" }),
   }),
 }))
 import { registerCardProvider } from "@/a2ui/providers/live"
@@ -1557,6 +1564,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
+  composerBilling.read = undefined
   clearPendingAgentThread()
   cancelQueuedConversationMove()
   setPersonalMainIsEmpty(false)
@@ -1909,6 +1917,56 @@ describe("SendMessage", () => {
         }
       }
     )
+
+    it("preserves the stored Fusion indicator while billing is unresolved", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      })
+      const key = ["fusion-models", "test-user-123"]
+      const selection = { enabled: true, models: ["one", "two"] }
+      client.setQueryData(key, selection)
+      realComposerQueries.set("fusion-models", () =>
+        useQuery(
+          () => ({ queryKey: key, queryFn: async () => selection }),
+          () => client
+        )
+      )
+      const [billing, setBilling] = createSignal<BillingResources | undefined>(
+        resourcesFixture({ status: "legacy" })
+      )
+      composerBilling.read = billing
+      render(() => (
+        <SendMessage
+          onCameraOpen={vi.fn()}
+          onImageCapture={vi.fn()}
+          onTemporaryChatOpen={vi.fn()}
+        />
+      ))
+      const label = "Fusion mode: 2 models. Switch model"
+      await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
+      setBilling(undefined)
+      expect(screen.getByLabelText(label)).toBeVisible()
+      setBilling(
+        resourcesFixture({
+          billingModel: "flexible_credits",
+          planKey: "free",
+          features: {
+            manualModels: false,
+            review: false,
+            customDomains: false,
+            remoteControl: false,
+            paidChatConnections: false,
+          },
+        })
+      )
+      expect(screen.queryByLabelText(label)).toBeNull()
+      expect(client.getQueryData(key)).toEqual(selection)
+      setBilling(resourcesFixture({ status: "legacy" }))
+      expect(screen.getByLabelText(label)).toBeVisible()
+    })
 
     it.each(["model", "fusion-models"])(
       "adopts same-timestamp %s writes and key changes without detaching the composer",

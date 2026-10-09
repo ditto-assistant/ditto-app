@@ -29,6 +29,7 @@ import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
   canWrite: boolean
+  billingKGID?: string
   models: (LLMModel | ImageModel)[]
   activeTab: "main"
   groupedModels: Record<string, unknown>
@@ -58,7 +59,7 @@ const modelFamilyKey = (family: ModelFamily) =>
 export const ModelList = (props: ModelListProps) => {
   const t = useT()
   const userQuery = useUser()
-  const modelPrefs = useModelPreferences()
+  const modelPrefs = useModelPreferences(() => props.billingKGID)
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()

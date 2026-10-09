@@ -31,7 +31,7 @@ const unavailableSubscription = () => ({
   assignedMemberUIDs: [],
   periodStart: "",
   periodEnd: "",
-  price: { amountCents: 0, currency: "usd", interval: "month" },
+  price: { available: false, amountCents: 0, currency: "", interval: "" },
   pendingChange: null,
 })
 

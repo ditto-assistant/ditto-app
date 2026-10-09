@@ -545,7 +545,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       <ChatAppDialog
         app={openChatApp()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
-        billingChecking={chat.billingReady?.() === false}
+        billingChecking={
+          chat.billingReady?.() === false && !chat.billingError?.()
+        }
+        billingError={chat.billingError?.()}
+        onRetryBilling={() => void chat.retryBilling?.()}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)

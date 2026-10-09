@@ -8,6 +8,7 @@ import { resourcesFixture } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
+  billingError: false,
   connectProvider: vi.fn(),
   refetchBilling: vi.fn(),
   invalidateQueries: vi.fn(),
@@ -19,7 +20,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () => mocks.billing,
-    query: { refetch: mocks.refetchBilling },
+    query: {
+      refetch: mocks.refetchBilling,
+      get isError() {
+        return mocks.billingError
+      },
+    },
   }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -80,10 +86,27 @@ describe("useChatApps error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.billing = undefined
+    mocks.billingError = false
     mocks.refetchBilling.mockResolvedValue({ data: undefined })
     const err = { err: new Error("list failed") }
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
+  })
+  it("exposes a failed initial billing read and retries without connecting", async () => {
+    mocks.billingError = true
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    expect(chatApps!.billingReady()).toBe(false)
+    expect(chatApps!.billingError()).toBe(true)
+    await chatApps!.retryBilling()
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    expect(chatApps!.billingReady()).toBe(true)
+    expect(chatApps!.billingError()).toBe(false)
   })
   it("waits for eligible billing instead of treating an unresolved plan as free", async () => {
     const paid = resourcesFixture({

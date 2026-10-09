@@ -174,7 +174,7 @@ describe("Apps tab consolidation", () => {
     for (const panel of ["SlackBotPanel", "DiscordBotPanel"]) {
       expect(chatDialog).toMatch(
         new RegExp(
-          `<${panel}\\s+paidPlanRequired=\\{props\\.paidPlanRequired\\}\\s+billingChecking=\\{props\\.billingChecking\\}\\s*/>`
+          `<${panel}\\s+paidPlanRequired=\\{props\\.paidPlanRequired\\}\\s+billingChecking=\\{\\s*props\\.billingChecking\\s*\\|\\|\\s*props\\.billingError\\s*\\}\\s*/>`
         )
       )
     }

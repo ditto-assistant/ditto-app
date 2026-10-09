@@ -1110,8 +1110,11 @@ export default function SendMessage(props: SendMessageProps) {
     get isPending() {
       return storedFusion.isPending
     },
+    // Display the retained selection during a billing refresh. Mutation access
+    // remains fail closed in useFusionModels above; execution is server-gated.
     enabled: () =>
-      !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels") &&
+      (modelBilling.snapshot() === undefined ||
+        !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")) &&
       storedFusion.enabled(),
   }
   const { enterKeyBehavior } = useEnterKeyBehavior()

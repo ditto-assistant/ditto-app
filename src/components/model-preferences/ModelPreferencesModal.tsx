@@ -29,6 +29,8 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useAutoModel } from "@/hooks/useAutoModel"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
@@ -94,9 +96,13 @@ export const ModelPreferencesModal: Component = () => {
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
-  const autoModel = useAutoModel()
-  const billing = useResourceBilling()
+  const activeGraph = useActiveGraphState()
+  const billingKGID = () =>
+    activeGraph().companyID ? activeGraph().kgID : undefined
+  const autoModel = useAutoModel(billingKGID)
+  const billing = useResourceBilling(() => activeGraph().companyID)
   const canWriteModels = () =>
+    activeGraph().ready &&
     billing.snapshot() !== undefined &&
     !flexiblePlanRestricts(billing.snapshot(), "manualModels")
   const fusion = useFusionModels(canWriteModels)
@@ -370,8 +376,20 @@ export const ModelPreferencesModal: Component = () => {
         </div>
         <AutoModelControl
           class="mt-2"
-          level={autoModel.level()}
+          level={
+            billing.snapshot() && !canWriteModels()
+              ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
+              : autoModel.level()
+          }
+          lockedToAuto={!!billing.snapshot() && !canWriteModels()}
+          disabled={!activeGraph().ready || !billing.snapshot()}
           onChange={(level) => {
+            if (
+              !activeGraph().ready ||
+              !billing.snapshot() ||
+              (!canWriteModels() && !level)
+            )
+              return
             track("settings", { action: "update", context: "model" })
             autoModel.setLevel(level)
           }}
@@ -774,6 +792,7 @@ export const ModelPreferencesModal: Component = () => {
             }
           >
             <ModelList
+              billingKGID={billingKGID()}
               canWrite={canWriteModels()}
               models={filteredModels()}
               activeTab="main"

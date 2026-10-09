@@ -341,5 +341,8 @@ export function useChatApps(
     handleDisconnect,
     requiresPaidPlan,
     billingReady: () => resourceBilling.snapshot() !== undefined,
+    billingError: () =>
+      !resourceBilling.snapshot() && resourceBilling.query.isError,
+    retryBilling: () => resourceBilling.query.refetch(),
   }
 }

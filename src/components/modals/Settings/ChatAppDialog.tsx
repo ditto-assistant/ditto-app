@@ -133,6 +133,8 @@ export const ChatAppDialog: Component<{
   app: ChatApp | null
   paidPlanRequired?: boolean
   billingChecking?: boolean
+  billingError?: boolean
+  onRetryBilling?: () => void
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -142,6 +144,8 @@ export const ChatAppDialog: Component<{
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
+  const billingAvailable = () =>
+    !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
   createEffect(
@@ -179,7 +183,27 @@ export const ChatAppDialog: Component<{
               <T>Checking plan access…</T>
             </p>
           </Show>
-          <Show when={props.paidPlanRequired && !props.billingChecking}>
+          <Show when={props.billingError}>
+            <div role="alert" class="p-3 text-sm">
+              <p>
+                <T>Could not check plan access. Please try again.</T>
+              </p>
+              <Button
+                variant="outline"
+                class="mt-2"
+                onClick={() => props.onRetryBilling?.()}
+              >
+                <T>Retry plan access</T>
+              </Button>
+            </div>
+          </Show>
+          <Show
+            when={
+              props.paidPlanRequired &&
+              !props.billingChecking &&
+              !props.billingError
+            }
+          >
             <p role="status" class="p-3 text-sm">
               <T>
                 Chat connections require a paid plan. Compare plans in Settings
@@ -196,15 +220,10 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <Show
-              when={
-                (!props.paidPlanRequired && !props.billingChecking) ||
-                app().connection
-              }
-            >
+            <Show when={billingAvailable() || app().connection}>
               <ConnectPanel
                 app={app()}
-                canReconnect={!props.paidPlanRequired && !props.billingChecking}
+                canReconnect={billingAvailable()}
                 onCancel={() => props.onOpenChange(false)}
                 onConnect={props.onConnect}
                 onDisconnect={props.onDisconnect}
@@ -223,15 +242,19 @@ export const ChatAppDialog: Component<{
           >
             <Show
               when={
-                (!props.paidPlanRequired && !props.billingChecking) ||
+                billingAvailable() ||
                 app().bot === null ||
                 app().botInstalls > 0
               }
               fallback={
                 <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
                   <Show
-                    when={!props.billingChecking}
-                    fallback={<T>Checking plan access…</T>}
+                    when={!props.billingChecking && !props.billingError}
+                    fallback={
+                      <Show when={!props.billingError}>
+                        <T>Checking plan access…</T>
+                      </Show>
+                    }
                   >
                     <T>
                       Using the Ditto bot in this app requires a paid plan.
@@ -255,13 +278,17 @@ export const ChatAppDialog: Component<{
                 <Match when={app().bot === "slack"}>
                   <SlackBotPanel
                     paidPlanRequired={props.paidPlanRequired}
-                    billingChecking={props.billingChecking}
+                    billingChecking={
+                      props.billingChecking || props.billingError
+                    }
                   />
                 </Match>
                 <Match when={app().bot === "discord"}>
                   <DiscordBotPanel
                     paidPlanRequired={props.paidPlanRequired}
-                    billingChecking={props.billingChecking}
+                    billingChecking={
+                      props.billingChecking || props.billingError
+                    }
                   />
                 </Match>
               </Switch>

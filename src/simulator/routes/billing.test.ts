@@ -235,6 +235,12 @@ describe("resource billing simulator", () => {
       expect(result.ok?.available).toBe(false)
       expect(result.ok?.testOnlyEconomics).toBe(false)
       expect(result.ok?.assignedMemberUIDs).toEqual([])
+      expect(result.ok?.price).toEqual({
+        available: false,
+        amountCents: 0,
+        currency: "",
+        interval: "",
+      })
     }
   )
   it.each([

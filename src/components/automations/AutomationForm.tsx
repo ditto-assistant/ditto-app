@@ -32,7 +32,11 @@ import {
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
-import { isAutoModel } from "@/lib/autoModel"
+import {
+  automationModelForSpec,
+  automationModelScope,
+  type SavedAutomationModelScope,
+} from "./modelScope"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
@@ -364,29 +368,27 @@ export const AutomationForm: Component<{
   // loading would silently bind to the MAIN workspace. (See the tri-state note
   // in useActiveGraph.ts; mirrors the SendMessage send gate.)
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
-  const [savedCompanyScope, setSavedCompanyScope] = createSignal<{
-    kgId: string
-    companyID?: string
-  }>()
+  const [savedCompanyScope, setSavedCompanyScope] =
+    createSignal<SavedAutomationModelScope>()
   createEffect(() => {
     if (accessibleGraphs.isPending || accessibleGraphs.isError) return
     const kgId = boundKgId()
     const found = accessibleGraphs.data?.knowledgeGraphs.find(
       (g) => g.kgID === kgId
     )
-    if (found) setSavedCompanyScope({ kgId, companyID: found.companyID })
+    if (found)
+      setSavedCompanyScope({
+        kgId,
+        companyID: found.companyID,
+        mode: found.mode,
+      })
     else setSavedCompanyScope(undefined)
   })
-  const modelCompanyID = () =>
-    graph().ready && graph().kgID === boundKgId()
-      ? graph().companyID
-      : savedCompanyScope()?.kgId === boundKgId()
-        ? savedCompanyScope()?.companyID
-        : undefined
-  const modelScopeReady = () =>
-    boundKgId() === "" ||
-    (graph().ready && graph().kgID === boundKgId()) ||
-    savedCompanyScope()?.kgId === boundKgId()
+  const modelScope = createMemo(() =>
+    automationModelScope(boundKgId(), graph(), savedCompanyScope())
+  )
+  const modelCompanyID = () => modelScope().companyID
+  const modelScopeReady = () => modelScope().ready
   const modelBilling = useResourceBilling(modelCompanyID)
   const autoOnly = () =>
     !modelScopeReady() ||
@@ -395,13 +397,11 @@ export const AutomationForm: Component<{
   // independently enforce the current payer's entitlement on the server; an
   // unresolved lookup must not erase a saved model choice during autosave.
   const selectedModelName = () =>
-    modelScopeReady() &&
-    modelBilling.snapshot() &&
-    autoOnly() &&
-    f.model &&
-    !isAutoModel(f.model)
-      ? ""
-      : f.model
+    automationModelForSpec(
+      f.model,
+      modelScopeReady() && !!modelBilling.snapshot(),
+      autoOnly()
+    )
   const removesSavedModel = () => !!f.model && selectedModelName() !== f.model
   const currentSpec = () => ({ ...toSpec(f), model: selectedModelName() })
   const bindingReady = () =>

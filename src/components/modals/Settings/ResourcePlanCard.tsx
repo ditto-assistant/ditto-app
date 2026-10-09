@@ -537,7 +537,12 @@ const WebResourcePlanCard: Component<{
       if (!needsBillingDetails() && !fundingUnavailable()) return
       if (retainedCanceledPeriod() && fundingRecoveryIntent() !== "deposit")
         return
-      if (paid()) {
+      const depositRecovery =
+        fundingRecoveryIntent() === "deposit" &&
+        !props.companyId &&
+        paygPlan() &&
+        paygEligible()
+      if (paid() && !depositRecovery) {
         const next = change()
         if (!next) return
         const result = await previewSubscriptionChange(next, props.companyId)
@@ -555,12 +560,7 @@ const WebResourcePlanCard: Component<{
           return
         setEffective(result.effective)
         setQuote(result)
-      } else if (
-        fundingRecoveryIntent() === "deposit" &&
-        !props.companyId &&
-        paygPlan() &&
-        paygEligible()
-      ) {
+      } else if (depositRecovery) {
         const result = await previewPaygDeposit()
         if (owner !== identity || fundingRecoveryIntent() !== "deposit") return
         setPaygQuote(result)

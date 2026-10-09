@@ -332,6 +332,8 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(screen.queryByText("Model Alpha")).toBeNull()
     expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
     expect(screen.getByText("Checking model access…")).toBeTruthy()
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
   })
   it("keeps unresolved entitlements fail closed and offers a retry on fetch failure", () => {
     mocks.billing = undefined
@@ -342,6 +344,8 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     ).toBeTruthy()
     expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
     expect(screen.queryByText("Model Alpha")).toBeNull()
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(mocks.billingRefetch).toHaveBeenCalledOnce()
   })

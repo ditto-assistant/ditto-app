@@ -273,6 +273,55 @@ describe("pending connection billing access", () => {
     ).toBeVisible()
     expect(onConnect).not.toHaveBeenCalled()
   })
+  it("offers retry after a billing error while keeping connections blocked", () => {
+    const [failed, setFailed] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(true)
+    const onConnect = vi.fn()
+    const retry = vi.fn(() => {
+      setFailed(false)
+      setRestricted(false)
+    })
+    render(() => (
+      <ChatAppDialog
+        app={{
+          ...makeApp(makeConnection()),
+          connection: undefined,
+          connected: false,
+          connector: {
+            id: "telegram",
+            name: "Telegram",
+            authKind: "qr",
+            logoKey: "telegram",
+            description: "",
+            enabled: true,
+            comingSoon: false,
+            officialApi: false,
+            setupSummary: "",
+            setupUrl: "",
+          },
+        }}
+        billingError={failed()}
+        paidPlanRequired={restricted()}
+        onRetryBilling={retry}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not check plan access"
+    )
+    expect(screen.queryByText("Checking plan access…")).toBeNull()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry plan access" }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
   it("keeps checking separate from a paid-plan denial and guards reconnect until access resolves", () => {
     const [checking, setChecking] = createSignal(true)
     const [restricted, setRestricted] = createSignal(false)

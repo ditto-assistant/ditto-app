@@ -56,6 +56,10 @@ const mocks = vi.hoisted(() => ({
   readFusion: (): boolean => false,
   desktop: false,
   manualModelsAccess: true as boolean | undefined,
+  billingPlanKey: undefined as string | undefined,
+  billingError: false,
+  graph: { ready: true, companyID: undefined as string | undefined, kgID: "" },
+  modelPreferenceScopes: [] as Array<(() => string | undefined) | undefined>,
   setEnabled: vi.fn(),
   readCatalog: undefined as undefined | (() => CatalogState),
   writeCatalog: undefined as undefined | ((value: CatalogState) => void),
@@ -66,12 +70,17 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.graph,
+}))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () => {
       if (mocks.manualModelsAccess === undefined) return undefined
       const pro = paygPlansFixture().plans.find(
-        (plan) => plan.planKey === (mocks.manualModelsAccess ? "pro" : "free")
+        (plan) =>
+          plan.planKey ===
+          (mocks.billingPlanKey ?? (mocks.manualModelsAccess ? "pro" : "free"))
       )!
       return resourcesFixture({
         billingModel: "flexible_credits",
@@ -81,6 +90,12 @@ vi.mock("@/hooks/useResourceBilling", () => ({
         paidSeats: pro.includedSeats,
         features: pro.features,
       })
+    },
+    query: {
+      get isError() {
+        return mocks.billingError
+      },
+      refetch: vi.fn(),
     },
   }),
 }))
@@ -117,12 +132,15 @@ vi.mock("@/hooks/useAllServices", () => ({
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    get preferences() {
-      return mocks.readPreferences!()
-    },
-    updatePreferences: mocks.updatePreferences,
-  }),
+  useModelPreferences: (kgId?: () => string | undefined) => {
+    mocks.modelPreferenceScopes.push(kgId)
+    return {
+      get preferences() {
+        return mocks.readPreferences!()
+      },
+      updatePreferences: mocks.updatePreferences,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useFusionModels", () => ({
@@ -280,6 +298,10 @@ function makeVisibleForFocus(element: HTMLElement) {
 describe("Models settings controls", () => {
   beforeEach(() => {
     mocks.manualModelsAccess = true
+    mocks.billingPlanKey = undefined
+    mocks.billingError = false
+    mocks.graph = { ready: true, companyID: undefined, kgID: "" }
+    mocks.modelPreferenceScopes = []
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
     const [preferences, setPreferences] = createSignal<ModelPreferences>({
@@ -476,6 +498,34 @@ describe("Models settings controls", () => {
       )
     }
   )
+  it.each([
+    { plan: "free", available: true, error: false },
+    { plan: "payg", available: true, error: false },
+    { plan: "solo", available: true, error: false },
+    { plan: "pro", available: false, error: false },
+    { plan: "pro", available: false, error: true },
+  ])(
+    "keeps Auto locked or disabled on $plan (loaded=$available,error=$error)",
+    ({ plan, available, error }) => {
+      mocks.billingPlanKey = plan
+      mocks.manualModelsAccess = available ? false : undefined
+      mocks.billingError = error
+      render(() => <ModelPreferencesModal />)
+      const toggle = screen.getByRole("switch", { name: "Auto" })
+      expect(toggle).toHaveAttribute("aria-disabled", "true")
+      fireEvent.click(toggle)
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
+  it("passes the active org KG to Settings Auto preferences", () => {
+    mocks.graph = { ready: true, companyID: "org", kgID: "org-space" }
+    render(() => <ModelPreferencesModal />)
+    expect(
+      mocks.modelPreferenceScopes.some((scope) => scope?.() === "org-space")
+    ).toBe(true)
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    expect(mocks.updatePreferences).toHaveBeenCalledOnce()
+  })
   it("renders each named action as one semantic button without nested buttons", () => {
     const { container } = render(() => <ModelPreferencesModal />)
 

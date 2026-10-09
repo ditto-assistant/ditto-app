@@ -1095,38 +1095,47 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.subscription).not.toHaveBeenCalled()
     expect(screen.queryByRole("table")).toBeNull()
   })
-  it("recovers a Flex funding failure only through deposit preflight", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
-    mocks.subscription.mockResolvedValue(
-      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
-    )
-    const deposit = {
-      quoteId: "retry-deposit",
-      currency: "usd",
-      depositAmountCents: 500,
-      grossCents: 500,
-      feeReserveCents: 114,
-      creditUnits: 3860000000,
-      expiresAt: new Date(Date.now() + 600000).toISOString(),
+  it.each(["none", "canceled"])(
+    "recovers a Flex funding failure only through deposit preflight (%s)",
+    async (status) => {
+      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          legacy: false,
+          status,
+          planKey: status === "none" ? "free" : "solo",
+          periodEnd: "2099-01-01T00:00:00Z",
+        })
+      )
+      const deposit = {
+        quoteId: "retry-deposit",
+        currency: "usd",
+        depositAmountCents: 500,
+        grossCents: 500,
+        feeReserveCents: 114,
+        creditUnits: 3860000000,
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      }
+      mocks.paygPreview
+        .mockRejectedValueOnce({ code: "funding_policy_unavailable" })
+        .mockResolvedValue(deposit)
+      renderCard()
+      const depositButton = await screen.findByRole("button", {
+        name: "Preview Flex deposit",
+      })
+      await waitFor(() => expect(depositButton).toBeEnabled())
+      fireEvent.click(depositButton)
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      fireEvent.click(retry)
+      await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledTimes(2))
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      )
+      expect(mocks.checkoutPreview).not.toHaveBeenCalled()
+      expect(mocks.preview).not.toHaveBeenCalled()
+      expect(mocks.paygCheckout).not.toHaveBeenCalled()
     }
-    mocks.paygPreview
-      .mockRejectedValueOnce({ code: "funding_policy_unavailable" })
-      .mockResolvedValue(deposit)
-    renderCard()
-    const depositButton = await screen.findByRole("button", {
-      name: "Preview Flex deposit",
-    })
-    await waitFor(() => expect(depositButton).toBeEnabled())
-    fireEvent.click(depositButton)
-    const retry = await screen.findByRole("button", { name: "Try again" })
-    fireEvent.click(retry)
-    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledTimes(2))
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-    )
-    expect(mocks.checkoutPreview).not.toHaveBeenCalled()
-    expect(mocks.paygCheckout).not.toHaveBeenCalled()
-  })
+  )
   it.each([
     { matches: true, payer: "me" },
     { matches: false, payer: "me" },
