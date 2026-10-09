@@ -383,7 +383,14 @@ it.each(["orgSpendControls", "companyCredits"])(
     )
     expect(cacheKeys()).toContainEqual([family, "org-1", "actor"])
     expect(cacheKeys()).not.toContainEqual([family, "org-1"])
-    await invalidateBillingQueries(queryClient, "actor")
+    if (family === "companyCredits") {
+      // Org ledgers refresh only for the orgs a billing action names.
+      await invalidateBillingQueries(queryClient, "actor", ["org-2"])
+      expect(
+        queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
+      ).toBe(false)
+    }
+    await invalidateBillingQueries(queryClient, "actor", ["org-1"])
     expect(
       queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
     ).toBe(true)
