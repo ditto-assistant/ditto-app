@@ -171,14 +171,14 @@ describe("FeedbackTabContent empty state", () => {
       get: reports,
     })
     render(() => <FeedbackTabContent />)
-    fireEvent.click(screen.getByRole("button", { name: "Open", exact: true }))
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
     setReports([])
     await waitFor(() =>
       expect(
         screen.getByText("Nothing here for this filter.")
       ).toBeInTheDocument()
     )
-    fireEvent.click(screen.getByRole("button", { name: "All", exact: true }))
+    fireEvent.click(screen.getByRole("button", { name: "All" }))
     expect(
       screen.getByRole("button", { name: "Start a report in chat" })
     ).toBeInTheDocument()
