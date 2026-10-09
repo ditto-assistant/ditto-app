@@ -84,6 +84,16 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     thresholdCents: autoTopUpDollarsToCents(threshold()),
     monthlyBudgetCents: autoTopUpDollarsToCents(budget()),
   })
+  const updateDirty = () => {
+    const current = config()
+    const next = limits()
+    setDirty(
+      !current ||
+        next.amountCents !== current.amountCents ||
+        next.thresholdCents !== current.thresholdCents ||
+        next.monthlyBudgetCents !== current.monthlyBudgetCents
+    )
+  }
   const valid = () => {
     const next = limits()
     return validAutoTopUpLimits(
@@ -269,7 +279,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                         value={threshold()}
                         onInput={(e) => {
                           setThreshold(e.currentTarget.value)
-                          setDirty(true)
+                          updateDirty()
                         }}
                       />
                     </label>
@@ -282,7 +292,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                         value={amount()}
                         onInput={(e) => {
                           setAmount(e.currentTarget.value)
-                          setDirty(true)
+                          updateDirty()
                         }}
                       />
                     </label>
@@ -296,7 +306,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                         placeholder=""
                         onInput={(e) => {
                           setBudget(e.currentTarget.value)
-                          setDirty(true)
+                          updateDirty()
                         }}
                       />
                     </label>

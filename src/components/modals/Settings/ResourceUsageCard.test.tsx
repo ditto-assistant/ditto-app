@@ -325,37 +325,70 @@ describe("resource spending controls", () => {
       screen.getByRole("button", { name: "Save usage budget" })
     ).not.toBeDisabled()
   })
-  it("preserves a dirty draft but blocks overwriting remotely changed spending settings", () => {
-    const initial = resourcesFixture()
-    const [snapshot, setSnapshot] = createSignal(initial)
-    mocks.snapshotAccessor = snapshot
-    render(() => <ResourceUsageCard />)
-    const budget = screen.getByLabelText("Monthly paid usage budget (USD)")
-    fireEvent.input(budget, { target: { value: "50" } })
-    setSnapshot({
-      ...initial,
-      wallet: {
-        ...initial.wallet,
-        overageEnabled: !initial.wallet.overageEnabled,
-      },
-    })
-    expect(budget).toHaveValue("50")
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Spending settings changed elsewhere"
-    )
-    expect(
-      screen.getByRole("button", { name: "Save usage budget" })
-    ).toBeDisabled()
-    expect(mocks.save).not.toHaveBeenCalled()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload current limits" })
-    )
-    expect(screen.queryByText(/Spending settings changed elsewhere/)).toBeNull()
-    expect(screen.getByLabelText(/Allow paid overage after/)).toHaveProperty(
-      "checked",
-      !initial.wallet.overageEnabled
-    )
-  })
+  it.each(["success", "error", "payer-change"])(
+    "reloads conflict limits authoritatively (%s)",
+    async (outcome) => {
+      const initial = resourcesFixture()
+      const [snapshot, setSnapshot] = createSignal(initial)
+      mocks.snapshotAccessor = snapshot
+      render(() => <ResourceUsageCard />)
+      const budget = screen.getByLabelText("Monthly paid usage budget (USD)")
+      fireEvent.input(budget, { target: { value: "50" } })
+      setSnapshot({
+        ...initial,
+        wallet: { ...initial.wallet, overageEnabled: true },
+      })
+      let finish!: (value: unknown) => void
+      mocks.refetch.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reload current limits" })
+      )
+      expect(mocks.refetch).toHaveBeenCalledOnce()
+      expect(budget).toHaveValue("50")
+      expect(
+        screen.getByRole("button", { name: "Save usage budget" })
+      ).toBeDisabled()
+      const fresh = {
+        ...initial,
+        wallet: {
+          ...initial.wallet,
+          spendingBudgetCreditUnits: 70000000000,
+          overageEnabled: true,
+        },
+      }
+      if (outcome === "success") {
+        setSnapshot(fresh)
+        finish({ isSuccess: true, data: fresh })
+        await waitFor(() => expect(budget).toHaveValue("70"))
+        expect(
+          screen.queryByText(/Spending settings changed elsewhere/)
+        ).toBeNull()
+      } else if (outcome === "error") {
+        finish({ isSuccess: false, error: new Error("offline") })
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Reload current limits" })
+          ).toBeEnabled()
+        )
+        expect(budget).toHaveValue("50")
+        expect(
+          screen.getByText(/Spending settings changed elsewhere/)
+        ).toBeTruthy()
+      } else {
+        const other = { ...initial, payerId: "other-payer" }
+        setSnapshot(other)
+        fireEvent.input(budget, { target: { value: "99" } })
+        finish({ isSuccess: true, data: fresh })
+        await waitFor(() => expect(budget).toHaveValue("99"))
+      }
+      expect(mocks.save).not.toHaveBeenCalled()
+    }
+  )
   it("preserves edits made while the save and billing refresh are pending", async () => {
     let finish!: () => void
     mocks.save.mockImplementation(

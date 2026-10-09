@@ -535,13 +535,13 @@ const WebResourcePlanCard: Component<{
       if (fresh.wallet.paymentHold) return
       setNeedsPaymentReconciliation(false)
       if (!needsBillingDetails() && !fundingUnavailable()) return
-      if (retainedCanceledPeriod() && fundingRecoveryIntent() !== "deposit")
-        return
       const depositRecovery =
-        fundingRecoveryIntent() === "deposit" &&
         !props.companyId &&
-        paygPlan() &&
-        paygEligible()
+        !!paygPlan() &&
+        paygEligible() &&
+        (fundingRecoveryIntent() === "deposit" || retainedCanceledPeriod())
+      if (retainedCanceledPeriod() && !depositRecovery) return
+      if (depositRecovery) setFundingRecoveryIntent("deposit")
       if (paid() && !depositRecovery) {
         const next = change()
         if (!next) return

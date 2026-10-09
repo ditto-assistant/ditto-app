@@ -159,6 +159,33 @@ const ResourceUsageCard: Component<{
     hostingControlVisible() &&
     hosting() &&
     (!overage() || budgetCreditUnits() === 0)
+  const reloadLimits = async () => {
+    if (busy() || !spendingConflict()) return
+    const owner = payer
+    setBusy(true)
+    try {
+      const result = await billing.query.refetch()
+      const fresh = result?.data
+      if (
+        owner !== payer ||
+        !result?.isSuccess ||
+        !fresh ||
+        `${fresh.payerScope}:${fresh.payerId}` !== owner ||
+        settingsKey(fresh) !== settingsKey()
+      )
+        return
+      setHostingDirty(false)
+      setDirty(false)
+    } catch (error) {
+      if (owner === payer)
+        notifyError(error, t, {
+          operation: t(msg("Unable to reload current limits")),
+          where: "Settings › Usage",
+        })
+    } finally {
+      if (owner === payer) setBusy(false)
+    }
+  }
   const saveBudget = async () => {
     const current = billing.snapshot()
     const units = budgetCreditUnits()
@@ -813,10 +840,8 @@ const ResourceUsageCard: Component<{
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => {
-                          setHostingDirty(false)
-                          setDirty(false)
-                        }}
+                        disabled={busy()}
+                        onClick={() => void reloadLimits()}
                       >
                         <T>Reload current limits</T>
                       </Button>

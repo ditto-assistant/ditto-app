@@ -198,6 +198,25 @@ describe("automatic credit top-up controls", () => {
       expect(mocks.patch).not.toHaveBeenCalled()
     }
   )
+  it("adopts later server limits after every edited field is reverted", async () => {
+    mocks.get.mockResolvedValue(configuration({ monthlyBudgetCents: 5000 }))
+    const client = renderCard()
+    await loaded()
+    fireEvent.input(budgetInput(), { target: { value: "72" } })
+    fireEvent.input(budgetInput(), { target: { value: "50.00" } })
+    client.setQueryData(
+      ["autoTopUp", "me", "personal"],
+      configuration({
+        amountCents: 3000,
+        thresholdCents: 600,
+        monthlyBudgetCents: 8000,
+      })
+    )
+    await waitFor(() => expect(budgetInput()).toHaveValue("80"))
+    expect(screen.getByLabelText("Top-up amount (USD)")).toHaveValue("30")
+    expect(screen.getByLabelText("Balance threshold (USD)")).toHaveValue("6")
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
   it("retains a typed budget through refresh without suspending the billing shell", async () => {
     const client = renderCard()
     await loaded()

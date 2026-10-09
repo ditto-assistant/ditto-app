@@ -602,6 +602,31 @@ describe("resource plans and voluntary migrations", () => {
       expect(await screen.findByText(message as RegExp)).toBeTruthy()
     }
   )
+  it("recovers an active subscription error through Flex after cancellation retains its period", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(subscriptionFixture({ legacy: false }))
+    mocks.preview.mockRejectedValue({ code: "billing_details_required" })
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "canceled",
+        periodEnd: new Date(Date.now() + 3600000).toISOString(),
+      })
+    )
+    fireEvent.click(retry)
+    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledOnce())
+    expect(mocks.preview).toHaveBeenCalledOnce()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.paygCheckout).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    )
+  })
   it.each([
     "billing_details_required",
     "funding_policy_unavailable",
