@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest"
 import {
   previewResourceCheckout,
   ResourceCheckoutPreviewSchema,
+  startResourceCheckout,
 } from "./resourceSubscriptions"
 
-const mocks = vi.hoisted(() => ({ request: vi.fn() }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), native: false }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.request }))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
 
 const ready = {
   payerScope: "personal",
@@ -43,6 +45,25 @@ describe("noncharging subscription readiness", () => {
       })
     }
   )
+  it("never sends a native bundle origin as the Stripe return URL", () => {
+    mocks.native = true
+    mocks.request.mockClear()
+    try {
+      expect(() => startResourceCheckout("pro", 4)).toThrow(
+        "Manage subscriptions on the web"
+      )
+      expect(() =>
+        previewResourceCheckout("pro", 4, undefined, "month", ready.planVersion)
+      ).toThrow("Manage subscriptions on the web")
+      expect(mocks.request).not.toHaveBeenCalled()
+    } finally {
+      mocks.native = false
+    }
+    startResourceCheckout("pro", 4)
+    expect(mocks.request.mock.lastCall![2].body.returnUrl).toBe(
+      `${window.location.origin}/settings/usage`
+    )
+  })
   it.each([
     { ready: false },
     { payerId: "" },

@@ -281,9 +281,13 @@ const WebResourcePlanCard: Component<{
   const paid = () =>
     !!subscription() &&
     (retainedCanceledPeriod() ||
-      !["free", "canceled", "unavailable", "none"].includes(
-        subscription()!.status
-      ))
+      ![
+        "free",
+        "canceled",
+        "unavailable",
+        "none",
+        "incomplete_expired",
+      ].includes(subscription()!.status))
   const noRecurringContract = () => {
     const current = subscription()
     return (
@@ -403,7 +407,9 @@ const WebResourcePlanCard: Component<{
   }
   const change = (): SubscriptionChange | undefined => {
     const next = target()
-    const count = seatPlan() ? billedSeatQuantity(seats()) : 1
+    const count = seatPlan()
+      ? billedSeatQuantity(seats())
+      : (next?.minimumSeats ?? 1)
     return next && count && count >= next.minimumSeats
       ? {
           planKey: next.planKey,
