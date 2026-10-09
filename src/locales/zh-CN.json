@@ -7518,5 +7518,11 @@
   "Checking organization billing permissions…": "正在检查组织账单权限…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "无法验证组织账单权限。请刷新账单后重试。",
   "Org credit purchases are available in the web billing controls.": "组织积分可在网页账单控件中购买。",
-  "This organization billing scope isn't available to your account.": "您的账户无法访问此组织的账单。"
+  "This organization billing scope isn't available to your account.": "您的账户无法访问此组织的账单。",
+  "Billing access could not be verified. Financial actions remain unavailable.": "无法验证账单访问权限。财务操作仍不可用。",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "此账户目前无法购买积分或使用自动付款。",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "只有账单管理员可以授权此范围的积分购买和自动付款。",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "价格、余额和权限将从您的账户刷新。打开此卡片并不表示授权付款。",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "您的包含用量已使用或预留。请比较下一套餐的总价和资源限制，或在预算内授权钱包支出。升级可能比单独购买用量积分更贵。",
+  "Signed in": "已登录"
 }

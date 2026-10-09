@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { T } from "@/i18n"
+import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
 import { isNativePlatform } from "@/lib/platform"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { GenUIBillingControl as BillingControl } from "./genUIProtocol"
@@ -252,11 +253,50 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
 }
 
 /** A fresh local cache prevents a persisted agent card from quoting old prices. */
-const FreshBillingScope: Component<{ control: BillingControl }> = (props) => {
+const FreshBillingScope: Component<{
+  control: BillingControl
+  parentClient: QueryClient
+}> = (props) => {
+  const { user } = useAuth()
+  const uid = user()?.uid
+
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
-  onCleanup(() => queryClient.clear())
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type !== "updated" ||
+      event.action.type !== "success" ||
+      !uid ||
+      user()?.uid !== uid
+    )
+      return
+    const key = event.query.queryKey
+    const scope = props.control.companyId ?? "personal"
+    if (key[0] === "billingResources" && !key.includes(scope)) return
+    if (
+      ![
+        "billingResources",
+        "resourceSubscription",
+        "paygBilling",
+        "autoTopUp",
+        "orgSpendControls",
+        "balance",
+      ].includes(String(key[0]))
+    )
+      return
+    // Local refetches follow financial mutations; refresh the app-wide cache
+    // without allowing it to become the authority for this fresh card.
+    void invalidateBillingQueries(
+      props.parentClient,
+      uid,
+      props.control.companyId ? [props.control.companyId] : []
+    )
+  })
+  onCleanup(() => {
+    unsubscribe()
+    queryClient.clear()
+  })
   return (
     <QueryClientProvider client={queryClient}>
       <BillingPanel control={props.control} />
@@ -268,6 +308,7 @@ export const GenUIBillingControl: Component<{ control: BillingControl }> = (
   props
 ) => {
   const { user } = useAuth()
+  const parentClient = useQueryClient()
   return (
     <Show
       when={user()?.uid}
@@ -277,7 +318,7 @@ export const GenUIBillingControl: Component<{ control: BillingControl }> = (
         </p>
       }
     >
-      <FreshBillingScope control={props.control} />
+      <FreshBillingScope control={props.control} parentClient={parentClient} />
     </Show>
   )
 }

@@ -7518,5 +7518,11 @@
   "Checking organization billing permissions…": "組織の請求権限を確認中…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "組織の請求権限を確認できませんでした。請求情報を更新して再試行してください。",
   "Org credit purchases are available in the web billing controls.": "組織用のクレジット購入は Web の請求コントロールで行えます。",
-  "This organization billing scope isn't available to your account.": "このアカウントでは、この組織の請求にアクセスできません。"
+  "This organization billing scope isn't available to your account.": "このアカウントでは、この組織の請求にアクセスできません。",
+  "Billing access could not be verified. Financial actions remain unavailable.": "請求へのアクセスを確認できませんでした。支払い操作は引き続き利用できません。",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "このアカウントでは現在、クレジット購入と自動支払いを利用できません。",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "この範囲のクレジット購入と自動支払いを承認できるのは請求管理者だけです。",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "価格、残高、権限はアカウントから更新されます。このカードを開いても支払いは承認されません。",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "含まれる利用枠は使用済みまたは予約済みです。次のプランの総額とリソース上限を比較するか、予算内のウォレット利用を承認してください。アップグレードは利用クレジットの購入のみより高額になる場合があります。",
+  "Signed in": "ログイン済み"
 }

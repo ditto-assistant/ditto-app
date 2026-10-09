@@ -30081,6 +30081,30 @@
     "This organization billing scope isn't available to your account.": {
       "hash": "f0b3a1da9b016aff",
       "source": "This organization billing scope isn't available to your account."
+    },
+    "Billing access could not be verified. Financial actions remain unavailable.": {
+      "hash": "8062eb3a8154a03a",
+      "source": "Billing access could not be verified. Financial actions remain unavailable."
+    },
+    "Credit purchases and automatic payments are unavailable for this account right now.": {
+      "hash": "5439d72275f754f6",
+      "source": "Credit purchases and automatic payments are unavailable for this account right now."
+    },
+    "Only the billing manager can authorize credit purchases and automatic payments for this scope.": {
+      "hash": "6d116a0776a97a5b",
+      "source": "Only the billing manager can authorize credit purchases and automatic payments for this scope."
+    },
+    "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": {
+      "hash": "cd3fb5272cd92406",
+      "source": "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment."
+    },
+    "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": {
+      "hash": "cc4add3cbacbafd3",
+      "source": "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone."
+    },
+    "Signed in": {
+      "hash": "ca566c8968e7e881",
+      "source": "Signed in"
     }
   }
 }

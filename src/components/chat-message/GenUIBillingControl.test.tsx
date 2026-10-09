@@ -1,10 +1,21 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import {
+  fireEvent,
+  render as renderSolid,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { GenUIBillingControl } from "./GenUIBillingControl"
 import type { GenUIBillingControl as BillingControl } from "./genUIProtocol"
 
+let parentClient: QueryClient
+const render = (ui: () => JSX.Element) =>
+  renderSolid(() => (
+    <QueryClientProvider client={parentClient}>{ui()}</QueryClientProvider>
+  ))
 const mocks = vi.hoisted(() => ({
   uid: "me",
   resources: vi.fn(),
@@ -60,7 +71,14 @@ vi.mock("@/components/modals/Settings/ResourceUsageCard", () => ({
   ),
 }))
 vi.mock("@/components/modals/Settings/OrgSpendControlsCard", () => ({
-  default: () => <div>Org caps</div>,
+  default: (props: { onFundingChanged?: () => void }) => (
+    <div>
+      Org caps
+      <button onClick={() => props.onFundingChanged?.()}>
+        Complete funding change
+      </button>
+    </div>
+  ),
 }))
 vi.mock("@/components/modals/Settings/CreditTopUpCard", () => ({
   default: (props: { companyId?: string; showBalance: boolean }) => (
@@ -82,6 +100,9 @@ vi.mock("@/components/modals/Settings/NativeRevenueCatBillingCard", () => ({
 
 describe("billing card account authority", () => {
   beforeEach(() => {
+    parentClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
     mocks.fetching = () => false
     mocks.uid = "me"
     mocks.readUID = undefined
@@ -185,6 +206,35 @@ describe("billing card account authority", () => {
     expect(screen.getByText(/Sign in to view current billing/)).toBeTruthy()
     expect(mocks.resources).not.toHaveBeenCalled()
     expect(screen.queryByTestId("credits")).toBeNull()
+  })
+  it("refreshes the app-wide billing cache after a fresh scoped financial read without touching another actor", async () => {
+    const affected = ["billingResources", "me", "org"]
+    const untouched = ["billingResources", "other", "org"]
+    parentClient.setQueryData(affected, { old: true })
+    parentClient.setQueryData(untouched, { old: true })
+    parentClient.setQueryData(["companyCredits", "org"], { old: true })
+    render(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", view: "overview", companyId: "org" }}
+      />
+    ))
+    await screen.findByTestId("usage")
+    await waitFor(() =>
+      expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(true)
+    )
+    expect(
+      parentClient.getQueryState(["companyCredits", "org"])?.isInvalidated
+    ).toBe(true)
+    parentClient.setQueryData(affected, { current: true })
+    expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(false)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Complete funding change" })
+    )
+    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(true)
+    )
+    expect(parentClient.getQueryState(untouched)?.isInvalidated).toBe(false)
   })
   it("refreshes current account state on every opening and leaves financial controls idle", async () => {
     const first = render(() => (

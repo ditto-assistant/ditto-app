@@ -7518,5 +7518,11 @@
   "Checking organization billing permissions…": "Verificando as permissões de cobrança da organização…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "Não foi possível verificar as permissões de cobrança da organização. Atualize a cobrança para tentar novamente.",
   "Org credit purchases are available in the web billing controls.": "Compras de créditos para organizações estão disponíveis nos controles de cobrança da web.",
-  "This organization billing scope isn't available to your account.": "A cobrança desta organização não está disponível para sua conta."
+  "This organization billing scope isn't available to your account.": "A cobrança desta organização não está disponível para sua conta.",
+  "Billing access could not be verified. Financial actions remain unavailable.": "Não foi possível verificar o acesso à cobrança. As ações financeiras continuam indisponíveis.",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "As compras de créditos e os pagamentos automáticos estão indisponíveis para esta conta no momento.",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Somente o responsável pela cobrança pode autorizar compras de créditos e pagamentos automáticos para este escopo.",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Preços, saldos e permissões são atualizados a partir da sua conta. Abrir este cartão não autoriza um pagamento.",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "Sua franquia incluída foi usada ou reservada. Compare o preço total e os limites do próximo plano, ou autorize gastos do saldo dentro do orçamento. Uma atualização pode custar mais que apenas créditos de uso.",
+  "Signed in": "Conectado"
 }

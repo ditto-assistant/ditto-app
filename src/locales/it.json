@@ -7518,5 +7518,11 @@
   "Checking organization billing permissions…": "Verifica delle autorizzazioni di fatturazione dell’organizzazione…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "Impossibile verificare le autorizzazioni di fatturazione dell’organizzazione. Aggiorna la fatturazione per riprovare.",
   "Org credit purchases are available in the web billing controls.": "Gli acquisti di crediti per le organizzazioni sono disponibili nei controlli di fatturazione web.",
-  "This organization billing scope isn't available to your account.": "La fatturazione di questa organizzazione non è disponibile per il tuo account."
+  "This organization billing scope isn't available to your account.": "La fatturazione di questa organizzazione non è disponibile per il tuo account.",
+  "Billing access could not be verified. Financial actions remain unavailable.": "Non è stato possibile verificare l’accesso alla fatturazione. Le operazioni finanziarie restano indisponibili.",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "Gli acquisti di crediti e i pagamenti automatici non sono attualmente disponibili per questo account.",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Solo il responsabile della fatturazione può autorizzare acquisti di crediti e pagamenti automatici per questo ambito.",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Prezzi, saldi e autorizzazioni vengono aggiornati dal tuo account. Aprire questa scheda non autorizza alcun pagamento.",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "La dotazione inclusa è stata usata o riservata. Confronta il prezzo totale e i limiti del piano successivo oppure autorizza spese dal portafoglio entro il tuo budget. Un upgrade può costare più dei soli crediti di utilizzo.",
+  "Signed in": "Accesso effettuato"
 }

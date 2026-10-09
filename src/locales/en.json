@@ -7534,5 +7534,11 @@
   "Org plan changes are available in web billing controls.": "Org plan changes are available in web billing controls.",
   "Checking organization billing permissions…": "Checking organization billing permissions…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "Organization billing permissions could not be verified. Refresh billing to try again.",
-  "Org credit purchases are available in the web billing controls.": "Org credit purchases are available in the web billing controls."
+  "Org credit purchases are available in the web billing controls.": "Org credit purchases are available in the web billing controls.",
+  "Billing access could not be verified. Financial actions remain unavailable.": "Billing access could not be verified. Financial actions remain unavailable.",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "Credit purchases and automatic payments are unavailable for this account right now.",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Only the billing manager can authorize credit purchases and automatic payments for this scope.",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.",
+  "Signed in": "Signed in"
 }

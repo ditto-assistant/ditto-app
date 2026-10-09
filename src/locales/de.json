@@ -7518,5 +7518,11 @@
   "Checking organization billing permissions…": "Abrechnungsberechtigungen der Organisation werden geprüft…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "Die Abrechnungsberechtigungen der Organisation konnten nicht geprüft werden. Aktualisieren Sie die Abrechnung und versuchen Sie es erneut.",
   "Org credit purchases are available in the web billing controls.": "Guthabenkäufe für Organisationen sind in der Web-Abrechnungssteuerung verfügbar.",
-  "This organization billing scope isn't available to your account.": "Dieser Abrechnungsbereich der Organisation ist für dein Konto nicht verfügbar."
+  "This organization billing scope isn't available to your account.": "Dieser Abrechnungsbereich der Organisation ist für dein Konto nicht verfügbar.",
+  "Billing access could not be verified. Financial actions remain unavailable.": "Der Zugriff auf die Abrechnung konnte nicht überprüft werden. Finanzielle Aktionen bleiben nicht verfügbar.",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "Kreditkäufe und automatische Zahlungen sind für dieses Konto derzeit nicht verfügbar.",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Nur die für die Abrechnung verantwortliche Person darf Kreditkäufe und automatische Zahlungen für diesen Bereich autorisieren.",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Preise, Guthaben und Berechtigungen werden aus Ihrem Konto aktualisiert. Das Öffnen dieser Karte autorisiert keine Zahlung.",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "Ihr enthaltenes Kontingent ist verbraucht oder reserviert. Vergleichen Sie den Gesamtpreis und die Ressourcenlimits des nächsten Tarifs oder autorisieren Sie Guthabenausgaben innerhalb Ihres Budgets. Ein Upgrade kann teurer sein als reine Nutzungskredite.",
+  "Signed in": "Angemeldet"
 }

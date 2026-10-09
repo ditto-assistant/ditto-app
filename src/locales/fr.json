@@ -7518,5 +7518,11 @@
   "Checking organization billing permissions…": "Vérification des autorisations de facturation de l’organisation…",
   "Organization billing permissions could not be verified. Refresh billing to try again.": "Les autorisations de facturation de l’organisation n’ont pas pu être vérifiées. Actualisez la facturation pour réessayer.",
   "Org credit purchases are available in the web billing controls.": "Les achats de crédits pour les organisations sont disponibles dans les contrôles de facturation web.",
-  "This organization billing scope isn't available to your account.": "La facturation de cette organisation n’est pas accessible à votre compte."
+  "This organization billing scope isn't available to your account.": "La facturation de cette organisation n’est pas accessible à votre compte.",
+  "Billing access could not be verified. Financial actions remain unavailable.": "L’accès à la facturation n’a pas pu être vérifié. Les opérations financières restent indisponibles.",
+  "Credit purchases and automatic payments are unavailable for this account right now.": "Les achats de crédits et les paiements automatiques sont actuellement indisponibles pour ce compte.",
+  "Only the billing manager can authorize credit purchases and automatic payments for this scope.": "Seul le responsable de facturation peut autoriser les achats de crédits et les paiements automatiques pour ce périmètre.",
+  "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": "Les prix, soldes et permissions sont actualisés depuis votre compte. Ouvrir cette carte n’autorise aucun paiement.",
+  "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": "Votre allocation incluse est utilisée ou réservée. Comparez le prix total et les limites du forfait suivant, ou autorisez les dépenses du portefeuille dans votre budget. Une mise à niveau peut coûter plus cher que des crédits d’utilisation seuls.",
+  "Signed in": "Connecté"
 }
