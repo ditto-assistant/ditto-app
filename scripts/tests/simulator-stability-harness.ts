@@ -5680,11 +5680,14 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
     }
     return { checks }
   } finally {
-    await page.evaluate((dir) => {
-      if (dir === null) document.documentElement.removeAttribute("dir")
-      else document.documentElement.setAttribute("dir", dir)
-    }, originalDirection)
-    if (originalViewport) await page.setViewportSize(originalViewport)
+    try {
+      await page.evaluate((dir) => {
+        if (dir === null) document.documentElement.removeAttribute("dir")
+        else document.documentElement.setAttribute("dir", dir)
+      }, originalDirection)
+    } finally {
+      if (originalViewport) await page.setViewportSize(originalViewport)
+    }
   }
 }
 
