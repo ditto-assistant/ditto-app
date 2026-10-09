@@ -108,7 +108,6 @@ header {
 .search input {
   border: 0;
   background: none;
-  outline: none;
   padding: 9px 0;
   min-width: 0;
   width: 240px;

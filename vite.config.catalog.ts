@@ -2,17 +2,16 @@ import { existsSync, readFileSync } from "node:fs"
 import { extname, resolve } from "node:path"
 import { defineConfig, type Plugin } from "vite"
 import appConfig from "./vite.config"
+import { catalogDataRoute } from "./src/catalog/catalogRoutes"
 
 const catalogFiles: Plugin = {
   name: "ditto-catalog-files",
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
-      const match = req.url?.match(
-        /^\/catalog-data\/(screens|elements|assets)\.json$/
-      )
+      const match = catalogDataRoute(req.url)
       if (!match) return next()
       res.setHeader("Content-Type", "application/json")
-      res.end(readFileSync(resolve(`src/catalog/${match[1]}.json`)))
+      res.end(readFileSync(resolve(`src/catalog/${match}.json`)))
     })
   },
   generateBundle() {
