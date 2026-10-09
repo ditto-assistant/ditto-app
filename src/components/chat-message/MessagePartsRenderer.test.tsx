@@ -2362,10 +2362,12 @@ describe("compact assistant transcript", () => {
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(details.closest(".chat-response-billing-row")).toBeTruthy()
-    expect(container.querySelector(".chat-token-usage-summary")).toHaveClass(
-      "min-w-max",
-      "shrink-0"
-    )
+    expect(
+      container.querySelector(".chat-token-usage-summary")
+    ).not.toHaveClass("min-w-max")
+    expect(
+      container.querySelector(".chat-token-usage-summary")
+    ).not.toHaveClass("shrink-0")
     expect(details).toHaveAttribute("aria-expanded", "false")
     expect(details).toHaveTextContent(/^Details$/)
     expect(screen.queryByText("1 recalled memory")).not.toBeInTheDocument()
@@ -2759,7 +2761,7 @@ it.each(["Enter", " "])(
   "opens a standalone generated artifact image with keyboard %s",
   (key) => {
     const artifactId = "11111111-1111-4111-8111-111111111111"
-    render(() => (
+    const { container } = render(() => (
       <MessagePartsRenderer
         keyPrefix="standalone-keyboard"
         parts={[
@@ -2774,7 +2776,8 @@ it.each(["Enter", " "])(
         ]}
       />
     ))
-    const image = screen.getByRole("button", { name: /Keyboard image/ })
+    const image = container.querySelector<HTMLElement>('img[role="button"]')!
+    expect(image).toHaveAttribute("aria-label", "Keyboard image")
     expect(image).toHaveAttribute("tabindex", "0")
     image.focus()
     expect(image).toHaveFocus()
