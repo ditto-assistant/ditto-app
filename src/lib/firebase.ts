@@ -309,11 +309,21 @@ export async function listSignedInUsers(): Promise<
   return signedIn
 }
 
+// Refresh failures that mean the credential itself is gone. Firebase signs the
+// user out of that instance when it sees one of these.
+const ENDED_SESSION_ERROR_CODES = new Set([
+  "auth/user-token-expired",
+  "auth/user-disabled",
+  "auth/user-not-found",
+  "auth/invalid-user-token",
+])
+
 /**
  * The user a saved account's Firebase Auth instance holds once it has finished
- * restoring persisted state. Null when that session is gone even though the
- * registry still lists the account: the refresh token was revoked or expired,
- * another tab signed it out, or the browser evicted its storage.
+ * restoring persisted state and its credential still refreshes. Null when that
+ * session is gone even though the registry still lists the account: the
+ * refresh token was revoked or expired, another tab signed it out, or the
+ * browser evicted its storage.
  */
 export async function restoreAccountSessionUser(
   accountID: string
@@ -323,6 +333,22 @@ export async function restoreAccountSessionUser(
     await targetAuth.authStateReady()
   } catch {
     // Fall through to whatever currentUser holds.
+  }
+  const user = targetAuth.currentUser
+  if (!user) return null
+
+  // A restored user only proves one was persisted. An instance created during
+  // this page load re-validates it on startup, but one that was already
+  // running does not, so force a refresh: a revoked credential reads as ended
+  // instead of live.
+  try {
+    await user.getIdToken(true)
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code
+    if (typeof code === "string" && ENDED_SESSION_ERROR_CODES.has(code)) {
+      return null
+    }
+    // Offline, rate limited and the like say nothing about the session.
   }
   return targetAuth.currentUser
 }

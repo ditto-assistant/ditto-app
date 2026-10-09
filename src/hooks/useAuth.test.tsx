@@ -356,25 +356,27 @@ describe("AuthProvider switching to a saved account", () => {
     expect(sharedSessionMocks.mirrorSwitch).toHaveBeenCalledWith(work.uid)
   })
 
-  it("drops an ended session it cannot restore instead of activating an empty slot", async () => {
+  it("reports an ended session it cannot restore instead of activating an empty slot", async () => {
     const result = await switchToWork()
 
     expect(result).toBeInstanceOf(AccountSessionEndedError)
     expect((result as AccountSessionEndedError).account).toEqual(work)
-    expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(work.id)
     expect(firebaseMocks.setActiveAccountSession).not.toHaveBeenCalled()
     expect(sharedSessionMocks.mirrorSwitch).not.toHaveBeenCalled()
+    // A null handoff can be the network, so the entry stays for a retry.
+    expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
   })
 
-  it("drops the ended session when the shared-session restore fails", async () => {
+  it("surfaces a failed shared-session restore as retryable and keeps the entry", async () => {
+    const networkError = new Error("auth/network-request-failed")
     sharedSessionMocks.requestHandoff.mockResolvedValueOnce("custom-token")
-    firebaseMocks.hydrateAccountSession.mockRejectedValueOnce(
-      new Error("auth/invalid-custom-token")
-    )
-    vi.spyOn(console, "warn").mockImplementationOnce(() => {})
+    firebaseMocks.hydrateAccountSession.mockRejectedValueOnce(networkError)
 
-    expect(await switchToWork()).toBeInstanceOf(AccountSessionEndedError)
-    expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(work.id)
+    const result = await switchToWork()
+
+    expect(result).toBe(networkError)
+    expect(result).not.toBeInstanceOf(AccountSessionEndedError)
+    expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
     expect(firebaseMocks.setActiveAccountSession).not.toHaveBeenCalled()
   })
 })

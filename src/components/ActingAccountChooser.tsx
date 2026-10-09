@@ -271,8 +271,8 @@ export function ActingAccountChooser(props: {
  * Reached mid "Add account" (the new session slot is empty) or after signing
  * out of one of several accounts: picking a row switches to it and the login
  * page's own redirect effect carries on to the original destination. A row
- * whose session already ended is dropped and handed to `onSessionEnded` so
- * the sign-in form can take over for that account.
+ * whose session already ended is handed to `onSessionEnded` so the sign-in
+ * form can take over for that account.
  */
 export function SignedInAccountsList(props: {
   disabled?: boolean
@@ -311,45 +311,41 @@ export function SignedInAccountsList(props: {
   }
 
   return (
-    <>
-      <Show when={accounts().length > 0}>
-        <section
-          class="space-y-2"
-          aria-labelledby="login-signed-in-accounts-heading"
-          data-testid="login-signed-in-accounts"
+    <Show when={accounts().length > 0}>
+      <section
+        class="space-y-2"
+        aria-labelledby="login-signed-in-accounts-heading"
+        data-testid="login-signed-in-accounts"
+      >
+        <p
+          id="login-signed-in-accounts-heading"
+          class="px-2 text-xs font-medium text-muted-foreground"
         >
-          <p
-            id="login-signed-in-accounts-heading"
-            class="px-2 text-xs font-medium text-muted-foreground"
-          >
-            <T>Continue with a signed-in account</T>
-          </p>
-          <div class="space-y-1">
-            <For each={accounts()}>
-              {(account) => (
-                <SavedAccountButton
-                  account={account}
-                  disabled={switchingAccountID() !== null || props.disabled}
-                  pending={switchingAccountID() === account.id}
-                  onSelect={() => void continueAs(account.id)}
-                />
-              )}
-            </For>
-          </div>
-          <div class="flex items-center gap-3 pt-2 text-xs text-muted-foreground">
-            <span class="h-px flex-1 bg-border" />
-            <T>or sign in to another account</T>
-            <span class="h-px flex-1 bg-border" />
-          </div>
-        </section>
-      </Show>
-      {/* Outside the list: an ended session removes its row, and it may have
-          been the last one. */}
-      <Show when={error()}>
-        <p role="alert" class="px-2 text-sm text-destructive">
-          {error()}
+          <T>Continue with a signed-in account</T>
         </p>
-      </Show>
-    </>
+        <div class="space-y-1">
+          <For each={accounts()}>
+            {(account) => (
+              <SavedAccountButton
+                account={account}
+                disabled={switchingAccountID() !== null || props.disabled}
+                pending={switchingAccountID() === account.id}
+                onSelect={() => void continueAs(account.id)}
+              />
+            )}
+          </For>
+        </div>
+        <Show when={error()}>
+          <p role="alert" class="px-2 text-sm text-destructive">
+            {error()}
+          </p>
+        </Show>
+        <div class="flex items-center gap-3 pt-2 text-xs text-muted-foreground">
+          <span class="h-px flex-1 bg-border" />
+          <T>or sign in to another account</T>
+          <span class="h-px flex-1 bg-border" />
+        </div>
+      </section>
+    </Show>
   )
 }

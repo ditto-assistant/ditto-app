@@ -347,8 +347,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
    * sessions, so a listed account can point at a slot with nobody in it;
    * activating that slot would leave the user signed out with the account
    * silently gone from the list. Restore it from the shared HeyDitto session
-   * when the browser still holds one, otherwise drop the stale entry and say
-   * so.
+   * when the browser still holds one, otherwise say so.
    */
   const liveAccountSlot = async (accountID: string): Promise<string> => {
     const account = listAccountSessions().find(
@@ -359,15 +358,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
     const customToken = await requestHandoff(account.uid)
     if (customToken) {
-      try {
-        // Registering the restored slot replaces the stale entry (same uid).
-        return (await hydrateAccountSession(customToken)).id
-      } catch (err) {
-        console.warn("[auth] could not restore an ended account session", err)
-      }
+      // Registering the restored slot replaces the stale entry (same uid). A
+      // failed redemption is usually the network, so it surfaces as a
+      // retryable error rather than an ended session.
+      return (await hydrateAccountSession(customToken)).id
     }
 
-    await removeAccountSession(accountID)
+    // The entry stays: requestHandoff also answers null when the network is
+    // down, so this is not proof the account is gone for good, and signing
+    // back in to it replaces the entry anyway.
     throw new AccountSessionEndedError(account)
   }
 
