@@ -1260,12 +1260,13 @@ export default function V2FilePreview(props: {
         "is-document": displayKind() === "markdown",
         "has-workbook":
           artifact()?.metadata?.workbookFormat === "xlsx" ||
-          /\.xlsx$/i.test(
+          (/\.xlsx$/i.test(
             artifact()?.originalFilename ||
               artifact()?.path ||
               artifact()?.title ||
               ""
-          ),
+          ) &&
+            !!artifactOpenURL(artifact(), attachment())),
       }}
       ref={(element) => {
         rootRef = element

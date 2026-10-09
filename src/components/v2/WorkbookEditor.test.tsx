@@ -11,6 +11,8 @@ import { IDBFactory } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
+import * as workbookEngine from "./workbookEngine"
+import { within } from "@solidjs/testing-library"
 
 const mocks = vi.hoisted(() => ({
   uid: "qa-user",
@@ -102,6 +104,135 @@ describe("Workbook editor persistence and permissions", () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+  async function propose(sheet = "Sheet1") {
+    mocks.request.mockResolvedValueOnce(
+      JSON.stringify({
+        type: "proposal",
+        title: "QA change",
+        message: "Set A1",
+        edits: [{ sheet, address: "A1", value: 99 }],
+      })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: "Set A1 to 99" } }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Apply changes" })
+      ).toBeVisible()
+    )
+  }
+  it("keeps a failed proposal available and only marks successful edits applied", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await propose()
+    const action = vi
+      .spyOn(workbookEngine, "applyEdits")
+      .mockImplementationOnce(() => {
+        throw new Error("QA rejected edit")
+      })
+    await fireEvent.click(screen.getByRole("button", { name: "Apply changes" }))
+    await waitFor(() =>
+      expect(screen.getByText("QA rejected edit")).toBeVisible()
+    )
+    expect(screen.getByRole("button", { name: "Discard" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Apply changes" })).toBeEnabled()
+    action.mockRestore()
+    await fireEvent.click(screen.getByRole("button", { name: "Apply changes" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+    )
+    expect(
+      screen.getByRole("button", { name: "A1: 99", hidden: true })
+    ).toBeInTheDocument()
+  }, 15000)
+  it("does not render a stale proposal after undo removes its sheet", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    await propose("Sheet2")
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Undo workbook changes",
+        hidden: true,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+    )
+    expect(
+      screen.getAllByText(/workbook changed after this proposal/i).length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.getByRole("table", { name: "Sheet1 sheet", hidden: true })
+    ).toBeInTheDocument()
+  })
+  it("uses unique sheet names from the sidebar after renaming a sheet", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Workbook sheets" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "New sheet name" }),
+      { target: { value: "Sheet2" } }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename current sheet" })
+    )
+    const sidebar = document.querySelector(".workbook-sidebar") as HTMLElement
+    await fireEvent.click(
+      within(sidebar).getByRole("button", { name: "Add sheet" })
+    )
+    expect(screen.getByRole("table", { name: "Sheet3 sheet" })).toBeVisible()
+  })
+  it("keeps malformed legacy validation recovery view-only", async () => {
+    const content =
+      "```univer\n" +
+      JSON.stringify({
+        id: "one",
+        styles: {},
+        sheetOrder: ["one"],
+        sheets: {
+          one: { name: "Keep", cellData: { 0: { 0: { v: "Recover me" } } } },
+        },
+        resources: [{ name: "SHEET_DATA_VALIDATION_PLUGIN", data: "{broken" }],
+      }) +
+      "\n```"
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="legacy"
+        initialContent={content}
+        artifactRevision={1}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "A1: Recover me" })
+      ).toBeVisible()
+    )
+    expect(
+      screen.getByText(/validation rules could not be recovered/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Save workbook to Library" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    ).toBeDisabled()
+    await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    expect(screen.queryByRole("button", { name: "Sheet2" })).toBeNull()
+    expect(mocks.upload).not.toHaveBeenCalled()
   })
   it("blocks Library writes for a read-only file", async () => {
     const save = mount(false)
@@ -328,11 +459,9 @@ describe("Workbook editor persistence and permissions", () => {
     const latest = newWorkbook()
     latest.worksheets[0].getCell("A1").value = 99
     const bytes = await latest.xlsx.writeBuffer()
-    const fetchSource = vi.fn().mockResolvedValue({
-      ok: true,
-      headers: { get: () => null },
-      arrayBuffer: async () => bytes,
-    })
+    const fetchSource = vi
+      .fn()
+      .mockImplementation(() => new Response(new Uint8Array(bytes)))
     vi.stubGlobal("fetch", fetchSource)
     render(() => (
       <WorkbookEditor

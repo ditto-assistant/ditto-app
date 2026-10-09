@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-solid"
 import ExcelJS from "exceljs"
+import { readWorkbookResponse } from "./workbookDownload"
 import { uploadFile } from "@/api/userContent"
 import { presignURLV2 } from "@/api/bucket"
 import {
@@ -66,6 +67,7 @@ import {
   type LegacyWorkbookSnapshot,
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
+  legacyWorkbookRecoveryWarning,
 } from "./legacyWorkbookSnapshot"
 import {
   fillCellRange,
@@ -135,8 +137,12 @@ export default function WorkbookEditor(props: {
 }) {
   const { user } = useAuth()
   const graph = useActiveGraphState()
+  const [recoveryWarning, setRecoveryWarning] = createSignal<string>()
   const canWrite = () =>
-    graph().ready && graph().canWrite && props.canSave !== false
+    graph().ready &&
+    graph().canWrite &&
+    props.canSave !== false &&
+    !recoveryWarning()
   const createArtifact = useCreateAgentArtifact()
   const updateArtifact = useUpdateAgentArtifactContent()
   const [cloudSaving, setCloudSaving] = createSignal(false)
@@ -322,26 +328,29 @@ export default function WorkbookEditor(props: {
     persist()
   }
   const snapshot = () => structuredClone(book().model)
-  const mutate = (action: () => void) => {
+  const mutate = (action: () => void): boolean => {
     if (
       loading() ||
       !hydrated() ||
       !graph().ready ||
       !graph().canWrite ||
-      props.canSave === false
+      props.canSave === false ||
+      !!recoveryWarning()
     )
-      return
+      return false
     const before = snapshot()
     try {
       action()
       setUndoStack([...undoStack().slice(-19), before])
       setRedoStack([])
       changed()
+      return true
     } catch (cause) {
       book().model = before
       setError(
         cause instanceof Error ? cause.message : "Could not edit this workbook."
       )
+      return false
     }
   }
   const commit = () => {
@@ -601,7 +610,8 @@ export default function WorkbookEditor(props: {
       cloudSaving() ||
       loading() ||
       !hydrated() ||
-      props.canSave === false
+      props.canSave === false ||
+      !!recoveryWarning()
     )
       return
     const artifactId = isCopy() ? undefined : props.artifactId,
@@ -699,7 +709,8 @@ export default function WorkbookEditor(props: {
       ai.isPending ||
       !graph().ready ||
       !graph().canWrite ||
-      props.canSave === false
+      props.canSave === false ||
+      !!recoveryWarning()
     )
       return false
     setError("")
@@ -750,7 +761,7 @@ export default function WorkbookEditor(props: {
   }
   const reviewVariants = (): DocumentAssistantReviewVariant[] => {
     const candidate = proposal()
-    if (!candidate) return []
+    if (!candidate || proposalRevision() !== revision()) return []
     const table = (after: boolean) =>
       `<table><tr><th>Sheet</th><th>Cell</th><th>Value / formula</th></tr>${candidate.edits.map((edit) => `<tr><td>${escapeHTML(edit.sheet)}</td><td>${escapeHTML(edit.address)}</td><td>${escapeHTML(after ? edit.value : cellInput(book().getWorksheet(edit.sheet)!.getCell(edit.address)))}</td></tr>`).join("")}</table>`
     return [
@@ -781,7 +792,12 @@ export default function WorkbookEditor(props: {
     ]
   }
   const apply = () => {
-    if (!graph().ready || !graph().canWrite || props.canSave === false) {
+    if (
+      !graph().ready ||
+      !graph().canWrite ||
+      props.canSave === false ||
+      !!recoveryWarning()
+    ) {
       setError("Your write access changed. This proposal was not applied.")
       return
     }
@@ -797,7 +813,7 @@ export default function WorkbookEditor(props: {
     }
     const candidate = proposal()
     if (!candidate) return
-    mutate(() => applyEdits(book(), candidate.edits))
+    if (!mutate(() => applyEdits(book(), candidate.edits))) return
     setProposal(null)
     setApplied(true)
     setInput(String(rawValue(selected().row, selected().column) ?? ""))
@@ -881,6 +897,7 @@ export default function WorkbookEditor(props: {
     const key = scope()
     stop()
     setLoading(true)
+    setRecoveryWarning(undefined)
     try {
       await persistence
       const record = await storage(key)
@@ -915,8 +932,11 @@ export default function WorkbookEditor(props: {
         saved?.native ??
         (saved?.isCopy ? undefined : parseLegacyWorkbook(props.initialContent))
       if (saved?.model) workbook.model = saved.model
-      else if (legacy) workbook.model = recoverLegacyWorkbook(legacy).model
-      else if (source) {
+      else if (legacy) {
+        const recovered = recoverLegacyWorkbook(legacy)
+        setRecoveryWarning(legacyWorkbookRecoveryWarning(recovered))
+        workbook.model = recovered.model
+      } else if (source) {
         const principal = user()
         const sourceURL = new URL(source)
         const parts = sourceURL.pathname.split("/")
@@ -933,9 +953,7 @@ export default function WorkbookEditor(props: {
           throw new Error(
             "Could not download the workbook. Reopen it from Library to refresh its link."
           )
-        if (Number(response.headers.get("Content-Length")) > 20 * 1024 * 1024)
-          throw new Error("Choose a workbook under 20 MB.")
-        const loaded = await readWorkbook(await response.arrayBuffer())
+        const loaded = await readWorkbook(await readWorkbookResponse(response))
         if (key !== scope() || requestVersion !== restoreVersion) return
         workbook.model = loaded.model
       }
@@ -1188,7 +1206,8 @@ export default function WorkbookEditor(props: {
               loading() ||
               !graph().ready ||
               !graph().canWrite ||
-              props.canSave === false
+              props.canSave === false ||
+              !!recoveryWarning()
             }
             onClick={() => {
               commit()
@@ -1222,6 +1241,7 @@ export default function WorkbookEditor(props: {
               !hydrated() ||
               saveConflict() ||
               props.canSave === false ||
+              !!recoveryWarning() ||
               createArtifact.isPending ||
               !graph().ready ||
               !graph().canWrite
@@ -1648,6 +1668,11 @@ export default function WorkbookEditor(props: {
             <button onClick={() => setFilterText("")}>Clear filter</button>
           </Show>
         </div>
+      </Show>
+      <Show when={recoveryWarning()}>
+        <p class="workbook-notice" role="alert">
+          {recoveryWarning()}
+        </p>
       </Show>
       <Show when={error() && !assistant()}>
         <div class="workbook-error" role="alert">
@@ -2095,17 +2120,7 @@ export default function WorkbookEditor(props: {
                 </button>
               )}
             </For>
-            <button
-              onClick={() =>
-                mutate(() => {
-                  const sheet = book().addWorksheet(
-                    `Sheet${book().worksheets.length + 1}`
-                  )
-                  setSheetName(sheet.name)
-                  setRowStart(1)
-                })
-              }
-            >
+            <button onClick={addSheet}>
               <Plus size={16} /> Add sheet
             </button>
           </aside>
@@ -2194,7 +2209,8 @@ export default function WorkbookEditor(props: {
             !hydrated() ||
             !graph().ready ||
             !graph().canWrite ||
-            props.canSave === false
+            props.canSave === false ||
+            !!recoveryWarning()
           }
           onSelectVariant={() => {}}
           onSubmit={submit}

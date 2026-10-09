@@ -661,3 +661,7 @@
     top: 44px;
   }
 }
+
+.workbook-grid thead th:first-child {
+  z-index: 3;
+}
