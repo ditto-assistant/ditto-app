@@ -1,0 +1,163 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentSkillsView } from "@/api/agentSkills"
+
+const mocks = vi.hoisted(() => ({
+  save: vi.fn(),
+  imported: vi.fn(),
+  closed: vi.fn(),
+  user: () => ({ uid: "user-a" }),
+  graph: () => "",
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.user(),
+    accountScopedStateVersion: () => 0,
+  }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.graph(),
+}))
+const initial: AgentSkillsView = {
+  scope: { userId: "user-a", agentId: "main", kgId: "" },
+  revision: 7,
+  skills: [
+    {
+      name: "meeting-prep",
+      description: "Prepare a meeting",
+      markdown: "Read notes",
+      requiredApps: ["jira"],
+      enabled: true,
+    },
+  ],
+}
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    data: createStore(structuredClone(initial))[0],
+    refetch: vi.fn(),
+  }),
+}))
+vi.mock("@/api/agentSkills", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentSkills")>()),
+  saveAgentSkills: (...args: unknown[]) => mocks.save(...args),
+  importAgentSkill: (...args: unknown[]) => mocks.imported(...args),
+}))
+import { AgentSkillsDialog } from "./AgentSkillsDialog"
+
+function show() {
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <AgentSkillsDialog
+        agentId="main"
+        agentName="Main Ditto"
+        onClose={mocks.closed}
+      />
+    </QueryClientProvider>
+  ))
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.user = () => ({ uid: "user-a" })
+  mocks.graph = () => ""
+})
+afterEach(cleanup)
+
+describe("AgentSkillsDialog", () => {
+  it("saves edited Markdown with the loaded revision and immutable principal", async () => {
+    mocks.save.mockImplementation((_agent, _kg, view) =>
+      Promise.resolve({ ...view, revision: 8 })
+    )
+    show()
+    const textarea = await screen.findByLabelText("Markdown instructions")
+    fireEvent.input(textarea, {
+      target: { value: "Read Jira issues and meeting notes." },
+    })
+    expect(textarea).toHaveValue("Read Jira issues and meeting notes.")
+    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        "main",
+        "",
+        expect.objectContaining({
+          revision: 7,
+          skills: [
+            expect.objectContaining({
+              markdown: "Read Jira issues and meeting notes.",
+            }),
+          ],
+        }),
+        { uid: "user-a" }
+      )
+    )
+    await screen.findByText("Saved. Available to this Ditto in all its chats.")
+  })
+  it("keeps the edited draft when another writer has changed the revision", async () => {
+    mocks.save.mockRejectedValue(
+      new Error("Skills changed; reload before saving")
+    )
+    show()
+    fireEvent.input(await screen.findByLabelText("Markdown instructions"), {
+      target: { value: "My unsaved instructions" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await screen.findByText("Skills changed; reload before saving")
+    expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
+      "My unsaved instructions"
+    )
+  })
+  it("imports an editable draft without saving it", async () => {
+    mocks.imported.mockResolvedValue({
+      name: "weekly-review",
+      description: "Review the week",
+      markdown: "Review notes",
+      requiredApps: [],
+      enabled: true,
+    })
+    show()
+    fireEvent.input(await screen.findByLabelText("Or paste a skill"), {
+      target: { value: "# Weekly review\nReview notes" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Import as draft" }))
+    await screen.findByText(
+      "Imported as a draft. Review it and save to add it to this Ditto."
+    )
+    expect(screen.getByLabelText("Name")).toHaveValue("weekly-review")
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+  it("closes on account changes and ignores a save completing for the old account", async () => {
+    const [user, setUser] = createSignal({ uid: "user-a" })
+    mocks.user = user
+    let complete: (view: AgentSkillsView) => void = () => {}
+    mocks.save.mockImplementation(
+      () =>
+        new Promise<AgentSkillsView>((resolve) => {
+          complete = resolve
+        })
+    )
+    show()
+    fireEvent.input(await screen.findByLabelText("Markdown instructions"), {
+      target: { value: "Pending" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+    setUser({ uid: "user-b" })
+    await waitFor(() => expect(mocks.closed).toHaveBeenCalled())
+    complete({ ...initial, revision: 8 })
+    await Promise.resolve()
+    expect(
+      screen.queryByText("Saved. Available to this Ditto in all its chats.")
+    ).not.toBeInTheDocument()
+  })
+})
