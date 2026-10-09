@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
@@ -347,7 +353,6 @@ describe("viewer-owned connector blob URLs", () => {
     expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:first")
     rendered.unmount()
     expect(revoke).toHaveBeenCalledTimes(1)
-
   })
 })
 
