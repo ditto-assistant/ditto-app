@@ -685,7 +685,7 @@ export const markdownToEditableHtml = (
       continue
     }
 
-    const heading = /^(#{1,6})[ \t]*(.+)$/.exec(line)
+    const heading = /^(#{1,6})[ \t]+(.+)$/.exec(line)
     if (heading) {
       const level = heading[1].length
       html.push(

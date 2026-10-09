@@ -894,8 +894,6 @@ export default function V2FilePreview(props: {
   const submitAssistant = async (instruction: string): Promise<boolean> => {
     if (assistantRequestDisabled() || documentAssistant.busy()) return false
     const selectedVariantId = assistantVariantId()
-    clearAssistantReview()
-    setAssistantApplied(null)
     // Finish saving this exact draft before capturing the proposal's revision.
     // An ordinary autosave must not make a new proposal stale on arrival.
     if (dirty() && !(await save())) {
@@ -909,6 +907,8 @@ export default function V2FilePreview(props: {
       selectedVariantId,
     })
     if (!submission || !assistantOpen()) return false
+    clearAssistantReview()
+    setAssistantApplied(null)
     if (submission.response.type !== "proposals") return true
     try {
       const bridge = assistantBridge()

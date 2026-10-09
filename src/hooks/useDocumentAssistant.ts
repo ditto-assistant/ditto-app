@@ -157,11 +157,6 @@ export function useDocumentAssistant(options: {
     activeController = controller
     setBusy(true)
     setError(null)
-    setResult(null)
-    setMessages((current) => [
-      ...current.slice(-15),
-      { id: crypto.randomUUID(), role: "user", content: instruction },
-    ])
     try {
       const response = await request.mutateAsync({
         context,
@@ -183,7 +178,8 @@ export function useDocumentAssistant(options: {
       }
       setResult(submission)
       setMessages((current) => [
-        ...current.slice(-15),
+        ...current.slice(-14),
+        { id: crypto.randomUUID(), role: "user", content: instruction },
         {
           id: crypto.randomUUID(),
           role: "assistant",

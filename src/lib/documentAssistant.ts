@@ -302,13 +302,6 @@ export function canAutoApplyDocumentProposal(
   )
     return false
   const instruction = submission.instruction.trim()
-  const clearCorrection =
-    /\b(?:fix|correct|check)\b[^.!?]{0,80}\b(?:typos?|spelling|punctuation|grammar|capitalization)\b/i.test(
-      instruction
-    ) ||
-    /\b(?:typos?|spelling|punctuation|grammar|capitalization)\s+(?:fix|correction)\b/i.test(
-      instruction
-    )
   const asksForReview =
     /\b(?:preview|review|suggest|options?|alternatives?|versions?|show me|before|don't|do not)\b/i.test(
       instruction
@@ -325,7 +318,7 @@ export function canAutoApplyDocumentProposal(
     return pairs[trimmed[0]] === trimmed.at(-1) ? trimmed.slice(1, -1) : trimmed
   }
   const replacement =
-    /^(?:please\s+)?(?:replace|change)\s+(?:the word\s+)?(.+?)\s+(?:with|to)\s+(.+?)[.!]?$/i.exec(
+    /^(?:please\s+)?(?:replace\s+(?:the word\s+)?|change\s+the word\s+)(.+?)\s+(?:with|to)\s+(.+?)[.!]?$/i.exec(
       instruction
     )
   const removal =
@@ -343,9 +336,10 @@ export function canAutoApplyDocumentProposal(
       ? ""
       : null
   const explicitLiteralEdit = literalBefore !== null && literalBefore.length > 0
-  if (!clearCorrection && !explicitLiteralEdit) return false
+  if (!explicitLiteralEdit) return false
   const operations = response.variants[0].operations
   return (
+    operations.length > 0 &&
     operations.length <= 4 &&
     operations.every((operation) => {
       if (
@@ -356,12 +350,9 @@ export function canAutoApplyDocumentProposal(
         return false
       // An exact substitution/removal is authorized by the user's literal
       // wording, not merely by a model's declaration of a small edit.
-      if (explicitLiteralEdit) {
-        return (
-          operation.before === literalBefore && operation.after === literalAfter
-        )
-      }
-      return operation.after.trim().length > 0
+      return (
+        operation.before === literalBefore && operation.after === literalAfter
+      )
     })
   )
 }

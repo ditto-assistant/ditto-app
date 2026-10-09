@@ -177,19 +177,13 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
   if (contentHeight <= 0) return []
 
   const existing = documentPaginationKey.getState(view.state)?.breaks ?? []
-  const documentBlockPositions: number[] = []
-  view.state.doc.forEach((_node, position) =>
-    documentBlockPositions.push(position)
-  )
-  const blocks = Array.from(root.children).filter(
-    (element): element is HTMLElement =>
-      element instanceof HTMLElement &&
-      !element.hasAttribute("data-document-page-break")
-  )
+  const blocks: { pos: number; block: HTMLElement }[] = []
+  view.state.doc.forEach((_node, pos) => {
+    const block = view.nodeDOM(pos)
+    if (block instanceof HTMLElement) blocks.push({ pos, block })
+  })
   const metrics: DocumentPageBlock[] = []
-  for (const [index, block] of blocks.entries()) {
-    const pos = documentBlockPositions[index]
-    if (pos === undefined) continue
+  for (const { pos, block } of blocks) {
     const rect = block.getBoundingClientRect()
     const top =
       (rect.top - rootRect.top) / Math.max(zoom, 0.01) - borderTop - paddingTop
@@ -262,7 +256,10 @@ export const DocumentPagination = Extension.create({
                 decorations: createDecorations(transaction.doc, nextBreaks),
               }
             return {
-              breaks: previous.breaks,
+              breaks: previous.breaks.map((item) => ({
+                ...item,
+                pos: transaction.mapping.map(item.pos, -1),
+              })),
               decorations: previous.decorations.map(
                 transaction.mapping,
                 transaction.doc

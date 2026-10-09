@@ -322,6 +322,10 @@ const tokenHTML = (token: Token): string => {
       "Merged table cells require the source editor."
     )
   if (token.type === "html") {
+    // Recover legacy rich clipboard wrappers only after Markdown has identified
+    // an HTML block. Literal wrappers in fenced/inline code must stay literal.
+    const recovered = recoverRichClipboardMarkdown(token.raw)
+    if (recovered !== token.raw) return lexer(recovered).map(tokenHTML).join("")
     for (const element of container(token.raw).querySelectorAll("*")) {
       if (!documentHtmlInputTags.has(element.tagName.toLowerCase()))
         throw new DocumentEditorCompatibilityError()
@@ -361,17 +365,7 @@ const tokenHTML = (token: Token): string => {
       flush()
       task = !!item.task
     }
-    // Rich-text clipboard payloads sometimes wrap a nested Markdown list item
-    // in a paragraph. Marked treats that whole run as one HTML block, leaving
-    // the `-` marker as literal text and failing the editor compatibility gate.
-    // Unwrap only list-marker paragraphs in list-item source so the recursive
-    // lexer can recover the actual nested list structure.
-    const itemText = item.text.replace(
-      /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
-      (_match, indent: string, marker: string, body: string) =>
-        `\n\n${indent}${marker} ${body.replace(/<br\s*\/?>/gi, "\n")}`
-    )
-    const content = lexer(itemText).map(tokenHTML).join("") || "<p><br></p>"
+    const content = lexer(item.text).map(tokenHTML).join("") || "<p><br></p>"
     current.push(
       `<li${task ? ` data-type="taskItem" data-checked="${!!item.checked}"` : ""}>${content}</li>`
     )
@@ -481,8 +475,7 @@ const sanitizeDocumentHtml = (html: string): string => {
 
 /** Convert persisted Markdown to the engine schema without touching stored data. */
 export function documentEditorHTML(markdown: string): string {
-  const normalized = recoverRichClipboardMarkdown(markdown)
-  const root = container(lexer(normalized).map(tokenHTML).join("") || "<p></p>")
+  const root = container(lexer(markdown).map(tokenHTML).join("") || "<p></p>")
   for (const header of root.querySelectorAll(".code-block-header"))
     header.remove()
   for (const caption of root.querySelectorAll("[data-artifact-image-fallback]"))
@@ -561,12 +554,17 @@ function hasMarkdownClipboardSyntax(text: string): boolean {
 function recoverRichClipboardMarkdown(markdown: string): string {
   return markdown
     .replace(
-      /<h1>(#{2,6})[ \t]*([^<]+)<\/h1>/gi,
+      /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
+      (_match, indent: string, marker: string, body: string) =>
+        `\n\n${indent}${marker} ${body.replace(/<br\s*\/?>/gi, "\n")}`
+    )
+    .replace(
+      /<h1>(#{2,6})[ \t]+([^<]+)<\/h1>/gi,
       (match, hashes: string, text: string) =>
         /[`*_~]|&(?:lt|gt);/i.test(text) ? match : `${hashes} ${text}`
     )
     .replace(
-      /<p>(#{1,6})[ \t]*([^<]+)<\/p>/gi,
+      /<p>(#{1,6})[ \t]+([^<]+)<\/p>/gi,
       (match, hashes: string, text: string) =>
         /[`*_~]|&(?:lt|gt);/i.test(text) ? match : `${hashes} ${text}`
     )
@@ -1113,36 +1111,56 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
             plain,
             { context }
           )
-        const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
-          USE_PROFILES: { html: true },
-        })
-        return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
-          container(markdownHTML),
-          { context }
-        )
+        try {
+          const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
+            USE_PROFILES: { html: true },
+          })
+          return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+            container(markdownHTML),
+            { context }
+          )
+        } catch (error) {
+          if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+          return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+            plain,
+            { context }
+          )
+        }
       },
       handlePaste: (view, event, _slice) => {
         const clipboard = event.clipboardData
         const text = clipboard?.getData("text/plain") ?? ""
         if (!text || !hasMarkdownClipboardSyntax(text)) return false
 
-        event.preventDefault()
-        const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
-          USE_PROFILES: { html: true },
-        })
-        const markdownSlice = ProseMirrorDOMParser.fromSchema(
-          view.state.schema
-        ).parseSlice(container(markdownHTML), {
-          context: view.state.selection.$from,
-        })
-        view.dispatch(
-          view.state.tr
-            .replaceSelection(new Slice(markdownSlice.content, 0, 0))
-            .scrollIntoView()
-            .setMeta("paste", true)
-            .setMeta("uiEvent", "paste")
-        )
-        return true
+        try {
+          const markdownHTML = DOMPurify.sanitize(documentEditorHTML(text), {
+            USE_PROFILES: { html: true },
+          })
+          const markdownSlice = ProseMirrorDOMParser.fromSchema(
+            view.state.schema
+          ).parseSlice(container(markdownHTML), {
+            context: view.state.selection.$from,
+          })
+          event.preventDefault()
+          view.dispatch(
+            view.state.tr
+              .replaceSelection(
+                markdownSlice.content.childCount === 1 &&
+                  markdownSlice.content.firstChild?.type.name === "paragraph"
+                  ? markdownSlice
+                  : new Slice(markdownSlice.content, 0, 0)
+              )
+              .scrollIntoView()
+              .setMeta("paste", true)
+              .setMeta("uiEvent", "paste")
+          )
+          return true
+        } catch (error) {
+          if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+          // Let ProseMirror insert its safe clipboard slice when this Markdown
+          // contains formatting the visual editor cannot preserve.
+          return false
+        }
       },
       handleKeyDown: (view, event) => {
         if (

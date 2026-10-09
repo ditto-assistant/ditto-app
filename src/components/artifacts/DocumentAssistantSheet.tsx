@@ -126,14 +126,18 @@ export default function DocumentAssistantSheet(props: {
         conversation.scrollTop = conversation.scrollHeight
     })
   })
-  const send = async (value = instruction()) => {
+  const send = async (value = instruction(), fromComposer = true) => {
     if (submitting || props.busy || props.requestDisabled || !value.trim())
       return
     submitting = true
     conversationPinned = true
-    setInstruction("")
+    if (fromComposer) setInstruction("")
     try {
-      if (!(await props.onSubmit(value.trim())) && !instruction().trim())
+      if (
+        !(await props.onSubmit(value.trim())) &&
+        fromComposer &&
+        !instruction().trim()
+      )
         setInstruction(value)
     } finally {
       submitting = false
@@ -280,7 +284,7 @@ export default function DocumentAssistantSheet(props: {
                         <button
                           type="button"
                           disabled={props.busy || props.requestDisabled}
-                          onClick={() => void send(choice)}
+                          onClick={() => void send(choice, false)}
                         >
                           {choice}
                         </button>

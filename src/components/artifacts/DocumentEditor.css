@@ -244,11 +244,11 @@ html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
   background-image: repeating-linear-gradient(
     to bottom,
     var(--doc-paper) 0,
-    var(--doc-paper) calc(var(--doc-page-height) - 1px),
-    var(--doc-rule) calc(var(--doc-page-height) - 1px),
-    var(--doc-rule) var(--doc-page-height),
-    var(--v2-raised) var(--doc-page-height)
-      calc(var(--doc-page-height) + var(--doc-page-gap))
+    var(--doc-paper) calc(var(--doc-page-height, 1056px) - 1px),
+    var(--doc-rule) calc(var(--doc-page-height, 1056px) - 1px),
+    var(--doc-rule) var(--doc-page-height, 1056px),
+    var(--v2-raised) var(--doc-page-height, 1056px)
+      calc(var(--doc-page-height, 1056px) + var(--doc-page-gap, 28px))
   );
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   color: var(--doc-text);

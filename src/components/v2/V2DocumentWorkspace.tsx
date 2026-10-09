@@ -184,8 +184,8 @@ export default function V2DocumentWorkspace(props: {
     <div
       class="v2-document-workspace"
       classList={{
-        "is-outline-collapsed": !expanded() && !mobileOpen(),
-        "is-outline-open": expanded() || mobileOpen(),
+        "is-outline-collapsed": !(narrow() ? mobileOpen() : expanded()),
+        "is-outline-open": narrow() ? mobileOpen() : expanded(),
         "is-outline-narrow": narrow(),
       }}
       ref={(element) => {
@@ -202,7 +202,9 @@ export default function V2DocumentWorkspace(props: {
               : t(msg("Show document outline"))
           }
           aria-expanded={narrow() ? mobileOpen() : expanded()}
-          aria-controls={outlineId}
+          aria-controls={
+            (narrow() ? mobileOpen() : expanded()) ? outlineId : undefined
+          }
           onClick={() => {
             outlineChosen = true
             if (narrow()) setMobileOpen(!mobileOpen())
@@ -218,7 +220,20 @@ export default function V2DocumentWorkspace(props: {
         </button>
       </Portal>
       <Show when={narrow() ? mobileOpen() : expanded()}>
-        <aside class="v2-document-outline" aria-label={t(msg("Outline"))}>
+        <aside
+          class="v2-document-outline"
+          aria-label={t(msg("Outline"))}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && narrow()) {
+              event.preventDefault()
+              event.stopPropagation()
+              setMobileOpen(false)
+              props.controlsHost
+                ?.querySelector<HTMLButtonElement>("button")
+                ?.focus()
+            }
+          }}
+        >
           <div class="v2-document-outline-heading">
             <strong>{t(msg("Outline"))}</strong>
           </div>

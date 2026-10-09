@@ -473,7 +473,7 @@ describe("document editor engine", () => {
   it("converts plain-text Markdown pasted from the clipboard into rich content", () => {
     const editor = mount("Before")
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
-    const markdown = "##Pasted heading\n\n**bold text** and `inline code`"
+    const markdown = "## Pasted heading\n\n**bold text** and `inline code`"
     const event = new Event("paste") as ClipboardEvent
     Object.defineProperty(event, "clipboardData", {
       value: {
@@ -494,7 +494,7 @@ describe("document editor engine", () => {
   it("prefers clipboard Markdown when the clipboard also contains rich HTML", () => {
     const editor = mount("Before")
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
-    const markdown = "##Pasted heading\n\n**bold text** and `inline code`"
+    const markdown = "## Pasted heading\n\n**bold text** and `inline code`"
     const event = new Event("paste") as ClipboardEvent
     Object.defineProperty(event, "clipboardData", {
       value: {
@@ -513,6 +513,60 @@ describe("document editor engine", () => {
     )
     expect(editor.getHTML()).toContain("<strong>bold text</strong>")
     expect(editor.getHTML()).toContain("<code>inline code</code>")
+  })
+
+  it("preserves literal rich clipboard wrappers in fenced and inline code after editing", () => {
+    const literal = "<p>## Setup</p>\n- <p>literal list</p>"
+    const editor = mount(
+      `\`\`\`html\n${literal}\n\`\`\`\n\nInline \`<p>## Setup</p>\`\n\nEnd`
+    )
+    expect(editor.view.dom.querySelector("pre code")?.textContent).toBe(literal)
+    expect(editor.view.dom.querySelector("p code")?.textContent).toBe(
+      "<p>## Setup</p>"
+    )
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    editor.commands.insertContent("!")
+    const reopened = roundtrip(editor)
+    expect(reopened.view.dom.querySelector("pre code")?.textContent).toBe(
+      literal
+    )
+    expect(reopened.view.dom.querySelector("p code")?.textContent).toBe(
+      "<p>## Setup</p>"
+    )
+  })
+
+  it("keeps hashes without heading whitespace as paragraph text", () => {
+    const editor = mount("#hashtag\n\n#1 notes\n\n<p>#123</p>")
+    expect(editor.view.dom.querySelector("h1")).toBeNull()
+    expect(editor.state.doc.textContent).toContain("#hashtag")
+    expect(editor.state.doc.textContent).toContain("#123")
+  })
+
+  it("falls back to plain text when pasted Markdown has unsupported HTML", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const text = "# Heading\n\n<mark>important</mark>"
+    const event = new Event("paste", { cancelable: true }) as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+    })
+    expect(() => editor.view.pasteText(text, event)).not.toThrow()
+    expect(editor.state.doc.textContent).toContain("<mark>important</mark>")
+    expect(editor.state.doc.textContent).toContain("# Heading")
+  })
+
+  it("pastes inline Markdown into the existing paragraph without splitting it", () => {
+    const editor = mount("Before after")
+    editor.commands.setTextSelection(textPosition(editor, "after"))
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? "**bold**" : ""),
+      },
+    })
+    editor.view.pasteText("**bold**", event)
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(editor.getHTML()).toContain("Before <strong>bold</strong>after")
   })
 
   it("adds a visible page gap before a block that would cross the page edge", async () => {

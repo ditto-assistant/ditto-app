@@ -2,12 +2,13 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderWithDOM,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
   afterAll,
@@ -165,13 +166,24 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRevokeShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
+const render = (ui: () => import("solid-js").JSX.Element) =>
+  renderWithDOM(() => (
+    <QueryClientProvider client={new QueryClient()}>{ui()}</QueryClientProvider>
+  ))
+
 function renderPreview(onBack = vi.fn()) {
   render(() => (
-    <V2FilePreview
-      target={{ artifactId: artifact.id, agentId: artifact.agentId, artifact }}
-      onBack={onBack}
-      focusDocument
-    />
+    <QueryClientProvider client={new QueryClient()}>
+      <V2FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        focusDocument
+      />
+    </QueryClientProvider>
   ))
   return onBack
 }
