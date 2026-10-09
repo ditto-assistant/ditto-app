@@ -14,8 +14,8 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import {
-  queueComposerPrefill,
   consumeComposerPrefill,
+  queueComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
 
 const api = vi.hoisted(() => ({

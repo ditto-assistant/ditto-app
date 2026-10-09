@@ -444,7 +444,7 @@ describe("V2AccountSurface", () => {
   it("adopts successive profile cache revisions with an unchanged query timestamp", async () => {
     const [revision, setRevision] = createSignal(0)
     mocks.cacheRevisionRead = revision
-    render(() => <V2AccountSurface />)
+    renderAccountLanding()
     expect(screen.getByText("Rowan Ellis")).toBeInTheDocument()
     mocks.profileData = { ...mocks.profileData, firstName: "Newer" }
     setRevision(1)

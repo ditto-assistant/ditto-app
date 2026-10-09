@@ -24,6 +24,7 @@ export function useFeatureAccess() {
     url: "/api/v5/features",
     schema: FeaturesResponseSchema,
     staleTime: 30 * 1000,
+    retry: false,
   })
 }
 

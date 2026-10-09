@@ -1,9 +1,9 @@
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
-  fireEvent,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, expect, it, vi } from "vitest"
