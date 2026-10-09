@@ -93,30 +93,32 @@ describe("Pulse query diagnostics", () => {
     )
   })
 
-  it.each(["build", "query"])(
-    "preserves explicit %s overlay opt-in during setup",
-    async (source) => {
-      if (source === "build")
-        vi.stubEnv("VITE_PULSE_FEATURES", '{"queryOverlay":true}')
-      else {
-        vi.stubEnv("VITE_SIMULATOR", "true")
-        window.history.replaceState(
-          null,
-          "",
-          "/?pulseFeatures=dom,queryOverlay"
-        )
-      }
-      pulse.controller.setFeature("queryOverlay", true)
-      const badge = vi.spyOn(pulse.overlay!, "badge")
-      setup(pulse)
-      await queryClient.fetchQuery({
-        queryKey: ["preset-query"],
-        queryFn: async () => "loaded",
-      })
-      await vi.advanceTimersByTimeAsync(20)
-      expect(badge).toHaveBeenCalledOnce()
+  it.each([
+    "build",
+    "query",
+    "malformed build with query",
+    "null build with query",
+  ])("preserves explicit %s overlay opt-in during setup", async (source) => {
+    if (source === "build")
+      vi.stubEnv("VITE_PULSE_FEATURES", '{"queryOverlay":true}')
+    else {
+      vi.stubEnv("VITE_SIMULATOR", "true")
+      if (source === "malformed build with query")
+        vi.stubEnv("VITE_PULSE_FEATURES", "{")
+      if (source === "null build with query")
+        vi.stubEnv("VITE_PULSE_FEATURES", "null")
+      window.history.replaceState(null, "", "/?pulseFeatures=dom,queryOverlay")
     }
-  )
+    pulse.controller.setFeature("queryOverlay", true)
+    const badge = vi.spyOn(pulse.overlay!, "badge")
+    setup(pulse)
+    await queryClient.fetchQuery({
+      queryKey: ["preset-query"],
+      queryFn: async () => "loaded",
+    })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(badge).toHaveBeenCalledOnce()
+  })
 
   it("lets developers explicitly enable query badges through Pulse", async () => {
     const badge = vi.spyOn(pulse.overlay!, "badge")

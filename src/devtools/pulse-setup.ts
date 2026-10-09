@@ -68,13 +68,19 @@ export default function setup(pulse: Pulse) {
   // Keep routine query activity in Pulse's event log and Query tab. Developers
   // can explicitly enable queryOverlay in the panel when inspecting a query.
   let explicitOverlay = false
+  let invalidPreset = false
   try {
-    const preset = JSON.parse(import.meta.env.VITE_PULSE_FEATURES || "{}")
+    const preset = Object.fromEntries(
+      Object.entries(JSON.parse(import.meta.env.VITE_PULSE_FEATURES || "{}"))
+    )
     explicitOverlay = Boolean(preset?.queryOverlay)
   } catch {
-    // Invalid build presets fall back to the quiet default.
+    invalidPreset = true
   }
-  if (import.meta.env.VITE_SIMULATOR && !import.meta.env.VITE_PULSE_FEATURES) {
+  if (
+    import.meta.env.VITE_SIMULATOR &&
+    (!import.meta.env.VITE_PULSE_FEATURES || invalidPreset)
+  ) {
     explicitOverlay =
       new URLSearchParams(location.search)
         .get("pulseFeatures")
