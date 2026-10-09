@@ -169,6 +169,33 @@ describe("task detail dismissal across surface lifecycles", () => {
     requestAgentTasks()
   })
 
+  it("keeps clear filters available when tasks disappear during a search", async () => {
+    const [jobs, setJobs] = createSignal<AgentJob[]>([
+      {
+        id: "recent-task",
+        status: "completed",
+        title: "Launch",
+        prompt: "Launch",
+      } as AgentJob,
+    ])
+    mocks.jobs = jobs
+    render(() => <AgentJobsList />)
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search recent tasks" }),
+      {
+        target: { value: "Launch" },
+      }
+    )
+    setJobs([])
+    await waitFor(() =>
+      expect(screen.getByText("No matching recent tasks")).toBeInTheDocument()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    await waitFor(() =>
+      expect(screen.getByText("No tasks yet")).toBeInTheDocument()
+    )
+  })
+
   it("keeps an approval task visible after returning to the persisted Active filter", async () => {
     mocks.jobs = () => [
       {

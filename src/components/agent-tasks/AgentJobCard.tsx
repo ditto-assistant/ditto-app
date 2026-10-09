@@ -110,7 +110,12 @@ export function AgentJobCard(props: AgentJobCardProps) {
         >
           {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
         </p>
-        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <div
+          class={cn(
+            "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5",
+            props.canMutate && (isRunning() ? "pr-24" : "pr-12")
+          )}
+        >
           <StatusBadge status={props.job.status} />
           <span class="text-xs text-muted-foreground">{pipelineLabel()}</span>
           <Show when={isLive()}>

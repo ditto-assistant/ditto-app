@@ -731,7 +731,9 @@ function CombinedListView(props: {
 
         <Match
           when={
-            !bothEmpty() && workflowIds().length === 0 && jobIds().length === 0
+            filtersActive() &&
+            workflowIds().length === 0 &&
+            jobIds().length === 0
           }
         >
           <div class="flex flex-col items-center gap-3 px-4 py-10 text-center">
