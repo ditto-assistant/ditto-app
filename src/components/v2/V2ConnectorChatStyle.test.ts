@@ -20,3 +20,18 @@ describe("connected channel message layout", () => {
     )
   })
 })
+
+it("caps attributed channel continuation columns while leaving service rows bare", () => {
+  expect(styles).not.toMatch(
+    /\.connector-message:is\(\.is-continuation, \.is-unattributed\)\s+\.connector-bubble-column\s*\{[^}]*max-width:\s*100%/
+  )
+  expect(styles).toMatch(
+    /\.connector-message\.is-unattributed\s+\.connector-bubble-column\s*\{[^}]*max-width:\s*100%/
+  )
+  const corners =
+    styles.match(
+      /[^{}]+\.connector-bubble\s*\{[^}]*border-start-(?:start|end)-radius:\s*6px;[^}]*\}/g
+    ) ?? []
+  expect(corners).toHaveLength(2)
+  for (const rule of corners) expect(rule).toContain(":not(.is-unattributed)")
+})

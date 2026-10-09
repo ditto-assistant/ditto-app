@@ -136,7 +136,7 @@
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
-  .connector-message:is(.is-continuation, .is-unattributed)
+  .connector-message.is-unattributed
   .connector-bubble-column {
   max-width: 100%;
 }
@@ -181,7 +181,7 @@
 .v2-product-shell
   .v2-connector-chat[data-conversation-layout="channel"]
   .connector-transcript[data-platform]
-  .connector-message:not(.is-own):not(.is-continuation)
+  .connector-message:not(.is-unattributed):not(.is-own):not(.is-continuation)
   .connector-bubble {
   border-start-start-radius: 6px;
 }
@@ -189,7 +189,7 @@
 .v2-product-shell
   .v2-connector-chat[data-conversation-layout="channel"]
   .connector-transcript[data-platform]
-  .connector-message.is-own:not(.is-continuation)
+  .connector-message:not(.is-unattributed).is-own:not(.is-continuation)
   .connector-bubble {
   border-start-end-radius: 6px;
 }
