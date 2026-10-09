@@ -17,6 +17,7 @@ vi.mock("./InstructionExtensionsSection", () => ({
 const mocks = vi.hoisted(() => ({
   locale: "en",
   reducedMotion: false,
+  prefersDark: false,
   enterKeyPending: false,
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
@@ -87,7 +88,8 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => false,
+  useMediaQuery: (query: string) => () =>
+    query === "(prefers-color-scheme: dark)" && mocks.prefersDark,
   useReducedMotion: () => () => mocks.reducedMotion,
 }))
 
@@ -110,6 +112,7 @@ describe("PreferencesTabContent", () => {
     setInterfaceMotionEnabled(true)
     mocks.locale = "en"
     mocks.reducedMotion = false
+    mocks.prefersDark = false
     mocks.enterKeyPending = false
     mocks.requestSettings.mockClear()
     mocks.setSettingsSurfaceTab.mockClear()
@@ -141,6 +144,39 @@ describe("PreferencesTabContent", () => {
     await fireEvent.click(themes.getByRole("radio", { name: "Dark" }))
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "dark" })
   })
+
+  it.each([
+    ["light", false, "carbon", "light"],
+    ["dark", false, "carbon", "dark"],
+    ["system", false, "carbon", "light"],
+    ["system", true, "carbon", "dark"],
+    ["vermilion-dark", false, "vermilion", "dark"],
+    ["tide-light", true, "tide", "light"],
+    ["custom", false, "carbon", "light"],
+    ["sepia", false, undefined, undefined],
+    ["midnight", false, undefined, undefined],
+    ["high-contrast", false, undefined, undefined],
+  ] as const)(
+    "uses the active %s palette in the current-theme chip",
+    (theme, prefersDark, palette, mode) => {
+      mocks.prefersDark = prefersDark
+      mocks.setAppearanceState?.({ theme })
+      const { container } = render(() => (
+        <PreferencesTabContent onTabChange={mocks.onTabChange} />
+      ))
+      const chip = container.querySelector(
+        ".v2-personalization-current-theme > span"
+      )!
+      expect(chip).toHaveAttribute("data-preview-tone", theme)
+      if (palette) {
+        expect(chip).toHaveAttribute("data-ditto-theme", palette)
+        expect(chip).toHaveAttribute("data-ditto-mode", mode)
+      } else {
+        expect(chip).not.toHaveAttribute("data-ditto-theme")
+        expect(chip).not.toHaveAttribute("data-ditto-mode")
+      }
+    }
+  )
 
   it("keeps advanced themes and the custom palette behind More themes", async () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
