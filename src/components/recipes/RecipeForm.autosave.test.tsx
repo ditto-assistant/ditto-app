@@ -22,7 +22,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
               billingModel: "flexible_credits",
               features: { manualModels: false },
             }
-          : { status: "legacy", billingModel: "resource_buckets" }),
+          : { status: "legacy" }),
   }),
 }))
 vi.mock("@/hooks/useAuth", () => ({

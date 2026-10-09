@@ -18,17 +18,14 @@ export const ResourceAllowanceSchema = z.object({
 export const BillingPlanSchema = z.object({
   planKey: z.string(),
   planVersion: z.string(),
-  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
+  billingModel: z.literal("flexible_credits").optional(),
   purchaseType: z.enum(["free", "deposit", "subscription"]).optional(),
   depositAmountCents: z.number().int().nonnegative().optional(),
-  includedRetentionBytes: z.number().int().nonnegative().optional(),
   includedSeats: z.number().int().positive().optional(),
   additionalSeatAmountCents: z.number().int().nonnegative().optional(),
   additionalSeatCreditUnits: z.number().nonnegative().optional(),
   name: z.string(),
   monthlyAmountCents: z.number().int().nonnegative(),
-  payerScope: z.enum(["personal", "company"]),
-  perSeat: z.boolean(),
   minimumSeats: z.number().int().positive(),
   traceRetentionDays: z.number().int().nonnegative(),
   resources: z.array(ResourceAllowanceSchema),
@@ -44,7 +41,7 @@ export const BillingPlanSchema = z.object({
 export const BillingPlansSchema = z.object({
   enabled: z.boolean(),
   planVersion: z.string().optional(),
-  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
+  billingModel: z.literal("flexible_credits").optional(),
   creditUnitsPerUSD: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   plans: z.array(BillingPlanSchema),
 })
@@ -61,7 +58,7 @@ export const BillingResourcesSchema = z.object({
   payerScope: z.enum(["personal", "company"]),
   payerId: z.string(),
   planVersion: z.string(),
-  billingModel: z.enum(["resource_buckets", "flexible_credits"]).optional(),
+  billingModel: z.literal("flexible_credits").optional(),
   fundingOwnerUID: z.string().optional(),
   purchaseType: z.enum(["free", "deposit", "subscription"]).optional(),
   ownerFunded: z.boolean().optional(),
@@ -103,29 +100,11 @@ export const BillingResourcesSchema = z.object({
     debt: z.number().nonnegative(),
     overageEnabled: z.boolean(),
     spendingBudgetCreditUnits: z.number().nonnegative(),
-    hostingSpendEnabled: z.boolean().optional(),
     paymentHold: z.boolean().optional(),
   }),
   features: BillingFeaturesSchema,
   legacy: z
     .object({ planTier: z.number().int(), priceId: z.string() })
-    .optional(),
-  storageUsage: z
-    .object({
-      usedGBMonths: z.number().nonnegative(),
-      excessGBMonths: z.number().nonnegative(),
-      chargedCreditUnits: z.number().nonnegative(),
-      usedBytes: z.number().nonnegative(),
-      reservedBytes: z.number().nonnegative(),
-      databaseBytes: z.number().nonnegative().optional(),
-      objectBytes: z.number().nonnegative().optional(),
-      vectorBytes: z.number().nonnegative().optional(),
-      includedRetentionBytes: z.number().nonnegative().optional(),
-      softQuotaBytes: z.number().nonnegative().optional(),
-      overageEnabled: z.boolean().optional(),
-      overageCreditUnitsPerGBMonth: z.number().nonnegative().optional(),
-      reconciled: z.boolean(),
-    })
     .optional(),
 })
 export type BillingPlan = z.infer<typeof BillingPlanSchema>
@@ -149,7 +128,6 @@ export function updateResourceSpending(
   settings: {
     overageEnabled: boolean
     spendingBudgetCreditUnits: number
-    hostingSpendEnabled?: boolean
   },
   companyId?: string
 ) {
@@ -208,20 +186,6 @@ export function dollarsToCreditUnits(
   if (amount % scale !== 0n) return null
   const units = amount / scale
   return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null
-}
-export function allowanceQuantity(
-  resource: ResourceAllowance,
-  creditUnitsPerUSD: number
-): number {
-  if (resource.quantityUnit === "active_second") return resource.included / 60
-  if (resource.quantityUnit === "credit_unit")
-    return resource.included / creditUnitsPerUSD
-  return resource.included
-}
-export function capacityQuantity(resource: string, quantity: number): number {
-  return resource === "managed_object_bytes"
-    ? quantity / 1_000_000_000
-    : quantity
 }
 export function billedSeatQuantity(value: string): number | null {
   if (!/^[1-9]\d*$/.test(value.trim())) return null

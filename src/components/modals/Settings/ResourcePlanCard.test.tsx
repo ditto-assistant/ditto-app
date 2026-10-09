@@ -9,8 +9,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import ResourcePlanCard from "./ResourcePlanCard"
 import {
-  flexiblePlansFixture,
-  paygPlansFixture,
   plansFixture,
   resourcesFixture,
   subscriptionFixture,
@@ -30,8 +28,6 @@ const mocks = vi.hoisted(() => ({
   paygCheckout: vi.fn(),
   fundingSetup: vi.fn(),
   assign: vi.fn(),
-  spacePreview: vi.fn(),
-  spaceConfirm: vi.fn(),
   native: false,
   members: [] as Array<{ userUid: string; name: string; status: string }>,
 }))
@@ -58,9 +54,7 @@ vi.mock("@/api/resourceSubscriptions", () => ({
   confirmSubscriptionChange: mocks.confirm,
   startResourceCheckout: mocks.checkout,
   previewResourceCheckout: mocks.checkoutPreview,
-  assignBusinessSeat: mocks.assign,
-  previewSpaceAddon: mocks.spacePreview,
-  confirmSpaceAddon: mocks.spaceConfirm,
+  assignOrgSeat: mocks.assign,
 }))
 vi.mock("@/api/payg", () => ({
   getPayg: mocks.payg,
@@ -89,14 +83,17 @@ function renderCard(
   ))
   return { ...view, client }
 }
+// Free and Flex (pay-as-you-go) are presented as one tier.
+const FREE_TIER = "Free → Pay as you go"
 async function choosePlan(name: "Flex" | "Plus" | "Pro") {
+  const label = name === "Flex" ? FREE_TIER : name
   const choices = await screen.findByRole("radiogroup", {
     name: "Choose a Ditto plan",
   })
   fireEvent.click(
-    within(choices).getByRole("radio", { name: new RegExp(name) })
+    within(choices).getByRole("radio", { name: `Choose ${label}` })
   )
-  await screen.findByRole("heading", { name: `Review ${name}` })
+  await screen.findByRole("heading", { name: `Review ${label}` })
 }
 const quote = {
   amountDueCents: 2150,
@@ -155,16 +152,6 @@ describe("resource plans and voluntary migrations", () => {
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     })
     mocks.assign.mockReset()
-    mocks.spacePreview.mockReset().mockResolvedValue({
-      quoteId: "space-bound-quote",
-      quantity: 2,
-      amountDueCents: 1000,
-      monthlyAmountCents: 1000,
-      currency: "usd",
-      effectiveAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 600000).toISOString(),
-    })
-    mocks.spaceConfirm.mockReset().mockResolvedValue({})
   })
   it.each([
     ["pending", undefined],
@@ -178,6 +165,7 @@ describe("resource plans and voluntary migrations", () => {
         mocks.resources.mockImplementation(() => new Promise(() => {}))
       else mocks.resources.mockRejectedValue(new Error("wallet unavailable"))
       renderCard(companyId)
+      if (!companyId) await choosePlan("Plus")
       await screen.findByText(/Current legacy subscription/)
       const preview = await screen.findByRole("button", {
         name: "Preview plan change",
@@ -189,7 +177,7 @@ describe("resource plans and voluntary migrations", () => {
     }
   )
   it("blocks Flex preview until the wallet snapshot is available", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -206,6 +194,7 @@ describe("resource plans and voluntary migrations", () => {
   })
   it("blocks confirmation if the wallet read fails after a quote was previewed", async () => {
     const { client } = renderCard()
+    await choosePlan("Plus")
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )
@@ -225,7 +214,7 @@ describe("resource plans and voluntary migrations", () => {
   it.each(["free", "solo", "pro"])(
     "shows the authoritative current %s plan without relying on a legacy profile status",
     async (key) => {
-      const catalog = paygPlansFixture()
+      const catalog = plansFixture()
       const plan = catalog.plans.find((item) => item.planKey === key)!
       mocks.plans.mockResolvedValue(catalog)
       mocks.subscription.mockResolvedValue(
@@ -282,6 +271,7 @@ describe("resource plans and voluntary migrations", () => {
       })
     )
     renderCard()
+    await choosePlan("Plus")
     expect(await screen.findByText(/Price unavailable/)).toBeTruthy()
     expect(
       screen.getByText(/Current legacy subscription/)
@@ -290,10 +280,7 @@ describe("resource plans and voluntary migrations", () => {
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeEnabled()
   })
-  it("selects the available Pro plan for an owner-funded org without Business", async () => {
-    const catalog = flexiblePlansFixture()
-    catalog.plans = catalog.plans.filter((plan) => plan.planKey !== "business")
-    mocks.plans.mockResolvedValue(catalog)
+  it("selects Pro with its four included seats for an owner-funded org", async () => {
     mocks.resources.mockResolvedValue(
       resourcesFixture({
         billingModel: "flexible_credits",
@@ -303,8 +290,9 @@ describe("resource plans and voluntary migrations", () => {
     )
     renderCard("org-1")
     await waitFor(() =>
-      expect(screen.getByLabelText("New plan")).toHaveValue("pro")
+      expect(screen.getByLabelText("Total licensed seats")).toHaveValue(4)
     )
+    expect(screen.queryByLabelText("New plan")).toBeNull()
     expect(
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeEnabled()
@@ -319,6 +307,7 @@ describe("resource plans and voluntary migrations", () => {
           : { planKey: "pro" }),
       })
       renderCard()
+      await choosePlan("Plus")
       fireEvent.click(
         await screen.findByRole("button", { name: "Preview plan change" })
       )
@@ -337,7 +326,7 @@ describe("resource plans and voluntary migrations", () => {
     }
   )
   it("hides a proposed price when the requested seats cannot form a valid change", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     renderCard()
     await choosePlan("Pro")
     expect(
@@ -354,7 +343,7 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeDisabled()
   })
   it("offers Flex, Plus and Pro cards and selects Pro's four included seats", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -363,7 +352,7 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     expect(within(choices).getAllByRole("radio")).toHaveLength(3)
-    expect(within(choices).getByText("Flex")).toBeTruthy()
+    expect(within(choices).getByText(FREE_TIER)).toBeTruthy()
     expect(within(choices).getByText("Plus")).toBeTruthy()
     fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
     expect(screen.getByLabelText("Total licensed seats")).toHaveValue(4)
@@ -377,7 +366,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
   it("shows only the deposit flow after choosing Flex", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -385,7 +374,9 @@ describe("resource plans and voluntary migrations", () => {
     const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    fireEvent.click(within(choices).getByRole("radio", { name: /Flex/ }))
+    fireEvent.click(
+      within(choices).getByRole("radio", { name: `Choose ${FREE_TIER}` })
+    )
     expect(screen.queryByLabelText("New plan")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Confirm and continue" })
@@ -401,7 +392,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
   it("keeps choices mounted and focus stable while switching Flex, Plus and Pro", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -415,9 +406,9 @@ describe("resource plans and voluntary migrations", () => {
     const announcement = screen.getByRole("status")
     expect(announcement).toBeEmptyDOMElement()
     const scroll = vi.spyOn(window, "scrollTo")
-    for (const name of ["Flex", "Pro", "Plus", "Flex"] as const) {
+    for (const name of [FREE_TIER, "Pro", "Plus", FREE_TIER]) {
       const button = within(choices).getByRole("radio", {
-        name: new RegExp(name),
+        name: `Choose ${name}`,
       })
       button.focus()
       fireEvent.click(button)
@@ -442,7 +433,7 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeNull()
   })
   it("supports exclusive radio choices with arrow, Home and End navigation without moving the page", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -476,23 +467,8 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
-  it("does not convert per-seat non-credit inference quantities into shared dollars", async () => {
-    const plans = flexiblePlansFixture()
-    const business = plans.plans.find((plan) => plan.planKey === "business")!
-    business.resources.find(
-      (row) => row.resource === "inference"
-    )!.quantityUnit = "standard_unit"
-    mocks.plans.mockResolvedValue(plans)
-    mocks.resources.mockResolvedValue(
-      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
-    )
-    renderCard("org-1")
-    expect(
-      await screen.findByText(/Each licensed seat costs/)
-    ).toHaveTextContent("includes $0.00 of shared usage")
-  })
   it("keeps Pro's drafted seats and bound quote when clicking its selected choice again", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
@@ -522,10 +498,10 @@ describe("resource plans and voluntary migrations", () => {
     expect(screen.queryByText(/Quoted amount due/)).toBeNull()
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
-  it.each(["supported", "unsupported", "ineligible"])(
+  it.each(["supported", "ineligible"])(
     "defers saved Flex restoration until the authoritative catalog arrives (%s)",
     async (mode) => {
-      let finish!: (value: ReturnType<typeof paygPlansFixture>) => void
+      let finish!: (value: ReturnType<typeof plansFixture>) => void
       mocks.plans.mockImplementation(
         () =>
           new Promise((resolve) => {
@@ -550,38 +526,31 @@ describe("resource plans and voluntary migrations", () => {
       )
       renderCard()
       await waitFor(() => expect(mocks.plans).toHaveBeenCalledOnce())
-      finish(mode === "unsupported" ? plansFixture() : paygPlansFixture())
+      finish(plansFixture())
       if (mode === "supported") {
         expect(
-          await screen.findByRole("heading", { name: "Review Flex" })
+          await screen.findByRole("heading", { name: `Review ${FREE_TIER}` })
         ).toBeTruthy()
         expect(
           await screen.findByRole("button", { name: "Preview Flex deposit" })
         ).toBeTruthy()
       } else {
         expect(
-          await screen.findByRole("button", {
-            name:
-              mode === "ineligible"
-                ? "Preview plan change"
-                : "Confirm and continue",
-          })
+          await screen.findByRole("button", { name: "Preview plan change" })
         ).toBeTruthy()
         expect(
-          screen.queryByRole("heading", { name: "Review Flex" })
+          screen.queryByRole("heading", { name: `Review ${FREE_TIER}` })
         ).toBeNull()
       }
       expect(mocks.checkout).not.toHaveBeenCalled()
       expect(mocks.paygCheckout).not.toHaveBeenCalled()
-      if (mode === "unsupported")
-        expect(screen.getByRole("checkbox")).not.toBeChecked()
-      else expect(screen.queryByRole("checkbox")).toBeNull()
+      expect(screen.queryByRole("checkbox")).toBeNull()
     }
   )
   it.each(["none", "incomplete_expired"])(
     "restores review-only Flex intent when subscription pricing is unavailable (%s)",
     async (status) => {
-      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.plans.mockResolvedValue(plansFixture())
       mocks.subscription.mockResolvedValue(
         subscriptionFixture({
           available: false,
@@ -601,7 +570,7 @@ describe("resource plans and voluntary migrations", () => {
       )
       renderCard()
       expect(
-        await screen.findByRole("heading", { name: "Review Flex" })
+        await screen.findByRole("heading", { name: `Review ${FREE_TIER}` })
       ).toBeVisible()
       const preview = screen.getByRole("button", {
         name: "Preview Flex deposit",
@@ -613,7 +582,7 @@ describe("resource plans and voluntary migrations", () => {
     }
   )
   it("restores review intent after a settled subscription error without enabling payment", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockRejectedValue(new Error("subscription unavailable"))
     sessionStorage.setItem(
       "ditto.billingSelection:me:personal",
@@ -637,7 +606,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
   it("restores a paid customer's selected upgrade without replacing it with their current plan", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
@@ -671,58 +640,27 @@ describe("resource plans and voluntary migrations", () => {
     await screen.findByRole("heading", { name: "Choose a plan" })
     expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
   })
-  it("retains annual billing through a first-subscription billing-details redirect", async () => {
-    mocks.subscription.mockResolvedValue(
-      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
-    )
-    mocks.checkout.mockRejectedValue({ code: "billing_details_required" })
-    const view = renderCard()
-    fireEvent.change(await screen.findByLabelText("Billing interval"), {
-      target: { value: "year" },
-    })
-    fireEvent.click(screen.getByRole("checkbox"))
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirm and continue" })
-    )
-    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
-    expect(
-      JSON.parse(sessionStorage.getItem("ditto.billingSelection:me:personal")!)
-    ).toMatchObject({ interval: "year", effective: "renewal" })
-    view.unmount()
-    renderCard()
-    expect(await screen.findByLabelText("Billing interval")).toHaveValue("year")
-    expect(screen.queryByRole("checkbox")).not.toBeChecked()
-  })
   it.each([
-    ["year", "immediate", "year", "immediate"],
-    ["invalid", "invalid", "month", "renewal"],
-    [undefined, undefined, "month", "renewal"],
-  ])(
-    "restores validated billing terms %s/%s",
-    async (interval, effective, expectedInterval, expectedEffective) => {
-      sessionStorage.setItem(
-        "ditto.billingSelection:me:personal",
-        JSON.stringify({
-          savedAt: Date.now(),
-          planKey: "solo",
-          seats: "1",
-          interval,
-          effective,
-        })
-      )
-      renderCard()
-      expect(await screen.findByLabelText("Billing interval")).toHaveValue(
-        expectedInterval
-      )
-      expect(await screen.findByLabelText("When to change")).toHaveValue(
-        expectedEffective
-      )
-    }
-  )
+    ["immediate", "immediate"],
+    ["invalid", "renewal"],
+    [undefined, "renewal"],
+  ])("restores validated change timing %s", async (effective, expected) => {
+    sessionStorage.setItem(
+      "ditto.billingSelection:me:personal",
+      JSON.stringify({
+        savedAt: Date.now(),
+        planKey: "solo",
+        seats: "1",
+        effective,
+      })
+    )
+    renderCard()
+    expect(await screen.findByLabelText("When to change")).toHaveValue(expected)
+  })
   it.each(["0", "NaN", "9007199254740992", "", "-1"])(
     "ignores an invalid saved seat count %s",
     async (seats) => {
-      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.plans.mockResolvedValue(plansFixture())
       sessionStorage.setItem(
         "ditto.billingSelection:me:personal",
         JSON.stringify({
@@ -739,28 +677,8 @@ describe("resource plans and voluntary migrations", () => {
       expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
     }
   )
-  it("does not restore an unsupported personal Business selection as reviewed", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
-    sessionStorage.setItem(
-      "ditto.billingSelection:me:personal",
-      JSON.stringify({
-        savedAt: Date.now(),
-        planKey: "business",
-        seats: "4",
-        flex: false,
-      })
-    )
-    renderCard()
-    expect(
-      await screen.findByRole("heading", { name: "Choose a plan" })
-    ).toBeTruthy()
-    expect(screen.queryByRole("heading", { name: /Review/ })).toBeNull()
-    await choosePlan("Plus")
-    expect(screen.getByRole("heading", { name: "Review Plus" })).toBeTruthy()
-    expect(screen.queryByRole("checkbox")).toBeNull()
-  })
   it("clamps a valid restored seat count to the catalog minimum", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     sessionStorage.setItem(
       "ditto.billingSelection:me:personal",
       JSON.stringify({
@@ -774,7 +692,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(4)
   })
   it("does not invent a deposit price when the catalogue omits it", async () => {
-    const plans = paygPlansFixture()
+    const plans = plansFixture()
     delete plans.plans.find((plan) => plan.purchaseType === "deposit")!
       .depositAmountCents
     mocks.plans.mockResolvedValue(plans)
@@ -782,12 +700,15 @@ describe("resource plans and voluntary migrations", () => {
     const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    const flex = within(choices).getByRole("radio", { name: /Flex/ })
-    expect(flex).toHaveTextContent("—")
+    const flex = within(choices).getByRole("radio", {
+      name: `Choose ${FREE_TIER}`,
+    })
+    expect(flex).toHaveTextContent("Pay as you go")
+    expect(flex).not.toHaveTextContent("top-up")
     expect(flex).not.toHaveTextContent("$5.00")
   })
   it("does not convert non-credit inference quantities into dollars", async () => {
-    const plans = paygPlansFixture()
+    const plans = plansFixture()
     const allowance = plans.plans
       .find((plan) => plan.planKey === "solo")!
       .resources.find((resource) => resource.resource === "inference")!
@@ -803,7 +724,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(plus).not.toHaveTextContent("$1.00 credits / month")
   })
   it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -832,7 +753,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps the selected Pro plan while directing first subscription checkout to billing setup", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -876,7 +797,7 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeNull()
   })
   it("reviews the Pro base and shared allowance when adding seats without creating another usage charge", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -892,16 +813,7 @@ describe("resource plans and voluntary migrations", () => {
     })
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
     expect(within(summary).getByText(/\$80.00 of credits/)).toBeTruthy()
-    expect(summary).toHaveTextContent("1,000 GB")
-    fireEvent.click(
-      within(summary).getByRole("button", { name: "Storage pricing" })
-    )
-    expect(
-      await screen.findByRole("dialog", { name: "Storage pricing" })
-    ).toHaveTextContent("$0.02 of credits per GB-month")
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "Storage pricing" }), {
-      key: "Escape",
-    })
+    expect(summary).not.toHaveTextContent(/GB/)
     expect(within(summary).getByText(/Additional usage varies/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
@@ -911,7 +823,7 @@ describe("resource plans and voluntary migrations", () => {
       "ditto.billingSelection:me:personal",
       JSON.stringify({ planKey: "solo", seats: "1", savedAt: Date.now() })
     )
-    const plans = paygPlansFixture()
+    const plans = plansFixture()
     plans.plans = plans.plans.filter((plan) => plan.planKey !== "solo")
     mocks.plans.mockResolvedValue(plans)
     mocks.subscription.mockResolvedValue(
@@ -938,7 +850,7 @@ describe("resource plans and voluntary migrations", () => {
         mocks.paygCheckout.mockResolvedValue({
           url: "https://checkout.stripe.com/test",
         })
-      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.plans.mockResolvedValue(plansFixture())
       mocks.subscription.mockResolvedValue(
         subscriptionFixture({
           legacy: false,
@@ -967,16 +879,7 @@ describe("resource plans and voluntary migrations", () => {
       expect(
         screen.getByRole("region", { name: "Flex pricing summary" })
       ).toHaveTextContent("$5.00 one time")
-      fireEvent.click(screen.getByRole("button", { name: "Storage pricing" }))
-      expect(
-        await screen.findByText(/GB of included storage/)
-      ).toHaveTextContent(
-        "1 GB of included storage. Additional storage requires funded credits"
-      )
-      fireEvent.keyDown(
-        screen.getByRole("dialog", { name: "Storage pricing" }),
-        { key: "Escape" }
-      )
+      expect(screen.queryByText(/GB of included storage/)).toBeNull()
       expect(screen.queryByRole("table")).toBeNull()
       expect(
         screen.getByRole("link", { name: /Compare all plans/ })
@@ -1012,7 +915,7 @@ describe("resource plans and voluntary migrations", () => {
     }
   )
   it("clears a Flex quote and consent when leaving review and choosing another plan", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -1038,7 +941,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("does not sell Flex over an existing recurring subscription or fabricate activation while unavailable", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.payg.mockResolvedValue({
       purchaseType: "deposit",
       depositAmountCents: 500,
@@ -1056,7 +959,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps unavailable Flex Checkout disabled even when a Free user authorizes the deposit", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -1082,7 +985,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps settled Flex separate from recurring subscriptions and disables repeat activation", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -1112,7 +1015,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("requires a fresh preview after a Flex quote expires instead of executing stale consent", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
@@ -1146,11 +1049,9 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("allows entering multi-digit licensed seats without clamping each keystroke", async () => {
-    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     renderCard()
-    fireEvent.change(await screen.findByLabelText("New plan"), {
-      target: { value: "pro" },
-    })
+    await choosePlan("Pro")
     const seats = await screen.findByLabelText("Total licensed seats")
     fireEvent.input(seats, { target: { value: "1" } })
     expect(seats).toHaveValue(1)
@@ -1186,6 +1087,7 @@ describe("resource plans and voluntary migrations", () => {
       })
     )
     renderCard()
+    await choosePlan("Plus")
     expect(
       await screen.findByText(/Your paid period ends on/)
     ).toHaveTextContent("you can still buy credits")
@@ -1197,7 +1099,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
   it("allows an authoritative first Flex deposit during a retained canceled period", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
@@ -1247,6 +1149,7 @@ describe("resource plans and voluntary migrations", () => {
       url: "https://checkout.stripe.com/test",
     })
     renderCard()
+    await choosePlan("Plus")
     fireEvent.click(await screen.findByRole("checkbox"))
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm and continue" })
@@ -1271,13 +1174,14 @@ describe("resource plans and voluntary migrations", () => {
       })
     )
     renderCard()
+    await choosePlan("Plus")
     expect(
       await screen.findByText(/Some current resources exceed/)
     ).toHaveTextContent("Teleport capsules")
   })
   it("uses the demo handoff for a first subscription instead of navigating", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
-    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "free", planKey: "free" })
     )
@@ -1285,6 +1189,7 @@ describe("resource plans and voluntary migrations", () => {
       url: "https://checkout.stripe.com/test",
     })
     renderCard()
+    await choosePlan("Plus")
     fireEvent.click(await screen.findByRole("checkbox"))
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm and continue" })
@@ -1294,14 +1199,13 @@ describe("resource plans and voluntary migrations", () => {
     expect(window.location.pathname).not.toContain("checkout.stripe.com")
   })
   it("quotes Pro with four total seats and one shared allowance, without selling annual billing", async () => {
-    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     renderCard()
-    const selector = await screen.findByLabelText("New plan")
-    fireEvent.change(selector, { target: { value: "pro" } })
+    await choosePlan("Pro")
     const seatCount = await screen.findByLabelText("Total licensed seats")
     expect((seatCount as HTMLInputElement).value).toBe("4")
     expect(
-      screen.getByRole("region", { name: "Ditto Pro pricing summary" })
+      screen.getByRole("region", { name: "Pro pricing summary" })
     ).toHaveTextContent("$97.00 / month")
     expect(screen.queryByText("Standard memory saves")).toBeNull()
     expect(screen.queryByLabelText("Billing interval")).toBeNull()
@@ -1328,12 +1232,10 @@ describe("resource plans and voluntary migrations", () => {
   ])(
     "shows the recovery path for plan-preview error %s",
     async (code, message) => {
-      mocks.plans.mockResolvedValue(flexiblePlansFixture())
+      mocks.plans.mockResolvedValue(plansFixture())
       mocks.preview.mockRejectedValue({ code })
       renderCard()
-      fireEvent.change(await screen.findByLabelText("New plan"), {
-        target: { value: "pro" },
-      })
+      await choosePlan("Pro")
       fireEvent.click(
         screen.getByRole("button", { name: "Preview plan change" })
       )
@@ -1341,7 +1243,7 @@ describe("resource plans and voluntary migrations", () => {
     }
   )
   it("recovers an active subscription error through Flex after cancellation retains its period", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(subscriptionFixture({ legacy: false }))
     mocks.preview.mockRejectedValue({ code: "billing_details_required" })
     renderCard()
@@ -1378,6 +1280,7 @@ describe("resource plans and voluntary migrations", () => {
         .mockRejectedValueOnce({ code })
         .mockResolvedValue(quote)
       renderCard()
+      await choosePlan("Plus")
       fireEvent.click(
         await screen.findByRole("button", { name: "Preview plan change" })
       )
@@ -1413,6 +1316,7 @@ describe("resource plans and voluntary migrations", () => {
   it("clears a payment reconciliation latch only when a fresh same-payer wallet has no hold", async () => {
     mocks.preview.mockRejectedValueOnce({ code: "subscription_payment_hold" })
     renderCard()
+    await choosePlan("Plus")
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )
@@ -1435,47 +1339,8 @@ describe("resource plans and voluntary migrations", () => {
     )
     expect(mocks.preview).toHaveBeenCalledOnce()
   })
-  it("warns about selected subscription storage capacity even when Flex is in the catalog", async () => {
-    mocks.plans.mockResolvedValue(paygPlansFixture())
-    const snapshot = resourcesFixture()
-    mocks.resources.mockResolvedValue(
-      resourcesFixture({
-        capacities: snapshot.capacities.map((c) =>
-          c.resource === "managed_object_bytes"
-            ? { ...c, used: 2000000000000, reserved: 0 }
-            : { ...c, used: 0, reserved: 0 }
-        ),
-      })
-    )
-    renderCard()
-    await choosePlan("Pro")
-    expect(
-      await screen.findByText(/Some current resources exceed/)
-    ).toHaveTextContent("Storage (GB)")
-  })
-  it("describes Business's per-seat price and shared usage instead of free extra licenses", async () => {
-    mocks.plans.mockResolvedValue(flexiblePlansFixture())
-    renderCard()
-    fireEvent.change(await screen.findByLabelText("New plan"), {
-      target: { value: "business" },
-    })
-    expect(
-      await screen.findByText(/Each licensed seat costs/)
-    ).toHaveTextContent("$25.00 per month and includes $10.00")
-    expect(screen.queryByText(/Each additional seat costs/)).toBeNull()
-    fireEvent.input(screen.getByLabelText("Total licensed seats"), {
-      target: { value: "2" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
-    await waitFor(() =>
-      expect(mocks.preview).toHaveBeenCalledWith(
-        expect.objectContaining({ planKey: "business", paidSeats: 2 }),
-        undefined
-      )
-    )
-  })
   it("keeps the funding owner's implicit license fixed while a co-owner can receive a purchased license", async () => {
-    mocks.plans.mockResolvedValue(flexiblePlansFixture())
+    mocks.plans.mockResolvedValue(plansFixture())
     mocks.resources.mockResolvedValue(
       resourcesFixture({
         billingModel: "flexible_credits",
@@ -1514,151 +1379,10 @@ describe("resource plans and voluntary migrations", () => {
       expect(mocks.assign).toHaveBeenCalledWith("org-1", "co-owner", true)
     )
   })
-  it.each(["preview", "confirm"])(
-    "offers payment-rail recovery for an extra-space %s",
-    async (stage) => {
-      mocks.subscription.mockResolvedValue(
-        subscriptionFixture({
-          legacy: false,
-          status: "active",
-          planKey: "pro",
-          extraSpaceSlots: 0,
-        })
-      )
-      const error = { payload: { code: "unsupported_payment_rail" } }
-      if (stage === "preview") mocks.spacePreview.mockRejectedValue(error)
-      else mocks.spaceConfirm.mockRejectedValue(error)
-      renderCard()
-      fireEvent.input(await screen.findByLabelText("Total extra space slots"), {
-        target: { value: "2" },
-      })
-      fireEvent.click(
-        screen.getByRole("button", { name: "Preview extra spaces" })
-      )
-      if (stage === "confirm") {
-        await screen.findByRole("button", { name: "Confirm extra spaces" })
-        fireEvent.click(
-          screen.getByLabelText(
-            /I authorize this recurring space add-on change/
-          )
-        )
-        fireEvent.click(
-          screen.getByRole("button", { name: "Confirm extra spaces" })
-        )
-      }
-      expect(
-        await screen.findByText(/Subscription purchases are paused/)
-      ).toBeTruthy()
-    }
-  )
-  it("requires a payer-bound preview and separate consent before buying extra spaces", async () => {
-    mocks.subscription.mockResolvedValue(
-      subscriptionFixture({
-        legacy: false,
-        status: "active",
-        planKey: "pro",
-        extraSpaceSlots: 0,
-      })
-    )
-    renderCard()
-    const input = await screen.findByLabelText("Total extra space slots")
-    fireEvent.input(input, { target: { value: "" } })
-    expect(
-      screen.getByRole("button", { name: "Preview extra spaces" })
-    ).toBeDisabled()
-    fireEvent.input(input, { target: { value: "2" } })
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview extra spaces" })
-    )
-    await waitFor(() =>
-      expect(mocks.spacePreview).toHaveBeenCalledWith(2, undefined)
-    )
-    const confirm = await screen.findByRole("button", {
-      name: "Confirm extra spaces",
-    })
-    expect(confirm.hasAttribute("disabled")).toBe(true)
-    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
-    fireEvent.click(
-      screen.getByLabelText(/I authorize this recurring space add-on change/)
-    )
-    fireEvent.click(confirm)
-    await waitFor(() =>
-      expect(mocks.spaceConfirm).toHaveBeenCalledWith(
-        2,
-        "space-bound-quote",
-        undefined
-      )
-    )
-  })
-  it("opens billing setup when an extra-space preview requires billing details", async () => {
-    mocks.subscription.mockResolvedValue(
-      subscriptionFixture({ legacy: false, status: "active", planKey: "pro" })
-    )
-    mocks.spacePreview.mockRejectedValue({
-      payload: { code: "billing_details_required" },
-      status: 400,
-    })
-    renderCard()
-    fireEvent.input(await screen.findByLabelText("Total extra space slots"), {
-      target: { value: "2" },
-    })
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview extra spaces" })
-    )
-    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
-    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
-  })
-  it("restores the extra-space selection after funding setup without restoring a quote or consent", async () => {
-    mocks.subscription.mockResolvedValue(
-      subscriptionFixture({ legacy: false, status: "active", planKey: "pro" })
-    )
-    mocks.spacePreview.mockRejectedValue({
-      payload: { code: "billing_details_required" },
-      status: 400,
-    })
-    const view = renderCard()
-    fireEvent.input(await screen.findByLabelText("Total extra space slots"), {
-      target: { value: "2" },
-    })
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview extra spaces" })
-    )
-    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
-    expect(
-      JSON.parse(sessionStorage.getItem("ditto.billingSelection:me:personal")!)
-        .spaceQuantity
-    ).toBe("2")
-    view.unmount()
-    renderCard()
-    expect(await screen.findByLabelText("Total extra space slots")).toHaveValue(
-      2
-    )
-    expect(
-      screen.queryByRole("button", { name: "Confirm extra spaces" })
-    ).toBeNull()
-    expect(
-      screen.queryByLabelText(/I authorize this recurring space add-on change/)
-    ).toBeNull()
-    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
-    mocks.spacePreview.mockClear()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview extra spaces" })
-    )
-    await waitFor(() =>
-      expect(mocks.spacePreview).toHaveBeenCalledWith(2, undefined)
-    )
-  })
-  it("does not sell new space add-ons to a grandfathered contract", async () => {
-    renderCard()
-    await screen.findByText(/Current legacy subscription/)
-    expect(
-      screen.queryByRole("button", { name: "Preview extra spaces" })
-    ).toBeNull()
-  })
   it("shows the actual legacy price and preserves it without an automatic migration", async () => {
     renderCard()
-    await screen.findByText(/Current legacy subscription/)
-    expect(screen.getByText(/\$5.00/)).toBeTruthy()
+    const current = await screen.findByText(/Current legacy subscription/)
+    expect(current.closest("p")).toHaveTextContent("$5.00")
     expect(
       screen.getByText(/price, flexible grants, purchased balance/)
     ).toBeTruthy()
@@ -1684,6 +1408,7 @@ describe("resource plans and voluntary migrations", () => {
   })
   it("defaults to renewal and binds confirmation to a real quote and explicit consent", async () => {
     renderCard()
+    await choosePlan("Plus")
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )
@@ -1720,6 +1445,7 @@ describe("resource plans and voluntary migrations", () => {
   it("requires fresh quote and consent after an unhandled confirmation failure", async () => {
     mocks.confirm.mockRejectedValue(new Error("Quote already consumed"))
     renderCard()
+    await choosePlan("Plus")
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )
@@ -1738,13 +1464,12 @@ describe("resource plans and voluntary migrations", () => {
   })
   it("requires a fresh quote after changing the target or timing", async () => {
     renderCard()
+    await choosePlan("Plus")
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )
     await screen.findByText(/Quoted amount due/)
-    fireEvent.change(screen.getByLabelText("New plan"), {
-      target: { value: "pro" },
-    })
+    await choosePlan("Pro")
     expect(screen.queryByText(/Quoted amount due/)).toBeNull()
     expect(screen.queryByRole("checkbox")).toBeNull()
     fireEvent.change(screen.getByLabelText("When to change"), {
@@ -1755,7 +1480,7 @@ describe("resource plans and voluntary migrations", () => {
       expect(mocks.preview).toHaveBeenLastCalledWith(
         {
           planKey: "pro",
-          paidSeats: 1,
+          paidSeats: 4,
           interval: "month",
           effective: "immediate",
         },
@@ -1766,6 +1491,7 @@ describe("resource plans and voluntary migrations", () => {
   })
   it("confirms the server's renewal fallback after requesting an immediate change", async () => {
     renderCard()
+    await choosePlan("Plus")
     await screen.findByRole("button", { name: "Preview plan change" })
     fireEvent.change(screen.getByLabelText("When to change"), {
       target: { value: "immediate" },
@@ -1801,7 +1527,7 @@ describe("resource plans and voluntary migrations", () => {
       )
     )
   })
-  it("blocks plan and space purchases while a refunded payment needs reconciliation", async () => {
+  it("blocks plan purchases while a refunded payment needs reconciliation", async () => {
     const current = resourcesFixture()
     mocks.resources.mockResolvedValue(
       resourcesFixture({ wallet: { ...current.wallet, paymentHold: true } })
@@ -1814,19 +1540,15 @@ describe("resource plans and voluntary migrations", () => {
       })
     )
     renderCard()
+    await choosePlan("Plus")
     await screen.findByText(
       /A refunded or disputed payment needs reconciliation/
     )
     expect(
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeDisabled()
-    const spaces = screen.queryByRole("button", {
-      name: "Preview extra spaces",
-    })
-    if (spaces) expect(spaces).toBeDisabled()
     expect(mocks.checkout).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
-    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
   })
   it("keeps the pricing link visible while the rollout is off, without enabling payment actions", async () => {
     mocks.plans.mockResolvedValue({ ...plansFixture(), enabled: false })
@@ -1834,6 +1556,7 @@ describe("resource plans and voluntary migrations", () => {
       subscriptionFixture({ available: false })
     )
     renderCard()
+    await choosePlan("Plus")
     await screen.findByRole("link", { name: /Compare all plans/ })
     expect(screen.getByText(/new plans are being prepared/)).toBeTruthy()
     expect(
@@ -1845,10 +1568,13 @@ describe("resource plans and voluntary migrations", () => {
     ).toBe(true)
   })
   it("assigns only a purchased company license and excludes pending invitations", async () => {
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
+    )
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
-        planKey: "business",
+        planKey: "pro",
         paidSeats: 1,
         assignedSeats: 0,
       })
@@ -1860,7 +1586,7 @@ describe("resource plans and voluntary migrations", () => {
     mocks.assign.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
-        planKey: "business",
+        planKey: "pro",
         assignedSeats: 1,
         assignedMemberUIDs: ["member-1"],
       })
@@ -1878,10 +1604,13 @@ describe("resource plans and voluntary migrations", () => {
     )
   })
   it("keeps the member license intent visible when billing details must be added first", async () => {
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
+    )
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
-        planKey: "business",
+        planKey: "pro",
         paidSeats: 1,
         assignedSeats: 0,
       })
@@ -1907,10 +1636,13 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
   it("prevents assigning licenses beyond the purchased seat count", async () => {
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
+    )
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({
         legacy: false,
-        planKey: "business",
+        planKey: "pro",
         paidSeats: 1,
         assignedSeats: 1,
         assignedMemberUIDs: ["member-1"],
@@ -1937,22 +1669,38 @@ describe("resource plans and voluntary migrations", () => {
     ).toBe(false)
   })
   it("keeps company subscription and licenses read-only for ordinary members", async () => {
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({ ownerFunded: true, fundingOwnerUID: "owner-1" })
+    )
     mocks.subscription.mockResolvedValue(
-      subscriptionFixture({ legacy: false, planKey: "business" })
+      subscriptionFixture({ legacy: false, planKey: "pro" })
     )
     mocks.members = [
+      { userUid: "owner-1", name: "Org Owner", status: "active" },
       { userUid: "member-1", name: "Active member", status: "active" },
     ]
     renderCard("company-1", false)
     await screen.findByRole("link", { name: /Compare all plans/ })
     expect(
-      screen.getByRole("link", { name: /Compare all plans/ })
-    ).toBeVisible()
+      await screen.findByText(/This org is funded by the Pro plan of/)
+    ).toHaveTextContent(
+      "This org is funded by the Pro plan of Org Owner. Only they can upgrade the plan or add seats."
+    )
     expect(
       screen.queryByRole("button", { name: "Preview plan change" })
     ).toBeNull()
     expect(mocks.subscription).not.toHaveBeenCalled()
     expect(screen.queryByRole("checkbox", { name: "Active member" })).toBeNull()
+  })
+  it("tells members of an unfunded org that the owner can start Pro", async () => {
+    mocks.resources.mockResolvedValue(resourcesFixture({ ownerFunded: false }))
+    renderCard("company-1", false)
+    expect(
+      await screen.findByText(/This org is not funded yet/)
+    ).toHaveTextContent("The org owner can start Pro")
+    expect(
+      screen.queryByRole("button", { name: "Preview plan change" })
+    ).toBeNull()
   })
   it("keeps native billing on its existing channel", () => {
     mocks.native = true
@@ -1963,7 +1711,7 @@ describe("resource plans and voluntary migrations", () => {
   it.each(["none", "canceled"])(
     "recovers a Flex funding failure only through deposit preflight (%s)",
     async (status) => {
-      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.plans.mockResolvedValue(plansFixture())
       mocks.subscription.mockResolvedValue(
         subscriptionFixture({
           legacy: false,
@@ -2010,12 +1758,12 @@ describe("resource plans and voluntary migrations", () => {
     "requires the selected new subscription preflight (matching=$matching)",
     async ({ matches, payer }) => {
       const recovered = matches && payer === "me"
-      mocks.plans.mockResolvedValue(paygPlansFixture())
+      mocks.plans.mockResolvedValue(plansFixture())
       mocks.subscription.mockResolvedValue(
         subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
       )
       mocks.checkout.mockRejectedValue({ code: "funding_policy_unavailable" })
-      const version = paygPlansFixture().plans.find(
+      const version = plansFixture().plans.find(
         (plan) => plan.planKey === "solo"
       )!.planVersion
       mocks.checkoutPreview.mockResolvedValue({

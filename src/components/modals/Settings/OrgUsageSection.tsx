@@ -87,12 +87,6 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
     isOwner() &&
     (!ownerFunded() ||
       resourceBilling.snapshot()?.fundingOwnerUID === user()?.uid)
-  const canManageBilling = () =>
-    resourceBilling.query.isSuccess &&
-    (canManageFunding() ||
-      (!ownerFunded() &&
-        resourceBilling.snapshot()?.billingModel === "flexible_credits" &&
-        props.company.role === "admin"))
   const myAllowance = createMemo(() =>
     retainedCredits()
       ? (retainedCredits()?.allowances ?? []).find(
@@ -180,11 +174,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
         when={
           !legacyFunded() &&
           (ownerFunded() ||
-            (isOwner() &&
-              personalBilling.snapshot()?.billingModel === "flexible_credits" &&
-              ["pro", "business"].includes(
-                personalBilling.snapshot()?.planKey ?? ""
-              )))
+            (isOwner() && personalBilling.snapshot()?.planKey === "pro"))
         }
       >
         <div class="mt-4">
@@ -404,11 +394,11 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
       <div class="mt-4 space-y-4">
         <ResourceUsageCard
           companyId={props.company.id}
-          canManage={canManageBilling()}
+          canManage={canManageFunding()}
         />
         <ResourcePlanCard
           companyId={props.company.id}
-          canManage={canManageBilling()}
+          canManage={canManageFunding()}
         />
       </div>
     </div>
