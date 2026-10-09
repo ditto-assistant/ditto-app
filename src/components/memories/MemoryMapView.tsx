@@ -48,6 +48,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
+import { restoreMemoryMapFocus } from "./memoryMapFocus"
 import {
   colorForName,
   hexToRgba,
@@ -338,11 +339,18 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   const [selected, setSelected] = createSignal<GraphNode | null>(null)
   let subjectPanel: HTMLElement | undefined
   let selectedRow: HTMLButtonElement | undefined
+  let listViewButton: HTMLButtonElement | undefined
+  let mapViewButton: HTMLButtonElement | undefined
   const closeSubject = (): void => {
     setSelected(null)
-    if (viewMode() === "list" && selectedRow?.isConnected) {
-      selectedRow.focus({ preventScroll: true })
-    }
+    queueMicrotask(() =>
+      restoreMemoryMapFocus(
+        viewMode(),
+        selectedRow,
+        listViewButton,
+        mapViewButton
+      )
+    )
   }
   const openSubjectFromList = (
     node: GraphNode,
@@ -1488,6 +1496,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
         >
           <button
             type="button"
+            ref={(element) => {
+              listViewButton = element
+            }}
             aria-pressed={viewMode() === "list"}
             aria-label={t(msg("List view"))}
             onClick={() => setViewMode("list")}
@@ -1497,6 +1508,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
           </button>
           <button
             type="button"
+            ref={(element) => {
+              mapViewButton = element
+            }}
             aria-pressed={viewMode() === "map"}
             aria-label={t(msg("Map view"))}
             onClick={() => setViewMode("map")}

@@ -6,6 +6,7 @@ import {
   createSignal,
   For,
   lazy,
+  on,
   Show,
 } from "solid-js"
 import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
@@ -40,6 +41,7 @@ const MemoryGraphOverview: Component<{
       : "list"
   )
   const [topicSearch, setTopicSearch] = createSignal("")
+  createEffect(on(activeKgID, () => setTopicSearch(""), { defer: true }))
   const [staleGraph, setStaleGraph] = createSignal<string | null>(null)
   const clusterButtons = new Map<number, HTMLButtonElement>()
   let backButton: HTMLButtonElement | undefined = undefined
@@ -129,7 +131,9 @@ const MemoryGraphOverview: Component<{
     const id = selected()?.cluster.id
     setSelected(null)
     queueMicrotask(() => {
-      if (id !== undefined) clusterButtons.get(id)?.focus()
+      const button = id !== undefined ? clusterButtons.get(id) : undefined
+      if (button?.isConnected) button.focus()
+      else topicsHeading?.focus()
     })
   }
 

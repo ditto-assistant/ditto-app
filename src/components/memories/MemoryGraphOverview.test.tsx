@@ -140,6 +140,21 @@ describe("MemoryGraphOverview search and map", () => {
     expect(count(1)).toBeVisible()
   })
 
+  it("clears a former graph query without clearing same-graph typing", async () => {
+    const [kg, setKg] = createSignal("first")
+    mocks.activeKg.mockImplementation(kg)
+    mocks.overview.mockImplementation(async (value: string) => ({
+      ok: graph([cluster(1, value === "first" ? "Travel" : "Cooking")]),
+    }))
+    render(() => <MemoryGraphOverview />)
+    const search = await screen.findByRole("searchbox")
+    fireEvent.input(search, { target: { value: "Travel" } })
+    expect(search).toHaveValue("Travel")
+    setKg("second")
+    await screen.findByRole("button", { name: "Explore Cooking, 4 subjects" })
+    expect(screen.getByRole("searchbox")).toHaveValue("")
+  })
+
   it("recomputes ranks and scale for the newly active graph", async () => {
     const [activeKg, setActiveKg] = createSignal("first")
     mocks.activeKg.mockImplementation(activeKg)
