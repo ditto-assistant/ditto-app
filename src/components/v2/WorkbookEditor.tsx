@@ -371,7 +371,10 @@ export default function WorkbookEditor(props: {
       typeof rule.formulae?.[0] === "string" &&
       rule.formulae[0].startsWith('"') &&
       next !== null &&
-      !rule.formulae[0].slice(1, -1).split(",").includes(String(next))
+      !rule.formulae[0]
+        .slice(1, -1)
+        .split(",")
+        .some((option) => option.toLowerCase() === String(next).toLowerCase())
     ) {
       setError(rule.error || "Choose one of this cell's dropdown values.")
       setInput(String(cellInput(selectedCell()) ?? ""))

@@ -131,6 +131,37 @@ describe("Workbook editor persistence and permissions", () => {
       ).toBeVisible()
     )
   }
+  it("accepts case-only dropdown matches through the cell editor and rejects other values", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(screen.getByRole("button", { name: "Data" }))
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Dropdown values" }),
+      {
+        target: { value: "Apple, Pear" },
+      }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Apply dropdown" })
+    )
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "apple" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
+    expect(
+      screen.queryByText("Choose a value from the dropdown.")
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "A1: apple" }))
+    await fireEvent.input(input, { target: { value: "Banana" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    expect(screen.getByText("Choose a value from the dropdown.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "A1: Banana" })
+    ).not.toBeInTheDocument()
+  })
   it("keeps a failed proposal available and only marks successful edits applied", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
