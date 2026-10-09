@@ -12,6 +12,7 @@ import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ErrorState from "@/components/ui/ErrorState"
 import { msg, T, useT } from "@/i18n"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -45,14 +46,15 @@ const MemoriesSurface: Component = () => {
 
   // Memories is nested under Files in the shell, so "back" walks that nesting:
   // the graph returns to the subject list, and the subject list returns to Files.
-  const leaveMemories = (): void => {
-    if (memoriesTab() === "map") {
-      surfaces.openMemories("subjects")
-      focusSubjectsHeading()
-      return
-    }
-    surfaces.openFiles({ workspaceId: null })
-  }
+  const leaveMemories = (): void =>
+    runAfterSurfaceLeave(() => {
+      if (memoriesTab() === "map") {
+        surfaces.openMemories("subjects")
+        focusSubjectsHeading()
+        return
+      }
+      surfaces.openFiles({ workspaceId: null })
+    })
 
   return (
     <Show

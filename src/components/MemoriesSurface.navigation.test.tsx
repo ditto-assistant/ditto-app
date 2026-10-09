@@ -1,5 +1,9 @@
+import {
+  registerSurfaceLeaveGuard,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
 import { createResource, Show, Suspense } from "solid-js"
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import MemoriesSurface from "./MemoriesSurface"
 import {
@@ -153,6 +157,7 @@ describe("MemoriesSurface V2 navigation", () => {
     mocks.desktop = false
     mocks.memoryCount = 1
     mocks.totalSubjects = 1
+    mocks.openMemories.mockReset()
     vi.clearAllMocks()
   })
 
@@ -230,6 +235,50 @@ describe("MemoriesSurface V2 navigation", () => {
     expect(mocks.openMemories).toHaveBeenCalledWith("subjects")
     expect(mocks.openFiles).not.toHaveBeenCalled()
   })
+
+  it.each([true, false])(
+    "keeps map Back navigation and focus together when a guard allows=%s",
+    async (allowed) => {
+      setMemoriesTab("map")
+      mocks.openMemories.mockImplementation((tab) =>
+        runAfterSurfaceLeave(() => setMemoriesTab(tab))
+      )
+      let approve!: (value: boolean) => void
+      const decision = new Promise<boolean>((resolve) => {
+        approve = resolve
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => decision,
+      })
+      try {
+        render(() => <MemoriesSurface />)
+        const back = screen.getByRole("button", { name: "Back to memories" })
+        back.focus()
+        await fireEvent.click(back)
+        expect(back).toHaveFocus()
+        expect(
+          screen.getByRole("heading", { name: "Graph" })
+        ).toBeInTheDocument()
+        approve(allowed)
+        await decision
+        if (allowed) {
+          await waitFor(() =>
+            expect(
+              screen.getByRole("heading", { name: "Memories" })
+            ).toHaveFocus()
+          )
+        } else {
+          expect(back).toHaveFocus()
+          expect(
+            screen.getByRole("heading", { name: "Graph" })
+          ).toBeInTheDocument()
+        }
+      } finally {
+        unregister()
+      }
+    }
+  )
 
   it("mounts the graph while saved memories await their first subjects", async () => {
     setMemoriesTab("map")

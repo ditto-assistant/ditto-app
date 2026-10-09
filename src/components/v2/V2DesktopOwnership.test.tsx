@@ -1144,7 +1144,7 @@ describe("V2 desktop content ownership", () => {
       )
       expectMemoryList()
       expect(
-        screen.queryByRole("application", { name: "Knowledge graph viewer" })
+        screen.queryByRole("application", { name: "Memory topics overview" })
       ).toBeNull()
 
       await fireEvent.click(
