@@ -58,16 +58,14 @@ export type SubscriptionChange = {
   effective: "renewal" | "immediate"
 }
 export function resourceSubscriptionURL(companyId?: string) {
-  return companyId
-    ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/subscription`
-    : (userId: string) =>
-        `/api/v5/users/${encodeURIComponent(userId)}/billing/subscription`
+  return (userId: string) =>
+    companyId
+      ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/subscription`
+      : `/api/v5/users/${encodeURIComponent(userId)}/billing/subscription`
 }
 function subscriptionActionURL(action: string, companyId?: string) {
   const base = resourceSubscriptionURL(companyId)
-  return typeof base === "string"
-    ? `${base}/${action}`
-    : (userId: string) => `${base(userId)}/${action}`
+  return (userId: string) => `${base(userId)}/${action}`
 }
 export function getResourceSubscription(companyId?: string) {
   return fetchDittoAPIOrThrow(

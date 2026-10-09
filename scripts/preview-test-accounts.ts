@@ -1060,7 +1060,10 @@ export function renderComment(input: CommentInput): string {
       // visible table and are retried on the next run; omitting them also keeps
       // arbitrary backend error text out of the hidden HTML comment.
       outcomes: input.outcomes
-        .filter((outcome) => outcome.status === "ready")
+        .filter(
+          (outcome) =>
+            outcome.status === "ready" && !outcome.memoriesUnavailable
+        )
         .map((outcome) => ({
           ...outcome,
           memoriesUnavailableReason: undefined,

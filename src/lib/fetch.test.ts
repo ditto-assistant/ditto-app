@@ -38,6 +38,11 @@ vi.mock("./sessionRevocation", () => ({ revalidateCredential }))
 globalThis.fetch = mockFetch as unknown as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
+import {
+  getResourceSubscription,
+  resourceSubscriptionURL,
+} from "@/api/resourceSubscriptions"
+import { AuthRequiredError } from "@/types/errors"
 
 // ============================================================================
 // Helpers
@@ -305,6 +310,18 @@ describe("fetchWithDittoHeaders", () => {
       expect(body).toEqual({ error: "User not logged in" })
     })
 
+    it("requires an authenticated actor before any company billing request reaches fetch", async () => {
+      auth.currentUser = null
+      setupAuthCallback(null)
+      const response = await fetchWithDittoHeaders(
+        resourceSubscriptionURL("org/one")
+      )
+      expect(response.status).toBe(401)
+      await expect(getResourceSubscription("org/one")).rejects.toBeInstanceOf(
+        AuthRequiredError
+      )
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
     it("should not call fetch when URL builder is used and user is not logged in", async () => {
       auth.currentUser = null
 

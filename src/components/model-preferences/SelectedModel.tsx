@@ -10,7 +10,10 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
 import { ModelDetails } from "./ModelDetails"
 
-export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
+export const SelectedModel: Component<{
+  compact?: boolean
+  manualModelsAllowed?: boolean
+}> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
   const fusion = useFusionModels(() => false)
@@ -31,7 +34,7 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
       aria-label={t(msg("Current model"))}
     >
       <Show
-        when={!fusion.enabled()}
+        when={!fusion.enabled() || props.manualModelsAllowed === false}
         fallback={
           <div class="flex min-w-0 items-center gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted">

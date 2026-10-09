@@ -46,6 +46,11 @@ vi.mock("@/hooks/useResourceBilling", () => ({
           ? mocks.personalError
           : mocks.billingError
       },
+      get error() {
+        return mocks.billingErrorStatus
+          ? { status: mocks.billingErrorStatus }
+          : undefined
+      },
       refetch: mocks.refetchBilling,
     },
   }),
@@ -57,6 +62,7 @@ const mocks = vi.hoisted(() => ({
   personalUnavailable: false,
   personalError: false,
   billingError: false,
+  billingErrorStatus: 0,
   refetchBilling: vi.fn(),
   transfer: vi.fn(),
   queryOptions: vi.fn(),
@@ -215,6 +221,7 @@ describe("OrgUsageSection", () => {
     }
   )
   beforeEach(() => {
+    mocks.billingErrorStatus = 0
     mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.billingError = false
     mocks.personalUnavailable = false
@@ -243,34 +250,38 @@ describe("OrgUsageSection", () => {
       )
     expect(opts.enabled()).toBe(false)
   })
-  it("retains independent read-only legacy balance and usage when billing fails", () => {
-    mocks.billing = undefined
-    mocks.billingError = true
-    mocks.companies = [acme]
-    renderSection()
-    expect(
-      screen.getByText("Couldn't load organization billing status")
-    ).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
-    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
-    expect(screen.getByText(/1,750,000/)).toBeTruthy()
-    expect(
-      screen.queryByRole("button", { name: "Transfer credits to org" })
-    ).toBeNull()
-    const options = mocks.queryOptions.mock.calls.map(([opts]) => opts)
-    expect(
-      options
-        .find(
-          (opts) =>
-            typeof opts.url === "function" && opts.url().includes("/usage")
-        )
-        .enabled()
-    ).toBe(true)
-    expect(screen.getByTestId("org-plan-manager")).toHaveAttribute(
-      "data-manage",
-      "false"
-    )
-  })
+  it.each([0, 403])(
+    "retains independent read-only legacy balance and usage when billing fails (%s)",
+    (status) => {
+      mocks.billingErrorStatus = status
+      mocks.billing = undefined
+      mocks.billingError = true
+      mocks.companies = [acme]
+      renderSection()
+      expect(
+        screen.getByText("Couldn't load organization billing status")
+      ).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
+      expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+      expect(screen.getByText(/1,750,000/)).toBeTruthy()
+      expect(
+        screen.queryByRole("button", { name: "Transfer credits to org" })
+      ).toBeNull()
+      const options = mocks.queryOptions.mock.calls.map(([opts]) => opts)
+      expect(
+        options
+          .find(
+            (opts) =>
+              typeof opts.url === "function" && opts.url().includes("/usage")
+          )
+          .enabled()
+      ).toBe(true)
+      expect(screen.getByTestId("org-plan-manager")).toHaveAttribute(
+        "data-manage",
+        "false"
+      )
+    }
+  )
   it("keeps legacy org admins read-only while allowing flexible org admins", () => {
     mocks.companies = [{ ...acme, role: "admin" }]
     renderSection()

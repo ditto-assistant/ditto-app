@@ -479,9 +479,24 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledOnce())
     expect(mocks.checkout).not.toHaveBeenCalled()
     expect(mocks.preview).not.toHaveBeenCalled()
-    expect(
-      screen.getByRole("button", { name: "Continue to Flex Checkout" })
-    ).toBeDisabled()
+    const checkout = screen.getByRole("button", {
+      name: "Continue to Flex Checkout",
+    })
+    expect(checkout).toBeDisabled()
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /I authorize the quoted one-time Flex payment/,
+      })
+    )
+    await waitFor(() => expect(checkout).toBeEnabled())
+    fireEvent.click(checkout)
+    await waitFor(() =>
+      expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
+        "payg-bound-quote"
+      )
+    )
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
   })
   it("allows new Checkout after a canceled paid period has expired", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")

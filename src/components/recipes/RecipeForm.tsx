@@ -1271,8 +1271,8 @@ export const RecipeForm: Component<{
   if (!editingActive() && autosaveEnabled() && !props.embedded) {
     createEffect(
       on(
-        () => currentSpec(),
-        (spec) => draft.autosave(spec),
+        () => toSpec(f),
+        () => draft.autosave(currentSpec()),
         { defer: true }
       )
     )

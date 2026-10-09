@@ -16,6 +16,8 @@ import {
 
 describe("resource billing display invariants", () => {
   it("converts sub-cent budgets exactly without increasing authorized spend", () => {
+    expect(dollarsToCreditUnits("0", 1_000_000_000)).toBe(0)
+    expect(dollarsToCreditUnits("0.00", 1_000_000_000)).toBe(0)
     expect(dollarsToCreditUnits("3.000003", 1_000_000_000)).toBe(3_000_003_000)
     expect(dollarsToCreditUnits("0.333334", 1_000_000_000)).toBe(333_334_000)
     expect(dollarsToCreditUnits("0.33", 3)).toBeNull()

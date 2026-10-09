@@ -354,7 +354,14 @@ export const ModelPreferencesModal: Component = () => {
       >
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
-            <SelectedModel compact />
+            <SelectedModel
+              compact
+              manualModelsAllowed={
+                billing.snapshot()
+                  ? !flexiblePlanRestricts(billing.snapshot(), "manualModels")
+                  : undefined
+              }
+            />
           </div>
           <Button
             type="button"

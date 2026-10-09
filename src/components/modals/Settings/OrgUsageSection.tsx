@@ -46,8 +46,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
     legacyFunded() ||
     (resourceBilling.query.isError &&
       !resourceBilling.snapshot() &&
-      !hasErrorStatus(resourceBilling.query.error, 401) &&
-      !hasErrorStatus(resourceBilling.query.error, 403))
+      !hasErrorStatus(resourceBilling.query.error, 401))
   const credits = useCompanyCredits(id, legacyReadAvailable)
   const usage = useCompanyUsage(id, "leg", legacyReadAvailable)
   const transfer = useTransferCompanyCredits()

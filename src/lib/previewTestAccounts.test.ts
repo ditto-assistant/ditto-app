@@ -178,10 +178,8 @@ describe("sticky comment", () => {
     )
     expect(body).not.toContain("https://attacker.example")
     expect(body).toContain("ready")
-    expect(decodeCommentState(body)?.outcomes?.[0]).toMatchObject({
-      status: "ready",
-      memoriesUnavailable: true,
-    })
+    // Keep visible diagnostics but retry memory seeding on the next mint run.
+    expect(decodeCommentState(body)?.outcomes).toEqual([])
   })
   it("round-trips the minted uid state and lists credentials", () => {
     const body = renderComment({

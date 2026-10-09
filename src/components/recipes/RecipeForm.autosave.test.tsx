@@ -1,11 +1,12 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+import { createSignal, JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   billingMode: "legacy" as "legacy" | "unresolved" | "restricted",
+  billing: undefined as undefined | (() => unknown),
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
 }))
@@ -13,14 +14,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () =>
-      mocks.billingMode === "unresolved"
+      mocks.billing?.() ??
+      (mocks.billingMode === "unresolved"
         ? undefined
         : mocks.billingMode === "restricted"
           ? {
               billingModel: "flexible_credits",
               features: { manualModels: false },
             }
-          : { status: "legacy", billingModel: "resource_buckets" },
+          : { status: "legacy", billingModel: "resource_buckets" }),
   }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -79,11 +81,32 @@ const withQuery = (ui: () => JSX.Element) => {
 
 describe("RecipeForm autosave", () => {
   beforeEach(() => {
+    mocks.billing = undefined
     mocks.billingMode = "legacy"
     mocks.createRecipe.mockReset()
     mocks.updateRecipe.mockReset()
   })
 
+  it("does not create an untouched blank draft when billing resolves or refreshes", async () => {
+    const [billing, setBilling] = createSignal<unknown>(undefined)
+    mocks.billingMode = "unresolved"
+    mocks.billing = billing
+    render(withQuery(() => <RecipeForm onDone={() => {}} />))
+    setBilling({
+      status: "active",
+      billingModel: "flexible_credits",
+      features: { manualModels: false },
+    })
+    await sleep(850)
+    expect(mocks.createRecipe).not.toHaveBeenCalled()
+    setBilling({
+      status: "active",
+      billingModel: "flexible_credits",
+      features: { manualModels: true },
+    })
+    await sleep(850)
+    expect(mocks.createRecipe).not.toHaveBeenCalled()
+  })
   it.each(["unresolved", "restricted"] as const)(
     "preserves pending billing intent and applies only known restrictions (%s)",
     async (billingMode) => {

@@ -1442,7 +1442,7 @@ const WebResourcePlanCard: Component<{
                             <Button
                               onClick={() => void purchasePayg()}
                               disabled={
-                                !ready() ||
+                                !purchaseReady() ||
                                 !paygConsent() ||
                                 !paygQuery.isSuccess ||
                                 !paygQuery.data.available
