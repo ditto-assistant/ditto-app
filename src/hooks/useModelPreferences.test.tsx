@@ -145,7 +145,8 @@ describe("useModelPreferences", () => {
 
     const preferences = renderPreferences()
 
-    expect(preferences().preferences).toBe(DEFAULT_PREFERENCES)
+    expect(preferences().preferences).toEqual(DEFAULT_PREFERENCES)
+    expect(preferences().preferences).not.toBe(DEFAULT_PREFERENCES)
     expect(preferences().preferences.mainModel).toBe("openai/gpt-6-luna")
     expect(preferences().preferences.reasoningEffort).toBe("medium")
   })

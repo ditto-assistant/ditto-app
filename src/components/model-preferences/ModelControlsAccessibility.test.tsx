@@ -14,6 +14,7 @@ import type { ModelCurationResponse } from "@/api/modelCuration"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { ModelPreferences } from "@/types/llm"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 
 interface CatalogState {
   models: LLMModel[]
@@ -59,6 +60,16 @@ const mocks = vi.hoisted(() => ({
   fetchNext: vi.fn(),
   refetchCuration: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+}))
+
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      resourcesFixture({
+        billingModel: "flexible_credits",
+        features: { ...resourcesFixture().features, manualModels: true },
+      }),
+  }),
 }))
 
 vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
