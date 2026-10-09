@@ -218,13 +218,15 @@ const VoiceSettingsContent: Component = () => {
       if (!queryText) return true
       const name = shortName(voice.name)
       const meta = VOICE_META[name]
-      return [
-        voice.name,
-        name,
-        meta?.label ?? "",
-        meta ? t(meta.description) : "",
-        t(genderLabel(voice.ssmlGender)),
-      ].some((value) => value.toLocaleLowerCase().includes(queryText))
+      return (
+        [
+          voice.name,
+          name,
+          meta?.label ?? "",
+          meta ? t(meta.description) : "",
+        ].some((value) => value.toLocaleLowerCase().includes(queryText)) ||
+        t(genderLabel(voice.ssmlGender)).toLocaleLowerCase() === queryText
+      )
     })
     const groups: Record<string, Voice[]> = { Female: [], Male: [] }
     for (const v of chirp) {

@@ -374,7 +374,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       classList={{ "v2-studio-profile-form": !!props.embedded }}
     >
       <div class="flex min-w-0 flex-wrap items-center gap-3">
-        <span class="shrink-0">
+        <span class="shrink-0" hidden={props.embedded}>
           <SettingsAccountAvatar
             src={props.avatar()}
             label={profileForm.firstName}

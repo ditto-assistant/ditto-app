@@ -150,3 +150,13 @@ describe("VoiceSettingsContent", () => {
     mocks.requestVoicePreview.mockReset()
   })
 })
+
+it("matches a male gender search without including female voices", () => {
+  mocks.supported = true
+  render(() => <VoiceSettingsContent />)
+  fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
+    target: { value: "male" },
+  })
+  expect(screen.getByRole("button", { name: /^Charon/ })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Leda/ })).toBeNull()
+})
