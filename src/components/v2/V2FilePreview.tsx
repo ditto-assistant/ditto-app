@@ -520,6 +520,7 @@ export default function V2FilePreview(props: {
   const [actionsOpen, setActionsOpen] = createSignal(false)
   let actionsTrigger: HTMLButtonElement | undefined
   let actionsDrawer: HTMLDivElement | undefined
+  let actionsPointerWasOpen: boolean | undefined
   const closeActions = (returnFocus = false): void => {
     setActionsOpen(false)
     if (returnFocus) actionsTrigger?.focus({ preventScroll: true })
@@ -1228,15 +1229,26 @@ export default function V2FilePreview(props: {
             aria-haspopup="menu"
             aria-expanded={actionsOpen()}
             aria-controls="v2-preview-actions-drawer"
-            // A mouse press must not pull focus out of the open drawer: that
-            // focus-out would close it and the click would reopen it. Focus
-            // reaching the button is then only keyboard (Shift+Tab), which
-            // closes the drawer.
+            // Touch may focus the trigger before click, dismissing the drawer.
+            // Preserve the pointer's toggle intent across that focus-out.
+            onPointerDown={(event) => {
+              actionsPointerWasOpen =
+                event.button === 0 ? actionsOpen() : undefined
+            }}
+            onPointerCancel={() => {
+              actionsPointerWasOpen = undefined
+            }}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() =>
+            onClick={(event) => {
+              const wasOpen =
+                event.detail > 0
+                  ? (actionsPointerWasOpen ?? actionsOpen())
+                  : actionsOpen()
+              actionsPointerWasOpen = undefined
               // Closing removes the focused item, so hand focus back here.
-              actionsOpen() ? closeActions(true) : setActionsOpen(true)
-            }
+              if (wasOpen) closeActions(true)
+              else setActionsOpen(true)
+            }}
           >
             <V2Icon name="more" />
           </button>
@@ -1271,11 +1283,14 @@ export default function V2FilePreview(props: {
             // can still activate their action.
             queueMicrotask(() => {
               if (!actionsOpen()) return
-              if (
-                !document.hasFocus() ||
-                !actionsDrawer?.contains(document.activeElement)
-              )
-                closeActions(document.hasFocus())
+              const activeElement = document.activeElement
+              const documentFocused = document.hasFocus()
+              if (!documentFocused || !actionsDrawer?.contains(activeElement))
+                closeActions(
+                  documentFocused &&
+                    (activeElement === document.body ||
+                      activeElement === document.documentElement)
+                )
             })
           }}
         >
