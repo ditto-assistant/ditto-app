@@ -25,4 +25,30 @@ describe("generated artifact link deduplication", () => {
       `- \`${link}\` and output\n`
     )
   })
+  it("rewrites table headers and cells while preserving code, images and table syntax", () => {
+    const input = `| ${link} | Code |\n| :--- | ---: |\n| ${link} | \`${link}\` |\n| ![image](ditto://artifact/${id}) | [help](https://example.com) |\n`
+    const expected = `| output | Code |\n| :--- | ---: |\n| output | \`${link}\` |\n| ![image](ditto://artifact/${id}) | [help](https://example.com) |\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(expected)
+  })
+
+  it("rewrites multiline and nested quotes without touching quoted fenced code", () => {
+    const input = `> intro\n> ${link}\n>\n> > nested ${link}\n>\n> ~~~markdown\n> ${link}\n> ~~~\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      `> intro\n> output\n>\n> > nested output\n>\n> ~~~markdown\n> ${link}\n> ~~~\n`
+    )
+  })
+
+  it("preserves lazy quote continuation prefixes while removing its link", () => {
+    expect(
+      removeDuplicateArtifactLinks(`> intro\ncontinued ${link}\n`, ids)
+    ).toBe("> intro\ncontinued output\n")
+  })
+
+  it("drops matching internal autolinks but retains ordinary labels and unrelated links", () => {
+    const other = "22222222-2222-4222-8222-222222222222"
+    const input = `Result <ditto://artifact/${id}> and ${link}; <ditto://artifact/${other}>; <https://example.com>.`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      `Result  and output; <ditto://artifact/${other}>; <https://example.com>.`
+    )
+  })
 })
