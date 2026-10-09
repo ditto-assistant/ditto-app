@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   editableElementToMarkdown,
   markdownToEditableHtml,
+  normalizeEditableMarkdownDOM,
 } from "./MarkdownWysiwygEditor"
 import {
   editorTableHTML,
@@ -212,6 +213,43 @@ describe("document formatting persistence", () => {
       root = restored
     }
   })
+  it.each([false, true])(
+    "escapes standard Markdown link labels once with normalization=%s",
+    (normalize) => {
+      for (const fixture of [
+        {
+          markdown: "[release (v2)](https://example.com)",
+          text: "release (v2)",
+          strong: false,
+        },
+        {
+          markdown: String.raw`[**release** \[draft\] \\ path](https://example.com)`,
+          text: String.raw`release [draft] \ path`,
+          strong: true,
+        },
+      ]) {
+        let root = host(
+          markdownToEditableHtml(`${fixture.markdown}\n\n> # Heading`)
+        )
+        expect(
+          root.querySelector("a")?.hasAttribute("data-markdown-link")
+        ).toBe(false)
+        for (let round = 0; round < 3; round += 1) {
+          if (normalize) normalizeEditableMarkdownDOM(root)
+          const { restored } = roundtrip(root)
+          expect(restored.querySelector("a")?.textContent).toBe(fixture.text)
+          expect(restored.querySelector("a")?.getAttribute("href")).toBe(
+            "https://example.com"
+          )
+          expect(!!restored.querySelector("a strong")).toBe(fixture.strong)
+          expect(restored.querySelector("blockquote h1")?.textContent).toBe(
+            "Heading"
+          )
+          root = restored
+        }
+      }
+    }
+  )
   it("keeps code literal, strike semantic and removes unsafe HTML attributes", () => {
     const markdown = "~~Old~~\n```ts\nconst value = `<span>literal</span>`\n```"
     const root = host(markdownToEditableHtml(markdown))

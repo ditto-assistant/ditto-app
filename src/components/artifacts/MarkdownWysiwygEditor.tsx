@@ -825,7 +825,10 @@ const markdownTextFromNode = (node: Node): string => {
   if (tagName === "a") {
     const href = node.getAttribute("href") ?? ""
     if (!href || !isSafeLinkHref(href)) return childText
-    const label = childText.replace(/([\\[\]])/g, "\\$1")
+    // Standard Markdown descendants already escape their literal text.
+    const label = node.closest("[data-markdown-standard]")
+      ? childText
+      : childText.replace(/([\\[\]])/g, "\\$1")
     const title = node.getAttribute("title")
     const titleMarkdown = title ? ` "${title.replace(/([\\"])/g, "\\$1")}"` : ""
     return `[${label}](${href}${titleMarkdown})`
