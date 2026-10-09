@@ -97,7 +97,6 @@ it("renders every real notification kind exactly once and writes only the chosen
   for (const item of NOTIFICATION_KINDS) {
     const switches = screen.getAllByRole("switch", {
       name: item.label,
-      exact: true,
     })
     expect(switches).toHaveLength(1)
     fireEvent.click(switches[0])
