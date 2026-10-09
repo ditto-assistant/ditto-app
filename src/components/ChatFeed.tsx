@@ -2016,11 +2016,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               onThread={closeConnectorDittoChat}
               onDitto={() => openConnectorDittoChat(session().id)}
             />
-            <Show when={connectorDittoSession()}>
-              <span class="connector-private-context-label">
-                {t(msg("Private · thread included as context"))}
-              </span>
-            </Show>
+            <span
+              class="connector-private-context-label"
+              aria-hidden={!connectorDittoSession()}
+            >
+              {t(msg("Private · thread included as context"))}
+            </span>
           </div>
         )}
       </Show>

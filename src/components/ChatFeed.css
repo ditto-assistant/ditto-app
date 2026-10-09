@@ -53,7 +53,6 @@
   .connector-destination-shelf {
   opacity: 1;
   visibility: visible;
-  pointer-events: auto;
 }
 
 .chat-feed-container.has-inline-connector:not(
@@ -103,14 +102,20 @@
     .v2-connector-composer,
     .v2-mobile-command-region:not(.is-composer-hidden)
   ) {
-  min-height: max(var(--connector-composer-space, 86px), 188px);
+  /* The context controls need 124px above the measured destination shelf.
+     Reserve its label row in both modes so focus and destination switches
+     keep the transcript and button positions stable. */
+  min-height: max(
+    var(--connector-composer-space, 86px),
+    calc(124px + var(--connector-destination-space, 64px))
+  );
 }
 
 /* Include the idle label in the shelf ResizeObserver measurement so the
    composer's reserved dock space contains the real font height and row gap. */
 .connector-private-context-label {
   position: static;
-  order: -1;
+  order: 1;
   max-width: 100%;
   pointer-events: none;
   min-width: 0;
@@ -124,9 +129,10 @@
 
 /* The context chips take this same row once the private composer is active.
    Keep the shelf's width stable while removing the label from hit testing. */
+.connector-private-context-label[aria-hidden="true"],
 .has-inline-connector:has(.v2-composer-context-panel[data-active="true"])
   .connector-private-context-label {
-  display: none;
+  visibility: hidden;
 }
 
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {

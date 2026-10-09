@@ -48,7 +48,7 @@ describe("V2 mobile composer drawer styles", () => {
       /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;/
     )
     expect(feedStyles).toMatch(
-      /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/
+      /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;/
     )
   })
 
@@ -181,7 +181,11 @@ it("includes the idle private label in the measured destination shelf", () => {
   expect(shelf).toContain("flex-direction: column")
   expect(shelf).toContain("gap: 6px")
   expect(label).toContain("position: static")
-  expect(label).toContain("order: -1")
+  expect(label).toContain("order: 1")
+  expect(feed).toContain("aria-hidden={!connectorDittoSession()}")
+  expect(feedStyles).toContain(
+    "calc(124px + var(--connector-destination-space, 64px))"
+  )
   expect(label).not.toContain("bottom:")
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"

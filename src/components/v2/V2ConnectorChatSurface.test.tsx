@@ -1035,6 +1035,29 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     expect(threadToggle.title).toBe("Reconnect Telegram to enable sending")
   })
 
+  it("only exposes disabled native dock state in the native destination", () => {
+    mocks.connection.capabilities = {
+      canSend: false,
+      sendHint: "Reconnect Telegram to enable sending",
+      sendMode: "read_only",
+    }
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface session={session()} privateMode={privateMode()} />
+    ))
+    const native = screen.getByTestId("v2-connector-composer")
+    expect(native).toHaveAttribute("data-composer-disabled", "true")
+    setPrivateMode(true)
+    expect(native).not.toBeVisible()
+    expect(native).not.toHaveAttribute("data-composer-disabled")
+    setPrivateMode(false)
+    expect(native).toBeVisible()
+    expect(native).toHaveAttribute("data-composer-disabled", "true")
+    expect(
+      screen.getByText("Reconnect Telegram to enable sending")
+    ).toBeVisible()
+  })
+
   it("renders mid-stream while a platform send is in flight", () => {
     mocks.threadSending = true
     render(() => <V2ConnectorChatSurface session={session()} />)
