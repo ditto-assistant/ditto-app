@@ -19,7 +19,7 @@ describe("Fusion access feedback", () => {
         />
       ))
       const button = screen.getByRole("switch", { name: "Toggle Fusion mode" })
-      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute("aria-disabled", "true")
       expect(screen.getByRole("status")).toHaveTextContent(reason)
       await fireEvent.click(button)
       expect(toggle).not.toHaveBeenCalled()
@@ -29,4 +29,23 @@ describe("Fusion access feedback", () => {
       expect(toggle).toHaveBeenCalledOnce()
     }
   )
+  it("retains keyboard focus when access changes and blocks activation", () => {
+    const toggle = vi.fn()
+    const [disabled, setDisabled] = createSignal(false)
+    render(() => (
+      <FusionModeControl
+        enabled={false}
+        count={0}
+        disabled={disabled()}
+        onToggle={toggle}
+      />
+    ))
+    const button = screen.getByRole("switch")
+    button.focus()
+    setDisabled(true)
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    expect(toggle).not.toHaveBeenCalled()
+    expect(button).toHaveAttribute("aria-disabled", "true")
+  })
 })

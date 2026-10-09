@@ -373,7 +373,8 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
         </Show>
         <Show
           when={
-            props.company.role === "owner" || props.company.role === "admin"
+            legacyFunded() &&
+            (props.company.role === "owner" || props.company.role === "admin")
           }
         >
           <div class="mt-4">

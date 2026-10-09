@@ -46,7 +46,7 @@ export function updateOrgSpendControls(
   settings: OrgSpendControlChange
 ) {
   return fetchDittoAPIOrThrow(
-    orgSpendControlsURL(companyId),
+    (_userId) => orgSpendControlsURL(companyId),
     OrgSpendControlsSchema,
     { method: "PATCH", body: settings }
   )

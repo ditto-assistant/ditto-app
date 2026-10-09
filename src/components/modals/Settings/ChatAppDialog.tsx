@@ -251,8 +251,11 @@ export const ChatAppDialog: Component<{
                   <Show
                     when={!props.billingChecking && !props.billingError}
                     fallback={
-                      <Show when={!props.billingError}>
-                        <T>Checking plan access…</T>
+                      <Show
+                        when={props.billingError}
+                        fallback={<T>Checking plan access…</T>}
+                      >
+                        <T>Could not check plan access. Please try again.</T>
                       </Show>
                     }
                   >

@@ -44,7 +44,7 @@ interface ModelListProps {
   paginationKey?: string
   fusionEnabled: boolean
   isInFusion: (model: LLMModel) => boolean
-  onToggleFusionModel: (model: LLMModel) => boolean
+  onToggleFusionModel: (model: LLMModel) => boolean | undefined
   onResetFilters?: () => void
   onToggleCompare?: (model: LLMModel) => void
   isCompared?: (model: LLMModel) => boolean
@@ -242,7 +242,7 @@ export const ModelList = (props: ModelListProps) => {
   const toggleFusionModel = (model: LLMModel) => {
     if (!props.canWrite) return
     triggerHaptic(VibrationPatterns.Success)
-    if (!props.onToggleFusionModel(model)) {
+    if (props.onToggleFusionModel(model) === false) {
       toast.error(
         t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
       )

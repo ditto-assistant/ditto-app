@@ -275,6 +275,7 @@ describe("OrgUsageSection", () => {
       fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }))
       expect(mocks.refetchBilling).toHaveBeenCalledOnce()
       expect(screen.getByText(/1,750,000/)).toBeTruthy()
+      expect(screen.queryByTestId("org-auto-top-up")).toBeNull()
       expect(
         screen.queryByRole("button", { name: "Transfer credits to org" })
       ).toBeNull()

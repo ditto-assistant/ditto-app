@@ -43,6 +43,8 @@ import {
   resourceSubscriptionURL,
 } from "@/api/resourceSubscriptions"
 import { AuthRequiredError } from "@/types/errors"
+import { updateOrgSpendControls } from "@/api/orgSpendControls"
+import { assignBusinessSeat } from "@/api/resourceSubscriptions"
 
 // ============================================================================
 // Helpers
@@ -321,6 +323,30 @@ describe("fetchWithDittoHeaders", () => {
         AuthRequiredError
       )
       expect(mockFetch).not.toHaveBeenCalled()
+    })
+    it("blocks signed-out spend-control and seat mutations before network access", async () => {
+      await expect(
+        updateOrgSpendControls("org/one", { memberLimits: [] })
+      ).rejects.toBeInstanceOf(AuthRequiredError)
+      await expect(
+        assignBusinessSeat("org/one", "member/two", true)
+      ).rejects.toBeInstanceOf(AuthRequiredError)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+    it("keeps encoded company and member paths for authenticated seat mutations", async () => {
+      auth.currentUser = {
+        uid: "actor",
+        email: "actor@test.com",
+        getIdToken: vi.fn().mockResolvedValue("actor-token"),
+      }
+      await assignBusinessSeat("org/one", "member/two", true)
+      expect(mockFetch).toHaveBeenCalledWith(
+        "http://localhost:3400/api/v5/companies/org%2Fone/billing/subscription/seats/member%2Ftwo",
+        expect.objectContaining({ method: "PUT" })
+      )
+      expect(mockFetch.mock.calls[0][1].headers.get("Authorization")).toBe(
+        "Bearer actor-token"
+      )
     })
     it("should not call fetch when URL builder is used and user is not logged in", async () => {
       auth.currentUser = null

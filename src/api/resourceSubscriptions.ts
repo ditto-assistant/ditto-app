@@ -156,7 +156,8 @@ export function assignBusinessSeat(
   assigned: boolean
 ) {
   return fetchDittoAPIOrThrow(
-    `/api/v5/companies/${encodeURIComponent(companyId)}/billing/subscription/seats/${encodeURIComponent(memberUID)}`,
+    (userId) =>
+      `${resourceSubscriptionURL(companyId)(userId)}/seats/${encodeURIComponent(memberUID)}`,
     z.unknown(),
     { method: "PUT", body: { assigned } }
   )

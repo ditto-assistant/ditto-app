@@ -5,7 +5,7 @@ import { createSignal, JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  billingMode: "legacy" as "legacy" | "unresolved" | "restricted",
+  billingMode: "legacy" as "legacy" | "unresolved" | "error" | "restricted",
   billing: undefined as undefined | (() => unknown),
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () =>
       mocks.billing?.() ??
-      (mocks.billingMode === "unresolved"
+      (mocks.billingMode === "unresolved" || mocks.billingMode === "error"
         ? undefined
         : mocks.billingMode === "restricted"
           ? {
@@ -132,6 +132,15 @@ describe("RecipeForm autosave", () => {
         />
       ))
     )
+    const goal = screen.getByDisplayValue("Before")
+    fireEvent.input(goal, { target: { value: "Pending save" } })
+    fireEvent.focusOut(goal)
+    await sleep(50)
+    expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe(
+      "openai/gpt-6-luna"
+    )
+    mocks.createRecipe.mockClear()
+    mocks.updateRecipe.mockClear()
     setBilling({
       status: "active",
       billingModel: "flexible_credits",
@@ -140,11 +149,10 @@ describe("RecipeForm autosave", () => {
     await sleep(850)
     expect(mocks.createRecipe).not.toHaveBeenCalled()
     expect(mocks.updateRecipe).not.toHaveBeenCalled()
-    const goal = screen.getByDisplayValue("Before")
     fireEvent.input(goal, { target: { value: "Restricted save" } })
     fireEvent.focusOut(goal)
     await sleep(50)
-    expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe("")
+    expect(mocks.updateRecipe.mock.calls[0][2].steps[0].model).toBe("")
     setBilling({
       status: "active",
       billingModel: "flexible_credits",
@@ -158,7 +166,7 @@ describe("RecipeForm autosave", () => {
     )
   })
 
-  it.each(["unresolved", "restricted"] as const)(
+  it.each(["unresolved", "error", "restricted"] as const)(
     "preserves pending billing intent and applies only known restrictions (%s)",
     async (billingMode) => {
       mocks.billingMode = billingMode
@@ -188,7 +196,7 @@ describe("RecipeForm autosave", () => {
       await sleep(50)
       expect(mocks.createRecipe).toHaveBeenCalledOnce()
       expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe(
-        billingMode === "unresolved" ? "openai/gpt-6-luna" : ""
+        billingMode === "restricted" ? "" : "openai/gpt-6-luna"
       )
     }
   )

@@ -101,6 +101,26 @@ afterEach(() => {
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it("explains unavailable billing for an uninstalled paid bot", () => {
+    render(() => (
+      <ChatAppDialog
+        app={{ ...makeApp(makeConnection()), bot: "slack", botInstalls: 0 }}
+        paidPlanRequired
+        billingError
+        onOpenChange={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getAllByText("Could not check plan access. Please try again.")
+        .length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
+    ).toBeNull()
+  })
   it("does not upsell a paid bot for an app that has no bot", () => {
     render(() => (
       <ChatAppDialog

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   error: false,
   native: false,
+  notify: vi.fn(),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -24,7 +25,7 @@ vi.mock("@/api/billingResources", async (original) => ({
   updateResourceSpending: mocks.save,
 }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 describe("resource spending controls", () => {
   beforeEach(() => {
     mocks.snapshotAccessor = undefined
@@ -33,6 +34,22 @@ describe("resource spending controls", () => {
     mocks.refetch.mockReset()
     mocks.error = false
     mocks.native = false
+    mocks.notify.mockReset()
+  })
+  it("reports a same-payer authoritative mismatch and retains the edited budget", async () => {
+    mocks.refetch.mockResolvedValue({
+      data: resourcesFixture(),
+      isSuccess: true,
+    })
+    render(() => <ResourceUsageCard />)
+    const budget = screen.getByLabelText("Monthly paid usage budget (USD)")
+    fireEvent.input(budget, { target: { value: "10" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce())
+    expect(budget).toHaveValue("10")
+    expect(
+      screen.getByRole("button", { name: "Save usage budget" })
+    ).toBeEnabled()
   })
   it("preserves a hydrated budget that cannot be represented in whole cents", async () => {
     const current = resourcesFixture({ creditUnitsPerUSD: 3 })

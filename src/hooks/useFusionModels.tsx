@@ -82,12 +82,13 @@ export function useFusionModels(canWrite: () => boolean) {
   /**
    * Toggle a model in/out of the fusion set.
    *
-   * @returns `true` if the toggle was applied, `false` if it was rejected
+   * @returns `true` if the toggle was applied, `undefined` if writes are unavailable,
+   *   or `false` if it was rejected
    *   because the set is already at the {@link MAX_FUSION_MODELS} cap (the
    *   caller should surface a toast in that case).
    */
-  const toggleModel = (slug: string): boolean => {
-    if (!canWrite()) return false
+  const toggleModel = (slug: string): boolean | undefined => {
+    if (!canWrite()) return undefined
     const current = models()
     if (current.includes(slug)) {
       mutation.mutate({

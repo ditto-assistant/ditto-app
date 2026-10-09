@@ -242,6 +242,22 @@ const ResourceUsageCard: Component<{
           setHostingDirty(false)
           setDirty(false)
         }
+      } else if (
+        result?.isSuccess &&
+        refreshed?.payerScope === current.payerScope &&
+        refreshed?.payerId === current.payerId &&
+        refreshed?.creditUnitsPerUSD === current.creditUnitsPerUSD
+      ) {
+        notifyError(
+          new Error(
+            "The refreshed spending settings did not match the saved budget."
+          ),
+          t,
+          {
+            operation: t(msg("Unable to save the usage budget")),
+            where: "Settings › Usage",
+          }
+        )
       }
     } catch (error) {
       if (owner === payer)

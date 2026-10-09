@@ -2,7 +2,10 @@ import { render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { expect, it, vi } from "vitest"
-const update = vi.hoisted(() => vi.fn())
+const { update, selection } = vi.hoisted(() => ({
+  update: vi.fn(),
+  selection: { models: ["provider/model"], enabled: false },
+}))
 vi.mock("@/api/fusion", async (original) => ({
   ...(await original<typeof import("@/api/fusion")>()),
   updateFusionSelection: update,
@@ -14,7 +17,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     isLoading: false,
     isPending: false,
-    data: { models: ["provider/model"], enabled: false },
+    data: selection,
   }),
 }))
 import { useFusionModels } from "./useFusionModels"
@@ -32,10 +35,25 @@ it("blocks every Fusion writer while entitlement is unresolved or restricted and
   ))
   expect(fusion!.setModels(["another/model"])).toBe(false)
   expect(fusion!.setEnabled(true)).toBe(false)
-  expect(fusion!.toggleModel("another/model")).toBe(false)
-  expect(fusion!.toggleModel("provider/model")).toBe(false)
+  expect(fusion!.toggleModel("another/model")).toBeUndefined()
+  expect(fusion!.toggleModel("provider/model")).toBeUndefined()
   expect(update).not.toHaveBeenCalled()
   setCanWrite(true)
   fusion!.setEnabled(true)
   await waitFor(() => expect(update).toHaveBeenCalledOnce())
+})
+it("reserves false for a full selection and performs no mutation", () => {
+  update.mockClear()
+  selection.models = Array.from({ length: 5 }, (_, index) => `model/${index}`)
+  let fusion: ReturnType<typeof useFusionModels> | undefined
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      {(() => {
+        fusion = useFusionModels(() => true)
+        return null
+      })()}
+    </QueryClientProvider>
+  ))
+  expect(fusion!.toggleModel("another/model")).toBe(false)
+  expect(update).not.toHaveBeenCalled()
 })

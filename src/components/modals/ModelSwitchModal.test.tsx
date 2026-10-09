@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   },
   billingError: false,
   billingRefetch: vi.fn(),
+  autoOnly: undefined as undefined | (() => boolean),
   promptModels: [] as LLMModel[],
   updatePreferences: vi.fn(),
   hasNextPromptModels: false,
@@ -172,12 +173,15 @@ vi.mock("@/hooks/useAllServices", () => ({
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    preferences: mocks.preferences,
-    updatePreferences: mocks.updatePreferences,
-    isPending: false,
-    pendingModel: undefined,
-  }),
+  useModelPreferences: (_graph: unknown, autoOnly?: () => boolean) => {
+    mocks.autoOnly = autoOnly
+    return {
+      preferences: mocks.preferences,
+      updatePreferences: mocks.updatePreferences,
+      isPending: false,
+      pendingModel: undefined,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useFusionModels", () => ({
@@ -303,6 +307,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       kgID: "main",
     })
     mocks.billingError = false
+    mocks.autoOnly = undefined
     mocks.billing = resourcesFixture({
       billingModel: "flexible_credits",
       features: {
@@ -353,7 +358,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(modelButton).toBeDisabled()
     expect(
       screen.getByRole("switch", { name: "Toggle Fusion mode" })
-    ).toBeDisabled()
+    ).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByText("Read-only workspace")).toBeTruthy()
     fireEvent.click(modelButton)
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
@@ -400,6 +405,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       })
       open()
       expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+      expect(mocks.autoOnly?.()).toBe(true)
       expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
         "data-locked",
         "true"
