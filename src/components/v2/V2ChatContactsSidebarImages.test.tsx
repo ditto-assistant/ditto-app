@@ -102,6 +102,7 @@ describe("Chat Info image tiles", () => {
     )
     expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:viewer", {
       ownedObjectURL: true,
+      filename: "Photo",
     })
     rendered.unmount()
     expect(revoke).toHaveBeenCalledWith("blob:new-tile")

@@ -2138,8 +2138,14 @@ export function ConnectorChatImage(props: {
         // The modal owns a separate URL so a cache refresh, account switch,
         // or tile disposal cannot revoke the image the reader has open.
         if (imageBlob)
-          setMediaUrl(URL.createObjectURL(imageBlob), { ownedObjectURL: true })
-        else setMediaUrl(imageURL())
+          setMediaUrl(URL.createObjectURL(imageBlob), {
+            ownedObjectURL: true,
+            filename: props.attachment.name || t(msg("Image")),
+          })
+        else
+          setMediaUrl(imageURL(), {
+            filename: props.attachment.name || t(msg("Image")),
+          })
         modal.createOpenHandler(ModalId.imageViewer)()
       }}
     >
