@@ -535,6 +535,11 @@
   z-index: 1;
   transform: translateY(-50%);
 }
+/* Reserve the menu's label space even while it is transparent, including
+   its wider touch target, without moving the trailing chevron. */
+.v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle span {
+  padding-right: 48px;
+}
 .v2-studio-agent-toggle .v2-icon {
   order: 2;
   margin-left: auto;
@@ -562,6 +567,9 @@
   right: 30px;
   z-index: 1;
   transform: translateY(-50%);
+}
+.v2-studio-group-label:has(.v2-studio-group-actions) .v2-studio-group-title {
+  padding-right: 48px;
 }
 @media (hover: hover) and (pointer: fine) {
   .v2-studio-group-label .v2-studio-group-actions,
