@@ -206,6 +206,45 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(confirm)
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
+  it.each(["free", "solo", "pro"])(
+    "shows the authoritative current %s plan without relying on a legacy profile status",
+    async (key) => {
+      const catalog = paygPlansFixture()
+      const plan = catalog.plans.find((item) => item.planKey === key)!
+      mocks.plans.mockResolvedValue(catalog)
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          legacy: false,
+          planKey: key,
+          status: key === "free" ? "none" : "active",
+          price: {
+            amountCents: plan.monthlyAmountCents,
+            currency: "usd",
+            interval: "month",
+          },
+          paidSeats: plan.includedSeats ?? 1,
+        })
+      )
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({
+          planKey: key,
+          planName: plan.name,
+          planVersion: plan.planVersion,
+          billingModel: "flexible_credits",
+          purchaseType: plan.purchaseType,
+        })
+      )
+      renderCard()
+      const titles = await screen.findAllByText(plan.name, { selector: "span" })
+      const title = titles.find((item) => item.closest("p"))!
+      expect(title.closest("p")).toHaveTextContent(
+        key === "free"
+          ? "No recurring subscription"
+          : `$${(plan.monthlyAmountCents / 100).toFixed(2)}`
+      )
+      expect(screen.queryByText("Current legacy subscription")).toBeNull()
+    }
+  )
   it("keeps retired legacy checkout unavailable on catalog failure and offers an explicit retry", async () => {
     const onCatalogReady = vi.fn()
     mocks.plans

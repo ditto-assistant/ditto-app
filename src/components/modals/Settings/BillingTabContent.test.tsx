@@ -203,6 +203,19 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
   })
 
+  it("keeps the authoritative plan and wallet surfaces while a modern account retains a legacy Free profile", () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData.subscriptionStatus = "free"
+    mocks.userData.billingProvider = "none"
+    mocks.userData.stripeCustomerID = undefined
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("Resource plans")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    expect(screen.getByText("Resource usage")).toBeInTheDocument()
+    expect(screen.queryByText("Status")).toBeNull()
+    expect(screen.queryByText("Free")).toBeNull()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
   it("preserves subscription management when the resource catalog owns plan purchases", () => {
     mocks.resourceCatalogEnabled = true
     mocks.userData = {

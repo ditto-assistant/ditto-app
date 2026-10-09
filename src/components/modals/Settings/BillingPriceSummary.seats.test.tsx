@@ -45,6 +45,32 @@ describe("monthly seat-credit pricing", () => {
       screen.getByRole("region", { name: "Free pricing summary" })
     ).not.toHaveTextContent("/ month")
   })
+  it("does not infer a recurring subscription from a storage allowance alone", () => {
+    const plan = {
+      ...paygPlansFixture().plans.find((item) => item.planKey === "free")!,
+      purchaseType: undefined,
+      resources: [
+        {
+          resource: "object_storage",
+          quantityUnit: "gb_month",
+          included: 1,
+          creditUnitsPerQuantity: 1,
+          rateQuantity: 1,
+        },
+      ],
+    }
+    render(() => (
+      <BillingPriceSummary
+        plan={plan}
+        seats={1}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    expect(
+      screen.getByRole("region", { name: `${plan.name} pricing summary` })
+    ).toHaveTextContent("No monthly fee")
+    expect(screen.queryByText("Included usage each month")).toBeNull()
+  })
   it("shows the included allowance for an older zero-price plan without purchaseType", () => {
     const plan = paygPlansFixture().plans.find(
       (plan) => plan.planKey === "pro"
