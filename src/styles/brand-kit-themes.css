@@ -775,6 +775,11 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     ) {
     --v2-header-surface: var(--ditto-surface);
     --v2-studio-accent: var(--ditto-action);
+    --v2-studio-accent-soft: color-mix(
+      in oklch,
+      var(--ditto-action) 16%,
+      var(--ditto-surface)
+    );
     --v2-canvas: var(--ditto-canvas);
     --v2-surface: var(--ditto-surface);
     --v2-raised: var(--ditto-raised);
