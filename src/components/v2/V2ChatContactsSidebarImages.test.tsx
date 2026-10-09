@@ -43,6 +43,33 @@ const message = ConnectorMessageSchema.parse({
 })
 
 describe("Chat Info image tiles", () => {
+  it("keeps a loaded thumbnail when a refetch replaces the attachment object with the same URL", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stable-tile")
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const [attachment, setAttachment] = createSignal({
+      type: "image" as const,
+      name: "Photo",
+      url: "/api/photo",
+    })
+    render(() => (
+      <ConnectorChatImage message={message} attachment={attachment()} />
+    ))
+    await waitFor(() =>
+      expect(screen.getByAltText("Photo")).toHaveAttribute(
+        "src",
+        "blob:stable-tile"
+      )
+    )
+    setAttachment({ ...attachment() })
+    await Promise.resolve()
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
+    expect(screen.getByAltText("Photo")).toHaveAttribute(
+      "src",
+      "blob:stable-tile"
+    )
+  })
+
   it("revokes replaced tile URLs while giving the viewer an independently owned URL", async () => {
     vi.spyOn(URL, "createObjectURL")
       .mockReturnValueOnce("blob:old-tile")

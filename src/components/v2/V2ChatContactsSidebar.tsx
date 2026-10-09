@@ -2085,9 +2085,10 @@ export function ConnectorChatImage(props: {
   let imageBlob: Blob | undefined
   let objectURL = ""
   let controller: AbortController | undefined
+  const attachmentURL = createMemo(() => props.attachment.url)
   createEffect(() => {
     void retryCount()
-    const url = props.attachment.url
+    const url = attachmentURL()
     controller?.abort()
     controller = undefined
     if (objectURL) URL.revokeObjectURL(objectURL)
