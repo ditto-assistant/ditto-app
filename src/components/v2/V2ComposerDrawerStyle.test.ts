@@ -35,8 +35,8 @@ describe("V2 mobile composer drawer styles", () => {
   })
 
   it("does not force an empty connected composer drawer to stay expanded", () => {
-    expect(feedStyles).not.toMatch(
-      /min-height:\s*max\(var\(--connector-composer-space,\s*86px\),\s*188px\)/
+    expect(feedStyles).toMatch(
+      /:not\([\s\S]*?min-height:\s*0;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom\)/
     )
     expect(feedStyles).toMatch(
       /min-height:\s*var\(--connector-composer-space,\s*86px\)/

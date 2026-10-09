@@ -63,7 +63,32 @@
     )
   )
   > .v2-mobile-command-region:not(.is-composer-hidden) {
+  min-height: 0;
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Both focused destinations need the private context row's full dock. A
+   focused/open Memory control retains that dock while the reader inspects it. */
+.v2-product-shell
+  .chat-feed-container.has-inline-connector:has(
+    .v2-connector-composer:focus-within,
+    .v2-primary-compose-shell:focus-within,
+    .connector-destination-shelf:focus-within
+  )
+  :is(
+    .v2-connector-composer,
+    .v2-mobile-command-region:not(.is-composer-hidden)
+  ),
+.v2-product-shell:has(
+    .v2-workspace-trigger:focus,
+    .v2-header-memory-drawer[data-active="true"]
+  )
+  .has-inline-connector
+  :is(
+    .v2-connector-composer,
+    .v2-mobile-command-region:not(.is-composer-hidden)
+  ) {
+  min-height: max(var(--connector-composer-space, 86px), 188px);
 }
 
 .connector-private-context-label {
