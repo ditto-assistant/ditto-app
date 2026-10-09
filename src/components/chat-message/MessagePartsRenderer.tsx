@@ -64,7 +64,6 @@ import {
   parseAskUserQuestions,
 } from "@/lib/askUserQuestion"
 import { parseDittoLink } from "@/lib/ditto-links"
-import { artifactMentionId } from "@/lib/contextMentions"
 import { removeDuplicateArtifactLinks } from "@/lib/removeDuplicateArtifactLinks"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
