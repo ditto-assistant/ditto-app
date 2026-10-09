@@ -321,6 +321,23 @@ describe("restoreAccountSessionUser", () => {
     await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
   })
 
+  it("accepts a fresh User object for the same account", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    const auth = slotAuth("work-session")
+    const synced = { uid: "work" }
+    auth.currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        auth.currentUser = synced
+        return "token"
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(
+      synced
+    )
+  })
+
   it("keeps the user when the refresh fails for an unrelated reason", async () => {
     const { restoreAccountSessionUser } = await importFreshFirebaseModule()
     const user = {

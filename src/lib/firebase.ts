@@ -352,8 +352,11 @@ export async function restoreAccountSessionUser(
     }
     // Offline, rate limited and the like say nothing about the session.
   }
-  // Only the user whose credential was just checked counts as restored.
-  return targetAuth.currentUser === user ? user : null
+  // Only the account whose credential was just checked counts as restored.
+  // Compare uids: another tab can swap in a fresh User object for the same
+  // account while the refresh is in flight.
+  const currentUser = targetAuth.currentUser
+  return currentUser?.uid === user.uid ? currentUser : null
 }
 
 export async function hydrateAccountSession(customToken: string) {
