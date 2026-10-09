@@ -490,9 +490,11 @@
   max-height: calc(100dvh - env(safe-area-inset-top) - 16px);
   inset-block-start: auto;
   inset-block-end: 0;
-  inset-inline-start: 50%;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
+  margin-inline: auto;
   translate: none;
-  transform: translateX(-50%);
+  transform: none;
   gap: 0;
   padding: 0;
   overflow: hidden;
