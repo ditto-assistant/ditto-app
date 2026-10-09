@@ -323,9 +323,6 @@ export const AppCatalog: Component<{
         ? "connected"
         : "browse"
   const setDirectoryView = (value: ConnectionDirectoryView) => {
-    // Categories describe the discovery catalog. A hidden category must never
-    // filter out an existing connection after leaving Browse.
-    if (value !== "browse") setCategory("")
     setStatus(
       value === "browse"
         ? ""

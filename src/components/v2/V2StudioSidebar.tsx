@@ -174,7 +174,7 @@ export default function V2StudioSidebar(props: {
         <span>
           <T>New chat</T>
         </span>
-        <kbd class="v2-studio-shortcut" aria-hidden="true">
+        <kbd class="v2-studio-shortcut">
           {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
         </kbd>
       </button>
@@ -193,7 +193,7 @@ export default function V2StudioSidebar(props: {
           <span>
             <T>Search</T>
           </span>
-          <kbd class="v2-studio-shortcut" aria-hidden="true">
+          <kbd class="v2-studio-shortcut">
             {shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}
           </kbd>
         </button>
@@ -267,7 +267,7 @@ export default function V2StudioSidebar(props: {
       <footer class="v2-studio-sidebar-footer">
         <Suspense
           fallback={
-            <div class="v2-studio-account-placeholder" aria-hidden="true" />
+            <div class="v2-studio-account-placeholder" />
           }
         >
           <V2StudioAccount
@@ -360,7 +360,7 @@ function V2StudioRailedSidebar(props: {
           suppressSelection={settingsActive()}
           onNavigate={props.onNavigate}
         />
-        <div class="v2-studio-rail-spacer" aria-hidden="true" />
+        <div class="v2-studio-rail-spacer" />
         <button
           type="button"
           class="v2-studio-rail-button"
@@ -383,7 +383,7 @@ function V2StudioRailedSidebar(props: {
         </button>
         <Suspense
           fallback={
-            <div class="v2-studio-account-placeholder" aria-hidden="true" />
+            <div class="v2-studio-account-placeholder" />
           }
         >
           <V2StudioAccount collapsed onNavigate={props.onNavigate} />
@@ -452,7 +452,7 @@ function V2StudioRailedSidebar(props: {
               <span>
                 <T>New chat</T>
               </span>
-              <kbd class="v2-studio-shortcut" aria-hidden="true">
+              <kbd class="v2-studio-shortcut">
                 {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
               </kbd>
             </button>
@@ -592,7 +592,7 @@ function V2StudioAccount(props: {
         })}
         title={identity.name()}
       >
-        <span class="v2-studio-avatar" aria-hidden="true">
+        <span class="v2-studio-avatar">
           {identity.initials()}
         </span>
         <span class="v2-studio-account-copy">
@@ -610,7 +610,7 @@ function V2StudioAccount(props: {
         <DropdownMenuItem
           onSelect={() => go(() => surfaces.openSettings("general"))}
         >
-          <UserRound size={16} aria-hidden="true" />
+          <UserRound size={16} />
           <T>Account</T>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -623,8 +623,8 @@ function V2StudioAccount(props: {
             })
           }
         >
-          <Show when={dark()} fallback={<Moon size={16} aria-hidden="true" />}>
-            <Sun size={16} aria-hidden="true" />
+          <Show when={dark()} fallback={<Moon size={16} />}>
+            <Sun size={16} />
           </Show>
           <Show when={dark()} fallback={<T>Dark mode</T>}>
             <T>Light mode</T>
@@ -632,7 +632,7 @@ function V2StudioAccount(props: {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>
-          <LogOut size={16} aria-hidden="true" />
+          <LogOut size={16} />
           <T>Log out</T>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -672,7 +672,7 @@ function V2StudioMoreMenu(props: {
         aria-label={t(msg("More"))}
         title={props.collapsed ? t(msg("More")) : undefined}
       >
-        <V2Icon name="more" class="v2-navigation-icon" aria-hidden="true" />
+        <V2Icon name="more" class="v2-navigation-icon" />
         <span>
           <strong>
             <T>More</T>
@@ -1055,7 +1055,7 @@ function V2StudioRecentChats(props: {
                     onClick={() => toggleSection(section.id)}
                   >
                     <span>{section.label}</span>
-                    <V2Icon name="down" size={12} aria-hidden="true" />
+                    <V2Icon name="down" size={12} />
                   </button>
                 }
               >
@@ -1081,7 +1081,7 @@ function V2StudioRecentChats(props: {
             >
               {section.icon}
               <span class="v2-studio-group-title">{section.label}</span>
-              <V2Icon name="down" size={14} aria-hidden="true" />
+              <V2Icon name="down" size={14} />
             </button>
           </div>
         </Show>
@@ -1587,9 +1587,6 @@ function V2StudioRecentChats(props: {
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
       <>
-        <Show when={group.collapsible}>
-          <V2Icon name="down" size={14} aria-hidden="true" />
-        </Show>
         <Show
           when={group.provider}
           fallback={
@@ -1601,6 +1598,9 @@ function V2StudioRecentChats(props: {
           {(provider) => <ConnectorLogo provider={provider()} size={18} />}
         </Show>
         <span class="v2-studio-group-title">{group.label}</span>
+        <Show when={group.collapsible}>
+          <V2Icon name="down" size={14} />
+        </Show>
       </>
     )
     return (

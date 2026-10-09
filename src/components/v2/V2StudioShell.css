@@ -267,8 +267,9 @@
 .v2-studio-chat-group {
   margin-bottom: 21px;
 }
-/* Disclosure lives at the leading edge; actions share the trailing column.
-   Revealing an action never moves a label or the rows beneath it. */
+/* Codex-style sections: a quiet label that folds its body. The chevron and
+   the actions appear on hover but always keep their space, so revealing them
+   never moves the label or the rows. */
 .v2-studio-section {
   margin-bottom: 14px;
 }
@@ -282,7 +283,7 @@
 .v2-studio-section-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   min-height: 28px;
   margin: 0;
@@ -302,16 +303,12 @@
 }
 .v2-studio-section-toggle > .v2-icon {
   flex: none;
-  opacity: 1;
+  opacity: 0;
   transition:
     opacity 120ms ease,
     transform 140ms ease;
 }
-.v2-studio-section-toggle > .v2-icon[data-v2-icon="down"] {
-  order: -1;
-}
-.v2-studio-section-toggle[aria-expanded="false"]
-  > .v2-icon[data-v2-icon="down"] {
+.v2-studio-section-toggle[aria-expanded="false"] > .v2-icon {
   opacity: 1;
   transform: rotate(-90deg);
 }
@@ -412,11 +409,9 @@
    navigation above them, so the rail reads as one column of controls. */
 .v2-studio-app-group-toggle {
   display: grid;
-  grid-template-columns: 14px 16px minmax(0, 1fr);
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
   align-items: center;
   gap: 8px;
-  flex: 1;
-  min-width: 0;
   width: 100%;
   min-height: 34px;
   margin: 0;
@@ -500,7 +495,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--v2-ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   text-align: left;
 }
@@ -523,10 +518,9 @@
 .v2-agent-row-menu {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  margin-inline-end: 3px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -954,10 +948,13 @@
   gap: 10px;
   min-width: 0;
   color: var(--v2-ink);
-  font-size: var(--v2-font-control);
+  font-size: 12px;
   font-weight: 600;
   margin: 0;
   line-height: 1.5;
+}
+.v2-studio-breadcrumbs > h1:has(.v2-studio-chat-logo) {
+  font-size: 14px;
 }
 .v2-studio-chat-logo {
   display: inline-flex;
