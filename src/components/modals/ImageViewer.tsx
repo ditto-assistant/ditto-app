@@ -176,11 +176,15 @@ function MediaViewer(props: MediaViewerProps) {
       )
       const blob = await response.blob()
       if (request !== imageRequest) return
+      const contentType = (blob.type || props.contentType || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase()
       if (
         !blob.size ||
-        (blob.type &&
-          !blob.type.startsWith("image/") &&
-          blob.type !== "application/octet-stream")
+        (contentType &&
+          !contentType.startsWith("image/") &&
+          contentType !== "application/octet-stream")
       ) {
         throw new Error("Artifact content was not a displayable image")
       }

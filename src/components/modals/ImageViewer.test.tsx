@@ -173,6 +173,60 @@ afterEach(() => {
 })
 
 describe("Authenticated image recovery", () => {
+  it.each([
+    ["text/html", "", false],
+    ["application/json", "", false],
+    ["image/png", "", true],
+    [" IMAGE/PNG; charset=binary ", "", true],
+    [undefined, "", true],
+    ["application/octet-stream", "", true],
+    ["text/html", "image/png", true],
+    ["image/png", "text/html", false],
+  ])(
+    "validates metadata MIME %s when response MIME is %s (accepted=%s)",
+    async (contentType, responseType, accepted) => {
+      const createURL = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:validated")
+      contentFetch.mockResolvedValue(
+        new Response("content", {
+          headers: { "Content-Type": responseType },
+        })
+      )
+      const Open = () => {
+        useImageViewer().setMediaUrl("https://storage.test/expired.png", {
+          contentType,
+          filename: "MIME recovery",
+          artifact: { agentId: "main", id: "mime-image", kg: "" },
+        })
+        return <ImageViewer />
+      }
+      render(() => (
+        <ImageViewerProvider>
+          <Open />
+        </ImageViewerProvider>
+      ))
+      fireEvent.error(screen.getByAltText("MIME recovery"))
+      if (accepted) {
+        await waitFor(() =>
+          expect(screen.getByAltText("MIME recovery")).toHaveAttribute(
+            "src",
+            "blob:validated"
+          )
+        )
+        expect(createURL).toHaveBeenCalledOnce()
+      } else {
+        const alert = await screen.findByRole("alert")
+        expect(createURL).not.toHaveBeenCalled()
+        // The raw parser detail stays technical; copy still comes through
+        // toUserFacingError instead of leaking the exception or blaming network.
+        expect(alert).toHaveTextContent("It's been logged. Try again")
+        expect(alert).not.toHaveTextContent("Artifact content was not")
+        expect(alert).not.toHaveTextContent("Check your connection")
+      }
+    }
+  )
+
   it("recovers an expired artifact URL using its scoped authenticated content", async () => {
     const createURL = vi
       .spyOn(URL, "createObjectURL")
