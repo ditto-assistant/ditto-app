@@ -142,7 +142,6 @@ describe("resource spending controls", () => {
             : /Storage and workflow limits are concurrent capacities\./
         )
       ).toBeTruthy()
-
     }
   )
   it("shows one flexible allowance without separate save and voice quotas", () => {
