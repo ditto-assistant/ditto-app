@@ -1,11 +1,5 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
-import { Show } from "solid-js"
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
 import ImageViewer from "./ImageViewer"
@@ -309,6 +303,51 @@ describe("Authenticated image recovery", () => {
     retry.focus()
     fireEvent.click(retry)
     expect(document.activeElement).toBe(screen.getByLabelText("Image canvas"))
+  })
+})
+
+describe("viewer-owned connector blob URLs", () => {
+  it("releases its image when the viewer closes without retaining the tile's lifetime", () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const [visible, setVisible] = createSignal(true)
+    let viewer!: ReturnType<typeof useImageViewer>
+    function Content() {
+      viewer = useImageViewer()
+      return (
+        <Show when={visible()}>
+          <ImageViewer />
+        </Show>
+      )
+    }
+    render(() => (
+      <ImageViewerProvider>
+        <Content />
+      </ImageViewerProvider>
+    ))
+    viewer.setMediaUrl("blob:viewer-owned", { ownedObjectURL: true })
+    setVisible(false)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:viewer-owned")
+    expect(viewer.mediaUrl()).toBe("")
+  })
+
+  it("releases the old owned URL on replacement but never a provider URL", () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    let viewer!: ReturnType<typeof useImageViewer>
+    function Content() {
+      viewer = useImageViewer()
+      return null
+    }
+    const rendered = render(() => (
+      <ImageViewerProvider>
+        <Content />
+      </ImageViewerProvider>
+    ))
+    viewer.setMediaUrl("blob:first", { ownedObjectURL: true })
+    viewer.setMediaUrl("https://images.example/next.png")
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:first")
+    rendered.unmount()
+    expect(revoke).toHaveBeenCalledTimes(1)
+
   })
 })
 

@@ -2072,7 +2072,7 @@ function ConnectorConversationImages(props: {
   )
 }
 
-function ConnectorChatImage(props: {
+export function ConnectorChatImage(props: {
   message: ConnectorMessage
   attachment: ConnectorAttachment
 }) {
