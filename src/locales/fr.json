@@ -7483,5 +7483,8 @@
   "Could not check model access. Please try again.": "Impossible de vérifier l’accès aux modèles. Veuillez réessayer.",
   "Workspace access is no longer available.": "L’accès à l’espace de travail n’est plus disponible.",
   "Manual model will be removed on save": "Le modèle choisi manuellement sera supprimé lors de l’enregistrement",
-  "Unable to verify billing": "Impossible de vérifier la facturation"
+  "Unable to verify billing": "Impossible de vérifier la facturation",
+  "Workspace payer or access information is unavailable.": "Les informations du payeur ou de l’accès à l’espace sont indisponibles.",
+  "The funding owner manages auto-top-up in their personal Usage settings.": "Le responsable du financement gère la recharge automatique dans ses paramètres personnels d’utilisation.",
+  "Manage personal auto-top-up": "Gérer la recharge automatique personnelle"
 }

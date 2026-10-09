@@ -101,8 +101,12 @@ export const ModelPreferencesModal: Component = () => {
     activeGraph().companyID ? activeGraph().kgID : undefined
   const autoModel = useAutoModel(billingKGID)
   const billing = useResourceBilling(() => activeGraph().companyID)
-  const canWriteModels = () =>
+  const canWriteScope = () =>
     activeGraph().ready &&
+    activeGraph().canWrite &&
+    billing.snapshot() !== undefined
+  const canWriteModels = () =>
+    canWriteScope() &&
     billing.snapshot() !== undefined &&
     !flexiblePlanRestricts(billing.snapshot(), "manualModels")
   const fusion = useFusionModels(canWriteModels)
@@ -348,6 +352,20 @@ export const ModelPreferencesModal: Component = () => {
       data-model-preferences="true"
       data-model-browser="true"
     >
+      <Show when={billing.query.isError && !billing.snapshot()}>
+        <div role="alert" class="space-y-2 border-b px-4 py-3 md:px-6">
+          <p>
+            <T>Could not check model access. Please try again.</T>
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void billing.query.refetch()}
+          >
+            <T>Retry</T>
+          </Button>
+        </div>
+      </Show>
       <section
         class="shrink-0 border-b px-4 py-2 md:px-6"
         aria-label={t(msg("Current model setup"))}
@@ -389,14 +407,9 @@ export const ModelPreferencesModal: Component = () => {
               : autoModel.level()
           }
           lockedToAuto={!!billing.snapshot() && !canWriteModels()}
-          disabled={!activeGraph().ready || !billing.snapshot()}
+          disabled={!canWriteScope()}
           onChange={(level) => {
-            if (
-              !activeGraph().ready ||
-              !billing.snapshot() ||
-              (!canWriteModels() && !level)
-            )
-              return
+            if (!canWriteScope() || (!canWriteModels() && !level)) return
             track("settings", { action: "update", context: "model" })
             autoModel.setLevel(level)
           }}
@@ -415,7 +428,9 @@ export const ModelPreferencesModal: Component = () => {
               disabled={!canWriteModels()}
               disabledReason={
                 !activeGraph().ready || !billing.snapshot()
-                  ? t(msg("Checking model access…"))
+                  ? billing.query.isError
+                    ? t(msg("Could not check model access. Please try again."))
+                    : t(msg("Checking model access…"))
                   : !canWriteModels()
                     ? t(msg("Fusion requires Pro"))
                     : undefined
@@ -807,6 +822,7 @@ export const ModelPreferencesModal: Component = () => {
             }
           >
             <ModelList
+              billingError={billing.query.isError}
               billingKGID={billingKGID()}
               billingReady={
                 activeGraph().ready && billing.snapshot() !== undefined

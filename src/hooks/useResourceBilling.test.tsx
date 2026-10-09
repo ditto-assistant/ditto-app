@@ -1,0 +1,50 @@
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+const read = vi.hoisted(() => vi.fn())
+vi.mock("@/api/billingResources", async (original) => ({
+  ...(await original<typeof import("@/api/billingResources")>()),
+  getBillingResources: read,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "actor" }) }),
+}))
+import { useResourceBilling } from "./useResourceBilling"
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+describe("resource billing authority after refresh", () => {
+  it.each([new Error("network unavailable"), new Error("server unavailable")])(
+    "drops stale permissions after %s and restores only a fresh success",
+    async (error) => {
+      const pro = resourcesFixture({
+        features: { ...resourcesFixture().features, manualModels: true },
+      })
+      read
+        .mockResolvedValueOnce(pro)
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce(pro)
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      let billing!: ReturnType<typeof useResourceBilling>
+      render(() => (
+        <QueryClientProvider client={client}>
+          {(() => {
+            billing = useResourceBilling()
+            return null
+          })()}
+        </QueryClientProvider>
+      ))
+      await waitFor(() => expect(billing.snapshot()).toEqual(pro))
+      await billing.query.refetch()
+      await waitFor(() => expect(billing.snapshot()).toBeUndefined())
+      expect(billing.query.isError).toBe(true)
+      await billing.query.refetch()
+      await waitFor(() => expect(billing.snapshot()).toEqual(pro))
+      client.clear()
+    }
+  )
+})

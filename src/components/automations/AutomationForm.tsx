@@ -403,7 +403,10 @@ export const AutomationForm: Component<{
       autoOnly()
     )
   const removesSavedModel = () => !!f.model && selectedModelName() !== f.model
-  const currentSpec = () => ({ ...toSpec(f), model: selectedModelName() })
+  const currentSpec = () => ({
+    ...toSpec(f),
+    model: selectedModelName().trim(),
+  })
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
   const recipeUnavailable = () =>
@@ -1293,7 +1296,10 @@ export const AutomationForm: Component<{
                               </Show>
                             }
                           >
-                            <T>Workspace access is no longer available.</T>
+                            <T>
+                              Workspace payer or access information is
+                              unavailable.
+                            </T>
                           </Show>
                         }
                       >

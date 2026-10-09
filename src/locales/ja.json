@@ -7483,5 +7483,8 @@
   "Could not check model access. Please try again.": "モデルへのアクセスを確認できませんでした。もう一度お試しください。",
   "Workspace access is no longer available.": "ワークスペースにアクセスできなくなりました。",
   "Manual model will be removed on save": "保存すると手動で選択したモデルが削除されます",
-  "Unable to verify billing": "請求情報を確認できませんでした"
+  "Unable to verify billing": "請求情報を確認できませんでした",
+  "Workspace payer or access information is unavailable.": "スペースの支払い元またはアクセス情報を確認できません。",
+  "The funding owner manages auto-top-up in their personal Usage settings.": "支払い担当者が個人の使用状況設定で自動チャージを管理します。",
+  "Manage personal auto-top-up": "個人の自動チャージを管理"
 }

@@ -28,6 +28,7 @@ import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
+  billingError?: boolean
   billingReady?: boolean
   canWrite: boolean
   billingKGID?: string
@@ -285,7 +286,12 @@ export const ModelList = (props: ModelListProps) => {
       fallback={
         props.billingReady === false ? (
           <p class="p-4 text-sm text-muted-foreground" role="status">
-            <T>Checking model access…</T>
+            <Show
+              when={props.billingError}
+              fallback={<T>Checking model access…</T>}
+            >
+              <T>Could not check model access. Please try again.</T>
+            </Show>
           </p>
         ) : null
       }

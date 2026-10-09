@@ -7500,5 +7500,8 @@
   "Manual model will be removed on save": "Manual model will be removed on save",
   "Unable to verify billing": "Unable to verify billing",
   "Fusion requires Pro": "Fusion requires Pro",
-  "Unable to verify org funding": "Unable to verify org funding"
+  "Unable to verify org funding": "Unable to verify org funding",
+  "Workspace payer or access information is unavailable.": "Workspace payer or access information is unavailable.",
+  "The funding owner manages auto-top-up in their personal Usage settings.": "The funding owner manages auto-top-up in their personal Usage settings.",
+  "Manage personal auto-top-up": "Manage personal auto-top-up"
 }

@@ -411,6 +411,29 @@ describe("OrgUsageSection", () => {
     expect(screen.queryByText(/Balance:.*credits/)).toBeNull()
   })
 
+  it.each(["owner", "admin", "member"])(
+    "offers personal top-up access only to the actual funding owner (%s)",
+    (role) => {
+      mocks.billing = resourcesFixture({
+        billingModel: "flexible_credits",
+        ownerFunded: true,
+        fundingOwnerUID: "me",
+        planKey: "pro",
+      })
+      mocks.companies = [{ id: "org-1", name: "Team", role, kind: "company" }]
+      renderSection()
+      expect(
+        screen.getByText(
+          "The funding owner manages auto-top-up in their personal Usage settings."
+        )
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("link", { name: "Manage personal auto-top-up" }) !==
+          null
+      ).toBe(role === "owner")
+      expect(screen.queryByTestId("org-auto-top-up")).toBeNull()
+    }
+  )
   it("renders nothing for users without organizations", () => {
     mocks.companies = [{ ...acme, kind: "personal" }]
     renderSection()

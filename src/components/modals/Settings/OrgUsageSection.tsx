@@ -380,6 +380,25 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </div>
         </Show>
       </Show>
+      <Show when={resourceBilling.query.isSuccess && ownerFunded()}>
+        <div class="mt-4 space-y-2 text-sm">
+          <p>
+            <T>
+              The funding owner manages auto-top-up in their personal Usage
+              settings.
+            </T>
+          </p>
+          <Show when={canManageFunding()}>
+            <Button
+              as="a"
+              href="/settings/usage#personal-auto-top-up"
+              variant="outline"
+            >
+              <T>Manage personal auto-top-up</T>
+            </Button>
+          </Show>
+        </div>
+      </Show>
       <div class="mt-4 space-y-4">
         <ResourceUsageCard
           companyId={props.company.id}

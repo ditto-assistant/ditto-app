@@ -264,7 +264,9 @@ const WebBillingTabContent: Component<{
       <ReferralInviteNote />
       <CreditTopUpCard showBalance={props.showBalance} />
       {/* This surface is personal; OrgUsageSection mounts a company-scoped card. */}
-      <AutoTopUpCard />
+      <div id="personal-auto-top-up" tabIndex={-1}>
+        <AutoTopUpCard />
+      </div>
       <ResourceUsageCard />
       <ResourcePlanCard
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}

@@ -5,7 +5,6 @@ import {
   getBillingResources,
 } from "@/api/billingResources"
 import { useAuth } from "@/hooks/useAuth"
-import { hasErrorStatus } from "@/types/errors"
 
 export function useResourceBilling(
   companyId: Accessor<string | undefined> = () => undefined
@@ -28,8 +27,7 @@ export function useResourceBilling(
     }
   })
   createEffect(() => {
-    if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403))
-      setSnapshot(undefined)
+    if (query.isError) setSnapshot(undefined)
     else if (query.isSuccess && query.data) setSnapshot(query.data)
   })
   return { query, snapshot }

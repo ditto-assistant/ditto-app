@@ -7486,5 +7486,8 @@
   "Unable to verify billing": "No se pudo verificar la facturación",
   "Fusion requires Pro": "Fusion requiere Pro",
   "Unable to verify org funding": "No se pudo verificar la financiación de la organización",
-  "Checking model access…": "Comprobando el acceso a los modelos…"
+  "Checking model access…": "Comprobando el acceso a los modelos…",
+  "Workspace payer or access information is unavailable.": "La información del pagador o del acceso al espacio no está disponible.",
+  "The funding owner manages auto-top-up in their personal Usage settings.": "El responsable de los fondos gestiona la recarga automática en sus ajustes personales de Uso.",
+  "Manage personal auto-top-up": "Gestionar la recarga automática personal"
 }

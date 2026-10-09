@@ -7483,5 +7483,8 @@
   "Could not check model access. Please try again.": "无法检查模型访问权限。请重试。",
   "Workspace access is no longer available.": "无法再访问此工作区。",
   "Manual model will be removed on save": "保存时将移除手动选择的模型",
-  "Unable to verify billing": "无法验证账单信息"
+  "Unable to verify billing": "无法验证账单信息",
+  "Workspace payer or access information is unavailable.": "空间的付款方或访问权限信息不可用。",
+  "The funding owner manages auto-top-up in their personal Usage settings.": "付款负责人在个人用量设置中管理自动充值。",
+  "Manage personal auto-top-up": "管理个人自动充值"
 }

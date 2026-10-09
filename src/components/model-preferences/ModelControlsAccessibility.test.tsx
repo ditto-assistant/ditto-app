@@ -58,7 +58,13 @@ const mocks = vi.hoisted(() => ({
   manualModelsAccess: true as boolean | undefined,
   billingPlanKey: undefined as string | undefined,
   billingError: false,
-  graph: { ready: true, companyID: undefined as string | undefined, kgID: "" },
+  billingRefetch: vi.fn(),
+  graph: {
+    canWrite: true,
+    ready: true,
+    companyID: undefined as string | undefined,
+    kgID: "",
+  },
   modelPreferenceScopes: [] as Array<(() => string | undefined) | undefined>,
   setEnabled: vi.fn(),
   readCatalog: undefined as undefined | (() => CatalogState),
@@ -95,7 +101,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
       get isError() {
         return mocks.billingError
       },
-      refetch: vi.fn(),
+      refetch: mocks.billingRefetch,
     },
   }),
 }))
@@ -300,7 +306,12 @@ describe("Models settings controls", () => {
     mocks.manualModelsAccess = true
     mocks.billingPlanKey = undefined
     mocks.billingError = false
-    mocks.graph = { ready: true, companyID: undefined, kgID: "" }
+    mocks.graph = {
+      canWrite: true,
+      ready: true,
+      companyID: undefined,
+      kgID: "",
+    }
     mocks.modelPreferenceScopes = []
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
@@ -517,8 +528,44 @@ describe("Models settings controls", () => {
       expect(mocks.updatePreferences).not.toHaveBeenCalled()
     }
   )
+  it("blocks Auto, Fusion and manual writes in a read-only Pro Space", () => {
+    mocks.graph = {
+      canWrite: false,
+      ready: true,
+      companyID: "org",
+      kgID: "org-space",
+    }
+    render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(mocks.setEnabled).not.toHaveBeenCalled()
+    expect(screen.getByTestId("model-list")).toHaveAttribute(
+      "data-can-write",
+      "false"
+    )
+  })
+  it("shows a retry rather than perpetual checking after billing fails", () => {
+    mocks.manualModelsAccess = undefined
+    mocks.billingError = true
+    render(() => <ModelPreferencesModal />)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not check model access"
+    )
+    expect(screen.queryByText("Checking model access…")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mocks.billingRefetch).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
   it("passes the active org KG to Settings Auto preferences", () => {
-    mocks.graph = { ready: true, companyID: "org", kgID: "org-space" }
+    mocks.graph = {
+      canWrite: true,
+      ready: true,
+      companyID: "org",
+      kgID: "org-space",
+    }
     render(() => <ModelPreferencesModal />)
     expect(
       mocks.modelPreferenceScopes.some((scope) => scope?.() === "org-space")

@@ -29941,6 +29941,18 @@
     "Unable to verify billing": {
       "hash": "5b3f41fcae4b43ee",
       "source": "Unable to verify billing"
+    },
+    "Workspace payer or access information is unavailable.": {
+      "hash": "e6f26d2ce0c62a38",
+      "source": "Workspace payer or access information is unavailable."
+    },
+    "The funding owner manages auto-top-up in their personal Usage settings.": {
+      "hash": "2bf57ea50129eb10",
+      "source": "The funding owner manages auto-top-up in their personal Usage settings."
+    },
+    "Manage personal auto-top-up": {
+      "hash": "f1d9deac63b97be3",
+      "source": "Manage personal auto-top-up"
     }
   }
 }
