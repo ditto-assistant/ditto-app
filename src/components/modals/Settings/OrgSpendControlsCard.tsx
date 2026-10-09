@@ -274,6 +274,7 @@ const OrgSpendControlsCard: Component<{
       return
     const currentOperation = ++operation
     setPending(true)
+    let fundingCommitted = false
     try {
       await mutation.mutateAsync({
         companyId: props.companyId,
@@ -283,6 +284,7 @@ const OrgSpendControlsCard: Component<{
           memberLimits: [],
         },
       })
+      fundingCommitted = true
       if (disposed || currentOperation !== operation || !props.canManage) return
       setFundingConsent(false)
       const refreshed = await query.refetch()
@@ -293,7 +295,9 @@ const OrgSpendControlsCard: Component<{
     } catch (error) {
       if (!disposed && currentOperation === operation && props.canManage)
         notifyError(error, t, {
-          operation: t(msg("Unable to fund the org from your plan")),
+          operation: fundingCommitted
+            ? t(msg("Unable to verify org funding"))
+            : t(msg("Unable to fund the org from your plan")),
           where: "Settings › Org usage",
         })
     } finally {

@@ -69,6 +69,19 @@ export function resourceQuantityText(
   return quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })
 }
 
+// Compare the displayed decimal exactly: float equality can collapse a nearby
+// edited cap into the same value and authorize credit units the user did not enter.
+function canonicalBudgetInput(value: string): string | null {
+  const input = value.trim()
+  if (input.length > 100 || !/^\d+(?:\.\d{1,18})?$/.test(input)) return null
+  const [whole, fraction = ""] = input.split(".")
+  const normalizedWhole = whole!.replace(/^0+(?=\d)/, "")
+  const normalizedFraction = fraction.replace(/0+$/, "")
+  return normalizedFraction
+    ? `${normalizedWhole}.${normalizedFraction}`
+    : normalizedWhole
+}
+
 const ResourceUsageCard: Component<{
   companyId?: string
   canManage?: boolean
@@ -121,13 +134,17 @@ const ResourceUsageCard: Component<{
   })
   const budgetCreditUnits = () => {
     const current = billing.snapshot()
+    const displayed = current
+      ? String(
+          current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
+        )
+      : ""
+    const canonical = canonicalBudgetInput(budget())
     if (
       current &&
       Number.isSafeInteger(current.wallet.spendingBudgetCreditUnits) &&
-      budget() ===
-        String(
-          current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
-        )
+      (budget() === displayed ||
+        (canonical !== null && canonical === canonicalBudgetInput(displayed)))
     )
       return current.wallet.spendingBudgetCreditUnits
     return current

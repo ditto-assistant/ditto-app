@@ -548,6 +548,58 @@ describe("owner-funded org spend controls", () => {
       })
     )
   })
+  it.each(["resolved error", "rejected read"])(
+    "reports successful funding with a %s refresh as unverified",
+    async (failure) => {
+      const error = new Error("Funding refresh denied")
+      mocks.snapshot = { ...mocks.snapshot!, ownerFunded: false, members: [] }
+      if (failure === "resolved error")
+        mocks.refetch.mockResolvedValue({ isSuccess: false, error })
+      else mocks.refetch.mockRejectedValue(error)
+      card()
+      const consent = screen.getByLabelText(/I authorize this org/)
+      fireEvent.click(consent)
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Fund org from my shared credits",
+        })
+      )
+      await waitFor(() =>
+        expect(notifyError).toHaveBeenCalledWith(error, expect.anything(), {
+          operation: "Unable to verify org funding",
+          where: "Settings › Org usage",
+        })
+      )
+      expect(mocks.save).toHaveBeenCalledOnce()
+      expect(consent).not.toBeChecked()
+      expect(
+        screen.getByRole("button", {
+          name: "Fund org from my shared credits",
+        })
+      ).toBeDisabled()
+    }
+  )
+  it("reports a rejected funding mutation as a funding failure without refreshing", async () => {
+    const error = new Error("Funding rejected")
+    mocks.snapshot = { ...mocks.snapshot!, ownerFunded: false, members: [] }
+    mocks.save.mockRejectedValue(error)
+    card()
+    const consent = screen.getByLabelText(/I authorize this org/)
+    fireEvent.click(consent)
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Fund org from my shared credits",
+      })
+    )
+    await waitFor(() =>
+      expect(notifyError).toHaveBeenCalledWith(error, expect.anything(), {
+        operation: "Unable to fund the org from your plan",
+        where: "Settings › Org usage",
+      })
+    )
+    expect(mocks.refetch).not.toHaveBeenCalled()
+    expect(consent).toBeChecked()
+  })
   it("fails closed when spending controls cannot be verified", () => {
     mocks.error = true
     card()

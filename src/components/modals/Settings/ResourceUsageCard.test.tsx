@@ -50,6 +50,53 @@ describe("resource spending controls", () => {
       )
     )
   })
+  it.each([
+    "0.33333333333333330",
+    "00.333333333333333300",
+    " 0.3333333333333333 ",
+  ])(
+    "preserves exact existing units for equivalent displayed decimal %s",
+    async (value) => {
+      const current = resourcesFixture({ creditUnitsPerUSD: 3 })
+      current.wallet.spendingBudgetCreditUnits = 1
+      mocks.snapshot = current
+      render(() => <ResourceUsageCard />)
+      fireEvent.input(
+        screen.getByLabelText("Monthly paid usage budget (USD)"),
+        {
+          target: { value },
+        }
+      )
+      const save = screen.getByRole("button", { name: "Save usage budget" })
+      expect(save).toBeEnabled()
+      fireEvent.click(save)
+      await waitFor(() =>
+        expect(mocks.save).toHaveBeenCalledWith(
+          expect.objectContaining({ spendingBudgetCreditUnits: 1 }),
+          undefined
+        )
+      )
+    }
+  )
+  it.each(["0.33333333333333331", "0.33333333333333329", "", " "])(
+    "rejects an inexact or empty edited budget %s without a payment authorization",
+    (value) => {
+      const current = resourcesFixture({ creditUnitsPerUSD: 3 })
+      current.wallet.spendingBudgetCreditUnits = 1
+      mocks.snapshot = current
+      render(() => <ResourceUsageCard />)
+      fireEvent.input(
+        screen.getByLabelText("Monthly paid usage budget (USD)"),
+        {
+          target: { value },
+        }
+      )
+      const save = screen.getByRole("button", { name: "Save usage budget" })
+      expect(save).toBeDisabled()
+      fireEvent.click(save)
+      expect(mocks.save).not.toHaveBeenCalled()
+    }
+  )
   it("shows one flexible allowance without separate save and voice quotas", () => {
     mocks.snapshot = resourcesFixture({
       billingModel: "flexible_credits",
