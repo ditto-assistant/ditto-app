@@ -8291,10 +8291,11 @@ async function main() {
           const results: Record<string, unknown> = {}
 
           for (const connector of connectors) {
-            await page.evaluate(
-              (threadID) => window.__dittoSimulator!.openThread(threadID),
-              connector.id
-            )
+            await page.evaluate(async (threadID) => {
+              await window.__dittoSimulator!.seedConnectorThread(threadID, 60)
+              await window.__dittoSimulator!.resetConnectorMessages(threadID)
+              await window.__dittoSimulator!.openThread(threadID)
+            }, connector.id)
             await page
               .locator('[data-testid="v2-connector-chat"]')
               .waitFor({ state: "visible", timeout: 45_000 })
@@ -8303,6 +8304,53 @@ async function main() {
                 '.v2-shell-header[data-mobile-thread-layout="connector"]'
               )
               .waitFor({ state: "visible", timeout: 45_000 })
+
+            // Require the first 50 provider rows and stable history before
+            // parking. Cold-open following can otherwise swallow the move.
+            await page.evaluate(async () => {
+              const deadline = performance.now() + 15_000
+              let previous = ""
+              let stableSince = performance.now()
+              let last: unknown
+              while (performance.now() < deadline) {
+                const scroll = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-scroll"
+                )
+                if (scroll) {
+                  const geometry = {
+                    rows: scroll.querySelectorAll("[data-message-id]").length,
+                    providerRows: scroll.querySelectorAll(
+                      '[data-message-id^="plat-seed-"]'
+                    ).length,
+                    height: scroll.scrollHeight,
+                    viewport: scroll.clientHeight,
+                    max: scroll.scrollHeight - scroll.clientHeight,
+                  }
+                  last = geometry
+                  const signature = JSON.stringify(geometry)
+                  if (signature !== previous) {
+                    previous = signature
+                    stableSince = performance.now()
+                  }
+                  if (
+                    geometry.providerRows >= 50 &&
+                    geometry.max > geometry.viewport &&
+                    performance.now() - stableSince >= 300
+                  )
+                    return
+                }
+                await new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => resolve())
+                )
+              }
+              throw new Error(
+                `Connector history did not settle: ${JSON.stringify(last)}`
+              )
+            })
+            await page.locator(CONNECTOR_FIELD).evaluate((field) => {
+              ;(field as HTMLTextAreaElement).focus({ preventScroll: true })
+            })
+            await parkConnectorReader(page, 0.5)
 
             const metrics = await page.evaluate(
               async ({ title, main }) => {
@@ -8385,20 +8433,13 @@ async function main() {
                 }).length
 
                 composer.focus({ preventScroll: true })
-                // Exercise the drawer while the reader is deliberately in the
-                // middle of history. A pinned cold-open can keep changing its
-                // raw scrollTop as late layout grows the transcript, even
-                // though the visible bottom anchor is correctly preserved.
-                // Mid-history disables that expected pin-to-bottom behavior,
-                // so any subsequent movement belongs to the header control.
-                const maxScroll = scroll.scrollHeight - scroll.clientHeight
-                scroll.scrollTop = maxScroll * 0.5
-                scroll.dispatchEvent(new Event("scroll"))
+                // Read actual placement instead of trusting the assignment.
                 await new Promise<void>((resolve) =>
                   requestAnimationFrame(() =>
                     requestAnimationFrame(() => resolve())
                   )
                 )
+                const maxScroll = scroll.scrollHeight - scroll.clientHeight
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
@@ -8443,6 +8484,13 @@ async function main() {
                   ),
                   composerFocused: document.activeElement === composer,
                   scrollTop: scroll.scrollTop,
+                  maxScroll,
+                  historyRows:
+                    scroll.querySelectorAll("[data-message-id]").length,
+                  providerRows: scroll.querySelectorAll(
+                    '[data-message-id^="plat-seed-"]'
+                  ).length,
+                  historyFraction: scroll.scrollTop / maxScroll,
                 }
               },
               { ...connector, main: mainContent }
@@ -8479,6 +8527,19 @@ async function main() {
               )
             }
 
+            if (
+              metrics.providerRows < 50 ||
+              !Number.isFinite(metrics.historyFraction) ||
+              metrics.historyFraction < 0.35 ||
+              metrics.historyFraction > 0.65 ||
+              metrics.scrollTop <= 2 ||
+              metrics.maxScroll - metrics.scrollTop <= 48
+            ) {
+              throw new Error(
+                `${connector.provider} reader was not parked in history: ${JSON.stringify(metrics)}`
+              )
+            }
+
             const scrollBeforeMemory = Number(metrics.scrollTop)
             await page.locator(".v2-shell-header .v2-workspace-trigger").click()
             await page
@@ -8491,7 +8552,7 @@ async function main() {
               .evaluate((element) => element.scrollTop)
             if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
               throw new Error(
-                `${connector.provider} Memory drawer moved connector history`
+                `${connector.provider} Memory drawer moved connector history: ${JSON.stringify({ before: metrics, during: scrollDuringMemory })}`
               )
             }
             await page.keyboard.press("Escape")
