@@ -321,7 +321,11 @@ export function V2CodeWorkspacePicker(props: {
     const desktop = isDesktop()
     if (desktop === wasDesktop) return
     wasDesktop = desktop
+    const shouldRestoreFocus = open()
     close()
+    if (shouldRestoreFocus) {
+      requestAnimationFrame(() => triggerRef?.focus({ preventScroll: true }))
+    }
   })
   const triggerContents = () => (
     <>
@@ -581,12 +585,18 @@ function V2CodeRepoDrawer(props: {
         0,
         window.innerHeight - (visualViewport?.offsetTop ?? 0) - height
       )
+      const isLandscape =
+        window.screen.orientation?.type.startsWith("landscape") ??
+        window.innerWidth > window.innerHeight
+      const screenHeight = isLandscape
+        ? Math.min(window.screen.width, window.screen.height)
+        : Math.max(window.screen.width, window.screen.height)
       setViewport({
         bottom,
         height,
         keyboardOpen:
           bottom > 100 ||
-          (height < 500 && height < window.screen.height * 0.65),
+          (height < 500 && height < screenHeight * 0.65),
       })
     }
     update()
