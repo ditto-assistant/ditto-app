@@ -35,7 +35,7 @@ const BillingPriceSummary: Component<{
     const rate = props.plan.resources.find(
       (row) => row.resource === "object_storage"
     )
-    return rate
+    return rate && rate.rateQuantity > 0
       ? rate.creditUnitsPerQuantity /
           rate.rateQuantity /
           props.creditUnitsPerUSD

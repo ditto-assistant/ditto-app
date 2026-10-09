@@ -1304,6 +1304,26 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("preserves image-result provenance when a later local result updates only its output", () => {
+    const get = renderProvider()
+    get().addOptimisticMessage([{ type: "text", content: "Make an image" }])
+    get().setImagePartial("image-tool", 0, "cHJldmlldw==")
+    get().addToolResult({
+      id: "image-tool",
+      output: "first",
+      originToolName: "manage_billing",
+    })
+    get().addToolResult({ id: "image-tool", output: "updated" })
+    const image = get()
+      .streamingAssistant()!
+      .output.find((part) => part.type === "tool_result_image")
+    expect(image?.toolCallResponse).toEqual({
+      id: "image-tool",
+      output: "updated",
+      originToolName: "manage_billing",
+    })
+  })
+
   it.each(["local", "remote", "remote-PascalCase"])(
     "preserves code-mode billing provenance in %s streams",
     (source) => {

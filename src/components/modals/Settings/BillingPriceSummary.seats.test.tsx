@@ -4,6 +4,31 @@ import BillingPriceSummary from "./BillingPriceSummary"
 import { paygPlansFixture } from "./resourceBilling.test.fixtures"
 
 describe("monthly seat-credit pricing", () => {
+  it.each([0, 1])(
+    "omits a storage price with a zero denominator (%s numerator)",
+    (numerator) => {
+      const plan = paygPlansFixture().plans[0]!
+      plan.resources = [
+        {
+          resource: "object_storage",
+          quantityUnit: "gb_month",
+          included: 0,
+          creditUnitsPerQuantity: numerator,
+          rateQuantity: 0,
+        },
+      ]
+      const { container } = render(() => (
+        <BillingPriceSummary
+          plan={plan}
+          seats={1}
+          creditUnitsPerUSD={1_000_000_000}
+        />
+      ))
+      expect(container.textContent).not.toMatch(
+        /Infinity|NaN|of credits per GB-month/
+      )
+    }
+  )
   it("summarizes Flex as a one-time deposit even when monthly fields are present", () => {
     const plan = paygPlansFixture().plans[0]!
     plan.name = "Flex"

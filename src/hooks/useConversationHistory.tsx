@@ -2587,7 +2587,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output[i].type === "tool_result_image" &&
             output[i].toolCallResponse?.id === toolResult.id
           ) {
-            output[i].toolCallResponse = { ...toolResult }
+            output[i].toolCallResponse = {
+              ...output[i].toolCallResponse,
+              ...toolResult,
+            }
             break
           }
         }
