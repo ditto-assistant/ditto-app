@@ -680,14 +680,18 @@ function RunFixture(props: { recipe?: boolean }) {
       "POST",
       {}
     )
-    id = RecipeRunSchema.parse(result?.body).id
+    const parsed = RecipeRunSchema.safeParse(result?.body)
+    if (!parsed.success) return <Panel>Run fixture unavailable</Panel>
+    id = parsed.data.id
   } else {
     const result = createRouter(agentAutomationRoutes)(
       "/api/v2/users/sim-user-001/automations/sim-workflow-1/run-now",
       "POST",
       {}
     )
-    id = AutomationRunSchema.parse(result?.body).id
+    const parsed = AutomationRunSchema.safeParse(result?.body)
+    if (!parsed.success) return <Panel>Run fixture unavailable</Panel>
+    id = parsed.data.id
   }
   return (
     <Panel>

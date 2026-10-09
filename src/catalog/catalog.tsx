@@ -1,3 +1,4 @@
+import { normalizeCatalogDevice } from "./catalogSelection"
 import { createComponent, ErrorBoundary } from "solid-js"
 import { render } from "solid-js/web"
 import AssetIcon from "./AssetIcon"
@@ -67,7 +68,7 @@ let tab: Tab = (
 ) as Tab
 let selectedId = tab === "assets" ? initial.get("id") || "" : ""
 let query = ""
-let mode = initial.get("device") || "both"
+let mode = normalizeCatalogDevice(initial.get("device"))
 let theme = normalizeCatalogTheme(initial.get("theme"))
 let cleanupPreviews: (() => void)[] = []
 let cleanupIcons: (() => void)[] = []
@@ -226,7 +227,7 @@ function bindActions() {
   root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach(
     (b) =>
       (b.onclick = () => {
-        mode = b.dataset.mode!
+        mode = normalizeCatalogDevice(b.dataset.mode ?? null)
         updateURL()
         renderMain()
       })

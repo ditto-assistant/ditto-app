@@ -11,7 +11,8 @@ if (destination.origin === location.origin) {
   destination.searchParams.set("snapshotTheme", params.get("theme") || "dark")
   history.replaceState(null, "", destination.pathname + destination.search)
 }
-const { default: App } = await import("@/App")
 const root = document.getElementById("root")!
-if (import.meta.env.VITE_SIMULATOR) render(() => <App />, root)
-else root.textContent = "Catalog simulator required"
+if (import.meta.env.VITE_SIMULATOR === "true") {
+  const { default: App } = await import("@/App")
+  render(() => <App />, root)
+} else root.textContent = "Catalog simulator required"

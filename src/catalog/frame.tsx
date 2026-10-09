@@ -1,3 +1,4 @@
+import { catalogIconVariant } from "./catalogSelection"
 import { configurePassivePreview } from "./passivePreview"
 import { ErrorBoundary, Suspense } from "solid-js"
 import { render } from "solid-js/web"
@@ -55,12 +56,10 @@ function resolveElementIcon(): CatalogAsset | undefined {
   )
 }
 const elementIcon = resolveElementIcon()
-const elementIconVariant =
-  typeof elementFixture.name === "string"
-    ? elementFixture.name
-    : typeof elementFixture.iconName === "string"
-      ? elementFixture.iconName
-      : undefined
+const elementIconVariant = catalogIconVariant(
+  elementFixture,
+  elementIcon?.variants
+)
 if (import.meta.env.VITE_SIMULATOR) {
   writeStoredAppearance({ ...DEFAULT_APPEARANCE, theme })
 }
