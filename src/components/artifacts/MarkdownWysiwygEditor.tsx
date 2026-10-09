@@ -654,6 +654,14 @@ export const markdownToEditableHtml = (
         .replace(/>\n+(?=<|$)/g, ">"),
       { USE_PROFILES: { html: true } }
     )
+    // CommonMark soft line endings render as spaces; explicit breaks and code
+    // remain structural. Preserve other whitespace used by rich editing.
+    const textNodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    while (textNodes.nextNode()) {
+      const node = textNodes.currentNode as Text
+      if (!node.parentElement?.closest("pre"))
+        node.data = node.data.replace(/\r\n?|\n/g, " ")
+    }
     for (const block of root.children)
       block.setAttribute("data-markdown-standard", "")
     return root.innerHTML
