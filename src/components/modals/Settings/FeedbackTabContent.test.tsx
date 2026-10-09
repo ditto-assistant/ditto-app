@@ -133,6 +133,7 @@ describe("FeedbackTabContent empty state", () => {
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
+    await waitFor(() => expect(mocks.focusMainInput).toHaveBeenCalledOnce())
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
   })
 
@@ -165,6 +166,7 @@ describe("FeedbackTabContent empty state", () => {
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
+    await waitFor(() => expect(mocks.focusMainInput).toHaveBeenCalledOnce())
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
   })
 
