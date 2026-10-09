@@ -1894,7 +1894,13 @@ html
    Catalogs and editors keep their own full-width compositions. */
 .v2-studio-shell
   .v2-studio-settings-content
-  .v2-settings-page:not(.settings-apps-content) {
+  .v2-settings-page:not(
+    .settings-apps-content,
+    .v2-settings-groups-page,
+    .v2-storage-settings-page,
+    .v2-teleport-settings-page,
+    .v2-settings-mcp-page
+  ) {
   width: 100%;
   max-width: 760px;
 }

@@ -13,6 +13,27 @@ const appShell = readFileSync(
 )
 
 describe("V2 shared settings panel styles", () => {
+  it("keeps full-width AI and Connections compositions outside the new form cap", () => {
+    const studio = readFileSync(
+      resolve("src/components/v2/V2StudioSettings.css"),
+      "utf8"
+    )
+    const rule = studio.match(
+      /\.v2-settings-page:not\(([^}]+?)\)\s*\{\s*width:\s*100%;\s*max-width:\s*760px;/
+    )
+    expect(rule).not.toBeNull()
+    for (const name of [
+      "settings-apps-content",
+      "v2-settings-groups-page",
+      "v2-storage-settings-page",
+      "v2-teleport-settings-page",
+      "v2-settings-mcp-page",
+    ]) {
+      expect(rule![1]).toContain(`.${name}`)
+    }
+    expect(rule![1]).not.toContain("v2-settings-dev-page")
+  })
+
   it("uses explicit V2 page, group, row, and empty-state primitives", () => {
     expect(primitives).toContain('cn("v2-settings-page"')
     expect(primitives).toContain('cn("v2-settings-group"')
