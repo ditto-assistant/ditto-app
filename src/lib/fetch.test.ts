@@ -44,7 +44,7 @@ import {
 } from "@/api/resourceSubscriptions"
 import { AuthRequiredError } from "@/types/errors"
 import { updateOrgSpendControls } from "@/api/orgSpendControls"
-import { assignBusinessSeat } from "@/api/resourceSubscriptions"
+import { assignOrgSeat } from "@/api/resourceSubscriptions"
 
 // ============================================================================
 // Helpers
@@ -329,7 +329,7 @@ describe("fetchWithDittoHeaders", () => {
         updateOrgSpendControls("org/one", { memberLimits: [] })
       ).rejects.toBeInstanceOf(AuthRequiredError)
       await expect(
-        assignBusinessSeat("org/one", "member/two", true)
+        assignOrgSeat("org/one", "member/two", true)
       ).rejects.toBeInstanceOf(AuthRequiredError)
       expect(mockFetch).not.toHaveBeenCalled()
     })
@@ -339,7 +339,7 @@ describe("fetchWithDittoHeaders", () => {
         email: "actor@test.com",
         getIdToken: vi.fn().mockResolvedValue("actor-token"),
       }
-      await assignBusinessSeat("org/one", "member/two", true)
+      await assignOrgSeat("org/one", "member/two", true)
       expect(mockFetch).toHaveBeenCalledWith(
         "http://localhost:3400/api/v5/companies/org%2Fone/billing/subscription/seats/member%2Ftwo",
         expect.objectContaining({ method: "PUT" })

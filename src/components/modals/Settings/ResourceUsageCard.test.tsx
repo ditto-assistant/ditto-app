@@ -56,7 +56,9 @@ describe("resource spending controls", () => {
     current.wallet.spendingBudgetCreditUnits = 1
     mocks.snapshot = current
     render(() => <ResourceUsageCard />)
-    fireEvent.click(screen.getByLabelText(/Allow paid overage after/))
+    fireEvent.click(
+      screen.getByLabelText(/Allow purchased credits to fund usage after/)
+    )
     const save = screen.getByRole("button", { name: "Save usage budget" })
     expect(save).toBeEnabled()
     fireEvent.click(save)
@@ -114,61 +116,22 @@ describe("resource spending controls", () => {
       expect(mocks.save).not.toHaveBeenCalled()
     }
   )
-  it("does not describe a memory usage allowance as a concurrent capacity", () => {
-    const current = resourcesFixture({ billingModel: "flexible_credits" })
-    current.capacities = current.capacities.filter(
-      (c) => c.resource !== "indexed_memories"
-    )
-    current.resources.push({
-      ...current.resources[0]!,
-      resource: "indexed_memories",
+  it("describes one shared allowance without showing storage capacity", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      periodEnd: "2026-11-01T00:00:00Z",
     })
-    mocks.snapshot = current
     render(() => <ResourceUsageCard />)
     expect(
-      screen.getByText(/Storage and workflows have separate capacity limits\./)
+      screen.getByText(
+        "One shared credit allowance funds usage across resources."
+      )
     ).toBeTruthy()
-    expect(
-      screen.queryByText(
-        "Storage, retained memories and workflow limits are concurrent capacities."
-      )
-    ).toBeNull()
+    expect(screen.getByText(/This usage allowance period ends:/)).toBeTruthy()
+    expect(screen.getByText("Spaces")).toBeTruthy()
+    expect(screen.queryByText(/storage|GB/i)).toBeNull()
   })
-  it.each([false, true])(
-    "describes retained memory capacity only when supplied by the catalog (%s)",
-    (hasMemoryCapacity) => {
-      const current = resourcesFixture({
-        billingModel: "flexible_credits",
-        purchaseType: "subscription",
-        periodEnd: "2026-11-01T00:00:00Z",
-      })
-      current.capacities = current.capacities.filter(
-        (capacity) =>
-          hasMemoryCapacity || capacity.resource !== "indexed_memories"
-      )
-      mocks.snapshot = current
-      render(() => <ResourceUsageCard />)
-      expect(
-        screen.getByText(
-          /One shared credit allowance funds usage across resources\. Storage/
-        )
-      ).toBeTruthy()
-      expect(
-        screen.getByText(
-          hasMemoryCapacity
-            ? /Storage, retained memories and workflows have separate capacity limits\./
-            : /Storage and workflows have separate capacity limits\./
-        )
-      ).toBeTruthy()
-      expect(
-        screen.getByText(
-          hasMemoryCapacity
-            ? /Storage, retained memories and workflow limits are concurrent capacities\./
-            : /Storage and workflow limits are concurrent capacities\./
-        )
-      ).toBeTruthy()
-    }
-  )
   it("shows one flexible allowance without separate save and voice quotas", () => {
     mocks.snapshot = resourcesFixture({
       billingModel: "flexible_credits",
@@ -186,29 +149,6 @@ describe("resource spending controls", () => {
     ).toBeTruthy()
     expect(screen.queryByText("Standard memory saves")).toBeNull()
     expect(screen.queryByText("Voice minutes")).toBeNull()
-  })
-  it("does not present a zero included resource as a full quota", () => {
-    const snapshot = resourcesFixture()
-    snapshot.resources = snapshot.resources.map((resource) => ({
-      ...resource,
-      included: 0,
-      used: 4,
-      reserved: 2,
-    }))
-    mocks.snapshot = snapshot
-    render(() => <ResourceUsageCard />)
-    for (const resource of snapshot.resources) {
-      expect(
-        screen.queryByRole("progressbar", {
-          name:
-            resource.resource === "inference"
-              ? "Inference credits"
-              : resource.resource === "memory_save"
-                ? "Standard memory saves"
-                : "Voice minutes",
-        })
-      ).toBeNull()
-    }
   })
   it("never displays an owner's personal balance on the owner-funded org surface", () => {
     mocks.snapshot = resourcesFixture({
@@ -233,8 +173,12 @@ describe("resource spending controls", () => {
       })
       render(() => <ResourceUsageCard />)
       expect(
-        screen.getByText(/There is no monthly credit reset\. Storage/)
+        screen.getByText(/There is no monthly credit reset\./)
       ).toBeTruthy()
+      // Wallet credits fund ordinary usage; the overage budget only governed storage.
+      expect(
+        screen.queryByRole("button", { name: "Save usage budget" })
+      ).toBeNull()
       expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
       expect(
         screen.queryByRole("progressbar", { name: "Flexible usage allowance" })
@@ -243,45 +187,6 @@ describe("resource spending controls", () => {
       expect(screen.queryByText("Memory retrieval units")).toBeNull()
     }
   )
-  it("accounts for database and object bytes together without replacing actual storage charges", () => {
-    mocks.snapshot = resourcesFixture({
-      purchaseType: "deposit",
-      storageUsage: {
-        usedGBMonths: 3,
-        excessGBMonths: 0,
-        chargedCreditUnits: 25000000,
-        usedBytes: 3_000_000_000,
-        reservedBytes: 0,
-        databaseBytes: 1_000_000_000,
-        objectBytes: 2_000_000_000,
-        includedRetentionBytes: 1_000_000_000,
-        softQuotaBytes: 5_000_000_000,
-        overageEnabled: true,
-        overageCreditUnitsPerGBMonth: 20_000_000,
-        reconciled: true,
-      },
-    })
-    render(() => <ResourceUsageCard />)
-    expect(screen.getByText(/Physical storage: 3 GB/)).toBeTruthy()
-    expect(
-      screen.getByText(/Database storage: 1 GB. Object storage: 2 GB/)
-    ).toBeTruthy()
-    expect(screen.getByText(/Charged: \$0.03/)).toBeTruthy()
-    expect(
-      screen.getByText(/Included storage: 1 GB. Initial storage quota: 5 GB/)
-    ).toBeTruthy()
-    expect(
-      screen.getByText(/Storage overage: \$0.02 in usage credits per GB-month/)
-    ).toBeTruthy()
-    expect(
-      screen.getByText(/Flex, Plus and Pro can exceed the initial quota/)
-    ).toBeTruthy()
-    expect(
-      screen.getByText(
-        /Existing wallet credits fund ordinary usage without enabling paid storage/
-      )
-    ).toBeTruthy()
-  })
   it("keeps wallet reservation separate from available balance and usage budgets", () => {
     render(() => <ResourceUsageCard />)
     expect(screen.getByText("$25.00")).toBeTruthy()
@@ -297,28 +202,6 @@ describe("resource spending controls", () => {
         ) as HTMLInputElement
       ).value
     ).toBe("0")
-  })
-  it("shows physical storage and exact excess billing without a second storage bucket", () => {
-    mocks.snapshot = resourcesFixture({
-      storageUsage: {
-        usedGBMonths: 55.25,
-        excessGBMonths: 5.25,
-        chargedCreditUnits: 105000000,
-        usedBytes: 55000000000,
-        reservedBytes: 1000000000,
-        reconciled: false,
-      },
-    })
-    render(() => <ResourceUsageCard />)
-    expect(screen.getByText(/Physical storage: 55 GB/)).toBeTruthy()
-    expect(
-      screen.getByText(/Excess above included storage: 5.25 GB-month/)
-    ).toBeTruthy()
-    expect(screen.getByText(/Charged: \$0.11/)).toBeTruthy()
-    expect(
-      screen.getByText(/Storage inventory is being reconciled/)
-    ).toBeTruthy()
-    expect(screen.queryByText(/Excess storage billed this period/)).toBeNull()
   })
   it("allows a zero paid-overage budget without touching included grants or recharging", async () => {
     render(() => <ResourceUsageCard />)
@@ -339,36 +222,6 @@ describe("resource spending controls", () => {
     render(() => <ResourceUsageCard />)
     expect(screen.getByText(/refunded or disputed payment/)).toBeTruthy()
     expect(screen.getByText(/reading, export and deletion/)).toBeTruthy()
-  })
-  it("requires separate hosting consent together with a positive paid usage budget", async () => {
-    const current = resourcesFixture()
-    mocks.snapshot = resourcesFixture({
-      wallet: { ...current.wallet, hostingSpendEnabled: false },
-    })
-    render(() => <ResourceUsageCard />)
-    const hosting = screen.getByLabelText(/Authorize hosted apps to spend/)
-    expect((hosting as HTMLInputElement).checked).toBe(false)
-    fireEvent.click(hosting)
-    expect(
-      screen
-        .getByRole("button", { name: "Save usage budget" })
-        .hasAttribute("disabled")
-    ).toBe(true)
-    fireEvent.click(screen.getByLabelText(/Allow paid overage after/))
-    fireEvent.input(screen.getByLabelText("Monthly paid usage budget (USD)"), {
-      target: { value: "10" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
-    await waitFor(() =>
-      expect(mocks.save).toHaveBeenCalledWith(
-        {
-          overageEnabled: true,
-          spendingBudgetCreditUnits: 10000000000,
-          hostingSpendEnabled: true,
-        },
-        undefined
-      )
-    )
   })
   it("requires explicit overage consent and converts the usage cap to credit units", async () => {
     render(() => <ResourceUsageCard />)
@@ -535,50 +388,6 @@ describe("resource spending controls", () => {
     expect(
       screen.getByRole("progressbar", { name: "Published sites" })
     ).toHaveAttribute("max", "2")
-  })
-  it("revokes existing hosting consent when paid overage is disabled", async () => {
-    const current = resourcesFixture()
-    mocks.snapshot = resourcesFixture({
-      wallet: {
-        ...current.wallet,
-        overageEnabled: true,
-        spendingBudgetCreditUnits: 10_000_000_000,
-        hostingSpendEnabled: true,
-      },
-    })
-    render(() => <ResourceUsageCard />)
-    fireEvent.click(screen.getByLabelText(/Allow paid overage after/))
-    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
-    await waitFor(() =>
-      expect(mocks.save).toHaveBeenCalledWith(
-        {
-          overageEnabled: false,
-          spendingBudgetCreditUnits: 10_000_000_000,
-          hostingSpendEnabled: false,
-        },
-        undefined
-      )
-    )
-  })
-  it("does not submit or validate a hosting control hidden by a status change", async () => {
-    const current = resourcesFixture()
-    const [snapshot, setSnapshot] = createSignal(
-      resourcesFixture({
-        wallet: { ...current.wallet, hostingSpendEnabled: false },
-      })
-    )
-    mocks.snapshotAccessor = snapshot
-    render(() => <ResourceUsageCard />)
-    fireEvent.click(screen.getByLabelText(/Authorize hosted apps to spend/))
-    setSnapshot({ ...snapshot(), status: "legacy" })
-    expect(screen.queryByLabelText(/Authorize hosted apps to spend/)).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Save usage budget" }))
-    await waitFor(() =>
-      expect(mocks.save).toHaveBeenCalledWith(
-        { overageEnabled: false, spendingBudgetCreditUnits: 0 },
-        undefined
-      )
-    )
   })
   it("hides unavailable allowances without inventing a quota", () => {
     mocks.snapshot = resourcesFixture({

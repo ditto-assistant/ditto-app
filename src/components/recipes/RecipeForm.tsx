@@ -2972,7 +2972,7 @@ const StepModelField: Component<{
                     </Show>
                   }
                 >
-                  <T>Manual model selection requires Pro or Business.</T>
+                  <T>Manual model selection requires Pro.</T>
                 </Show>
               </p>
             }
