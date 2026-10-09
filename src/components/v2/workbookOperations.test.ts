@@ -119,3 +119,56 @@ it("includes blank group labels and their numeric rows in summaries", () => {
   expect(summary.getRow(2).values).toEqual([undefined, "", 2, 8])
   expect(summary.getRow(3).values).toEqual([undefined, "Other", 1, 7])
 })
+
+it("summarizes calculated formula group labels and headers without cached results", () => {
+  const book = new ExcelJS.Workbook(),
+    sheet = book.addWorksheet("Data")
+  sheet.getCell("A1").value = { formula: '"Team"' }
+  sheet.getCell("B1").value = { formula: '"Revenue"' }
+  sheet.getCell("A2").value = { formula: '"East"' }
+  sheet.getCell("A3").value = { formula: '"East"' }
+  sheet.getCell("A4").value = { formula: '"West"' }
+  sheet.getCell("B2").value = 5
+  sheet.getCell("B3").value = 7
+  sheet.getCell("B4").value = 9
+  const result = summarizeRange(
+    book,
+    sheet,
+    { top: 1, bottom: 4, left: 1, right: 2 },
+    calculateWorkbook(book)
+  )
+  expect(result.getRow(1).values).toEqual([
+    undefined,
+    "Team",
+    "Count",
+    "Sum of Revenue",
+  ])
+  expect(result.getRow(2).values).toEqual([undefined, "East", 2, 12])
+  expect(result.getRow(3).values).toEqual([undefined, "West", 1, 9])
+})
+it("preserves zero/false calculated labels and merged formula header display", () => {
+  const book = new ExcelJS.Workbook(),
+    sheet = book.addWorksheet("Data")
+  sheet.getCell("A1").value = { formula: "0" }
+  sheet.getCell("B1").value = { formula: "FALSE()" }
+  sheet.mergeCells("B1:C1")
+  sheet.getCell("A2").value = { formula: "0" }
+  sheet.getCell("A3").value = { formula: "FALSE()" }
+  sheet.getCell("B2").value = 5
+  sheet.getCell("B3").value = 7
+  const result = summarizeRange(
+    book,
+    sheet,
+    { top: 1, bottom: 3, left: 1, right: 3 },
+    calculateWorkbook(book)
+  )
+  expect(result.getRow(1).values).toEqual([
+    undefined,
+    "0",
+    "Count",
+    "Sum of false",
+    "Sum of false",
+  ])
+  expect(result.getRow(2).values).toEqual([undefined, "0", 1, 5, 0])
+  expect(result.getRow(3).values).toEqual([undefined, "false", 1, 7, 0])
+})

@@ -136,6 +136,24 @@ export function recoverLegacyWorkbook(
       )
     }
   }
+  const skipInvalid = () =>
+    recoveryWarnings.set(
+      book,
+      "Some saved spreadsheet data could not be recovered. This spreadsheet is view-only; download the original file to inspect it."
+    )
+  const indexOf = (key: string, maximum: number): number | undefined => {
+    const value = Number(key)
+    if (
+      !/^\d+$/.test(key) ||
+      !Number.isSafeInteger(value) ||
+      value < 0 ||
+      value >= maximum
+    ) {
+      skipInvalid()
+      return undefined
+    }
+    return value + 1
+  }
   for (const id of data.sheetOrder) {
     const source = data.sheets[id]
     if (!source) continue
@@ -155,10 +173,27 @@ export function recoverLegacyWorkbook(
         )
       )
         continue
-      const first =
-        rule.type === "list" && rule.formula1?.startsWith("[")
-          ? '"' + (JSON.parse(rule.formula1) as string[]).join(",") + '"'
-          : rule.formula1
+      let first = rule.formula1
+      if (rule.type === "list") {
+        if (first !== undefined && typeof first !== "string") {
+          skipInvalid()
+          continue
+        }
+        if (first?.startsWith("[")) {
+          try {
+            const values: unknown = JSON.parse(first)
+            if (
+              !Array.isArray(values) ||
+              !values.every((value) => typeof value === "string")
+            )
+              throw new Error("Invalid list formula")
+            first = '"' + values.join(",") + '"'
+          } catch {
+            skipInvalid()
+            continue
+          }
+        }
+      }
       const target: ExcelJS.DataValidation = {
         type: rule.type as ExcelJS.DataValidation["type"],
         operator: rule.operator as ExcelJS.DataValidation["operator"],
@@ -184,7 +219,10 @@ export function recoverLegacyWorkbook(
         cells as Record<string, LegacyCell>
       )) {
         if (!entry) continue
-        const cell = sheet.getCell(Number(row) + 1, Number(column) + 1)
+        const rowIndex = indexOf(row, 5000)
+        const columnIndex = indexOf(column, 100)
+        if (rowIndex === undefined || columnIndex === undefined) continue
+        const cell = sheet.getCell(rowIndex, columnIndex)
         const v =
           entry.v ?? entry.p?.body?.dataStream?.replace(/\r\n$/, "") ?? null
         cell.value = entry.f
@@ -209,7 +247,13 @@ export function recoverLegacyWorkbook(
                 [side]: {
                   style: borderStyles[edge.s] ?? "thin",
                   color: {
-                    argb: `FF${(edge.cl?.rgb ?? "#000000").replace(/^#/, "")}`,
+                    argb: (() => {
+                      const color = (edge.cl?.rgb ?? "#000000").replace(
+                        /^#/,
+                        ""
+                      )
+                      return color.length === 8 ? color : `FF${color}`
+                    })(),
                   },
                 },
               }
@@ -242,12 +286,16 @@ export function recoverLegacyWorkbook(
         }
       }
     for (const [column, value] of Object.entries(source.columnData ?? {})) {
-      const target = sheet.getColumn(Number(column) + 1)
+      const columnIndex = indexOf(column, 100)
+      if (columnIndex === undefined) continue
+      const target = sheet.getColumn(columnIndex)
       target.width = (value.w ?? 112) / 7
       target.hidden = value.hd === 1
     }
     for (const [row, value] of Object.entries(source.rowData ?? {})) {
-      const target = sheet.getRow(Number(row) + 1)
+      const rowIndex = indexOf(row, 5000)
+      if (rowIndex === undefined) continue
+      const target = sheet.getRow(rowIndex)
       target.height = (value.h ?? 33) / 1.33
       target.hidden = value.hd === 1
     }

@@ -1,3 +1,4 @@
+import { assertWorkbookArchive } from "./workbookArchive"
 import ExcelJS from "exceljs"
 import FormulaParser from "fast-formula-parser"
 import { z } from "zod"
@@ -114,6 +115,7 @@ export async function readWorkbook(
 ): Promise<ExcelJS.Workbook> {
   if (data.byteLength > WORKBOOK_LIMITS.bytes)
     throw new Error("Choose an .xlsx workbook under 20 MB.")
+  assertWorkbookArchive(data)
   const workbook = compatibleWorkbook()
   await workbook.xlsx.load(data)
   await restoreExpressionNames(workbook, data)

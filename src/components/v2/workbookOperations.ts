@@ -111,6 +111,17 @@ export function summarizeRange(
 ): ExcelJS.Worksheet {
   if (range.bottom <= range.top || range.right <= range.left)
     throw new Error("Select a header row and data with at least two columns.")
+  const display = (cell: ExcelJS.Cell): string => {
+    const source = cell.isMerged ? cell.master : cell
+    if (source.type === ExcelJS.ValueType.Formula) {
+      const key = `${sheet.name}!${source.address}`
+      if (calculated.has(key)) {
+        const value = calculated.get(key)
+        return value == null ? "" : String(value)
+      }
+    }
+    return source.text
+  }
   const groups = new Map<string, { count: number; values: number[] }>()
   for (let row = range.top + 1; row <= range.bottom; row++) {
     const hasData = Array.from(
@@ -118,7 +129,7 @@ export function summarizeRange(
       (_, index) => sheet.getCell(row, range.left + index).value
     ).some((value) => value !== null && value !== undefined && value !== "")
     if (!hasData) continue
-    const label = sheet.getCell(row, range.left).text
+    const label = display(sheet.getCell(row, range.left))
     const group = groups.get(label) ?? {
       count: 0,
       values: Array.from({ length: range.right - range.left }, () => 0),
@@ -140,12 +151,12 @@ export function summarizeRange(
   while (book.getWorksheet(`Summary ${index}`)) index++
   const summary = book.addWorksheet(`Summary ${index}`)
   summary.addRow([
-    sheet.getCell(range.top, range.left).text || "Group",
+    display(sheet.getCell(range.top, range.left)) || "Group",
     "Count",
     ...Array.from(
       { length: range.right - range.left },
       (_, i) =>
-        `Sum of ${sheet.getCell(range.top, range.left + i + 1).text || columnName(range.left + i + 1)}`
+        `Sum of ${display(sheet.getCell(range.top, range.left + i + 1)) || columnName(range.left + i + 1)}`
     ),
   ])
   for (const [label, group] of groups)
