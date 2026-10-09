@@ -112,6 +112,8 @@ const notificationGroups = [
       "agent_job_completed",
       "agent_job_failed",
       "workflow_run_finished",
+      "workflow_needs_you",
+      "workflow_draft_ready",
       "tool_approval_requested",
     ],
   },
@@ -124,6 +126,7 @@ const notificationGroups = [
     title: msg("Workspace access"),
     kinds: ["graph_transfer_requested", "agent_transfer_requested"],
   },
+  { title: msg("Errors"), kinds: ["error"] },
 ]
 
 function nativeDeviceName(t: ReturnType<typeof useT>): string {

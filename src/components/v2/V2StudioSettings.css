@@ -1892,7 +1892,9 @@ html
 
 /* The same bounded form rhythm applies in Settings, AI and Connections.
    Catalogs and editors keep their own full-width compositions. */
-.v2-studio-shell .v2-studio-settings-content .v2-settings-page {
+.v2-studio-shell
+  .v2-studio-settings-content
+  .v2-settings-page:not(.settings-apps-content) {
   width: 100%;
   max-width: 760px;
 }
@@ -1955,7 +1957,11 @@ html
 .v2-notification-category + .v2-notification-category {
   margin-top: 24px;
 }
-.v2-studio-shell .v2-notification-category > h3 {
+html
+  .v2-product-shell.v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-notification-category
+  > h3 {
   margin: 0;
   padding-block: 8px;
   font-size: 0.8125rem;

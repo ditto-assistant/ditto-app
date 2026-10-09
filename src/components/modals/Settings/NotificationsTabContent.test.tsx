@@ -1,9 +1,11 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import NotificationsTabContent from "./NotificationsTabContent"
+import { NOTIFICATION_KINDS } from "@/hooks/useNotificationInbox"
 const mocks = vi.hoisted(() => ({
+  update: vi.fn(),
   platform: "web",
   physical: false,
   permission: (): string => "prompt",
@@ -18,12 +20,12 @@ vi.mock("@/lib/activityIslandDevice", () => ({
     mocks.physical ? "physical" : "software",
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
-vi.mock("@/hooks/useNotificationInbox", () => ({
-  NOTIFICATION_KINDS: [],
+vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useNotificationInbox")>()),
   useNotificationPreferences: () => ({
     query: {},
     isEnabled: () => true,
-    update: {},
+    update: { mutate: mocks.update },
   }),
 }))
 vi.mock("@/components/NativeNotificationsController", () => ({
@@ -81,4 +83,25 @@ it("updates the permission status and recovery action when access is revoked and
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
+})
+
+it("renders every real notification kind exactly once and writes only the chosen kind", () => {
+  mocks.platform = "web"
+  mocks.update.mockClear()
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  expect(NOTIFICATION_KINDS).toHaveLength(16)
+  for (const item of NOTIFICATION_KINDS) {
+    const switches = screen.getAllByRole("switch", {
+      name: item.label,
+      exact: true,
+    })
+    expect(switches).toHaveLength(1)
+    fireEvent.click(switches[0])
+    expect(mocks.update).toHaveBeenLastCalledWith({ [item.kind]: false })
+  }
+  expect(mocks.update).toHaveBeenCalledTimes(NOTIFICATION_KINDS.length)
 })
