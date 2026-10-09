@@ -699,14 +699,11 @@ const PreferencesTabContent: Component<{
   const enterKey = useEnterKeyBehavior()
   const reducedMotion = useReducedMotion()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
-  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
   const { showConfirmationDialog } = useConfirmationDialog()
   const [status, setStatus] = createSignal("")
   let advancedAppearance: HTMLDetailsElement | undefined
 
   const current = () => appearance.appearance()
-  const currentUsesBrandPalette = () =>
-    !["sepia", "high-contrast", "midnight"].includes(current().theme)
   const currentThemeLabel = () =>
     t(
       [...primaryThemeChoices, ...advancedThemeChoices].find(
@@ -794,16 +791,6 @@ const PreferencesTabContent: Component<{
             <span
               class="v2-personalization-advanced-theme-swatch"
               data-preview-tone={current().theme}
-              data-ditto-theme={
-                currentUsesBrandPalette()
-                  ? brandPaletteFor(current().theme)
-                  : undefined
-              }
-              data-ditto-mode={
-                currentUsesBrandPalette()
-                  ? resolveBase(current().theme, prefersDark())
-                  : undefined
-              }
               aria-hidden="true"
             >
               <span />
