@@ -88,26 +88,6 @@ export const billingRoutes: SimulatorRoute[] = [
     "/api/v5/companies/:companyId/billing/spend-controls",
     unavailablePayment
   ),
-  route(
-    "POST",
-    "/api/v5/users/:userId/billing/subscription/spaces/preview",
-    unavailablePayment
-  ),
-  route(
-    "POST",
-    "/api/v5/companies/:companyId/billing/subscription/spaces/preview",
-    unavailablePayment
-  ),
-  route(
-    "POST",
-    "/api/v5/users/:userId/billing/subscription/spaces/change",
-    unavailablePayment
-  ),
-  route(
-    "POST",
-    "/api/v5/companies/:companyId/billing/subscription/spaces/change",
-    unavailablePayment
-  ),
   route("GET", "/api/v5/billing/plans", () => comparisonCatalog),
   route("GET", "/api/v5/billing/resources", ({ query }) => ({
     enabled: false,

@@ -220,20 +220,12 @@ describe("resource billing simulator", () => {
       "Plus",
       "Pro",
     ])
-    expect(result.ok?.plans.map((plan) => plan.includedRetentionBytes)).toEqual(
-      [1e9, 1e9, 50e9, 1e12]
-    )
     for (const [index, plan] of (result.ok?.plans ?? []).entries()) {
       expect(
         plan.resources.some((resource) =>
           ["memory_read", "memory_save"].includes(resource.resource)
         )
       ).toBe(false)
-      expect(
-        plan.capacities.find(
-          (capacity) => capacity.resource === "managed_object_bytes"
-        )?.limit
-      ).toBe([1e9, 5e9, 50e9, 1e12][index])
       expect(
         plan.capacities.find(
           (capacity) => capacity.resource === "saved_workflow"

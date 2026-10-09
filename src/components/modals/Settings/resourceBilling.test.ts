@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  allowanceQuantity,
   billedSeatQuantity,
-  capacityQuantity,
   dollarsToCreditUnits,
   flexiblePlanRestricts,
   hasBillingFeature,
@@ -52,36 +50,6 @@ describe("resource billing display invariants", () => {
           "manualModels"
         )
       ).toBe(true)
-  })
-  it("keeps resource-bucket model access independent of flexible-plan status gates", () => {
-    for (const status of [
-      "unavailable",
-      "payment_required",
-      "unfunded",
-    ] as const)
-      expect(
-        flexiblePlanRestricts(
-          resourcesFixture({ billingModel: "resource_buckets", status }),
-          "manualModels"
-        )
-      ).toBe(false)
-  })
-  it("shows voice minutes while preserving seconds-based billing", () => {
-    expect(allowanceQuantity(billingPlan().resources[2]!, 1_000_000_000)).toBe(
-      30
-    )
-    expect(billingPlan().resources[2]!.rateQuantity).toBe(60)
-  })
-  it("shows Pro's 10x memory and 5x storage with 4x inference", () => {
-    const solo = billingPlan(),
-      pro = billingPlan("pro")
-    expect(pro.resources[1]!.included / solo.resources[1]!.included).toBe(10)
-    expect(pro.capacities[1]!.limit / solo.capacities[1]!.limit).toBe(10)
-    expect(pro.capacities[0]!.limit / solo.capacities[0]!.limit).toBe(5)
-    expect(pro.resources[0]!.included / solo.resources[0]!.included).toBe(4)
-    expect(
-      capacityQuantity("managed_object_bytes", pro.capacities[0]!.limit)
-    ).toBe(250)
   })
   it("honors authoritative grandfathered permission without inferring from numeric tiers", () => {
     expect(

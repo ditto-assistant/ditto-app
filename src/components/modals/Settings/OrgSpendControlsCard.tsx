@@ -359,10 +359,10 @@ const OrgSpendControlsCard: Component<{
               <Show when={!current().ownerFunded}>
                 <p class="text-sm">
                   <T>
-                    This org has not joined your shared plan. A Pro or Business
-                    owner can authorize org work to use their credits. Existing
-                    org balances and financial commitments must be resolved
-                    through supported billing controls first.
+                    This org has not joined your shared plan. An owner on Pro
+                    can authorize org work to use their credits. Existing org
+                    balances and financial commitments must be resolved through
+                    supported billing controls first.
                   </T>
                 </p>
                 <Show when={props.canManage}>

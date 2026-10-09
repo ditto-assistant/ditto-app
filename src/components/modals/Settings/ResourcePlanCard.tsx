@@ -23,15 +23,12 @@ import {
   startPaygCheckout,
 } from "@/api/payg"
 import {
-  assignBusinessSeat,
-  confirmSpaceAddon,
+  assignOrgSeat,
   confirmSubscriptionChange,
   getResourceSubscription,
   previewResourceCheckout,
-  previewSpaceAddon,
   previewSubscriptionChange,
   type ResourceSubscription,
-  type SpaceAddonQuote,
   startResourceCheckout,
   type SubscriptionChange,
   type SubscriptionChangeQuote,
@@ -46,11 +43,14 @@ import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
-import { resourceBillingLabel } from "./ResourceUsageCard"
+import { displayedCapacity, resourceBillingLabel } from "./ResourceUsageCard"
 import BillingPriceSummary from "./BillingPriceSummary"
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 const date = (value: string) => (value ? new Date(value).toLocaleString() : "")
+// The org owner's Pro plan, with its included and extra seats, funds an org.
+const planChoices = (companyId?: string) =>
+  companyId ? ["pro"] : ["solo", "pro"]
 
 const WebResourcePlanCard: Component<{
   companyId?: string
@@ -82,11 +82,8 @@ const WebResourcePlanCard: Component<{
   const [catalog, setCatalog] = createSignal<BillingPlans>()
   const [subscription, setSubscription] = createSignal<ResourceSubscription>()
   const [members, setMembers] = createSignal<CompanyMember[]>([])
-  const [planKey, setPlanKey] = createSignal(
-    props.companyId ? "business" : "solo"
-  )
+  const [planKey, setPlanKey] = createSignal(planChoices(props.companyId)[0]!)
   const [seats, setSeats] = createSignal("1")
-  const [interval, setInterval] = createSignal<"month" | "year">("month")
   const [effective, setEffective] = createSignal<"renewal" | "immediate">(
     "renewal"
   )
@@ -104,9 +101,6 @@ const WebResourcePlanCard: Component<{
   >("subscription")
   const [needsPaymentReconciliation, setNeedsPaymentReconciliation] =
     createSignal(false)
-  const [spaceQuantity, setSpaceQuantity] = createSignal("0")
-  const [spaceQuote, setSpaceQuote] = createSignal<SpaceAddonQuote>()
-  const [spaceConsent, setSpaceConsent] = createSignal(false)
   const [flexSelected, setFlexSelected] = createSignal(false)
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
   const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
@@ -114,7 +108,6 @@ const WebResourcePlanCard: Component<{
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
-  let spaceSelectionRestored = false
   createEffect(() => {
     const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
     if (next !== identity) {
@@ -132,15 +125,10 @@ const WebResourcePlanCard: Component<{
       setFundingUnavailable(false)
       setFundingRecoveryIntent("subscription")
       setNeedsPaymentReconciliation(false)
-      setSpaceQuote(undefined)
-      setSpaceConsent(false)
-      setSpaceQuantity("0")
       subscriptionInitialized = false
       selectionRestored = false
-      spaceSelectionRestored = false
-      setPlanKey(props.companyId ? "business" : "solo")
+      setPlanKey(planChoices(props.companyId)[0]!)
       setSeats("1")
-      setInterval("month")
       setEffective("renewal")
       setFlexSelected(false)
       setReviewingPlan(false)
@@ -155,26 +143,15 @@ const WebResourcePlanCard: Component<{
           Number.isFinite(saved.savedAt) &&
           Date.now() - saved.savedAt >= 0 &&
           Date.now() - saved.savedAt < 3_600_000 &&
-          (props.companyId ? ["pro", "business"] : ["solo", "pro"]).includes(
-            saved.planKey
-          ) &&
+          planChoices(props.companyId).includes(saved.planKey) &&
           typeof saved.seats === "string" &&
           billedSeatQuantity(saved.seats) !== null
         ) {
           setPlanKey(saved.planKey)
           setSeats(saved.seats)
-          setInterval(saved.interval === "year" ? "year" : "month")
           setEffective(
             saved.effective === "immediate" ? "immediate" : "renewal"
           )
-          if (
-            typeof saved.spaceQuantity === "string" &&
-            /^\d+$/.test(saved.spaceQuantity) &&
-            Number.isSafeInteger(Number(saved.spaceQuantity))
-          ) {
-            setSpaceQuantity(saved.spaceQuantity)
-            spaceSelectionRestored = true
-          }
           setPendingRestoredFlex(saved.flex === true)
           selectionRestored = true
           sessionStorage.removeItem(`ditto.billingSelection:${next}`)
@@ -201,19 +178,15 @@ const WebResourcePlanCard: Component<{
       setSubscription(current)
       if (!subscriptionInitialized) {
         subscriptionInitialized = true
-        if (!selectionRestored && current.price.interval)
-          setInterval(current.price.interval)
         if (
           !selectionRestored &&
-          ["solo", "pro", "business"].includes(current.planKey)
+          planChoices(props.companyId).includes(current.planKey)
         )
           setPlanKey(current.planKey)
         if (!selectionRestored && current.paidSeats > 0)
           setSeats(
             String(Math.max(current.paidSeats, target()?.minimumSeats ?? 1))
           )
-        if (!spaceSelectionRestored)
-          setSpaceQuantity(String(current.extraSpaceSlots ?? 0))
       }
     }
   })
@@ -231,21 +204,17 @@ const WebResourcePlanCard: Component<{
   const target = createMemo(() =>
     catalog()?.plans.find((plan) => plan.planKey === planKey())
   )
-  const flexible = () => catalog()?.billingModel === "flexible_credits"
   const selectablePlans = createMemo(() =>
     (catalog()?.plans ?? []).filter(
       (plan) =>
         plan.monthlyAmountCents > 0 &&
-        (flexible()
-          ? !props.companyId || ["pro", "business"].includes(plan.planKey)
-          : plan.payerScope === (props.companyId ? "company" : "personal"))
+        planChoices(props.companyId).includes(plan.planKey)
     )
   )
   createEffect(() => {
     const choices = selectablePlans()
     if (choices.length && !choices.some((plan) => plan.planKey === planKey())) {
       selectionRestored = false
-      spaceSelectionRestored = false
       const current = subscription()
       const currentPlan = choices.find(
         (plan) => plan.planKey === current?.planKey
@@ -264,6 +233,10 @@ const WebResourcePlanCard: Component<{
   })
   const paygPlan = () =>
     catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
+  // Free and Flex are one tier: Free becomes pay-as-you-go after the first
+  // top-up (the server moves the payer from free to payg). Plan keys stay
+  // separate in the API; this is the label people choose.
+  const freeTierName = () => t(msg("Free → Pay as you go"))
   const paygQuery = useQuery(() => ({
     queryKey: ["paygBilling", user()?.uid],
     queryFn: getPayg,
@@ -272,11 +245,7 @@ const WebResourcePlanCard: Component<{
     enabled: !!user()?.uid && !props.companyId && !!paygPlan(),
   }))
   const guidedSelection = () => !props.companyId && !!paygPlan()
-  const seatPlan = () =>
-    !!target()?.perSeat || (target()?.includedSeats ?? 1) > 1
-  createEffect(() => {
-    if (flexible() && interval() !== "month") setInterval("month")
-  })
+  const seatPlan = () => (target()?.includedSeats ?? 1) > 1
   createEffect(
     on(
       () => target()?.minimumSeats,
@@ -297,7 +266,7 @@ const WebResourcePlanCard: Component<{
     !resources.query.isError &&
     !!catalog()?.enabled &&
     !!subscription()?.available &&
-    !(props.companyId && flexible() && !resources.snapshot()?.ownerFunded) &&
+    !(props.companyId && !resources.snapshot()?.ownerFunded) &&
     manager() &&
     !busy() &&
     !plansQuery.isError &&
@@ -439,7 +408,7 @@ const WebResourcePlanCard: Component<{
       ? {
           planKey: next.planKey,
           paidSeats: count,
-          interval: interval(),
+          interval: "month",
           effective: effective(),
         }
       : undefined
@@ -590,10 +559,8 @@ const WebResourcePlanCard: Component<{
           JSON.stringify({
             planKey: planKey(),
             seats: seats(),
-            interval: interval(),
             effective: effective(),
             flex: flexSelected(),
-            spaceQuantity: spaceQuantity(),
             savedAt: Date.now(),
           })
         )
@@ -728,71 +695,12 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) setBusy(false)
     }
   }
-  const validSpaceQuantity = () =>
-    Number.isSafeInteger(Number(spaceQuantity())) &&
-    Number(spaceQuantity()) >= 0 &&
-    /^\d+$/.test(spaceQuantity())
-  const changeSpaces = async () => {
-    if (!ready() || !validSpaceQuantity()) return
-    const quantity = Number(spaceQuantity())
-    const owner = identity
-    setBusy(true)
-    try {
-      const current = spaceQuote()
-      if (
-        !current ||
-        current.quantity !== quantity ||
-        Date.parse(current.expiresAt) <= Date.now()
-      ) {
-        const result = await previewSpaceAddon(quantity, props.companyId)
-        if (owner === identity) {
-          setSpaceQuote(result)
-          setSpaceConsent(false)
-        }
-      } else if (spaceConsent()) {
-        const result = await confirmSpaceAddon(
-          quantity,
-          current.quoteId,
-          props.companyId
-        )
-        if (owner !== identity) return
-        if (result.url) window.location.assign(result.url)
-        else if (result.invoiceUrl) window.location.assign(result.invoiceUrl)
-        else {
-          setSpaceQuote(undefined)
-          setSpaceConsent(false)
-          await subscriptionQuery.refetch()
-          await resources.query.refetch()
-        }
-      }
-    } catch (error) {
-      if (owner === identity) {
-        if (getErrorCode(error) === "billing_details_required") {
-          setNeedsBillingDetails(true)
-          await prepareFunding()
-        } else if (getErrorCode(error) === "subscription_payment_hold")
-          setNeedsPaymentReconciliation(true)
-        else if (
-          getErrorCode(error) === "funding_policy_unavailable" ||
-          getErrorCode(error) === "unsupported_payment_rail"
-        )
-          setFundingUnavailable(true)
-        else
-          notifyError(error, t, {
-            operation: t(msg("Unable to change extra space slots")),
-            where: "Settings › Billing",
-          })
-      }
-    } finally {
-      if (owner === identity) setBusy(false)
-    }
-  }
   const toggleSeat = async (member: CompanyMember, assigned: boolean) => {
     if (!props.companyId || !ready()) return
     const owner = identity
     setBusy(true)
     try {
-      await assignBusinessSeat(props.companyId, member.userUid, assigned)
+      await assignOrgSeat(props.companyId, member.userUid, assigned)
       if (owner === identity) {
         await subscriptionQuery.refetch()
         await resources.query.refetch()
@@ -817,8 +725,6 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) setBusy(false)
     }
   }
-  const multiplier = (perSeat: boolean) =>
-    perSeat ? (billedSeatQuantity(seats()) ?? 1) : 1
   const overCapacity = createMemo(() => {
     const next = target()
     return (resources.snapshot()?.capacities ?? []).filter((current) => {
@@ -827,47 +733,25 @@ const WebResourcePlanCard: Component<{
       )
       return (
         !!next &&
-        !(
-          target()?.purchaseType === "deposit" &&
-          current.resource === "managed_object_bytes"
-        ) &&
+        displayedCapacity(current.resource) &&
         (limit === undefined
           ? current.used + current.reserved > 0
-          : limit.limit >= 0 &&
-            current.used + current.reserved >
-              limit.limit * multiplier(limit.perSeat))
+          : limit.limit >= 0 && current.used + current.reserved > limit.limit)
       )
     })
   })
+  const fundingOwnerName = () => {
+    const uid = resources.snapshot()?.fundingOwnerUID
+    const member = members().find((candidate) => candidate.userUid === uid)
+    return member?.name || member?.email || t(msg("the org owner"))
+  }
   return (
     <V2SettingsGroup
       title={<T>Plans and licenses</T>}
       description={
-        <Show
-          when={flexible()}
-          fallback={
-            <T>
-              Compare included resources, concurrent capacities and funded
-              feature access. Business resources pool across purchased seats.
-            </T>
-          }
-        >
-          <Show
-            when={paygPlan()}
-            fallback={
-              <T>
-                One flexible credit allowance covers inference, memory, voice
-                and tools. Pro includes an org and four total seats sharing the
-                same allowance.
-              </T>
-            }
-          >
-            <T>
-              Choose how to pay for usage, then review the price before
-              continuing.
-            </T>
-          </Show>
-        </Show>
+        <T>
+          Choose how to pay for usage, then review the price before continuing.
+        </T>
       }
     >
       <div class="space-y-4 p-4">
@@ -887,6 +771,32 @@ const WebResourcePlanCard: Component<{
           >
             <T>Try again</T>
           </Button>
+        </Show>
+        <Show
+          when={
+            props.companyId && !manager() ? resources.snapshot() : undefined
+          }
+        >
+          {(current) => (
+            <p role="status" class="text-sm">
+              <Show
+                when={current().ownerFunded}
+                fallback={
+                  <T>
+                    This org is not funded yet. The org owner can start Pro from
+                    their personal billing, fund this org and add seats for
+                    members.
+                  </T>
+                }
+              >
+                <T>
+                  This org is funded by the Pro plan of{" "}
+                  <Var>{fundingOwnerName()}</Var>. Only they can upgrade the
+                  plan or add seats.
+                </T>
+              </Show>
+            </p>
+          )}
         </Show>
         <Show when={subscription()}>
           {(current) => (
@@ -931,12 +841,7 @@ const WebResourcePlanCard: Component<{
                 >
                   <T>No recurring subscription</T>
                 </Show>
-                <Show
-                  when={
-                    current().planKey === "business" ||
-                    (current().includedSeats ?? 1) > 1
-                  }
-                >
+                <Show when={(current().includedSeats ?? 1) > 1}>
                   {" "}
                   ·{" "}
                   <T>
@@ -982,30 +887,14 @@ const WebResourcePlanCard: Component<{
               </Show>
               <Show when={manager()}>
                 <Show
-                  when={
-                    props.companyId &&
-                    flexible() &&
-                    !resources.snapshot()?.ownerFunded
-                  }
+                  when={props.companyId && !resources.snapshot()?.ownerFunded}
                 >
                   <p role="status" class="text-sm">
-                    <Show
-                      when={paygPlan()}
-                      fallback={
-                        <T>
-                          Start Pro or Business from your personal billing, then
-                          authorize this org to use your shared credits. An
-                          unbound org cannot purchase a separate wallet
-                          subscription.
-                        </T>
-                      }
-                    >
-                      <T>
-                        Start Pro from your personal billing, then authorize
-                        this org to use your shared credits. An unbound org
-                        cannot purchase a separate wallet subscription.
-                      </T>
-                    </Show>
+                    <T>
+                      Start Pro from your personal billing, then authorize this
+                      org to use your shared credits. An unbound org cannot
+                      purchase a separate wallet subscription.
+                    </T>
                   </p>
                 </Show>
                 <Show
@@ -1023,89 +912,6 @@ const WebResourcePlanCard: Component<{
                       management.
                     </T>
                   </p>
-                </Show>
-                <Show
-                  when={
-                    resources.snapshot()?.status === "active" &&
-                    !subscription()?.legacy &&
-                    !flexible()
-                  }
-                >
-                  <form
-                    class="space-y-3 border-t pt-3"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void changeSpaces()
-                    }}
-                  >
-                    <label class="block text-sm">
-                      <T>Total extra space slots</T>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={spaceQuantity()}
-                        onInput={(event) => {
-                          setSpaceQuantity(event.currentTarget.value)
-                          setSpaceQuote(undefined)
-                          setSpaceConsent(false)
-                        }}
-                      />
-                    </label>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        Each extra space is $5 per month plus applicable tax.
-                        Additions become available after payment. Reductions
-                        take effect at the add-on renewal. Slots do not add
-                        memory capacity.
-                      </T>
-                    </p>
-                    <Show when={spaceQuote()}>
-                      {(current) => (
-                        <>
-                          <p>
-                            <T>
-                              Payment preview:{" "}
-                              <Var>{money(current().amountDueCents)}</Var>.
-                              Monthly price before tax:{" "}
-                              <Var>{money(current().monthlyAmountCents)}</Var>.
-                              Effective <Var>{date(current().effectiveAt)}</Var>
-                              . Quote expires{" "}
-                              <Var>{date(current().expiresAt)}</Var>.
-                            </T>
-                          </p>
-                          <label class="flex items-start gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              checked={spaceConsent()}
-                              onChange={(event) =>
-                                setSpaceConsent(event.currentTarget.checked)
-                              }
-                            />
-                            <T>
-                              I authorize this recurring space add-on change and
-                              the displayed payment.
-                            </T>
-                          </label>
-                        </>
-                      )}
-                    </Show>
-                    <Button
-                      type="submit"
-                      disabled={
-                        !ready() ||
-                        !validSpaceQuantity() ||
-                        (!!spaceQuote() && !spaceConsent())
-                      }
-                    >
-                      <Show
-                        when={spaceQuote()}
-                        fallback={<T>Preview extra spaces</T>}
-                      >
-                        <T>Confirm extra spaces</T>
-                      </Show>
-                    </Button>
-                  </form>
                 </Show>
                 <Show
                   when={
@@ -1171,7 +977,7 @@ const WebResourcePlanCard: Component<{
                             type="button"
                             disabled={busy()}
                             aria-label={t(msg("Choose {{plan}}"), {
-                              plan: plan.name,
+                              plan: deposit() ? freeTierName() : plan.name,
                             })}
                             role="radio"
                             aria-checked={lastReviewed()}
@@ -1247,25 +1053,27 @@ const WebResourcePlanCard: Component<{
                               setHasReviewedPlan(true)
                             }}
                           >
-                            <strong class="text-base">{plan.name}</strong>
+                            <strong class="text-base">
+                              {deposit() ? freeTierName() : plan.name}
+                            </strong>
                             <span class="text-base font-semibold tracking-tight sm:text-xl">
-                              {deposit() &&
-                              plan.depositAmountCents === undefined
-                                ? "—"
-                                : money(
-                                    deposit()
-                                      ? plan.depositAmountCents!
-                                      : plan.monthlyAmountCents
-                                  )}
+                              {money(deposit() ? 0 : plan.monthlyAmountCents)}
                               <span class="block whitespace-nowrap text-xs font-normal text-muted-foreground">
                                 {deposit()
-                                  ? t(msg("one time"))
+                                  ? t(msg("to start"))
                                   : t(msg("/ month"))}
                               </span>
                             </span>
                             <span class="hidden text-xs text-muted-foreground sm:block">
                               {deposit()
-                                ? t(msg("Pay as you go"))
+                                ? plan.depositAmountCents === undefined
+                                  ? t(msg("Pay as you go"))
+                                  : t(
+                                      msg(
+                                        "Pay as you go after a {{amount}} top-up"
+                                      ),
+                                      { amount: money(plan.depositAmountCents) }
+                                    )
                                 : t(msg("{{amount}} credits / month"), {
                                     amount: money(
                                       (plan.resources.find(
@@ -1278,6 +1086,21 @@ const WebResourcePlanCard: Component<{
                                     ),
                                   })}
                             </span>
+                            <Show when={(plan.includedSeats ?? 1) > 1}>
+                              <span class="hidden text-xs text-muted-foreground sm:block">
+                                {t(
+                                  msg(
+                                    "{{seats}} seats included, extra seats {{price}} / month"
+                                  ),
+                                  {
+                                    seats: plan.includedSeats ?? 1,
+                                    price: money(
+                                      plan.additionalSeatAmountCents ?? 0
+                                    ),
+                                  }
+                                )}
+                              </span>
+                            </Show>
                             <span class="mt-auto whitespace-nowrap text-xs font-medium">
                               <Show
                                 when={lastReviewed()}
@@ -1296,7 +1119,7 @@ const WebResourcePlanCard: Component<{
                   <Show when={guidedSelection() && reviewingPlan()}>
                     {t(msg("Review {{plan}}"), {
                       plan:
-                        (flexSelected() ? paygPlan()?.name : target()?.name) ??
+                        (flexSelected() ? freeTierName() : target()?.name) ??
                         "",
                     })}
                   </Show>
@@ -1306,7 +1129,7 @@ const WebResourcePlanCard: Component<{
                     <T>
                       Review{" "}
                       <Var>
-                        {flexSelected() ? paygPlan()?.name : target()?.name}
+                        {flexSelected() ? freeTierName() : target()?.name}
                       </Var>
                     </T>
                   </h4>
@@ -1467,7 +1290,9 @@ const WebResourcePlanCard: Component<{
                       else void purchase()
                     }}
                   >
-                    <Show when={!guidedSelection()}>
+                    <Show
+                      when={!guidedSelection() && selectablePlans().length > 1}
+                    >
                       <label class="block text-sm">
                         <T>New plan</T>
                         <select
@@ -1490,40 +1315,6 @@ const WebResourcePlanCard: Component<{
                           </For>
                         </select>
                       </label>
-                    </Show>
-                    <Show
-                      when={
-                        !flexible() || subscription()?.price.interval === "year"
-                      }
-                    >
-                      <label class="block text-sm">
-                        <T>Billing interval</T>
-                        <select
-                          class="mt-1 w-full rounded-md border bg-background p-2"
-                          value={interval()}
-                          onChange={(e) => {
-                            setInterval(
-                              e.currentTarget.value as "month" | "year"
-                            )
-                            setEffective("renewal")
-                            resetQuote()
-                          }}
-                        >
-                          <option value="month">{t(msg("Monthly"))}</option>
-                          <Show when={!flexible()}>
-                            <option value="year">{t(msg("Annually"))}</option>
-                          </Show>
-                        </select>
-                      </label>
-                    </Show>
-                    <Show when={!flexible()}>
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          Annual billing charges twelve monthly prices for the
-                          year. Resource allowances still reset monthly;
-                          capacities remain concurrent.
-                        </T>
-                      </p>
                     </Show>
                     <Show when={seatPlan()}>
                       <label class="block text-sm">
@@ -1558,67 +1349,26 @@ const WebResourcePlanCard: Component<{
                         </p>
                       </Show>
                       <p class="text-xs text-muted-foreground">
-                        <Show
-                          when={flexible()}
-                          fallback={
-                            <T>
-                              Monthly usage, object storage and retained-memory
-                              capacity multiply by paid seats. Spaces, sites,
-                              endpoints and app slots stay fixed for the
-                              organization. Replacing a member does not
-                              replenish consumed resources.
-                            </T>
-                          }
-                        >
-                          <Show
-                            when={!target()?.perSeat}
-                            fallback={
-                              <T>
-                                Each licensed seat costs{" "}
-                                <Var>
-                                  {money(target()?.monthlyAmountCents ?? 0)}
-                                </Var>{" "}
-                                per month and includes{" "}
-                                <Var>
-                                  {money(
-                                    ((target()?.resources.find(
-                                      (resource) =>
-                                        resource.resource === "inference" &&
-                                        resource.quantityUnit === "credit_unit"
-                                    )?.included ?? 0) /
-                                      (catalog()?.creditUnitsPerUSD ?? 1)) *
-                                      100
-                                  )}
-                                </Var>{" "}
-                                of shared usage. Replacing a member does not
-                                replenish credits.
-                              </T>
-                            }
-                          >
-                            <T>
-                              <Var>{target()?.includedSeats ?? 1}</Var> seats
-                              are included. Each additional seat costs{" "}
-                              <Var>
-                                {money(
-                                  target()?.additionalSeatAmountCents ?? 0
-                                )}
-                              </Var>{" "}
-                              per month and adds{" "}
-                              <Var>
-                                {money(
-                                  ((target()?.additionalSeatCreditUnits ?? 0) /
-                                    (catalog()?.creditUnitsPerUSD ?? 1)) *
-                                    100
-                                )}
-                              </Var>{" "}
-                              of shared usage. Replacing a member does not
-                              replenish credits.
-                            </T>
-                          </Show>
-                        </Show>
+                        <T>
+                          <Var>{target()?.includedSeats ?? 1}</Var> seats are
+                          included. Each additional seat costs{" "}
+                          <Var>
+                            {money(target()?.additionalSeatAmountCents ?? 0)}
+                          </Var>{" "}
+                          per month and adds{" "}
+                          <Var>
+                            {money(
+                              ((target()?.additionalSeatCreditUnits ?? 0) /
+                                (catalog()?.creditUnitsPerUSD ?? 1)) *
+                                100
+                            )}
+                          </Var>{" "}
+                          of shared usage. Replacing a member does not replenish
+                          credits.
+                        </T>
                       </p>
                     </Show>
-                    <Show when={flexible() && change()}>
+                    <Show when={change()}>
                       {(next) => (
                         <BillingPriceSummary
                           compact
@@ -1770,12 +1520,7 @@ const WebResourcePlanCard: Component<{
             </>
           )}
         </Show>
-        <Show
-          when={
-            props.companyId &&
-            ["business", "pro"].includes(subscription()?.planKey ?? "")
-          }
-        >
+        <Show when={props.companyId && subscription()?.planKey === "pro"}>
           <div class="space-y-3 border-t pt-3">
             <h4 class="text-sm font-medium">
               <T>Org member licenses</T>
@@ -1807,8 +1552,7 @@ const WebResourcePlanCard: Component<{
                     disabled={
                       !ready() ||
                       membersQuery.isError ||
-                      (subscription()?.billingModel === "flexible_credits" &&
-                        subscription()?.fundingOwnerUID === member.userUid) ||
+                      subscription()?.fundingOwnerUID === member.userUid ||
                       (!subscription()?.assignedMemberUIDs.includes(
                         member.userUid
                       ) &&

@@ -1,7 +1,6 @@
 import { type Component, createEffect, createSignal, For, Show } from "solid-js"
 import {
   type BillingResources,
-  capacityQuantity,
   dollarsToCreditUnits,
   updateResourceSpending,
 } from "@/api/billingResources"
@@ -18,28 +17,12 @@ export function resourceBillingLabel(
   t: ReturnType<typeof useT>
 ): string {
   switch (key) {
-    case "inference":
-      return t(msg("Inference credits"))
     case "active_workflow":
       return t(msg("Active workflows"))
     case "saved_workflow":
       return t(msg("Saved workflows"))
     case "company":
       return t(msg("Orgs"))
-    case "voice":
-      return t(msg("Voice minutes"))
-    case "memory_save":
-      return t(msg("Standard memory saves"))
-    case "memory_read":
-      return t(msg("Memory retrieval units"))
-    case "tool_action":
-      return t(msg("Independent tool actions"))
-    case "object_storage":
-      return t(msg("Object storage (GB-month)"))
-    case "managed_object_bytes":
-      return t(msg("Storage (GB)"))
-    case "indexed_memories":
-      return t(msg("Retained indexed-memory units"))
     case "space":
       return t(msg("Spaces"))
     case "published_site":
@@ -56,18 +39,9 @@ export function resourceBillingLabel(
       return key
   }
 }
-export function resourceQuantityText(
-  resource: string,
-  unit: string,
-  value: number,
-  creditUnitsPerUSD: number
-): string {
-  if (unit === "credit_unit")
-    return `$${(value / creditUnitsPerUSD).toFixed(2)}`
-  const quantity =
-    unit === "active_second" ? value / 60 : capacityQuantity(resource, value)
-  return quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })
-}
+/** Storage is not billed or metered per plan, so its catalog capacity is not shown. */
+export const displayedCapacity = (resource: string) =>
+  resource !== "managed_object_bytes"
 
 // Compare the displayed decimal exactly: float equality can collapse a nearby
 // edited cap into the same value and authorize credit units the user did not enter.
@@ -88,32 +62,8 @@ const ResourceUsageCard: Component<{
 }> = (props) => {
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
-  const hasRetainedMemoryCapacity = () => {
-    const current = billing.snapshot()
-    return (current?.capacities ?? []).some(
-      (resource) => resource.resource === "indexed_memories"
-    )
-  }
-  const capacitySummary = () =>
-    t(
-      hasRetainedMemoryCapacity()
-        ? msg(
-            "Storage, retained memories and workflows have separate capacity limits."
-          )
-        : msg("Storage and workflows have separate capacity limits.")
-    )
-  const capacityTiming = () =>
-    t(
-      hasRetainedMemoryCapacity()
-        ? msg(
-            "Storage, retained memories and workflow limits are concurrent capacities."
-          )
-        : msg("Storage and workflow limits are concurrent capacities.")
-    )
   const [budget, setBudget] = createSignal("")
   const [overage, setOverage] = createSignal(false)
-  const [hosting, setHosting] = createSignal(false)
-  const [hostingDirty, setHostingDirty] = createSignal(false)
   const [dirty, setDirty] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [draftSettings, setDraftSettings] = createSignal("")
@@ -125,7 +75,6 @@ const ResourceUsageCard: Component<{
           current.creditUnitsPerUSD,
           current.wallet.spendingBudgetCreditUnits,
           current.wallet.overageEnabled,
-          current.wallet.hostingSpendEnabled,
         ])
       : ""
   }
@@ -139,8 +88,6 @@ const ResourceUsageCard: Component<{
       setDirty(false)
       setBudget("")
       setOverage(false)
-      setHosting(false)
-      setHostingDirty(false)
       setBusy(false)
     }
     if (current && !dirty()) {
@@ -151,7 +98,6 @@ const ResourceUsageCard: Component<{
         )
       )
       setOverage(current.wallet.overageEnabled)
-      setHosting(current.wallet.hostingSpendEnabled ?? false)
     }
   })
   const budgetCreditUnits = () => {
@@ -173,14 +119,6 @@ const ResourceUsageCard: Component<{
       ? dollarsToCreditUnits(budget(), current.creditUnitsPerUSD)
       : null
   }
-  const hostingControlVisible = () =>
-    billing.snapshot()?.status === "active" &&
-    billing.snapshot()?.wallet.hostingSpendEnabled !== undefined
-  const invalidHostingConsent = () =>
-    hostingDirty() &&
-    hostingControlVisible() &&
-    hosting() &&
-    (!overage() || budgetCreditUnits() === 0)
   const reloadLimits = async () => {
     if (busy() || !spendingConflict()) return
     const owner = payer
@@ -196,7 +134,6 @@ const ResourceUsageCard: Component<{
         settingsKey(fresh) !== settingsKey()
       )
         return
-      setHostingDirty(false)
       setDirty(false)
     } catch (error) {
       if (owner === payer)
@@ -217,26 +154,18 @@ const ResourceUsageCard: Component<{
       billing.query.isError ||
       busy() ||
       units === null ||
-      invalidHostingConsent() ||
       spendingConflict()
     )
       return
     const owner = payer
     const savedBudget = budget()
     const savedOverage = overage()
-    const savedHosting = hosting()
-    const saveHosting =
-      hostingControlVisible() &&
-      (hostingDirty() || !savedOverage || units === 0)
     setBusy(true)
     try {
       await updateResourceSpending(
         {
           overageEnabled: savedOverage,
           spendingBudgetCreditUnits: units,
-          ...(saveHosting
-            ? { hostingSpendEnabled: savedHosting && savedOverage && units > 0 }
-            : {}),
         },
         props.companyId
       )
@@ -250,20 +179,11 @@ const ResourceUsageCard: Component<{
         refreshed.payerId === current.payerId &&
         refreshed.creditUnitsPerUSD === current.creditUnitsPerUSD &&
         refreshed.wallet.overageEnabled === savedOverage &&
-        refreshed.wallet.spendingBudgetCreditUnits === units &&
-        (!saveHosting ||
-          (refreshed.wallet.hostingSpendEnabled ?? false) ===
-            (savedHosting && savedOverage && units > 0))
+        refreshed.wallet.spendingBudgetCreditUnits === units
       if (savedAsSent) {
         setDraftSettings(settingsKey(refreshed))
-        if (
-          budget() === savedBudget &&
-          overage() === savedOverage &&
-          hosting() === savedHosting
-        ) {
-          setHostingDirty(false)
+        if (budget() === savedBudget && overage() === savedOverage)
           setDirty(false)
-        }
       } else if (
         result?.isSuccess &&
         refreshed?.payerScope === current.payerScope &&
@@ -298,40 +218,18 @@ const ResourceUsageCard: Component<{
   return (
     <Show when={ready() || billing.query.isError}>
       <V2SettingsGroup
-        title={
-          billing.snapshot()?.billingModel === "flexible_credits" ? (
-            <T>Flexible usage and spending</T>
-          ) : (
-            <T>Resource allowances and overage</T>
-          )
-        }
+        title={<T>Flexible usage and spending</T>}
         description={
           <Show
-            when={billing.snapshot()?.billingModel === "flexible_credits"}
+            when={
+              billing.snapshot()?.purchaseType === "free" ||
+              billing.snapshot()?.purchaseType === "deposit"
+            }
             fallback={
-              <T>
-                Included resource buckets stay separate. Purchased credits fund
-                authorized overage across resources.
-              </T>
+              <T>One shared credit allowance funds usage across resources.</T>
             }
           >
-            <Show
-              when={
-                billing.snapshot()?.purchaseType === "free" ||
-                billing.snapshot()?.purchaseType === "deposit"
-              }
-              fallback={
-                <T>
-                  One shared credit allowance funds usage across resources.{" "}
-                  <Var>{capacitySummary()}</Var>
-                </T>
-              }
-            >
-              <T>
-                Your wallet funds usage. There is no monthly credit reset.{" "}
-                <Var>{capacitySummary()}</Var>
-              </T>
-            </Show>
+            <T>Your wallet funds usage. There is no monthly credit reset.</T>
           </Show>
         }
       >
@@ -353,16 +251,7 @@ const ResourceUsageCard: Component<{
           <Show when={billing.snapshot()}>
             {(current) => (
               <>
-                <p class="text-sm font-medium">
-                  {current().planName}
-                  <Show when={current().payerScope === "company"}>
-                    {" "}
-                    ·{" "}
-                    <T>
-                      <Var>{current().paidSeats}</Var> paid seats, pooled
-                    </T>
-                  </Show>
-                </p>
+                <p class="text-sm font-medium">{current().planName}</p>
                 <Show
                   when={
                     current().status === "payment_required" ||
@@ -408,7 +297,7 @@ const ResourceUsageCard: Component<{
                       <Var>
                         {new Date(current().periodEnd).toLocaleString()}
                       </Var>
-                      . <Var>{capacityTiming()}</Var>
+                      .
                     </T>
                   </p>
                 </Show>
@@ -448,236 +337,10 @@ const ResourceUsageCard: Component<{
                   )}
                 </Show>
                 <For
-                  each={current().resources.filter(
-                    (resource) =>
-                      resource.resource !== "object_storage" &&
-                      current().billingModel !== "flexible_credits"
+                  each={current().capacities.filter((capacity) =>
+                    displayedCapacity(capacity.resource)
                   )}
                 >
-                  {(resource) => (
-                    <div class="space-y-1">
-                      <div class="flex flex-wrap justify-between gap-2 text-sm">
-                        <span>
-                          {resourceBillingLabel(resource.resource, t)}
-                        </span>
-                        <span>
-                          <T>
-                            <Var>
-                              {resourceQuantityText(
-                                resource.resource,
-                                resource.quantityUnit,
-                                resource.used,
-                                current().creditUnitsPerUSD
-                              )}
-                            </Var>{" "}
-                            used of{" "}
-                            <Var>
-                              {resourceQuantityText(
-                                resource.resource,
-                                resource.quantityUnit,
-                                resource.included,
-                                current().creditUnitsPerUSD
-                              )}
-                            </Var>
-                          </T>
-                        </span>
-                      </div>
-                      <Show when={resource.included > 0}>
-                        <progress
-                          class="h-2 w-full"
-                          aria-label={resourceBillingLabel(
-                            resource.resource,
-                            t
-                          )}
-                          max={resource.included}
-                          value={Math.min(
-                            resource.included,
-                            resource.used + resource.reserved
-                          )}
-                        />
-                      </Show>
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          Reserved:{" "}
-                          <Var>
-                            {resourceQuantityText(
-                              resource.resource,
-                              resource.quantityUnit,
-                              resource.reserved,
-                              current().creditUnitsPerUSD
-                            )}
-                          </Var>
-                          . Remaining:{" "}
-                          <Var>
-                            {resourceQuantityText(
-                              resource.resource,
-                              resource.quantityUnit,
-                              resource.remaining,
-                              current().creditUnitsPerUSD
-                            )}
-                          </Var>
-                          .
-                        </T>
-                      </p>
-                    </div>
-                  )}
-                </For>
-                <Show
-                  when={
-                    !current().storageUsage &&
-                    current().resources.find(
-                      (resource) => resource.resource === "object_storage"
-                    )
-                  }
-                >
-                  {(storage) => (
-                    <p class="text-sm">
-                      <T>
-                        Excess storage billed this period:{" "}
-                        <Var>
-                          {(
-                            storage().usedDecimal ?? storage().used
-                          ).toLocaleString(undefined, {
-                            maximumFractionDigits: 6,
-                          })}
-                        </Var>{" "}
-                        GB-month. Included storage is the capacity shown below.
-                      </T>
-                    </p>
-                  )}
-                </Show>
-                <Show when={current().storageUsage}>
-                  {(storage) => (
-                    <div class="space-y-1 text-sm">
-                      <p>
-                        <T>
-                          Physical storage:{" "}
-                          <Var>
-                            {(
-                              storage().usedBytes / 1_000_000_000
-                            ).toLocaleString(undefined, {
-                              maximumFractionDigits: 3,
-                            })}
-                          </Var>{" "}
-                          GB. Reserved uploads:{" "}
-                          <Var>
-                            {(
-                              storage().reservedBytes / 1_000_000_000
-                            ).toLocaleString(undefined, {
-                              maximumFractionDigits: 3,
-                            })}
-                          </Var>{" "}
-                          GB.
-                        </T>
-                      </p>
-                      <Show
-                        when={
-                          storage().databaseBytes !== undefined &&
-                          storage().objectBytes !== undefined
-                        }
-                      >
-                        <p>
-                          <T>
-                            Database storage:{" "}
-                            <Var>
-                              {(
-                                (storage().databaseBytes ?? 0) / 1_000_000_000
-                              ).toLocaleString(undefined, {
-                                maximumFractionDigits: 3,
-                              })}
-                            </Var>{" "}
-                            GB. Object storage:{" "}
-                            <Var>
-                              {(
-                                (storage().objectBytes ?? 0) / 1_000_000_000
-                              ).toLocaleString(undefined, {
-                                maximumFractionDigits: 3,
-                              })}
-                            </Var>{" "}
-                            GB. Both count toward stored usage.
-                          </T>
-                        </p>
-                      </Show>
-                      <Show
-                        when={
-                          storage().includedRetentionBytes !== undefined &&
-                          storage().softQuotaBytes !== undefined
-                        }
-                      >
-                        <p>
-                          <T>
-                            Included storage:{" "}
-                            <Var>
-                              {(
-                                (storage().includedRetentionBytes ?? 0) /
-                                1_000_000_000
-                              ).toLocaleString()}
-                            </Var>{" "}
-                            GB. Initial storage quota:{" "}
-                            <Var>
-                              {(
-                                (storage().softQuotaBytes ?? 0) / 1_000_000_000
-                              ).toLocaleString()}
-                            </Var>{" "}
-                            GB. Storage above the included amount consumes
-                            credits monthly.
-                          </T>
-                        </p>
-                        <Show
-                          when={
-                            storage().overageCreditUnitsPerGBMonth !== undefined
-                          }
-                        >
-                          <p>
-                            <T>
-                              Storage overage:{" "}
-                              <Var>
-                                {money(
-                                  current(),
-                                  storage().overageCreditUnitsPerGBMonth ?? 0
-                                )}
-                              </Var>{" "}
-                              in usage credits per GB-month. Flex, Plus and Pro
-                              can exceed the initial quota with funded storage,
-                              spending consent and budget.
-                            </T>
-                          </p>
-                        </Show>
-                      </Show>
-                      <p>
-                        <T>
-                          Storage this period:{" "}
-                          <Var>
-                            {storage().usedGBMonths.toLocaleString(undefined, {
-                              maximumFractionDigits: 6,
-                            })}
-                          </Var>{" "}
-                          GB-month. Excess above included storage:{" "}
-                          <Var>
-                            {storage().excessGBMonths.toLocaleString(
-                              undefined,
-                              { maximumFractionDigits: 6 }
-                            )}
-                          </Var>{" "}
-                          GB-month. Charged:{" "}
-                          <Var>
-                            {money(current(), storage().chargedCreditUnits)}
-                          </Var>
-                          .
-                        </T>
-                      </p>
-                      <Show when={!storage().reconciled}>
-                        <p role="status">
-                          <T>
-                            Storage inventory is being reconciled. New uploads
-                            wait until stored objects are accounted for.
-                          </T>
-                        </p>
-                      </Show>
-                    </div>
-                  )}
-                </Show>
-                <For each={current().capacities}>
                   {(capacity) => (
                     <div class="space-y-1">
                       <div class="flex flex-wrap justify-between gap-2 text-sm">
@@ -685,21 +348,10 @@ const ResourceUsageCard: Component<{
                           {resourceBillingLabel(capacity.resource, t)}
                         </span>
                         <span>
-                          {resourceQuantityText(
-                            capacity.resource,
-                            "",
-                            capacity.used,
-                            current().creditUnitsPerUSD
-                          )}{" "}
-                          /{" "}
+                          {capacity.used.toLocaleString()} /{" "}
                           {capacity.limit < 0
                             ? t(msg("Unlimited"))
-                            : resourceQuantityText(
-                                capacity.resource,
-                                "",
-                                capacity.limit,
-                                current().creditUnitsPerUSD
-                              )}
+                            : capacity.limit.toLocaleString()}
                         </span>
                       </div>
                       <Show when={capacity.limit > 0}>
@@ -757,6 +409,8 @@ const ResourceUsageCard: Component<{
                     (props.canManage ?? !props.companyId) &&
                     !isNativePlatform() &&
                     current().enabled &&
+                    current().purchaseType !== "free" &&
+                    current().purchaseType !== "deposit" &&
                     !(props.companyId && current().ownerFunded)
                   }
                 >
@@ -777,77 +431,12 @@ const ResourceUsageCard: Component<{
                         }}
                       />
                       <span>
-                        <Show
-                          when={current().billingModel === "flexible_credits"}
-                          fallback={
-                            <T>
-                              Allow paid overage after an included resource
-                              bucket is exhausted
-                            </T>
-                          }
-                        >
-                          <Show
-                            when={
-                              current().purchaseType === "free" ||
-                              current().purchaseType === "deposit"
-                            }
-                            fallback={
-                              <T>
-                                Allow purchased credits to fund usage after the
-                                included allowance is exhausted
-                              </T>
-                            }
-                          >
-                            <T>
-                              Authorize paid storage beyond the included
-                              allowance within this budget (Flex or a
-                              subscription required)
-                            </T>
-                          </Show>
-                        </Show>
+                        <T>
+                          Allow purchased credits to fund usage after the
+                          included allowance is exhausted
+                        </T>
                       </span>
                     </label>
-                    <Show
-                      when={
-                        current().purchaseType === "free" ||
-                        current().purchaseType === "deposit"
-                      }
-                    >
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          Existing wallet credits fund ordinary usage without
-                          enabling paid storage overage. Auto-top-up is a
-                          separate optional authorization.
-                        </T>
-                      </p>
-                    </Show>
-                    <Show when={hostingControlVisible()}>
-                      <label class="flex items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={hosting()}
-                          onChange={(event) => {
-                            setHosting(event.currentTarget.checked)
-                            setHostingDirty(true)
-                            setDirty(true)
-                          }}
-                        />
-                        <span>
-                          <T>
-                            Authorize hosted apps to spend this payer's
-                            purchased credits within the monthly usage budget
-                          </T>
-                        </span>
-                      </label>
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          Public visits to your hosted apps use your credits.
-                          Hosting requires separate consent, paid overage
-                          enabled, and a positive usage budget. Visitors are not
-                          charged.
-                        </T>
-                      </p>
-                    </Show>
                     <label class="block text-sm">
                       <T>Monthly paid usage budget (USD)</T>
                       <Input
@@ -889,8 +478,7 @@ const ResourceUsageCard: Component<{
                         spendingConflict() ||
                         busy() ||
                         billing.query.isError ||
-                        budgetCreditUnits() === null ||
-                        invalidHostingConsent()
+                        budgetCreditUnits() === null
                       }
                     >
                       <T>Save usage budget</T>

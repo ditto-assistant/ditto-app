@@ -58,7 +58,7 @@ it("keeps unknown entitlements fail closed and honors explicit legacy rights", (
   ).toBe(false)
   expect(
     flexiblePlanRestricts(
-      resourcesFixture({ status: "legacy", billingModel: "resource_buckets" }),
+      resourcesFixture({ status: "legacy", billingModel: undefined }),
       "manualModels"
     )
   ).toBe(false)
