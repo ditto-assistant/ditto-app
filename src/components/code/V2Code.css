@@ -311,16 +311,11 @@
   background: var(--v2-surface);
   color: var(--v2-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: max(16px, 1rem);
   outline: none;
 }
 .v2-code-repo-search:focus {
   border-color: color-mix(in oklch, var(--v2-ink) 32%, var(--v2-line));
-}
-@media (max-width: 639px) {
-  .v2-code-repo-search {
-    font-size: max(16px, 1rem);
-  }
 }
 .v2-code-repo-list {
   max-height: min(340px, 50vh);

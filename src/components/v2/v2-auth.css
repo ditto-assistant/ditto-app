@@ -60,7 +60,7 @@
   min-height: 46px;
   border-color: var(--border) !important;
   border-radius: 10px !important;
-  background: var(--background) !important;
+  background: var(--input) !important;
   color: var(--foreground) !important;
   font-size: 1rem;
   box-shadow: none !important;
