@@ -482,56 +482,64 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
-  it("renders trusted billing controls for ordinary accounts with gen_ui off", () => {
-    const parts: ContentV2[] = [
-      {
-        type: "tool_call",
-        content: "",
-        toolCall: { id: "billing-call", name: "manage_billing", args: "{}" },
-      },
-      {
-        type: "tool_result",
-        content: "",
-        toolCallResponse: {
-          id: "billing-call",
-          output: JSON.stringify({
-            kind: "billing_control",
-            version: "1",
-            uiId: "billing-call",
-            presentation: "status",
-            state: "complete",
-            eyebrow: "BILLING",
-            title: "Account billing",
-            summary: "Refresh your current account",
-            sections: [
-              {
-                type: "text",
-                title: "Usage",
-                body: "Current account",
-                items: [],
-              },
-            ],
-            actions: [],
-            billingControl: { kind: "billing", view: "overview" },
-          }),
+  it.each([true, false])(
+    "requires backend-authored billing provenance even when the model declares manage_billing (%s)",
+    (trusted) => {
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { id: "billing-call", name: "manage_billing", args: "{}" },
         },
-      },
-    ]
-    const { container } = render(() => (
-      <MessagePartsRenderer
-        parts={parts}
-        keyPrefix="billing-off"
-        genUIEnabled={false}
-      />
-    ))
-    expect(
-      screen.getByRole("button", { name: "Local billing consent controls" })
-    ).toBeTruthy()
-    expect(
-      container.querySelector('[data-generative-card-kind="billing_control"]')
-    ).toBeTruthy()
-    expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
-  })
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "billing-call",
+            originToolName: trusted ? "manage_billing" : undefined,
+            output: JSON.stringify({
+              kind: "billing_control",
+              version: "1",
+              uiId: "billing-call",
+              presentation: "status",
+              state: "complete",
+              eyebrow: "BILLING",
+              title: "Account billing",
+              summary: "Refresh your current account",
+              sections: [
+                {
+                  type: "text",
+                  title: "Usage",
+                  body: "Current account",
+                  items: [],
+                },
+              ],
+              actions: [],
+              billingControl: { kind: "billing", view: "overview" },
+            }),
+          },
+        },
+      ]
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="billing-off"
+          genUIEnabled={false}
+        />
+      ))
+      expect(
+        !!screen.queryByRole("button", {
+          name: "Local billing consent controls",
+        })
+      ).toBe(trusted)
+      expect(
+        !!container.querySelector(
+          '[data-generative-card-kind="billing_control"]'
+        )
+      ).toBe(trusted)
+      expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
+    }
+  )
 
   it.each([
     [true, "code:run-billing:1"],
