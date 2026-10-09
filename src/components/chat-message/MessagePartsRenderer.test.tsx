@@ -2831,7 +2831,12 @@ it.each([false, true])(
         ]}
       />
     ))
-    openActivity()
+    const activity = screen.getByRole("button", {
+      name: /^(Working|Details)$/i,
+    })
+    if (activity.getAttribute("aria-expanded") === "false")
+      fireEvent.click(activity)
+    expect(activity).toHaveAttribute("aria-expanded", "true")
     const expand = screen.queryByRole("button", {
       name: "Toggle artifact result details",
     })
