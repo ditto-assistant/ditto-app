@@ -1059,7 +1059,9 @@ export default function V2FilePreview(props: {
                   setRenaming(false)
                 }
               }}
-              onBlur={(event) => commitRename(event.currentTarget.value)}
+              onBlur={(event) => {
+                if (renaming()) commitRename(event.currentTarget.value)
+              }}
             />
           </Show>
           <Show when={status()}>
