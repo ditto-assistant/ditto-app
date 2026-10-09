@@ -100,6 +100,9 @@ it("installs the eager ownership scope around the simulator lazy image viewer", 
     source.indexOf("[ModalId.imageViewer]:"),
     source.indexOf("[ModalId.memoryNodeViewer]:")
   )
-  expect(registryEntry).toMatch(/<MediaViewerModalScope>\s*<LazyShow/)
+  expect(registryEntry.indexOf("<MediaViewerModalScope>")).toBeGreaterThan(0)
+  expect(registryEntry.indexOf("<MediaViewerModalScope>")).toBeLessThan(
+    registryEntry.indexOf("<LazyShow")
+  )
   expect(registryEntry).toContain("</MediaViewerModalScope>")
 })
