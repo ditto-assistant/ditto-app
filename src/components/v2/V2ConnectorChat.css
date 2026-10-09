@@ -162,7 +162,7 @@
   overflow-wrap: anywhere;
 }
 
-.v2-connector-chat .connector-bubble a {
+.v2-connector-chat[data-conversation-layout="channel"] .connector-bubble a {
   color: inherit;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
@@ -191,9 +191,6 @@
 
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-message:not(.is-own):not(.is-continuation)
-  .connector-bubble-column,
-.v2-connector-chat[data-conversation-layout="channel"]
-  .connector-message.is-continuation
   .connector-bubble-column {
   max-width: min(78%, 44rem);
 }
