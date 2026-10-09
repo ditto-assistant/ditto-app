@@ -236,7 +236,15 @@ const returnFromAgentTasks = () => {
 const requestAutomations = () => {
   requestAI("workflows")
 }
-const requestMemories = () => setMainSurface("memories")
+// Entering Memories from another primary surface starts at its requested tab.
+// In-surface tab changes and Settings return preserve the subject being read.
+const requestMemories = () => {
+  if (deferSurfaceLeave(requestMemories)) return
+  batch(() => {
+    if (mainSurface() !== "memories") setActiveSubjectData(null)
+    setMainSurface("memories")
+  })
+}
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 

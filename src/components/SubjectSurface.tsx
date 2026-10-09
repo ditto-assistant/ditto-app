@@ -41,6 +41,7 @@ import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
+  requestSubjectView,
   setActiveSubject,
   setSubjectsFilter,
   subjectsFilter,
@@ -174,8 +175,8 @@ function getMemoryHeadline(detail: {
 /**
  * Subject browser body: sidebar list + detail viewer on desktop, single panel
  * on mobile. Rendered inside the Memories surface's "Subjects" subtab. Pass
- * `onBack` to show a back-to-list control on mobile when a subject is selected
- * (the embedded subtab has no full-page header).
+ * `onBack` to show a back-to-list control when a subject is selected on either
+ * V2 layout (the embedded subtab has no full-page header).
  */
 export const SubjectBrowser: Component<{
   desktopFallback?: () => JSX.Element
@@ -249,7 +250,7 @@ export const SubjectBrowser: Component<{
                   class="v2-memory-detail-back"
                 >
                   <V2Icon name="back" />
-                  All memories
+                  <T>All memories</T>
                 </button>
               </Show>
               <SubjectDetail subject={subject()!} v2 />
@@ -264,6 +265,16 @@ export const SubjectBrowser: Component<{
             </aside>
           </Show>
           <div class="v2-subject-detail-pane">
+            <Show when={hasSelectedSubject() && props.onBack}>
+              <button
+                type="button"
+                onClick={props.onBack}
+                class="v2-memory-detail-back"
+              >
+                <V2Icon name="back" />
+                <T>All memories</T>
+              </button>
+            </Show>
             <Show
               when={hasSelectedSubject()}
               fallback={
@@ -322,12 +333,10 @@ const SubjectList: Component<{
     const pending = atlas.status()?.pendingSubjects ?? []
     const loadedById = new Map(topSubjects.subjects().map((s) => [s.id, s]))
     return pending.map(
-      (p): Subject =>
-        loadedById.get(p.id) ?? {
-          id: p.id,
-          subjectText: p.title,
-          pending: true,
-        }
+      (p): Subject => ({
+        ...(loadedById.get(p.id) ?? { id: p.id, subjectText: p.title }),
+        pending: true,
+      })
     )
   })
 
@@ -581,14 +590,17 @@ const SubjectList: Component<{
                             "is-selected": isSelected(),
                             "is-pending": !!subject().pending,
                           }}
-                          onClick={() =>
-                            setActiveSubject({
+                          onClick={() => {
+                            const target = {
                               id: subject().id,
                               name: subject().subjectText,
                               description: subject().description,
                               pairCount: subject().pairCount,
-                            })
-                          }
+                            }
+                            if (props.fileTray && !subject().pending)
+                              requestSubjectView(target)
+                            else setActiveSubject(target)
+                          }}
                           aria-current={isSelected() ? "page" : undefined}
                           aria-label={`View memory subject: ${subject().subjectText}`}
                         >

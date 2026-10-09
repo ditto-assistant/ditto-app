@@ -27,6 +27,7 @@ import V2FriendsSurface from "./V2FriendsSurface"
 import V2HomeSurface from "./V2HomeSurface"
 import V2Shell from "./V2Shell"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
+import MemoriesSurface from "@/components/MemoriesSurface"
 
 // Suggested workflows (the nav count, the weekly starter) have their own
 // tests; this suite does not set up the account's suggestions.
@@ -46,6 +47,7 @@ vi.mock("@/components/appearance-provider", () => ({
   }),
 }))
 const mocks = vi.hoisted(() => ({
+  activeSubject: null as { id: string; name: string } | null,
   categoryPending: false,
   fileCategory: "docs",
   createArtifact: vi.fn(),
@@ -278,6 +280,10 @@ vi.mock("@/hooks/useHomeScreen", async () => {
   mocks.setFilesMemoryView = setFilesMemoryView
   return {
     clearFileSuggestionReviewRequest: vi.fn(),
+    activeSubjectData: () => mocks.activeSubject,
+    setActiveSubject: (subject: { id: string; name: string } | null) => {
+      mocks.activeSubject = subject
+    },
     fileSuggestionReviewRequest: () => null,
     filesMemoryView,
     filesReturnSurface: () => mocks.filesReturnSurface,
@@ -373,6 +379,13 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
 }))
 
 vi.mock("@/components/SubjectSurface", () => ({
+  SubjectBrowser: () => (
+    <div
+      class={`v2-subject-browser ${mocks.isDesktop() ? "is-desktop" : "is-mobile"}`}
+    >
+      <h1>Pricing memories</h1>
+    </div>
+  ),
   V2SubjectDirectory: () => (
     <div aria-label="Subjects">
       <button type="button">Launch planning</button>
@@ -380,7 +393,23 @@ vi.mock("@/components/SubjectSurface", () => ({
   ),
 }))
 
+vi.mock("@/hooks/useAtlasStatus", () => ({
+  useAtlasStatus: () => ({
+    status: () => ({ totalSubjects: 1 }),
+    isLoading: () => false,
+    isError: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useMemoryCount", () => ({
+  useMemoryCount: () => ({ count: 1, loading: false }),
+}))
+
 vi.mock("@/components/memories/MemoryGraphOverview", () => ({
+  default: () => <div role="application" aria-label="Memory topics overview" />,
+}))
+
+vi.mock("@/components/memories/MemoryMapView", () => ({
   default: () => <div role="application" aria-label="Knowledge graph viewer" />,
 }))
 
@@ -504,6 +533,7 @@ vi.mock("./V2ThreadList", () => ({
 
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
+    mocks.activeSubject = null
     mocks.categoryPending = false
     vi.useRealTimers()
     mocks.searchQuery = ""
@@ -519,6 +549,26 @@ describe("V2 desktop content ownership", () => {
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
   })
+
+  it.each([true, false])(
+    "keeps a selected memory in its bounded surface (desktop=%s)",
+    (desktop) => {
+      mocks.isDesktop.mockReturnValue(desktop)
+      mocks.activeSubject = { id: "pricing", name: "Pricing" }
+      render(() => <MemoriesSurface />)
+
+      const heading = screen.getByRole("heading", { name: "Pricing memories" })
+      const surface = heading.closest(".v2-memory-subject-surface")
+      expect(surface).toHaveClass("v2-depth-surface", "v2-memories-surface")
+      expect(surface).toHaveAttribute("data-main-surface", "memories")
+      expect(heading.closest(".v2-subject-browser")).toHaveClass(
+        desktop ? "is-desktop" : "is-mobile"
+      )
+      expect(
+        screen.queryByRole("heading", { name: "Knowledge graphs" })
+      ).toBeNull()
+    }
+  )
 
   it("keeps the Friends directory available beside desktop friend details", () => {
     render(() => <V2FriendsSurface />)
@@ -1058,7 +1108,7 @@ describe("V2 desktop content ownership", () => {
       expect(mocks.openMemories).not.toHaveBeenCalled()
       expect(
         await screen.findByRole("application", {
-          name: "Knowledge graph viewer",
+          name: "Memory topics overview",
         })
       ).toBeInTheDocument()
       expect(
@@ -1082,7 +1132,7 @@ describe("V2 desktop content ownership", () => {
 
       expect(
         await screen.findByRole("application", {
-          name: "Knowledge graph viewer",
+          name: "Memory topics overview",
         })
       ).toBeInTheDocument()
       expect(
@@ -1094,7 +1144,7 @@ describe("V2 desktop content ownership", () => {
       )
       expectMemoryList()
       expect(
-        screen.queryByRole("application", { name: "Knowledge graph viewer" })
+        screen.queryByRole("application", { name: "Memory topics overview" })
       ).toBeNull()
 
       await fireEvent.click(

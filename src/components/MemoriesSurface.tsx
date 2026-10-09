@@ -1,19 +1,18 @@
-import { type Component, lazy, Match, Show, Switch } from "solid-js"
+import { type Component, lazy, Match, Show, Suspense, Switch } from "solid-js"
 import { Network, Share2 } from "@/components/v2/V2AppIcons"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
+import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
-import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import ErrorState from "@/components/ui/ErrorState"
-import { msg, Plural, T, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -23,70 +22,15 @@ const MemoryMapView = lazy(
   () => import("@/components/memories/MemoryGraphOverview")
 )
 
-const V2MemoriesDirectory: Component<{
-  totalSubjects: () => number
-}> = (props) => {
-  const t = useT()
-  const directory = useWorkspaceDirectory()
-  const surfaces = useSurfaceCoordinator()
-
-  return (
-    <section
-      class="v2-depth-surface v2-memories-surface v2-memory-folder-surface"
-      data-main-surface="memories"
-    >
-      <header class="v2-depth-header v2-memory-folder-header">
-        <V2ProfileMenu />
-        <span class="v2-memory-folder-title">
-          <small>
-            <T>Files</T>
-          </small>
-          <strong>
-            <T>Memories</T>
-          </strong>
-        </span>
-        <button
-          type="button"
-          class="v2-icon-action"
-          onClick={() => surfaces.openFiles({ workspaceId: null })}
-          aria-label={t(msg("Back to Files"))}
-          title={t(msg("Back to Files"))}
-        >
-          <V2Icon name="back" />
-        </button>
-      </header>
-
-      <div class="v2-depth-scroll v2-memory-folder-scroll">
-        <header class="v2-memory-folder-summary">
-          <div>
-            <h1>
-              <T>Knowledge graphs</T>
-            </h1>
-            <small>
-              <T>Open a graph to explore its connected memories.</T>
-            </small>
-          </div>
-          <span>
-            <Show when={!directory.isPending()} fallback={<T>Loading</T>}>
-              <Plural
-                n={directory.workspaces().length}
-                one="{n} graph"
-                other="{n} graphs"
-              />
-            </Show>
-          </span>
-        </header>
-        <V2MemoryGraphFiles activeSubjectCount={props.totalSubjects} />
-      </div>
-    </section>
-  )
-}
-
 const MemoriesSurface: Component = () => {
   const t = useT()
   const atlas = useAtlasStatus()
   const memoryCount = useMemoryCount()
   const surfaces = useSurfaceCoordinator()
+  let subjectsHeading: HTMLHeadingElement | undefined
+  const focusSubjectsHeading = () => {
+    queueMicrotask(() => subjectsHeading?.focus())
+  }
   // Graph-scoped emptiness: a brand-new user (or an empty graph) has no subjects
   // yet. Short-circuit on isLoading so we never read atlas.status() while the
   // query is still pending (which would suspend the surface).
@@ -102,13 +46,15 @@ const MemoriesSurface: Component = () => {
 
   // Memories is nested under Files in the shell, so "back" walks that nesting:
   // the graph returns to the subject list, and the subject list returns to Files.
-  const leaveMemories = (): void => {
-    if (memoriesTab() === "map") {
-      surfaces.openMemories("subjects")
-      return
-    }
-    surfaces.openFiles({ workspaceId: null })
-  }
+  const leaveMemories = (): void =>
+    runAfterSurfaceLeave(() => {
+      if (memoriesTab() === "map") {
+        surfaces.openMemories("subjects")
+        focusSubjectsHeading()
+        return
+      }
+      surfaces.openFiles({ workspaceId: null })
+    })
 
   return (
     <Show
@@ -250,9 +196,43 @@ const MemoriesSurface: Component = () => {
         </div>
       }
     >
-      <V2MemoriesDirectory
-        totalSubjects={() => atlas.status()?.totalSubjects ?? 0}
-      />
+      <section
+        class="v2-depth-surface v2-memories-surface v2-memory-subject-surface"
+        data-main-surface="memories"
+      >
+        <header class="v2-depth-header">
+          <h1 ref={subjectsHeading} tabindex={-1}>
+            <T>Memories</T>
+          </h1>
+          <button
+            type="button"
+            class="v2-icon-action"
+            onClick={leaveMemories}
+            aria-label={t(msg("Back to Files"))}
+          >
+            <V2Icon name="back" />
+          </button>
+        </header>
+        <SidebarErrorBoundary context="memories_subjects">
+          {/* A newly mounted mobile list refetches its subjects. Keep its loading
+          boundary below the return-focus heading so the heading stays connected. */}
+          <Suspense
+            fallback={
+              <div role="status" aria-label={t(msg("Loading memories"))}>
+                <V2SurfaceSkeleton />
+              </div>
+            }
+          >
+            <SubjectBrowser
+              v2
+              onBack={() => {
+                setActiveSubject(null)
+                focusSubjectsHeading()
+              }}
+            />
+          </Suspense>
+        </SidebarErrorBoundary>
+      </section>
     </Show>
   )
 }
