@@ -174,6 +174,28 @@ const baseProps = {
 }
 
 describe("ModelList identity", () => {
+  it.each([false, true])(
+    "distinguishes pending and unavailable workspace access (%s)",
+    (missing) => {
+      render(() => (
+        <ModelList
+          {...baseProps}
+          models={[]}
+          billingReady={false}
+          workspaceMissing={missing}
+        />
+      ))
+      expect(screen.getByRole("status")).toHaveTextContent(
+        missing
+          ? "This workspace is unavailable. Choose another workspace."
+          : "Checking model access…"
+      )
+      expect(
+        screen.queryByText("Could not check model access. Please try again.")
+      ).toBeNull()
+      expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
   it("can page shorter search results after paging a taller catalog without reloading on refetch", () => {
     const [models, setModels] = createSignal<LLMModel[]>([
       model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial"),

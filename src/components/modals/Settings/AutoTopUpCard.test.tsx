@@ -44,9 +44,9 @@ function configuration(overrides: Partial<AutoTopUp> = {}): AutoTopUp {
     ...overrides,
   }
 }
-function renderCard(companyId?: string) {
+function renderCard(companyId?: string, gcTime = 0) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    defaultOptions: { queries: { retry: false, gcTime } },
   })
   render(() => (
     <QueryClientProvider client={client}>
@@ -127,6 +127,41 @@ describe("automatic credit top-up controls", () => {
     expect(
       screen.queryByText(/Auto-top-up settings are unavailable/)
     ).toBeNull()
+  })
+  it("stores a successful save for the original payer after an account switch", async () => {
+    const [currentUser, setCurrentUser] = createSignal({ uid: "me" })
+    authUser = currentUser
+    let resolve!: (value: AutoTopUp) => void
+    mocks.patch.mockReturnValue(
+      new Promise<AutoTopUp>((done) => {
+        resolve = done
+      })
+    )
+    const client = renderCard(undefined, Infinity)
+    await loaded()
+    fireEvent.input(budgetInput(), { target: { value: "50" } })
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(enableButton())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+    setCurrentUser({ uid: "other-user" })
+    await waitFor(() => expect(budgetInput().value).toBe(""))
+    const updated = configuration({
+      enabled: true,
+      status: "ready",
+      monthlyBudgetCents: 5000,
+    })
+    resolve(updated)
+    await waitFor(() =>
+      expect(client.getQueryData(["autoTopUp", "me", "personal"])).toEqual(
+        updated
+      )
+    )
+    expect(
+      client.getQueryData(["autoTopUp", "other-user", "personal"])
+    ).toMatchObject({ enabled: false })
+    expect(enableButton()).toBeDisabled()
+    setCurrentUser({ uid: "me" })
+    await screen.findByRole("button", { name: "Disable auto-top-up" })
   })
   it("requires a reusable payment method and does not opt in while setting one up", async () => {
     mocks.get.mockResolvedValue(configuration({ paymentMethodReady: false }))

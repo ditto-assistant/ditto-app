@@ -134,10 +134,9 @@ describe("RecipeForm step model", () => {
       billing.error = failed
       renderStep("openai/gpt-6-luna")
       fireEvent.click(screen.getByRole("button", { name: "Change" }))
-      expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
+      const auto = screen.getByRole("switch", { name: "Auto" })
+      if (failed) expect(auto).not.toHaveAttribute("aria-disabled")
+      else expect(auto).toHaveAttribute("aria-disabled", "true")
       expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
       expect(
         screen.queryByText("Manual model selection requires Pro or Business.")
@@ -188,6 +187,20 @@ describe("RecipeForm step model", () => {
     expect(screen.getAllByText(AUTO_COST).length).toBeGreaterThan(0)
   })
 
+  it.each([false, true])(
+    "allows Auto level adjustment after a billing error but waits while pending (%s)",
+    (failed) => {
+      billing.unresolved = true
+      billing.error = failed
+      renderStep()
+      fireEvent.click(screen.getByRole("button", { name: "Change" }))
+      const balanced = screen.getByRole("radio", { name: "Balanced" })
+      if (failed) expect(balanced).not.toHaveAttribute("aria-disabled")
+      else expect(balanced).toHaveAttribute("aria-disabled", "true")
+      fireEvent.click(balanced)
+      expect(screen.queryByText("Auto · Balanced") !== null).toBe(failed)
+    }
+  )
   it("has no switch that turns Auto off into Auto again", () => {
     renderStep()
     fireEvent.click(screen.getByRole("button", { name: "Change" }))

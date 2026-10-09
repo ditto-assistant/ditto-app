@@ -118,6 +118,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const save = async (enable: boolean) => {
     if (!actionReady()) return
     const snapshot = identity
+    const queryKey = ["autoTopUp", user()?.uid, props.companyId ?? "personal"]
     const next = limits()
     if (
       enable &&
@@ -140,14 +141,12 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
           : { enabled: false },
         props.companyId
       )
+      // Keep the authoritative response with the payer that authorized it.
+      queryClient.setQueryData(queryKey, updated)
       if (snapshot !== identity) return
       setDirty(false)
       setConsent(false)
       // The mutation response is authoritative; polling can refresh it later.
-      queryClient.setQueryData(
-        ["autoTopUp", user()?.uid, props.companyId ?? "personal"],
-        updated
-      )
       adopt(updated)
     } catch (error) {
       if (snapshot === identity) report(error)

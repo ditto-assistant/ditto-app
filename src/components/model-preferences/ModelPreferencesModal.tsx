@@ -839,6 +839,7 @@ export const ModelPreferencesModal: Component = () => {
             }
           >
             <ModelList
+              workspaceMissing={activeGraph().status === "missing"}
               billingError={billing.query.isError}
               billingKGID={billingKGID()}
               billingReady={

@@ -2943,7 +2943,7 @@ const StepModelField: Component<{
             // write: a step leaves Auto when a model is picked below.
             offByPickingModel
             lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
-            disabled={!modelBilling.snapshot()}
+            disabled={!modelBilling.snapshot() && !modelBilling.query.isError}
             onChange={(level) => {
               if (level) props.onSelect(autoModelId(level))
             }}

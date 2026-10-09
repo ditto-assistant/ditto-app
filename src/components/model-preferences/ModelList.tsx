@@ -28,6 +28,7 @@ import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
+  workspaceMissing?: boolean
   billingError?: boolean
   billingReady?: boolean
   canWrite: boolean
@@ -286,10 +287,17 @@ export const ModelList = (props: ModelListProps) => {
         props.billingReady === false ? (
           <p class="p-4 text-sm text-muted-foreground" role="status">
             <Show
-              when={props.billingError}
-              fallback={<T>Checking model access…</T>}
+              when={props.workspaceMissing}
+              fallback={
+                <Show
+                  when={props.billingError}
+                  fallback={<T>Checking model access…</T>}
+                >
+                  <T>Could not check model access. Please try again.</T>
+                </Show>
+              }
             >
-              <T>Could not check model access. Please try again.</T>
+              <T>This workspace is unavailable. Choose another workspace.</T>
             </Show>
           </p>
         ) : null
