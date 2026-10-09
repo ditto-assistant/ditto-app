@@ -1603,9 +1603,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           !!imageURL() && !imageURL()!.startsWith("data:")
         let imageScrollSnapshot: ReturnType<typeof captureChatScrollState> =
           null
+        let imageScrollContainer: HTMLElement | null = null
         createEffect(() => {
           if (!props.compactAssistant || !imageURL()) return
-          imageScrollSnapshot = captureChatScrollState()
+          imageScrollContainer = document.querySelector(".messages-scroll-view")
+          imageScrollSnapshot = captureChatScrollState(imageScrollContainer)
+          onCleanup(() => {
+            imageScrollSnapshot = null
+            imageScrollContainer = null
+          })
         })
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
@@ -1715,12 +1721,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     class="block h-auto max-w-full cursor-zoom-in rounded-sm"
                     style={{ "max-height": "70vh" }}
                     draggable={false}
-                    onLoad={() => {
+                    onLoad={(event) => {
                       const snapshot = imageScrollSnapshot
+                      const container = imageScrollContainer
+                      const image = event.currentTarget
                       imageScrollSnapshot = null
-                      if (snapshot) {
-                        restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
-                      }
+                      if (!snapshot || !container) return
+                      // Lazy images may finish after the reader has moved or
+                      // changed conversations. Keep that newer reading intent,
+                      // including movement between load and the layout frames.
+                      requestAnimationFrame(() =>
+                        requestAnimationFrame(() => {
+                          if (
+                            !image.isConnected ||
+                            !container.contains(image) ||
+                            Math.abs(container.scrollTop - snapshot.scrollTop) >
+                              2
+                          )
+                            return
+                          restoreReaderScrollAfterLayout(snapshot, {
+                            container,
+                            frames: 0,
+                          })
+                        })
+                      )
                     }}
                     onClick={(e) => {
                       e.stopPropagation()

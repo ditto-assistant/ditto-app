@@ -1846,6 +1846,70 @@ it("renders generated images unwrapped at their natural aspect ratio", () => {
   expect(image.getAttribute("style")).toContain("max-height:70vh")
 })
 
+it.each(["unchanged", "before-load", "between-frames", "detached"])(
+  "respects %s reading intent when a delayed generated image loads",
+  (intent) => {
+    const callbacks: FrameRequestCallback[] = []
+    const frame = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callbacks.push(callback)
+        return callbacks.length
+      })
+    const scroll = document.createElement("div")
+    scroll.className = "messages-scroll-view"
+    scroll.scrollTop = 500
+    Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
+    Object.defineProperty(scroll, "clientHeight", { value: 600 })
+    scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+    const anchor = document.createElement("div")
+    anchor.className = "message-pair"
+    anchor.dataset.messageId = "reading-anchor"
+    let layoutShift = 0
+    anchor.getBoundingClientRect = () =>
+      ({
+        top: 520 + layoutShift - scroll.scrollTop,
+        bottom: 700 + layoutShift - scroll.scrollTop,
+      }) as DOMRect
+    scroll.appendChild(anchor)
+    document.body.appendChild(scroll)
+    const host = document.createElement("div")
+    scroll.appendChild(host)
+    const rendered = render(
+      () => (
+        <MessagePartsRenderer
+          compactAssistant
+          keyPrefix={`delayed-image-${intent}`}
+          parts={[
+            {
+              type: "tool_result_image",
+              content: "https://images.example/delayed.png",
+              toolCallResponse: {
+                id: "delayed-image",
+                output: JSON.stringify({ title: "Delayed image" }),
+              },
+            },
+          ]}
+        />
+      ),
+      { container: host }
+    )
+    const image = screen.getByAltText("Delayed image")
+    layoutShift = 300
+    if (intent === "before-load") scroll.scrollTop = 700
+    fireEvent.load(image)
+    if (intent === "between-frames") scroll.scrollTop = 700
+    if (intent === "detached") host.remove()
+    while (callbacks.length) callbacks.shift()!(0)
+    expect(scroll.scrollTop).toBe(
+      intent === "unchanged" ? 800 : intent === "detached" ? 500 : 700
+    )
+    rendered.unmount()
+    scroll.remove()
+    frame.mockRestore()
+  }
+)
+
 it("places generated-image artifact actions in the message utility row", () => {
   const artifactId = "11111111-1111-4111-8111-111111111111"
   const { container } = render(() => (
