@@ -292,7 +292,6 @@ Local validation completed:
 
 These checks use simulator fixtures. Live sign-in, payment/export operations, native devices, translation coverage, contrast measurements, RTL, and 200% zoom remain outside this validation. No production account or billing data was mutated.
 
-
 ## October 8 ownership rebase
 
 The branch now contains only the original follow-up commit and scoped repairs on current main. The existing inline Profile editor, current notification kinds, and main Settings spacing are preserved. Identity retention is keyed by account and cleared when a settled profile is empty. Earlier September simulator results above describe the original branch; they do not establish QA of this rebased head. Current-head validation is recorded in the PR.
