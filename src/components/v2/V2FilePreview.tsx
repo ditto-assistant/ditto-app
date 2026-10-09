@@ -1533,7 +1533,9 @@ export default function V2FilePreview(props: {
             })}
             aria-haspopup="menu"
             aria-expanded={actionsOpen()}
-            aria-controls="v2-preview-actions-drawer"
+            aria-controls={
+              actionsOpen() ? "v2-preview-actions-drawer" : undefined
+            }
             // Touch may focus the trigger before click, dismissing the drawer.
             // Preserve the pointer's toggle intent across that focus-out.
             onPointerDown={(event) => {
@@ -1544,6 +1546,12 @@ export default function V2FilePreview(props: {
               actionsPointerWasOpen = undefined
             }}
             onMouseDown={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              if (actionsOpen() && event.key === "Escape") {
+                event.preventDefault()
+                closeActions(true)
+              }
+            }}
             onClick={(event) => {
               const wasOpen =
                 event.detail > 0

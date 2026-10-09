@@ -309,6 +309,30 @@ describe("V2FilePreview", () => {
     ).toHaveClass("v2-preview-overflow")
   })
 
+  it("closes file actions from the trigger when initial menu focus fails", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    trigger.focus()
+    const focus = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(() => {})
+    await fireEvent.click(trigger)
+    await Promise.resolve()
+    expect(trigger).toHaveAttribute(
+      "aria-controls",
+      "v2-preview-actions-drawer"
+    )
+    expect(document.activeElement).toBe(trigger)
+    focus.mockRestore()
+    await fireEvent.keyDown(trigger, { key: "Escape" })
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it.each([759, 760, 761])(
     "keeps every secondary file action reachable at %ipx",
     async (width) => {
