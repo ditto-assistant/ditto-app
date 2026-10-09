@@ -138,13 +138,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const autoModel = useAutoModel(() =>
     activeGraph().companyID ? activeGraph().kgID : undefined
   )
-  const fusion = useFusionModels(() => !autoOnly())
+  const fusion = useFusionModels(() => canWriteScope() && !autoOnly())
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const userQuery = useUser()
   const resourceBilling = useResourceBilling(() => activeGraph().companyID)
+  const canWriteScope = () =>
+    activeGraph().ready &&
+    activeGraph().canWrite &&
+    !!resourceBilling.snapshot()
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined ||
     flexiblePlanRestricts(resourceBilling.snapshot(), "manualModels")
@@ -411,7 +415,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   // Select model without closing — used when family has multiple flavors
   const selectModel = (model: LLMModel) => {
-    if (autoOnly()) return
+    if (!canWriteScope() || autoOnly()) return
     if (model.name === currentModelName()) return
     track("settings", { action: "update", context: "model" })
     triggerHaptic(VibrationPatterns.Success)
@@ -437,6 +441,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   }
 
   const requestModelSelection = (model: LLMModel) => {
+    if (!canWriteScope() || autoOnly()) return
     maybeWarnBeforeModelSelect(model, () => selectModel(model))
   }
 
@@ -448,7 +453,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Fusion mode: toggle a model in/out of the blended set. Rejected with a
   // toast when adding would exceed the cap.
   const toggleFusionModel = (model: LLMModel) => {
-    if (autoOnly()) return
+    if (!canWriteScope() || autoOnly()) return
     triggerHaptic(VibrationPatterns.Success)
     const applied = fusion.toggleModel(fusionSlug(model))
     if (!applied) {
@@ -508,6 +513,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   }
 
   const requestFamilySelection = (family: ModelFamily) => {
+    if (!canWriteScope() || autoOnly()) return
     const best = getBestAccessibleFlavor(
       family,
       accessTier(),
@@ -650,10 +656,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   : autoModel.level()
               }
               lockedToAuto={!!resourceBilling.snapshot() && autoOnly()}
-              disabled={!resourceBilling.snapshot()}
+              disabled={!canWriteScope()}
               onChange={(level) => {
-                if (!resourceBilling.snapshot() || (autoOnly() && !level))
-                  return
+                if (!canWriteScope() || (autoOnly() && !level)) return
                 track("settings", { action: "update", context: "model" })
                 autoModel.setLevel(level)
               }}
@@ -766,7 +771,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             />
             <Show when={activeProviderFilter() === "openrouter"}>
               <FusionModeControl
-                disabled={!resourceBilling.snapshot() || autoOnly()}
+                disabled={!canWriteScope() || autoOnly()}
                 disabledReason={
                   !resourceBilling.snapshot()
                     ? t(msg("Checking model access…"))
@@ -777,7 +782,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 class="mt-2"
                 enabled={fusion.enabled()}
                 count={fusion.count()}
-                onToggle={() => fusion.setEnabled(!fusion.enabled())}
+                onToggle={() => {
+                  if (canWriteScope() && !autoOnly())
+                    fusion.setEnabled(!fusion.enabled())
+                }}
               />
             </Show>
             <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
@@ -876,6 +884,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                     : undefined
                                 }
                                 family={family}
+                                disabled={!canWriteScope()}
                                 keyboardHighlighted={
                                   keyboardIndexForFamily(family) ===
                                   keyboardHighlightIndex()
@@ -897,11 +906,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                 isStarred={isModelStarred}
                                 onToggleStar={toggleStar}
                                 onReasoningChange={(effort) => {
+                                  if (!canWriteScope() || autoOnly()) return
                                   modelPrefs.updatePreferences({
                                     reasoningEffort: effort as any,
                                   })
                                 }}
                                 onSelectPill={(name) => {
+                                  if (!canWriteScope() || autoOnly()) return
                                   const model = family.flavors.find(
                                     (f) => f.name === name
                                   )

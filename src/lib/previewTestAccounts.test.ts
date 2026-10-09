@@ -668,6 +668,20 @@ describe("feature flag grants (features)", () => {
     ...(features ? { features } : {}),
   })
 
+  it("counts only reusable ready personas when memories are unavailable", () => {
+    const body = renderComment({
+      ...base,
+      outcomes: [
+        ready("complete"),
+        { ...ready("retry"), memoriesUnavailable: true },
+      ],
+    })
+    expect(body).toContain("1 of 2 accounts ready")
+    expect(
+      decodeCommentState(body)?.outcomes?.map((outcome) => outcome.handle)
+    ).toEqual(["complete"])
+  })
+
   it("validates, trims and de-duplicates the keys", () => {
     const parsed = parseRoster({
       accounts: [

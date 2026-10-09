@@ -107,6 +107,57 @@ describe("RecipeForm autosave", () => {
     await sleep(850)
     expect(mocks.createRecipe).not.toHaveBeenCalled()
   })
+  it("does not rewrite untouched manual draft intent on billing transition, but clamps an explicit save", async () => {
+    const [billing, setBilling] = createSignal<unknown>(undefined)
+    mocks.billingMode = "unresolved"
+    mocks.billing = billing
+    mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+    mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+    render(
+      withQuery(() => (
+        <RecipeForm
+          onDone={() => {}}
+          initialSpec={{
+            name: "Retained intent",
+            steps: [
+              {
+                name: "Step",
+                kind: "agentic",
+                goal: "Before",
+                outputKey: "out",
+                model: "openai/gpt-6-luna",
+              },
+            ],
+          }}
+        />
+      ))
+    )
+    setBilling({
+      status: "active",
+      billingModel: "flexible_credits",
+      features: { manualModels: false },
+    })
+    await sleep(850)
+    expect(mocks.createRecipe).not.toHaveBeenCalled()
+    expect(mocks.updateRecipe).not.toHaveBeenCalled()
+    const goal = screen.getByDisplayValue("Before")
+    fireEvent.input(goal, { target: { value: "Restricted save" } })
+    fireEvent.focusOut(goal)
+    await sleep(50)
+    expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe("")
+    setBilling({
+      status: "active",
+      billingModel: "flexible_credits",
+      features: { manualModels: true },
+    })
+    fireEvent.input(goal, { target: { value: "Entitled save" } })
+    fireEvent.focusOut(goal)
+    await sleep(50)
+    expect(mocks.updateRecipe.mock.calls.at(-1)?.[2].steps[0].model).toBe(
+      "openai/gpt-6-luna"
+    )
+  })
+
   it.each(["unresolved", "restricted"] as const)(
     "preserves pending billing intent and applies only known restrictions (%s)",
     async (billingMode) => {

@@ -22,12 +22,17 @@ vi.mock("@/hooks/useCompanies", () => ({
     data: { members: [{ userUid: "member", name: "Alex" }] },
   }),
 }))
+let queryPendingAccessor = () => false
 let spendSnapshotAccessor = () => mocks.snapshot
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    isSuccess: !mocks.error,
+    get isSuccess() {
+      return !queryPendingAccessor() && !mocks.error
+    },
     isError: mocks.error,
     get data() {
+      if (queryPendingAccessor())
+        throw new Error("Pending data must not be read")
       return spendSnapshotAccessor()
     },
     refetch: mocks.refetch,
@@ -61,6 +66,7 @@ function card(
 }
 describe("owner-funded org spend controls", () => {
   beforeEach(() => {
+    queryPendingAccessor = () => false
     spendSnapshotAccessor = () => mocks.snapshot
     mocks.error = false
     mocks.save.mockReset().mockResolvedValue({})
@@ -638,6 +644,16 @@ describe("owner-funded org spend controls", () => {
     expect(mocks.refetch).not.toHaveBeenCalled()
     expect(consent).toBeChecked()
   })
+  it("tracks identity on a cold mount without reading pending query data", () => {
+    const [pending, setPending] = createSignal(true)
+    queryPendingAccessor = pending
+    expect(() => card()).not.toThrow()
+    setPending(false)
+    expect(
+      screen.getByLabelText("Monthly org spending limit (USD)")
+    ).toHaveValue("60")
+  })
+
   it("fails closed when spending controls cannot be verified", () => {
     mocks.error = true
     card()

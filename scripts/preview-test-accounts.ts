@@ -1041,7 +1041,9 @@ export function renderComment(input: CommentInput): string {
       " |"
     )
   })
-  const ready = input.outcomes.filter((o) => o.status === "ready").length
+  const ready = input.outcomes.filter(
+    (o) => o.status === "ready" && !o.memoriesUnavailable
+  ).length
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),

@@ -145,7 +145,10 @@ const OrgSpendControlsCard: Component<{
   createEffect(() => {
     // Cached data remains available on a failed refetch. Only an observed new
     // funding owner invalidates the old owner's draft and consent.
-    const ownerUID = query.data?.ownerUID ?? fundingOwnerUID
+    const ownerUID =
+      query.isSuccess || query.isError
+        ? (query.data?.ownerUID ?? fundingOwnerUID)
+        : fundingOwnerUID
     const next = `${user()?.uid ?? ""}:${props.companyId}:${props.canManage}:${props.creditUnitsPerUSD}:${ownerUID}`
     if (next !== identity) {
       identity = next

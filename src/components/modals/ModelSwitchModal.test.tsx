@@ -15,6 +15,12 @@ import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
+  graph: {
+    ready: true,
+    canWrite: true,
+    companyID: undefined as string | undefined,
+    kgID: "main",
+  },
   billingError: false,
   billingRefetch: vi.fn(),
   promptModels: [] as LLMModel[],
@@ -48,7 +54,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
   }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ companyID: undefined }),
+  useActiveGraphState: () => () => mocks.graph,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -293,6 +299,12 @@ function highlightedRow(container: HTMLElement) {
 describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    Object.assign(mocks.graph, {
+      ready: true,
+      canWrite: true,
+      companyID: undefined,
+      kgID: "main",
+    })
     mocks.billingError = false
     mocks.billing = resourcesFixture({
       billingModel: "flexible_credits",
@@ -323,6 +335,28 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it("blocks Auto and model writes in an entitled read-only company workspace", () => {
+    Object.assign(mocks.graph, {
+      companyID: "org",
+      kgID: "org-kg",
+      canWrite: false,
+    })
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+      "data-disabled",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+    fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+    const modelButton = screen.getByRole("button", {
+      name: "Select Model Alpha",
+    })
+    expect(modelButton).toBeDisabled()
+    fireEvent.click(modelButton)
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(mocks.maybeWarnBeforeModelSelect).not.toHaveBeenCalled()
   })
 
   it("keeps manual models unavailable until billing entitlements resolve", () => {

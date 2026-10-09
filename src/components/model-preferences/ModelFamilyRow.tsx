@@ -44,6 +44,7 @@ export interface ModelFamilyRowProps {
   userTier: number
   isModelAccessible: (model: LLMModel) => boolean
   isPending: boolean
+  disabled?: boolean
   pendingModel: string | undefined
   justSelected: string | null
   fusionEnabled: boolean
@@ -237,6 +238,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       <div class="model-family-main">
         <button
           type="button"
+          disabled={props.disabled}
           onClick={handleClick}
           onPointerDown={handlePointerDown}
           onPointerUp={clearLongPress}
@@ -516,6 +518,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 return (
                   <button
                     type="button"
+                    disabled={props.disabled}
                     role={props.fusionEnabled ? "checkbox" : "radio"}
                     aria-checked={isSelected()}
                     tabIndex={
@@ -644,7 +647,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               type="button"
               onClick={(event) => {
                 event.stopPropagation()
-                props.onReasoningChange("")
+                if (!props.disabled) props.onReasoningChange("")
               }}
               class={cn(
                 "model-family-option font-medium text-xs",
@@ -652,6 +655,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
               )}
+              disabled={props.disabled}
               aria-pressed={!props.reasoningEffort}
             >
               <T>Auto</T>
@@ -662,7 +666,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation()
-                    props.onReasoningChange(level.value)
+                    if (!props.disabled) props.onReasoningChange(level.value)
                   }}
                   class={cn(
                     "model-family-option font-medium text-xs",
@@ -670,6 +674,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
                   )}
+                  disabled={props.disabled}
                   aria-pressed={props.reasoningEffort === level.value}
                 >
                   {t(level.label)}

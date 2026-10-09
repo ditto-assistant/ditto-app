@@ -528,6 +528,29 @@ describe("Models settings controls", () => {
       expect(mocks.updatePreferences).not.toHaveBeenCalled()
     }
   )
+  it.each([false, true])(
+    "does not change a stored Auto level while billing is unavailable (error=%s)",
+    (error) => {
+      mocks.manualModelsAccess = undefined
+      mocks.billingError = error
+      const [preferences] = createSignal<ModelPreferences>({
+        ...DEFAULT_PREFERENCES,
+        mainModel: "ditto/auto",
+        reasoningEffort: "",
+      })
+      mocks.readPreferences = preferences
+      render(() => <ModelPreferencesModal />)
+      const balanced = screen.getByRole("radio", { name: "Balanced" })
+      expect(balanced).toHaveAttribute("aria-disabled", "true")
+      fireEvent.click(balanced)
+      fireEvent.keyDown(balanced, { key: "ArrowRight" })
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+      expect(mocks.readPreferences()).toMatchObject({
+        mainModel: "ditto/auto",
+        reasoningEffort: "",
+      })
+    }
+  )
   it("blocks Auto, Fusion and manual writes in a read-only Pro Space", () => {
     mocks.graph = {
       canWrite: false,

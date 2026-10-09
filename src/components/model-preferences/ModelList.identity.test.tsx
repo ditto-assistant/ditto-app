@@ -54,8 +54,12 @@ vi.mock("./ModelFamilyRow", () => ({
     onShowDetails: (model: LLMModel, returnFocusTo: HTMLElement) => void
     onSelectPill: (name: string) => void
     onReasoningChange: (effort: string) => void
+    isModelAccessible: (model: LLMModel) => boolean
   }) => (
-    <>
+    <div
+      data-testid="model-eligibility"
+      data-accessible={String(props.isModelAccessible(props.family.flavors[0]))}
+    >
       <button
         type="button"
         onClick={() => props.onSelectPill(props.family.flavors[0].name)}
@@ -73,7 +77,7 @@ vi.mock("./ModelFamilyRow", () => ({
       >
         Details
       </button>
-    </>
+    </div>
   ),
 }))
 vi.mock("./FamilyCard", () => ({
@@ -311,6 +315,10 @@ describe("manual-model write entitlement", () => {
         screen.getByRole("button", { name: "Change reasoning" })
       )
       expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+      expect(screen.getByTestId("model-eligibility")).toHaveAttribute(
+        "data-accessible",
+        "true"
+      )
     }
   )
   it("allows entitled selection and rejects an old confirmation after entitlement changes", async () => {

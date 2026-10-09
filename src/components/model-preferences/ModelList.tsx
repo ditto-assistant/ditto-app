@@ -147,7 +147,6 @@ export const ModelList = (props: ModelListProps) => {
   }
   const accessTier = () => effectivePlanTier(user())
   const isLLMModelAccessible = (model: LLMModel) => {
-    if (!props.canWrite) return false
     if (isOpenRouterRoutedModel(model)) {
       return true
     }
@@ -386,6 +385,7 @@ export const ModelList = (props: ModelListProps) => {
                               )?.label
                         }
                         userTier={accessTier()}
+                        disabled={!props.canWrite}
                         isModelAccessible={isLLMModelAccessible}
                         isPending={modelPrefs.isPending}
                         pendingModel={modelPrefs.pendingModel}
