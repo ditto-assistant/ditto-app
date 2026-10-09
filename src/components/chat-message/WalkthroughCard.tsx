@@ -36,6 +36,7 @@ const WalkthroughCapabilitySchema = z.object({
 
 /** Human labels for the `requires` gating codes the manifest emits. */
 const REQUIRES_LABELS: Record<string, string> = {
+  authenticated: msg("Signed in"),
   "github-connected": msg("GitHub connected"),
   "gmail-connected": msg("Gmail connected"),
   "calendar-connected": msg("Google Calendar connected"),

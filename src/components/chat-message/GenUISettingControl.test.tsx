@@ -39,6 +39,9 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 describe("GenUISettingControl", () => {
   it("maps only registered values to typed preference patches", () => {
+    expect(settingPatchFor("reasoning_effort", "auto")).toEqual({
+      reasoningEffort: "",
+    })
     expect(settingPatchFor("reasoning_effort", "high")).toEqual({
       reasoningEffort: "high",
     })

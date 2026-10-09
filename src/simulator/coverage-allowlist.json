@@ -123,12 +123,6 @@
   ],
   "naked": [
     {
-      "file": "src/api/buyTokens.ts",
-      "kind": "formSubmit",
-      "target": "form",
-      "reason": "Stripe credit checkout form post. Simulator builds open the demo handoff (src/simulator/demoHandoff.ts) and return before the form is built; the demo CSP (form-action 'none') would block the post anyway."
-    },
-    {
       "file": "src/api/chatSocket.ts",
       "kind": "WebSocket",
       "target": "url",

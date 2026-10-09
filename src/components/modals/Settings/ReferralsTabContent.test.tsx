@@ -146,6 +146,42 @@ describe("ReferralsTabContent", () => {
     expect(mocks.refetch).toHaveBeenCalled()
   })
 
+  it("shows versioned subscriber rewards and keeps historical plan rewards", () => {
+    const historical = programme().rewards
+    mocks.data = programme({
+      rewards: [
+        ...historical,
+        {
+          planTier: 103,
+          planName: "Business",
+          planVersion: "2026_10_flexible_credits_v4",
+          planKey: "business",
+          monthlyPriceCents: 2500,
+          refereeTokens: 12.5 * B,
+          referrerTokens: 18.75 * B,
+          instantTokens: 7.5 * B,
+          stayedTokens: 4.6875 * B,
+        },
+      ],
+      referrals: [
+        referral("converted", { planTier: 103, planName: "Business" }),
+      ],
+    })
+    renderTab()
+    const row = screen.getByRole("row", { name: /Business.*\$25\/mo/ })
+    expect(row).toHaveTextContent("$12.50")
+    expect(row).toHaveTextContent("$18.75")
+    expect(screen.getAllByText("Legacy or native plan").length).toBe(2)
+    expect(screen.getByRole("list", { name: "Referrals" })).toHaveTextContent(
+      "Business"
+    )
+    expect(
+      screen.getByRole("list", { name: "Referrals" })
+    ).not.toHaveTextContent("Tier 103")
+    expect(
+      screen.getByText(/Extra seats do not create extra rewards/)
+    ).toBeTruthy()
+  })
   it("renders the link, reward table, explanation and totals when enabled", () => {
     renderTab()
     expect(screen.getByTestId("referral-link")).toHaveTextContent(

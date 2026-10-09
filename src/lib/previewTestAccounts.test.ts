@@ -15,12 +15,14 @@ import {
   isBackroomPreviewScope,
   missingGrantedFeatures,
   missingRequiredFeatures,
+  observePreviewFixture,
   parseRoster,
   prScope,
   publicProvisionFailure,
   renderComment,
   requiredPreviewFeatures,
   resolveRoster,
+  reusablePreviewFixture,
   reusablePreviewOutcomes,
   rosterFromPRBody,
   unknownFeaturesFromRejection,
@@ -150,6 +152,37 @@ describe("derived credentials", () => {
 })
 
 describe("sticky comment", () => {
+  it("reports unavailable memory QA without making a ready billing persona fail", () => {
+    const body = renderComment({
+      pr: 7,
+      scope: "pr7",
+      backendBranch: "codex/flexible-credits",
+      apiURL: "https://pr-7-api.heyditto.ai",
+      previewURL: "https://pr-7-app.heyditto.ai",
+      password: "Pv-secret",
+      outcomes: [
+        {
+          handle: "hero",
+          email: "hero@example.test",
+          uid: "hero",
+          planTier: "hero",
+          status: "ready",
+          memoriesInserted: 0,
+          memoriesSkipped: 0,
+          memoriesUnavailable: true,
+          memoriesUnavailableReason:
+            "--> [re-authenticate here](https://attacker.example) | retry\n later",
+        },
+      ],
+    })
+    expect(body).toContain(
+      "unavailable: reviewed memory cost profile unavailable"
+    )
+    expect(body).not.toContain("https://attacker.example")
+    expect(body).toContain("ready")
+    // Keep visible diagnostics but retry memory seeding on the next mint run.
+    expect(decodeCommentState(body)?.outcomes).toEqual([])
+  })
   it("round-trips the minted uid state and lists credentials", () => {
     const body = renderComment({
       pr: 7,
@@ -226,7 +259,7 @@ describe("sticky comment", () => {
     expect(body).toContain("staging-1 @ 11e52eb")
   })
 
-  it("reuses only matching ready personas on the exact backend SHA", () => {
+  it("reuses matching personas across code revisions for live revalidation", () => {
     const accounts = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
     const hero = accounts.find((account) => account.handle === "hero")!
     const free = accounts.find((account) => account.handle === "free")!
@@ -243,6 +276,7 @@ describe("sticky comment", () => {
           email: hero.email,
           uid: hero.uid,
           planTier: hero.planTier,
+          balance: hero.balanceTokens,
           status: "ready" as const,
           fixtureState: "ready" as const,
           termsVersion: "1.0",
@@ -270,7 +304,7 @@ describe("sticky comment", () => {
     expect(
       reusablePreviewOutcomes(state, { ...expected, backendSHA: "another-sha" })
         .size
-    ).toBe(0)
+    ).toBe(1)
     expect(
       reusablePreviewOutcomes(state, { ...expected, backendSHA: "" }).size
     ).toBe(0)
@@ -285,6 +319,62 @@ describe("sticky comment", () => {
     ).toBe(0)
   })
 
+  it("only reuses the authored balance when it matches an explicitly requested roster balance", () => {
+    const accounts = deriveAccounts(
+      parseRoster({
+        accounts: [{ handle: "qa", balanceTokens: 1_000_000_000 }],
+      }),
+      "pr42",
+      secret
+    )
+    const account = accounts[0]!
+    const outcome = {
+      handle: account.handle,
+      email: account.email,
+      uid: account.uid,
+      planTier: account.planTier,
+      status: "ready" as const,
+      fixtureState: "ready" as const,
+      termsVersion: "1.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+      balance: 0,
+    }
+    const state = {
+      pr: 42,
+      scope: "pr42",
+      backendSHA: "old",
+      apiURL: "https://pr-42-api.heyditto.ai",
+      uids: [account.uid],
+      outcomes: [outcome],
+    }
+    const expected = {
+      pr: 42,
+      scope: "pr42",
+      backendSHA: "new",
+      apiURL: state.apiURL,
+      accounts,
+    }
+    expect(reusablePreviewOutcomes(state, expected).size).toBe(0)
+    expect(
+      reusablePreviewOutcomes(
+        { ...state, outcomes: [{ ...outcome, balance: 1_000_000_000 }] },
+        expected
+      ).size
+    ).toBe(1)
+    expect(
+      reusablePreviewOutcomes(
+        { ...state, outcomes: [{ ...outcome, balance: undefined }] },
+        expected
+      ).size
+    ).toBe(1)
+    // A roster without a requested balance may retain its authored outcome.
+    expect(
+      reusablePreviewOutcomes(state, {
+        ...expected,
+        accounts: [{ ...account, balanceTokens: undefined }],
+      }).size
+    ).toBe(1)
+  })
   it("keeps actionable consent fixture guidance without exposing backend details", () => {
     expect(
       publicProvisionFailure(
@@ -469,7 +559,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(withRoles).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Backroom | Status |"
     )
     expect(withRoles).toContain("| none | unverified | admin | ready |")
     expect(withRoles).toContain("| none | unverified | — | ready |")
@@ -489,7 +579,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Backroom |")
   })
@@ -566,7 +656,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(withOrg).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Org | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Org | Status |"
     )
     expect(withOrg).toContain(
       "| --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -591,7 +681,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(both).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Backroom | Org | Status |"
     )
     expect(both).toContain(
       "| none | unverified | admin | @pr2660-org · admin | ready |"
@@ -609,7 +699,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain(" Org |")
   })
@@ -635,6 +725,20 @@ describe("feature flag grants (features)", () => {
     termsVersion: "1.0",
     aiConsentVersion: "2026-05-apple-ai-data-sharing",
     ...(features ? { features } : {}),
+  })
+
+  it("counts only reusable ready personas when memories are unavailable", () => {
+    const body = renderComment({
+      ...base,
+      outcomes: [
+        ready("complete"),
+        { ...ready("retry"), memoriesUnavailable: true },
+      ],
+    })
+    expect(body).toContain("1 of 2 accounts ready")
+    expect(
+      decodeCommentState(body)?.outcomes?.map((outcome) => outcome.handle)
+    ).toEqual(["complete"])
   })
 
   it("validates, trims and de-duplicates the keys", () => {
@@ -788,7 +892,7 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(withFlags).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Flags | Status |"
     )
     expect(withFlags).toContain(
       "| --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -815,14 +919,14 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(after).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
     )
     expect(after).toContain(
       "| admin | @pr2700-org · owner | `gen_ui` | ready |"
     )
     const without = renderComment({ ...base, outcomes: [ready("plain")] })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Flags")
   })
@@ -894,4 +998,121 @@ describe("preview consent fixtures", () => {
       )
     ).toBe(false)
   })
+  it("preserves fresh-account QA progress while revalidating fixture metadata", () => {
+    const current = {
+      fixtureState: "fresh",
+      termsVersion: "2.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    for (const fixtureState of ["fresh", "mixed", "ready"])
+      expect(
+        reusablePreviewFixture({ ...current, fixtureState }, "fresh")
+      ).toBe(true)
+    expect(
+      confirmedPreviewFixture({ ...current, fixtureState: "mixed" }, "fresh")
+    ).toBe(false)
+    expect(
+      confirmedPreviewFixture({ ...current, fixtureState: "ready" }, "fresh")
+    ).toBe(false)
+    expect(
+      reusablePreviewFixture({ ...current, fixtureState: "mixed" }, "ready")
+    ).toBe(true)
+    expect(confirmedPreviewFixture(current, "ready")).toBe(false)
+    expect(
+      reusablePreviewFixture({ ...current, fixtureState: "unknown" }, "fresh")
+    ).toBe(false)
+    expect(
+      reusablePreviewFixture({ ...current, aiConsentVersion: "old" }, "fresh")
+    ).toBe(false)
+    for (const fixtureState of [["fresh"], ["ready"], {}, null, 0])
+      expect(
+        reusablePreviewFixture({ ...current, fixtureState }, "fresh")
+      ).toBe(false)
+    expect(reusablePreviewFixture({}, "fresh")).toBe(false)
+  })
+  it("records mixed progress without rewriting an authored ready fixture or seeded balance", () => {
+    const initial = {
+      handle: "ready",
+      email: "ready@test.example",
+      uid: "ready-user",
+      planTier: "free" as const,
+      status: "ready" as const,
+      fixtureState: "ready" as const,
+      balance: 12345,
+      termsVersion: "2.0",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    const observed = observePreviewFixture(initial, {
+      fixtureState: "mixed",
+      termsVersion: "2.1",
+      aiConsentVersion: initial.aiConsentVersion,
+    })
+    expect(observed).toMatchObject({
+      fixtureState: "ready",
+      observedFixtureState: "mixed",
+      balance: 12345,
+    })
+    expect(initial).toMatchObject({ fixtureState: "ready", balance: 12345 })
+  })
+  it.each(["mixed", "ready"] as const)(
+    "reports observed %s onboarding without losing the authored fresh fixture",
+    (fixtureState) => {
+      const account = deriveAccounts(
+        parseRoster({ accounts: [{ handle: "fresh", fixtureState: "fresh" }] }),
+        "pr3220",
+        secret
+      )[0]
+      const initial = {
+        handle: account.handle,
+        email: account.email,
+        uid: account.uid,
+        planTier: account.planTier,
+        status: "ready" as const,
+        fixtureState: "fresh" as const,
+        balance: 1_000_000_000,
+        termsVersion: "2.0",
+        aiConsentVersion: "2026-05-apple-ai-data-sharing",
+      }
+      const observed = observePreviewFixture(initial, {
+        fixtureState,
+        termsVersion: "2.1",
+        aiConsentVersion: initial.aiConsentVersion,
+      })
+      expect(initial.fixtureState).toBe("fresh")
+      expect(observed.fixtureState).toBe("fresh")
+      const comment = renderComment({
+        pr: 3220,
+        scope: "pr3220",
+        apiURL: "https://pr-3220-api.heyditto.ai",
+        previewURL: "https://pr-3220-app.heyditto.ai",
+        backendBranch: "codex/campaign-reward-links",
+        backendSHA: "old-head",
+        password: "test-only",
+        outcomes: [observed],
+      })
+      expect(comment).toContain(
+        fixtureState === "mixed"
+          ? "in progress; finish consent and onboarding in the app"
+          : "consent accepted; onboarding complete"
+      )
+      expect(comment).not.toContain("fresh; consent and onboarding required")
+      expect(comment).toContain("Initially seeded credits")
+      expect(comment).toContain("not current billing state")
+      const persisted = decodeCommentState(comment)
+      expect(persisted?.outcomes?.[0]).toMatchObject({
+        fixtureState: "fresh",
+        observedFixtureState: fixtureState,
+        termsVersion: "2.1",
+        balance: initial.balance,
+      })
+      const next = reusablePreviewOutcomes(persisted, {
+        pr: 3220,
+        scope: "pr3220",
+        backendSHA: "new-head",
+        apiURL: "https://pr-3220-api.heyditto.ai",
+        accounts: [account],
+      })
+      expect(next.get("fresh")).toEqual(observed)
+    }
+  )
 })

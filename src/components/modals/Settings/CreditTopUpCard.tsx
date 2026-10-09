@@ -28,6 +28,7 @@ import {
   DEFAULT_TOKEN_TOPUP_USD,
   estimateTokenTopUpTokens,
   MIN_TOKEN_TOPUP_USD,
+  setupCreditFunding,
   startTokenCheckout,
 } from "@/api/buyTokens"
 import { Button } from "@/components/ui/button"
@@ -56,12 +57,13 @@ import {
 } from "@/lib/revenueCatPurchases"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
+import { notifyError } from "@/lib/errors"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100] as const
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -507,13 +509,18 @@ export const NativeCreditTopUpSection: Component<{
   )
 }
 
-const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
+const CreditTopUpCard: Component<{
+  showBalance?: boolean
+  companyId?: string
+}> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
     String(DEFAULT_TOKEN_TOPUP_USD)
   )
   const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
+  const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
+  const [fundingUnavailable, setFundingUnavailable] = createSignal(false)
   const isNativeIOS = isNativeIOSPlatform()
   const isOtherNative = isNativePlatform() && !isNativeIOS
 
@@ -524,6 +531,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
     return untrack(() => userQuery.data)?.balance
   })
   const isUserReady = (): boolean => {
+    if (props.companyId) return true
     if (userQuery.isPending || userQuery.isError) return false
     void userQuery.dataUpdatedAt
     return !!untrack(() => userQuery.data)
@@ -568,18 +576,52 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
       return
     }
 
+    setFundingUnavailable(false)
     setIsStartingWebCheckout(true)
     try {
       // false: the simulator opened the demo handoff instead of leaving.
-      if ((await startTokenCheckout(amount)) === false)
+      if (
+        (await (props.companyId
+          ? startTokenCheckout(amount, props.companyId)
+          : startTokenCheckout(amount))) === false
+      )
         setIsStartingWebCheckout(false)
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Unable to start credit checkout"))
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
       )
+        setFundingUnavailable(true)
+      else
+        notifyError(error, t, {
+          operation: t(msg("Unable to start credit checkout")),
+          where: "Settings › Billing",
+        })
       setIsStartingWebCheckout(false)
+    }
+  }
+
+  const prepareFunding = async () => {
+    if (isStartingWebCheckout()) return
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
+    setIsStartingWebCheckout(true)
+    try {
+      const result = await (props.companyId
+        ? setupCreditFunding(props.companyId)
+        : setupCreditFunding())
+      setNeedsBillingDetails(false)
+      window.location.assign(result.url)
+    } catch (error) {
+      setIsStartingWebCheckout(false)
+      notifyError(error, t, {
+        operation: t(msg("Unable to prepare billing details")),
+        where: "Settings › Billing",
+      })
     }
   }
 
@@ -596,7 +638,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
         <T>Add one-time credits when your Ditto balance runs low.</T>
       }
     >
-      <Show when={props.showBalance !== false}>
+      <Show when={!props.companyId && props.showBalance !== false}>
         <V2SettingsRow
           title={<T>Current balance</T>}
           action={
@@ -614,7 +656,7 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
         />
       </Show>
 
-      <Show when={userQuery.isError}>
+      <Show when={!props.companyId && userQuery.isError}>
         <V2SettingsRow
           tone="warning"
           role="alert"
@@ -708,9 +750,40 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
                   )}
                 </Show>
               </div>
+              <Show when={needsBillingDetails()}>
+                <p role="status" class="text-sm">
+                  <T>
+                    Save your billing address and supported payment method with
+                    Stripe, then return to buy credits. This does not enable
+                    automatic top-ups.
+                  </T>
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={isBusy()}
+                  onClick={prepareFunding}
+                >
+                  <T>Prepare billing details</T>
+                </Button>
+              </Show>
+              <Show when={fundingUnavailable()}>
+                <p role="alert" class="text-sm">
+                  <T>
+                    Credit purchases are paused because the payment or tax
+                    policy could not be verified. No credits or charges were
+                    created. Try again after billing support confirms
+                    availability.
+                  </T>
+                </p>
+              </Show>
               <Button
                 class="w-full"
-                disabled={isBusy() || !!webTopUpError() || !isUserReady()}
+                disabled={
+                  isBusy() ||
+                  !!webTopUpError() ||
+                  !isUserReady() ||
+                  needsBillingDetails()
+                }
                 onClick={handleWebCheckout}
               >
                 <Show
@@ -743,6 +816,13 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
             </Button>
           </Match>
 
+          <Match when={isNativeIOS && !!props.companyId}>
+            <p role="status">
+              <T>
+                Org credit purchases are available in the web billing controls.
+              </T>
+            </p>
+          </Match>
           <Match when={isNativeIOS}>
             <NativeCreditTopUpSection />
           </Match>

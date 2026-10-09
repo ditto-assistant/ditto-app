@@ -7,10 +7,16 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
+
+vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({
   monthlyAmount: 10,
+  resourceCatalogEnabled: undefined as boolean | undefined,
+  userPending: false,
+  readPending: undefined as (() => boolean) | undefined,
   additionalTiers: [] as Array<{
     description: string
     mostPopular: boolean
@@ -77,6 +83,21 @@ vi.mock("./CreditTopUpCard", () => ({
   ),
 }))
 
+vi.mock("./AutoTopUpCard", () => ({
+  default: () => <div>Automatic credit top-ups</div>,
+}))
+vi.mock("./ResourceUsageCard", () => ({
+  default: () => <div>Resource usage</div>,
+}))
+vi.mock("./ResourcePlanCard", () => ({
+  default: (props: { onCatalogReady?: (enabled: boolean) => void }) => {
+    if (mocks.resourceCatalogEnabled !== undefined) {
+      props.onCatalogReady?.(mocks.resourceCatalogEnabled)
+    }
+    return <div>Resource plans</div>
+  },
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ email: "test@example.com", uid: "user-1" }),
@@ -87,7 +108,9 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: mocks.userData,
     isLoading: false,
-    isPending: false,
+    get isPending() {
+      return mocks.readPending?.() ?? mocks.userPending
+    },
     status: "success",
   }),
 }))
@@ -125,6 +148,9 @@ describe("BillingTabContent", () => {
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
+    mocks.resourceCatalogEnabled = false
+    mocks.readPending = undefined
+    mocks.userPending = false
     mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
@@ -137,6 +163,33 @@ describe("BillingTabContent", () => {
     vi.clearAllMocks()
   })
 
+  it("does not offer legacy checkout while the resource catalog is unresolved", () => {
+    mocks.resourceCatalogEnabled = undefined
+    render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+  it("does not flash legacy billing while a catalog-enabled user's profile resolves", () => {
+    mocks.resourceCatalogEnabled = true
+    const [pending, setPending] = createSignal(true)
+    mocks.readPending = pending
+    render(() => <BillingTabContent />)
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    setPending(false)
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    expect(screen.getByText("Resource plans")).toBeTruthy()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+  it("keeps legacy status and balance loading when the resource catalog is disabled", () => {
+    mocks.resourceCatalogEnabled = false
+    mocks.userPending = true
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("Status")).toBeTruthy()
+    expect(screen.getByText("Balance")).toBeTruthy()
+  })
+
   it("renders web Stripe billing outside native builds", () => {
     render(() => <BillingTabContent />)
 
@@ -145,6 +198,74 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+    expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
+  })
+
+  it("puts plan selection before optional credit purchases and usage controls", () => {
+    render(() => <BillingTabContent />)
+    const plans = screen.getByText("Resource plans")
+    const topup = screen.getByText("Credit top-up")
+    const usage = screen.getByText("Resource usage")
+    expect(
+      plans.compareDocumentPosition(topup) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(topup.closest("details")).not.toHaveAttribute("open")
+    expect(usage.closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("Buy credits instead")).toBeVisible()
+    expect(
+      screen.getByText("Usage details and spending controls")
+    ).toBeVisible()
+  })
+  it("preserves legacy plan selection and checkout when the resource rollout is disabled", () => {
+    mocks.resourceCatalogEnabled = false
+    render(() => <BillingTabContent />)
+    expect(screen.getByRole("button", { name: /Flex/ })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Set up Ditto billing for $10/mo" })
+    ).toBeEnabled()
+  })
+
+  it("hides the retired checkout and duplicate balance for modern Free accounts", () => {
+    mocks.resourceCatalogEnabled = true
+    render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    expect(screen.queryByText("Balance")).toBeNull()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+  })
+
+  it("keeps the authoritative plan and wallet surfaces while a modern account retains a legacy Free profile", () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData.subscriptionStatus = "free"
+    mocks.userData.billingProvider = "none"
+    mocks.userData.stripeCustomerID = undefined
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("Resource plans")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    expect(screen.getByText("Resource usage")).toBeInTheDocument()
+    expect(screen.queryByText("Status")).toBeNull()
+    expect(screen.queryByText("Free")).toBeNull()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+  it("preserves subscription management when the resource catalog owns plan purchases", () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "stripe",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      stripeCustomerID: "cus_existing",
+      subscriptionStatus: "active",
+    }
+    render(() => <BillingTabContent />)
+    expect(
+      screen.getByRole("button", { name: "Manage subscription" })
+    ).toBeEnabled()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
   })
 
   it("hides both embedded balance copies while preserving billing controls", () => {
@@ -251,6 +372,11 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
     expect(screen.queryByText("Credit top-up")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+    expect(screen.queryByText("Resource plans")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
   })
 
   it("keeps browser handoff billing for other native platforms", () => {
@@ -262,6 +388,11 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
+    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+    expect(screen.queryByText("Resource plans")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
   })
 
   it("shows Stripe portal management only when a Stripe customer is present", () => {
@@ -279,6 +410,27 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Manage subscription")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
   })
+  it.each(["canceled", "free"])(
+    "keeps Stripe portal accessible for %s customers after catalog rollout",
+    async (status) => {
+      mocks.resourceCatalogEnabled = true
+      mocks.userData = {
+        balance: 0,
+        billingProvider: "stripe",
+        cancelAtPeriodEnd: false,
+        planTier: 0,
+        stripeCustomerID: "cus_retained",
+        subscriptionStatus: status,
+      }
+      render(() => <BillingTabContent />)
+      const portal = screen.getByRole("button", {
+        name: /manage subscription/i,
+      })
+      expect(portal).toBeEnabled()
+      fireEvent.click(portal)
+      await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
+    }
+  )
 
   it("does not open Stripe management for RevenueCat subscriptions on web", () => {
     mocks.userData = {
@@ -377,7 +529,8 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("Plus - TestFlight")).toBeNull()
   })
 
-  it("shows top-up-only test balance without TestFlight subscription state on web", () => {
+  it("shows top-up-only test balance with a ready resource catalog on web", () => {
+    mocks.resourceCatalogEnabled = true
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -397,7 +550,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
-    expect(screen.getByText("Flex")).toBeInTheDocument()
+    expect(screen.getByText("Resource plans")).toBeInTheDocument()
   })
 
   it("hides TestFlight subscription fields in production on web", () => {
