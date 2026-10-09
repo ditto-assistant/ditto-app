@@ -22,7 +22,6 @@ export const NAVIGATION_SPACE_TABS = {
     "about",
   ],
   ai: ["agents", "groups", "workflows", "models", "instructions", "endpoints"],
-
   connections: ["apps", "mcp", "ditto-code", "teleport", "storage", "secrets"],
 } as const satisfies Record<NavigationSpace, readonly SettingsSurfaceTab[]>
 

@@ -174,7 +174,7 @@ export default function V2StudioSidebar(props: {
         <span>
           <T>New chat</T>
         </span>
-        <kbd class="v2-studio-shortcut">
+        <kbd class="v2-studio-shortcut" aria-hidden="true">
           {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
         </kbd>
       </button>
@@ -193,7 +193,7 @@ export default function V2StudioSidebar(props: {
           <span>
             <T>Search</T>
           </span>
-          <kbd class="v2-studio-shortcut">
+          <kbd class="v2-studio-shortcut" aria-hidden="true">
             {shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}
           </kbd>
         </button>
@@ -267,7 +267,7 @@ export default function V2StudioSidebar(props: {
       <footer class="v2-studio-sidebar-footer">
         <Suspense
           fallback={
-            <div class="v2-studio-account-placeholder" />
+            <div class="v2-studio-account-placeholder" aria-hidden="true" />
           }
         >
           <V2StudioAccount
@@ -360,7 +360,7 @@ function V2StudioRailedSidebar(props: {
           suppressSelection={settingsActive()}
           onNavigate={props.onNavigate}
         />
-        <div class="v2-studio-rail-spacer" />
+        <div class="v2-studio-rail-spacer" aria-hidden="true" />
         <button
           type="button"
           class="v2-studio-rail-button"
@@ -383,7 +383,7 @@ function V2StudioRailedSidebar(props: {
         </button>
         <Suspense
           fallback={
-            <div class="v2-studio-account-placeholder" />
+            <div class="v2-studio-account-placeholder" aria-hidden="true" />
           }
         >
           <V2StudioAccount collapsed onNavigate={props.onNavigate} />
@@ -452,7 +452,7 @@ function V2StudioRailedSidebar(props: {
               <span>
                 <T>New chat</T>
               </span>
-              <kbd class="v2-studio-shortcut">
+              <kbd class="v2-studio-shortcut" aria-hidden="true">
                 {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
               </kbd>
             </button>
@@ -592,7 +592,7 @@ function V2StudioAccount(props: {
         })}
         title={identity.name()}
       >
-        <span class="v2-studio-avatar">
+        <span class="v2-studio-avatar" aria-hidden="true">
           {identity.initials()}
         </span>
         <span class="v2-studio-account-copy">
@@ -610,7 +610,7 @@ function V2StudioAccount(props: {
         <DropdownMenuItem
           onSelect={() => go(() => surfaces.openSettings("general"))}
         >
-          <UserRound size={16} />
+          <UserRound size={16} aria-hidden="true" />
           <T>Account</T>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -623,8 +623,8 @@ function V2StudioAccount(props: {
             })
           }
         >
-          <Show when={dark()} fallback={<Moon size={16} />}>
-            <Sun size={16} />
+          <Show when={dark()} fallback={<Moon size={16} aria-hidden="true" />}>
+            <Sun size={16} aria-hidden="true" />
           </Show>
           <Show when={dark()} fallback={<T>Dark mode</T>}>
             <T>Light mode</T>
@@ -632,7 +632,7 @@ function V2StudioAccount(props: {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>
-          <LogOut size={16} />
+          <LogOut size={16} aria-hidden="true" />
           <T>Log out</T>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -672,7 +672,7 @@ function V2StudioMoreMenu(props: {
         aria-label={t(msg("More"))}
         title={props.collapsed ? t(msg("More")) : undefined}
       >
-        <V2Icon name="more" class="v2-navigation-icon" />
+        <V2Icon name="more" class="v2-navigation-icon" aria-hidden="true" />
         <span>
           <strong>
             <T>More</T>
@@ -1085,7 +1085,6 @@ function V2StudioRecentChats(props: {
             </button>
           </div>
         </Show>
-
         <div id={bodyId} class="v2-studio-section-body" hidden={collapsed()}>
           {section.children}
         </div>
