@@ -323,3 +323,20 @@ describe("compound Markdown soft endings between inline marks", () => {
     }
   })
 })
+
+it("preserves standard heading hard breaks after repeated saving", () => {
+  let root = host('<h2 data-markdown-standard="true">First<br>Second</h2>')
+  for (let pass = 0; pass < 3; pass++) {
+    const { source, restored } = roundtrip(root)
+    expect(source).toContain("First<br>Second")
+    expect(restored.querySelector("h2 br")).not.toBeNull()
+    expect(restored.querySelector("h2")?.textContent).toBe("FirstSecond")
+    root = restored
+  }
+})
+it("keeps standard adjacent lists separated by exactly one blank line", () => {
+  const root = host(
+    '<ul data-markdown-standard="true"><li>First</li></ul><ol data-markdown-standard="true"><li>Second</li></ol>'
+  )
+  expect(editableElementToMarkdown(root)).toBe("- First\n\n1. Second")
+})

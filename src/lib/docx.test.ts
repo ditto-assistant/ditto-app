@@ -249,3 +249,13 @@ describe("validateDocxFilename", () => {
     expect(validateDocxFilename({ name: "safe.docx", type: "" })).toBe("")
   })
 })
+
+it("opens malformed optional Word settings conservatively as view-only", () => {
+  const result = parseDocx(
+    fixture({ "word/settings.xml": strToU8("<w:settings><broken>") })
+  )
+  expect(result.plainText).toContain("Quarterly Report")
+  expect(result.editable).toBe(false)
+  expect(result.editLimitation).toContain("unreadable editing protection")
+  expect(result.warnings.join(" ")).toContain("settings could not be read")
+})

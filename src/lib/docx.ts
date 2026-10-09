@@ -497,13 +497,22 @@ const parseModel = (
   }
 
   const settings = entries["word/settings.xml"]
+  let invalidSettings = false
   const protectedDocument = settings
-    ? elements(
-        decodeXml(settings, "word/settings.xml"),
-        "documentProtection"
-      ).some((protection) =>
-        /^(1|true|on)$/i.test(attr(protection, "enforcement") ?? "")
-      )
+    ? (() => {
+        try {
+          return elements(
+            decodeXml(settings, "word/settings.xml"),
+            "documentProtection"
+          ).some((protection) =>
+            /^(1|true|on)$/i.test(attr(protection, "enforcement") ?? "")
+          )
+        } catch {
+          // Unreadable protection metadata must never grant edit permission.
+          invalidSettings = true
+          return true
+        }
+      })()
     : false
   const documentXml = new XMLSerializer().serializeToString(document)
   const unsupported = [
@@ -513,6 +522,10 @@ const parseModel = (
     [/<w:sdt\b/i, "content controls"],
   ].find(([pattern]) => (pattern as RegExp).test(documentXml))
   const warnings: string[] = []
+  if (invalidSettings)
+    warnings.push(
+      "The Word settings could not be read. This document remains view-only."
+    )
   const externalNonHyperlink = [...relationships.values()].some(
     (relationship) =>
       relationship.external &&
@@ -556,8 +569,9 @@ const parseModel = (
     editable: !unsupported && !protectedDocument,
     ...(protectedDocument
       ? {
-          editLimitation:
-            "This Word document enforces editing protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file.",
+          editLimitation: invalidSettings
+            ? "This Word document has unreadable editing protection settings. It remains view-only; download the original file to inspect it."
+            : "This Word document enforces editing protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file.",
         }
       : unsupported
         ? {
@@ -663,7 +677,10 @@ const parseUnzippedDocx = (
 ): DocxPackage => {
   const { entries, expandedBytes } = validateDocxArchive(bytes, rawEntries)
   for (const [path, value] of Object.entries(entries)) {
-    if (/\.xml$|\.rels$/i.test(path)) decodeXml(value, path)
+    // Optional settings are parsed conservatively by parseModel: malformed
+    // protection metadata permits viewing, never editing. Other parts stay strict.
+    if (path !== "word/settings.xml" && /\.xml$|\.rels$/i.test(path))
+      decodeXml(value, path)
   }
   const documentBytes = entries["word/document.xml"]
   const document = decodeXml(documentBytes, "word/document.xml")

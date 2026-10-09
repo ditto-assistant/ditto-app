@@ -1352,6 +1352,12 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
     }
 
     if (/^h[1-6]$/.test(blockTagName)) {
+      // ATX headings cannot represent a physical hard break. Persist the safe
+      // HTML heading through the existing rich-content serializer instead.
+      if (markdownBlock.querySelector("br")) {
+        blocks.push(markdownStyledHtmlElementSource(markdownBlock))
+        continue
+      }
       const level = Math.min(Number(blockTagName.slice(1)), 6)
       const setextUnderline =
         markdownBlock instanceof HTMLElement
@@ -1406,7 +1412,7 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
           return `${child.previousElementSibling?.matches("ul") && child.hasAttribute("data-markdown-standard") ? "+" : "-"} ${listItemMarkdown(item).replace(/\n/g, "\n  ")}`
         })
       blocks.push(
-        `${child.previousElementSibling?.matches("ul,ol") ? "\n" : ""}${items.join("\n")}`
+        `${child.previousElementSibling?.matches("ul,ol") && !child.hasAttribute("data-markdown-standard") ? "\n" : ""}${items.join("\n")}`
       )
       continue
     }
