@@ -5,6 +5,7 @@ import { Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LibraryItem, LibraryPage } from "@/api/library"
 import { useLibraryItems } from "./useLibraryItems"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -107,16 +108,31 @@ function renderLibrary() {
 
 describe("useLibraryItems", () => {
   it("never suspends and reads as unavailable on a backend without the Library", async () => {
-    mocks.fetch.mockRejectedValue(
-      Object.assign(new Error("not found"), { status: 404 })
-    )
-    const { suspended } = renderLibrary()
+    mocks.fetch.mockRejectedValue(new DittoHTTPError(404, "not found"))
+    const { suspended, controller } = renderLibrary()
     expect(suspended).not.toHaveBeenCalled()
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
     expect(screen.getByTestId("available")).toHaveTextContent("false")
     expect(screen.getByTestId("names")).toHaveTextContent("")
     expect(screen.getByTestId("drive")).toHaveTextContent("none")
     expect(suspended).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(client.getQueryCache().getAll()[0]?.state.status).toBe("error")
+    )
+    expect(controller().isError()).toBe(false)
+  })
+
+  it("exposes a retryable fetch failure and restores Drive entries on retry", async () => {
+    mocks.fetch
+      .mockRejectedValueOnce(new DittoHTTPError(503, "unavailable"))
+      .mockResolvedValueOnce(page([item("a")]))
+    const { controller } = renderLibrary()
+    await waitFor(() => expect(controller().isError()).toBe(true))
+    expect(controller().items()).toEqual([])
+    await controller().refetch()
+    await waitFor(() => expect(controller().isError()).toBe(false))
+    expect(controller().items()[0].name).toBe("File a")
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
   })
 
   it("pages every cursor and lists the Drive items", async () => {

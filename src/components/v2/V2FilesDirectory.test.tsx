@@ -81,6 +81,9 @@ const mocks = vi.hoisted(() => ({
   useProjects: vi.fn(),
   projectsError: false,
   artifactsError: false,
+  libraryError: false,
+  refetchLibrary: vi.fn(),
+  refetchArtifacts: vi.fn(),
   projectRows: [] as V2ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
@@ -114,6 +117,8 @@ vi.mock("@/hooks/useLibraryItems", () => ({
     items: () => [],
     sources: () => [],
     available: () => false,
+    isError: () => mocks.libraryError,
+    refetch: mocks.refetchLibrary,
     driveSource: () => undefined,
     setFavorite: async () => {},
     setHidden: async () => {},
@@ -212,6 +217,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         mocks.feed.loaded = [...mocks.feed.loaded, next]
         mocks.feed.bump()
       },
+      refetch: mocks.refetchArtifacts,
       isError: mocks.artifactsError,
       isLoading: false,
       isPending: false,
@@ -397,6 +403,34 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("retries the selected Drive listing and reports its failure", () => {
+    mocks.libraryError = true
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectSourceFilter("google-drive")
+    expect(directory.categoryError()).toBe(true)
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    directory.selectSourceFilter("generated")
+    expect(directory.categoryError()).toBe(false)
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+  })
+
   it("creates ordinary documents using the backend Markdown artifact contract", async () => {
     let directory!: ReturnType<typeof useV2FilesDirectory>
     const Capture = () => {
@@ -671,6 +705,7 @@ describe("V2FilesDirectory", () => {
   beforeEach(() => {
     mocks.projectsError = false
     mocks.artifactsError = false
+    mocks.libraryError = false
     mocks.projectRows = []
     setFilesRouteState({
       category: "docs",

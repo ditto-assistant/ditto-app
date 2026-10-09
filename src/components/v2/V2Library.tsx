@@ -638,11 +638,6 @@ function V2LibraryEntries() {
             </For>
           </div>
         </Match>
-        <Match when={directory.filterDraining() && entries().length === 0}>
-          <div class="v2-directory-state" role="status">
-            {t(msg("Searching your Library…"))}
-          </div>
-        </Match>
         <Match when={directory.categoryError() && entries().length === 0}>
           <div class="v2-library-empty" role="alert">
             <h2>{t(msg("Your Library could not be loaded"))}</h2>
@@ -650,6 +645,11 @@ function V2LibraryEntries() {
             <button type="button" onClick={directory.retryListing}>
               {t(msg("Try again"))}
             </button>
+          </div>
+        </Match>
+        <Match when={directory.filterDraining() && entries().length === 0}>
+          <div class="v2-directory-state" role="status">
+            {t(msg("Searching your Library…"))}
           </div>
         </Match>
         <Match when={entries().length === 0 && directory.filtersActive()}>
