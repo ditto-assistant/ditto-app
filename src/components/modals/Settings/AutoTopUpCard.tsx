@@ -73,6 +73,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403)) {
       setConfig(undefined)
       setConsent(false)
+      setEditing(false)
       setAmount("25")
       setThreshold("5")
       setBudget("")
