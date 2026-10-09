@@ -194,7 +194,7 @@ const AutoOnlyModelPreferences: Component<{
           lockedToAuto
           disabled={!props.canWrite()}
           onChange={(level) => {
-            if (level) auto.setLevel(level)
+            if (props.canWrite() && level) auto.setLevel(level)
           }}
         />
       </Show>

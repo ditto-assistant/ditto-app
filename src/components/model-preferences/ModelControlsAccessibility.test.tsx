@@ -16,7 +16,7 @@ import {
   DEFAULT_MANUAL_REASONING,
   DEFAULT_PREFERENCES,
 } from "@/constants"
-import { autoLevelOf, autoModelId, type AutoLevel } from "@/lib/autoModel"
+import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
 import type { ModelPreferences } from "@/types/llm"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import type { BillingResources } from "@/api/billingResources"
@@ -37,6 +37,7 @@ interface CurationState {
 }
 
 const mocks = vi.hoisted(() => ({
+  graphCanWrite: true,
   companyID: undefined as string | undefined,
   scopedFusion: undefined as (() => string | undefined) | undefined,
   filters: {
@@ -91,6 +92,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     ready: true,
+    canWrite: mocks.graphCanWrite,
     kgID: "org-space",
     companyID: mocks.companyID,
   }),
@@ -345,6 +347,7 @@ function makeVisibleForFocus(element: HTMLElement) {
 
 describe("Models settings controls", () => {
   beforeEach(() => {
+    mocks.graphCanWrite = true
     mocks.companyID = undefined
     mocks.scopedFusion = undefined
     const [billing, setBilling] = createSignal<BillingResources | undefined>(
@@ -598,6 +601,37 @@ describe("Models settings controls", () => {
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull()
   })
 
+  it.each(["solo", "pro"])(
+    "blocks preference writes in a read-only %s workspace",
+    (planKey) => {
+      mocks.graphCanWrite = false
+      mocks.writeBilling!(
+        resourcesFixture({
+          planKey,
+          billingModel: "flexible_credits",
+          features: {
+            ...resourcesFixture().features,
+            manualModels: planKey === "pro",
+          },
+        })
+      )
+      render(() => <ModelPreferencesModal />)
+      const quick = screen.getByRole("radio", { name: "Thorough" })
+      expect(quick).toHaveAttribute("aria-disabled", "true")
+      fireEvent.click(quick)
+      expect(mocks.setAutoLevel).not.toHaveBeenCalled()
+      if (planKey === "pro") {
+        fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+        const fusion = screen.getByRole("switch", {
+          name: "Toggle Fusion mode",
+        })
+        expect(fusion).toBeDisabled()
+        fireEvent.click(fusion)
+        expect(mocks.setEnabled).not.toHaveBeenCalled()
+      }
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
   it("offers Pro's manual browser and Fusion controls", () => {
     mocks.writeBilling!(
       resourcesFixture({
