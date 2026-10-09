@@ -348,9 +348,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       canWrite: false,
     })
     render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
-    expect(screen.getByTestId("fusion-mode-control")).toHaveTextContent(
-      "Read-only workspace"
-    )
+    expect(screen.getByText("Read-only workspace")).toBeTruthy()
+    expect(
+      screen.getByRole("switch", { name: "Toggle Fusion mode" })
+    ).toBeDisabled()
     expect(screen.queryByText("Checking model access…")).toBeNull()
   })
   afterEach(() => {

@@ -78,7 +78,7 @@ function renderCard(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
-  return render(() => (
+  const view = render(() => (
     <QueryClientProvider client={client}>
       <ResourcePlanCard
         companyId={companyId}
@@ -87,7 +87,7 @@ function renderCard(
       />
     </QueryClientProvider>
   ))
-  return client
+  return { ...view, client }
 }
 async function choosePlan(name: "Flex" | "Plus" | "Pro") {
   const choices = await screen.findByRole("radiogroup", {
@@ -195,6 +195,7 @@ describe("resource plans and voluntary migrations", () => {
     )
     mocks.resources.mockImplementation(() => new Promise(() => {}))
     renderCard()
+    await choosePlan("Flex")
     const preview = await screen.findByRole("button", {
       name: "Preview Flex deposit",
     })
@@ -204,7 +205,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.paygPreview).not.toHaveBeenCalled()
   })
   it("blocks confirmation if the wallet read fails after a quote was previewed", async () => {
-    const client = renderCard()
+    const { client } = renderCard()
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview plan change" })
     )

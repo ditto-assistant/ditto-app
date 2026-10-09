@@ -785,7 +785,6 @@ describe("Models settings controls", () => {
     ).toBeNull()
   })
 
-
   it("renders each named action as one semantic button without nested buttons", () => {
     const { container } = render(() => <ModelPreferencesModal />)
 
