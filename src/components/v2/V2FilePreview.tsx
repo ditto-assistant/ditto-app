@@ -552,7 +552,9 @@ export default function V2FilePreview(props: {
     const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]
     if (![...keys, "Home", "End"].includes(event.key)) return
     const items = Array.from(
-      actionsDrawer?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []
+      actionsDrawer?.querySelectorAll<HTMLElement>(
+        "[role=menuitem]:not(:disabled)"
+      ) ?? []
     )
     if (!items.length) return
     const current = items.indexOf(document.activeElement as HTMLElement)
@@ -573,10 +575,12 @@ export default function V2FilePreview(props: {
     label: string
     onSelect: () => void
     danger?: boolean
+    disabled?: boolean
   }) => (
     <button
       type="button"
       role="menuitem"
+      disabled={action.disabled}
       tabindex="-1"
       class="v2-preview-drawer-item"
       classList={{ "v2-menu-danger": !!action.danger }}
@@ -1249,7 +1253,7 @@ export default function V2FilePreview(props: {
             actionsDrawer = element
             queueMicrotask(() =>
               element
-                .querySelector<HTMLElement>("[role=menuitem]")
+                .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
                 ?.focus({ preventScroll: true })
             )
           }}
@@ -1350,6 +1354,7 @@ export default function V2FilePreview(props: {
             <DrawerAction
               icon={<Download size={16} aria-hidden="true" />}
               label="Download"
+              disabled={fileDownload.downloading(artifact()?.id ?? "")}
               onSelect={() => void download()}
             />
             <Show when={openURL()}>

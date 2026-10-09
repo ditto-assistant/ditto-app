@@ -42,6 +42,8 @@ const artifact = {
 
 const mocks = vi.hoisted(() => ({
   rename: vi.fn(),
+  downloading: vi.fn(),
+  download: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
@@ -69,6 +71,13 @@ const mocks = vi.hoisted(() => ({
       isError: boolean
     }
   >(),
+}))
+
+vi.mock("@/hooks/useArtifactFileDownload", () => ({
+  useArtifactFileDownload: () => ({
+    downloading: mocks.downloading,
+    download: mocks.download,
+  }),
 }))
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
@@ -208,6 +217,7 @@ describe("V2FilePreview", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.downloading.mockReturnValue(false)
     localStorage.clear()
     mocks.userAccessor.mockReturnValue({ uid: "user-1" })
     mocks.read = {
@@ -323,6 +333,24 @@ describe("V2FilePreview", () => {
       }
     }
   )
+
+  it("disables an in-flight Download and skips it in drawer keyboard navigation", async () => {
+    mocks.downloading.mockReturnValue(true)
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+    )
+    const download = screen.getByRole("menuitem", { name: "Download" })
+    expect(download).toBeDisabled()
+    await fireEvent.click(download)
+    expect(mocks.download).not.toHaveBeenCalled()
+    const path = screen.getByRole("menuitem", { name: "Copy path" })
+    path.focus()
+    await fireEvent.keyDown(path, { key: "ArrowDown" })
+    expect(document.activeElement).not.toBe(download)
+  })
 
   it("returns focus to the actions button and closes the drawer when focus leaves", async () => {
     renderPreview()
