@@ -7,12 +7,14 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
 
 const mocks = vi.hoisted(() => ({
   monthlyAmount: 10,
   resourceCatalogEnabled: undefined as boolean | undefined,
   userPending: false,
+  readPending: undefined as (() => boolean) | undefined,
   additionalTiers: [] as Array<{
     description: string
     mostPopular: boolean
@@ -104,7 +106,9 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: mocks.userData,
     isLoading: false,
-    isPending: mocks.userPending,
+    get isPending() {
+      return mocks.readPending?.() ?? mocks.userPending
+    },
     status: "success",
   }),
 }))
@@ -143,6 +147,7 @@ describe("BillingTabContent", () => {
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
     mocks.resourceCatalogEnabled = false
+    mocks.readPending = undefined
     mocks.userPending = false
     mocks.additionalTiers = []
     mocks.userData = {
@@ -164,8 +169,19 @@ describe("BillingTabContent", () => {
     ).toBeNull()
     expect(mocks.createCheckout).not.toHaveBeenCalled()
   })
-  it("keeps billing status and balance loading while the resource catalog is ready", () => {
+  it("does not flash legacy billing while a catalog-enabled user's profile resolves", () => {
     mocks.resourceCatalogEnabled = true
+    const [pending, setPending] = createSignal(true)
+    mocks.readPending = pending
+    render(() => <BillingTabContent />)
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    setPending(false)
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    expect(screen.getByText("Resource plans")).toBeTruthy()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+  it("keeps legacy status and balance loading when the resource catalog is disabled", () => {
+    mocks.resourceCatalogEnabled = false
     mocks.userPending = true
     render(() => <BillingTabContent />)
     expect(screen.getByText("Status")).toBeTruthy()

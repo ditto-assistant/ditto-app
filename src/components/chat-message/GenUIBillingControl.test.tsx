@@ -1,21 +1,15 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import {
-  fireEvent,
-  render as renderSolid,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX } from "solid-js"
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { GenUIBillingControl } from "./GenUIBillingControl"
 import type { GenUIBillingControl as BillingControl } from "./genUIProtocol"
 
-let parentClient: QueryClient
-const render = (ui: () => JSX.Element) =>
-  renderSolid(() => (
-    <QueryClientProvider client={parentClient}>{ui()}</QueryClientProvider>
-  ))
 const mocks = vi.hoisted(() => ({
   uid: "me",
   resources: vi.fn(),
@@ -24,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   permissionState: "ready",
   fetching: (): boolean => false,
   readUID: undefined as (() => string) | undefined,
+  extraBillingFetch: false,
+  subscription: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -64,20 +60,22 @@ vi.mock("@/components/modals/Settings/ResourcePlanCard", () => ({
   ),
 }))
 vi.mock("@/components/modals/Settings/ResourceUsageCard", () => ({
-  default: (props: { companyId?: string }) => (
-    <div data-testid="usage" data-scope={props.companyId ?? "personal"}>
-      Account usage
-    </div>
-  ),
+  default: (props: { companyId?: string }) => {
+    if (mocks.extraBillingFetch)
+      useQuery(() => ({
+        queryKey: ["resourceSubscription", "me", "personal"],
+        queryFn: mocks.subscription,
+      }))
+    return (
+      <div data-testid="usage" data-scope={props.companyId ?? "personal"}>
+        Account usage
+      </div>
+    )
+  },
 }))
 vi.mock("@/components/modals/Settings/OrgSpendControlsCard", () => ({
-  default: (props: { onFundingChanged?: () => void }) => (
-    <div>
-      Org caps
-      <button onClick={() => props.onFundingChanged?.()}>
-        Complete funding change
-      </button>
-    </div>
+  default: (props: { onFundingChanged: () => void }) => (
+    <button onClick={props.onFundingChanged}>Update org caps</button>
   ),
 }))
 vi.mock("@/components/modals/Settings/CreditTopUpCard", () => ({
@@ -98,11 +96,19 @@ vi.mock("@/components/modals/Settings/NativeRevenueCatBillingCard", () => ({
   default: () => <div>Existing native subscription controls</div>,
 }))
 
+const clients: QueryClient[] = []
+function renderBilling(element: Parameters<typeof render>[0]) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  return render(() => (
+    <QueryClientProvider client={client}>{element()}</QueryClientProvider>
+  ))
+}
+
 describe("billing card account authority", () => {
   beforeEach(() => {
-    parentClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
     mocks.fetching = () => false
     mocks.uid = "me"
     mocks.readUID = undefined
@@ -110,6 +116,8 @@ describe("billing card account authority", () => {
     mocks.permissionState = "ready"
     mocks.native = false
     mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
+    mocks.extraBillingFetch = false
+    mocks.subscription.mockReset().mockResolvedValue({ current: true })
   })
   it.each(["pending", "error"])(
     "explains unresolved org permissions (%s) without denying the manager",
@@ -118,7 +126,7 @@ describe("billing card account authority", () => {
       mocks.resources.mockResolvedValue(
         resourcesFixture({ ownerFunded: false })
       )
-      render(() => (
+      renderBilling(() => (
         <GenUIBillingControl
           control={{ kind: "billing", companyId: "org", view: "topup" }}
         />
@@ -141,7 +149,7 @@ describe("billing card account authority", () => {
       mocks.resources.mockResolvedValue(
         resourcesFixture({ ownerFunded: false })
       )
-      render(() => (
+      renderBilling(() => (
         <GenUIBillingControl
           control={{ kind: "billing", companyId: "org", view: "topup" }}
         />
@@ -156,11 +164,37 @@ describe("billing card account authority", () => {
       expect(screen.queryByText("Local auto-top-up controls")).toBeNull()
     }
   )
+  it("keeps verified top-up controls mounted during a real billing refresh", async () => {
+    const resources = resourcesFixture({ ownerFunded: false })
+    mocks.resources.mockResolvedValue(resources)
+    renderBilling(() => (
+      <GenUIBillingControl
+        control={{ kind: "billing", companyId: "org", view: "topup" }}
+      />
+    ))
+    const credits = await screen.findByTestId("credits")
+    let finish!: (value: typeof resources) => void
+    mocks.resources.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Refresh billing" }))
+    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
+    expect(screen.getByTestId("credits")).toBe(credits)
+    expect(screen.getByText("Local auto-top-up controls")).toBeTruthy()
+    finish(resources)
+    await waitFor(() =>
+      expect(screen.queryByText("Checking account billing access…")).toBeNull()
+    )
+    expect(screen.getByTestId("credits")).toBe(credits)
+  })
   it("keeps authorized top-up controls mounted during background company refetch", async () => {
     const [fetching, setFetching] = createSignal(false)
     mocks.fetching = fetching
     mocks.resources.mockResolvedValue(resourcesFixture({ ownerFunded: false }))
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl
         control={{ kind: "billing", companyId: "org", view: "topup" }}
       />
@@ -174,12 +208,45 @@ describe("billing card account authority", () => {
     setFetching(false)
     expect(screen.getByTestId("credits")).toBe(credits)
   })
+  it("refreshes other active billing consumers after an org funding change", async () => {
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce("before")
+      .mockResolvedValue("after")
+    function Consumer() {
+      const query = useQuery(() => ({
+        queryKey: ["companyUsage", "org", "me"],
+        queryFn: load,
+      }))
+      return (
+        <div data-testid="shared-billing">
+          {query.isSuccess ? query.data : ""}
+        </div>
+      )
+    }
+    renderBilling(() => (
+      <>
+        <Consumer />
+        <GenUIBillingControl
+          control={{ kind: "billing", view: "overview", companyId: "org" }}
+        />
+      </>
+    ))
+    await screen.findByRole("button", { name: "Update org caps" })
+    await waitFor(() => expect(load).toHaveBeenCalled())
+    load.mockClear().mockResolvedValue("changed")
+    fireEvent.click(screen.getByRole("button", { name: "Update org caps" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("shared-billing")).toHaveTextContent("changed")
+    )
+    expect(load).toHaveBeenCalledOnce()
+  })
   it("adopts updated tool views without overwriting local navigation", async () => {
     const [control, setControl] = createSignal<BillingControl>({
       kind: "billing",
       view: "overview",
     })
-    render(() => <GenUIBillingControl control={control()} />)
+    renderBilling(() => <GenUIBillingControl control={control()} />)
     expect(await screen.findByTestId("usage")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Usage" })).toHaveAttribute(
       "aria-pressed",
@@ -200,75 +267,35 @@ describe("billing card account authority", () => {
   })
   it("does not request account data or expose payment controls while signed out", () => {
     mocks.uid = ""
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl control={{ kind: "billing", view: "topup" }} />
     ))
     expect(screen.getByText(/Sign in to view current billing/)).toBeTruthy()
     expect(mocks.resources).not.toHaveBeenCalled()
     expect(screen.queryByTestId("credits")).toBeNull()
   })
-  it("refreshes the app-wide billing cache after a fresh scoped financial read without touching another actor", async () => {
-    const affected = ["billingResources", "me", "org"]
-    const untouched = ["billingResources", "other", "org"]
-    const orgCaps = ["orgSpendControls", "org", "me"]
-    const otherCaps = ["orgSpendControls", "org", "other"]
-    parentClient.setQueryData(affected, { old: true })
-    parentClient.setQueryData(untouched, { old: true })
-    parentClient.setQueryData(orgCaps, { old: true })
-    parentClient.setQueryData(otherCaps, { old: true })
-    parentClient.setQueryData(["companyCredits", "org"], { old: true })
+  it("refreshes once on opening without echoing ordinary billing fetches into new invalidations", async () => {
+    mocks.extraBillingFetch = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidate = vi.spyOn(client, "invalidateQueries")
     render(() => (
-      <GenUIBillingControl
-        control={{ kind: "billing", view: "overview", companyId: "org" }}
-      />
+      <QueryClientProvider client={client}>
+        <GenUIBillingControl control={{ kind: "billing", view: "overview" }} />
+      </QueryClientProvider>
     ))
     await screen.findByTestId("usage")
+    await waitFor(() => expect(mocks.subscription).toHaveBeenCalledOnce())
     await waitFor(() =>
-      expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(true)
+      expect(
+        client.getQueryState(["resourceSubscription", "me", "personal"])?.status
+      ).toBe("success")
     )
-    expect(
-      parentClient.getQueryState(["companyCredits", "org"])?.isInvalidated
-    ).toBe(true)
-    expect(parentClient.getQueryState(orgCaps)?.isInvalidated).toBe(true)
-    expect(parentClient.getQueryState(otherCaps)?.isInvalidated).toBe(false)
-    parentClient.setQueryData(orgCaps, { current: true })
-    parentClient.setQueryData(affected, { current: true })
-    expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(false)
-    fireEvent.click(
-      screen.getByRole("button", { name: "Complete funding change" })
-    )
-    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
-    await waitFor(() =>
-      expect(parentClient.getQueryState(affected)?.isInvalidated).toBe(true)
-    )
-    expect(parentClient.getQueryState(untouched)?.isInvalidated).toBe(false)
-    expect(parentClient.getQueryState(orgCaps)?.isInvalidated).toBe(true)
-    expect(parentClient.getQueryState(otherCaps)?.isInvalidated).toBe(false)
-  })
-  it("bridges successful billing reads for the next account after a live account switch", async () => {
-    const [uid, setUID] = createSignal("me")
-    mocks.readUID = uid
-    const first = ["billingResources", "me", "personal"]
-    const next = ["billingResources", "next", "personal"]
-    parentClient.setQueryData(first, { stale: true })
-    parentClient.setQueryData(next, { stale: true })
-    render(() => (
-      <GenUIBillingControl control={{ kind: "billing", view: "topup" }} />
-    ))
-    await screen.findByTestId("credits")
-    await waitFor(() =>
-      expect(parentClient.getQueryState(first)?.isInvalidated).toBe(true)
-    )
-    parentClient.setQueryData(first, { current: true })
-    setUID("next")
-    await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
-    await waitFor(() =>
-      expect(parentClient.getQueryState(next)?.isInvalidated).toBe(true)
-    )
-    expect(parentClient.getQueryState(first)?.isInvalidated).toBe(false)
+    expect(invalidate).toHaveBeenCalledOnce()
   })
   it("refreshes current account state on every opening and leaves financial controls idle", async () => {
-    const first = render(() => (
+    const first = renderBilling(() => (
       <GenUIBillingControl control={{ kind: "billing", view: "overview" }} />
     ))
     expect(await screen.findByTestId("usage")).toHaveAttribute(
@@ -285,7 +312,7 @@ describe("billing card account authority", () => {
       "true"
     )
     first.unmount()
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl control={{ kind: "billing", view: "plans" }} />
     ))
     expect(await screen.findByTestId("plans")).toBeTruthy()
@@ -297,7 +324,7 @@ describe("billing card account authority", () => {
     mocks.resources.mockResolvedValue(
       resourcesFixture({ ownerFunded: true, fundingOwnerUID: "other-owner" })
     )
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl
         control={{ kind: "billing", view: "topup", companyId: "org" }}
       />
@@ -320,7 +347,7 @@ describe("billing card account authority", () => {
             resolve = done
           })
       )
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl control={{ kind: "billing", view: "topup" }} />
     ))
     expect(await screen.findByTestId("credits")).toBeTruthy()
@@ -338,7 +365,7 @@ describe("billing card account authority", () => {
       mocks.resources.mockResolvedValue(
         resourcesFixture({ ownerFunded: true, fundingOwnerUID: undefined })
       )
-      render(() => (
+      renderBilling(() => (
         <GenUIBillingControl
           control={{ kind: "billing", view: "topup", companyId: "org" }}
         />
@@ -357,7 +384,7 @@ describe("billing card account authority", () => {
     mocks.resources.mockResolvedValue(
       resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
     )
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl
         control={{ kind: "billing", view: "topup", companyId: "org" }}
       />
@@ -373,7 +400,7 @@ describe("billing card account authority", () => {
   })
   it("never presents a payment form after the scoped billing request is denied", async () => {
     mocks.resources.mockRejectedValue(new Error("Forbidden"))
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl
         control={{ kind: "billing", view: "topup", companyId: "org" }}
       />
@@ -385,7 +412,7 @@ describe("billing card account authority", () => {
   })
   it("preserves native subscription controls instead of presenting Stripe actions", async () => {
     mocks.native = true
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl control={{ kind: "billing", view: "plans" }} />
     ))
     expect(
@@ -395,7 +422,7 @@ describe("billing card account authority", () => {
   })
   it("directs native organization plan changes to the web without exposing checkout", async () => {
     mocks.native = true
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl
         control={{ kind: "billing", view: "plans", companyId: "org" }}
       />
@@ -415,7 +442,7 @@ describe("billing card account authority", () => {
     mocks.resources.mockResolvedValue(
       resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })
     )
-    render(() => (
+    renderBilling(() => (
       <GenUIBillingControl
         control={{ kind: "billing", view: "topup", companyId: "org" }}
       />

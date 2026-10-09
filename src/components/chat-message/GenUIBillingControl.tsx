@@ -1,16 +1,5 @@
-import {
-  QueryClient,
-  QueryClientProvider,
-  useQueryClient,
-} from "@tanstack/solid-query"
-import {
-  type Component,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { type Component, createEffect, createSignal, on, Show } from "solid-js"
 import { CompaniesListSchema } from "@/api/companies"
 import AutoTopUpCard from "@/components/modals/Settings/AutoTopUpCard"
 import CreditTopUpCard from "@/components/modals/Settings/CreditTopUpCard"
@@ -30,7 +19,26 @@ import type { GenUIBillingControl as BillingControl } from "./genUIProtocol"
 const BillingPanel: Component<{ control: BillingControl }> = (props) => {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const refreshBilling = () => {
+    const uid = user()?.uid
+    if (uid)
+      void invalidateBillingQueries(
+        queryClient,
+        uid,
+        props.control.companyId ? [props.control.companyId] : []
+      )
+  }
   const billing = useResourceBilling(() => props.control.companyId)
+  const [verified, setVerified] = createSignal(false)
+  createEffect(
+    on(
+      () => [user()?.uid, props.control.companyId] as const,
+      () => setVerified(false)
+    )
+  )
+  createEffect(() => {
+    if (billing.query.isSuccess && !billing.query.isFetching) setVerified(true)
+  })
   const companies = useDittoQuery({
     queryKey: "companies",
     url: "/api/v5/companies",
@@ -105,14 +113,11 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
         >
           <T>Credits and auto-top-up</T>
         </Button>
-        <Button
-          variant="outline"
-          onClick={() => void queryClient.invalidateQueries()}
-        >
+        <Button variant="outline" onClick={refreshBilling}>
           <T>Refresh billing</T>
         </Button>
       </div>
-      <Show when={billing.query.isPending}>
+      <Show when={billing.query.isPending || billing.query.isFetching}>
         <p role="status">
           <T>Checking account billing access…</T>
         </p>
@@ -125,7 +130,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
           </T>
         </p>
       </Show>
-      <Show when={billing.query.isSuccess && billing.snapshot()}>
+      <Show when={billing.query.isSuccess && verified() && billing.snapshot()}>
         <Show when={allowanceExhausted()}>
           <p role="status">
             <T>
@@ -147,7 +152,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
                 companyId={companyId()}
                 canManage={canManageOrgFunding()}
                 creditUnitsPerUSD={billing.snapshot()?.creditUnitsPerUSD ?? 0}
-                onFundingChanged={() => void queryClient.invalidateQueries()}
+                onFundingChanged={refreshBilling}
               />
             )}
           </Show>
@@ -254,55 +259,40 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
   )
 }
 
-/** A fresh local cache prevents a persisted agent card from quoting old prices. */
-const FreshBillingScope: Component<{
-  control: BillingControl
-  parentClient: QueryClient
-}> = (props) => {
+/** Reopening refreshes authoritative billing in the shared app cache. */
+const FreshBillingScope: Component<{ control: BillingControl }> = (props) => {
+  const queryClient = useQueryClient()
   const { user } = useAuth()
-  const uid = user()?.uid
-
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  })
-  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-    if (
-      event.type !== "updated" ||
-      event.action.type !== "success" ||
-      !uid ||
-      user()?.uid !== uid
+  const [ready, setReady] = createSignal(false)
+  let generation = 0
+  createEffect(
+    on(
+      () => [user()?.uid, props.control.companyId] as const,
+      ([uid]) => {
+        const current = ++generation
+        setReady(false)
+        if (uid)
+          void invalidateBillingQueries(
+            queryClient,
+            uid,
+            props.control.companyId ? [props.control.companyId] : []
+          ).then(() => {
+            if (current === generation) setReady(true)
+          })
+      }
     )
-      return
-    const key = event.query.queryKey
-    const scope = props.control.companyId ?? "personal"
-    if (key[0] === "billingResources" && !key.includes(scope)) return
-    if (
-      ![
-        "billingResources",
-        "resourceSubscription",
-        "paygBilling",
-        "autoTopUp",
-        "orgSpendControls",
-        "balance",
-      ].includes(String(key[0]))
-    )
-      return
-    // Local refetches follow financial mutations; refresh the app-wide cache
-    // without allowing it to become the authority for this fresh card.
-    void invalidateBillingQueries(
-      props.parentClient,
-      uid,
-      props.control.companyId ? [props.control.companyId] : []
-    )
-  })
-  onCleanup(() => {
-    unsubscribe()
-    queryClient.clear()
-  })
+  )
   return (
-    <QueryClientProvider client={queryClient}>
+    <Show
+      when={ready()}
+      fallback={
+        <p role="status">
+          <T>Checking account billing access…</T>
+        </p>
+      }
+    >
       <BillingPanel control={props.control} />
-    </QueryClientProvider>
+    </Show>
   )
 }
 
@@ -310,7 +300,6 @@ export const GenUIBillingControl: Component<{ control: BillingControl }> = (
   props
 ) => {
   const { user } = useAuth()
-  const parentClient = useQueryClient()
   return (
     <Show
       keyed
@@ -321,7 +310,7 @@ export const GenUIBillingControl: Component<{ control: BillingControl }> = (
         </p>
       }
     >
-      <FreshBillingScope control={props.control} parentClient={parentClient} />
+      <FreshBillingScope control={props.control} />
     </Show>
   )
 }
