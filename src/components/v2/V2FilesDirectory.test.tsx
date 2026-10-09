@@ -427,6 +427,7 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.setQuery("Meeting")
+    directory.toggleTypeFilter("document")
     await Promise.resolve()
     expect(directory.categoryError()).toBe(true)
     expect(directory.filterDraining()).toBe(false)
