@@ -51,4 +51,43 @@ describe("generated artifact link deduplication", () => {
       `Result  and output; <ditto://artifact/${other}>; <https://example.com>.`
     )
   })
+  it("resolves document references in single and multiline quotes", () => {
+    const definition = `[result]: ditto://artifact/${id}\n`
+    for (const quote of [
+      "> [output][result]",
+      "> intro\n> [output][result]",
+      "> > [output][result]",
+    ]) {
+      expect(
+        removeDuplicateArtifactLinks(`${quote}\n\n${definition}`, ids)
+      ).toBe(`${quote.replace("[output][result]", "output")}\n\n${definition}`)
+    }
+  })
+
+  it("resolves document references in table headers and cells", () => {
+    const input = `| [output][result] | Code |\n| --- | --- |\n| [output][result] | \`[output][result]\` |\n\n[result]: ditto://artifact/${id}\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      `| output | Code |\n| --- | --- |\n| output | \`[output][result]\` |\n\n[result]: ditto://artifact/${id}\n`
+    )
+  })
+
+  it("does not pair code delimiters across table cells", () => {
+    const input = `| A | B | C |\n| --- | --- | --- |\n| \` | ${link} | \` |\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      `| A | B | C |\n| --- | --- | --- |\n| \` | output | \` |\n`
+    )
+  })
+  it("preserves escaped table pipes, optional edge pipes and ignored extra cells", () => {
+    const input = `A | B\n--- | ---\n${link} | \`left\\|right\` | ${link}\n\n| A | B |\n| --- | --- |\n| [left\\|right](ditto://artifact/${id}) | \`left\\|right\` |\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      `A | B\n--- | ---\noutput | \`left\\|right\` | ${link}\n\n| A | B |\n| --- | --- |\n| left\\|right | \`left\\|right\` |\n`
+    )
+  })
+
+  it("preserves reference links inside quoted fenced code", () => {
+    const input = `> [output][result]\n>\n> ~~~markdown\n> [output][result]\n> ~~~\n\n[result]: ditto://artifact/${id}\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      input.replace("> [output][result]", "> output")
+    )
+  })
 })
