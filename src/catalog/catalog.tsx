@@ -9,6 +9,7 @@ import elementIconAssets from "./element-icon-assets.json"
 import { elementIconSource } from "./elementIconSource"
 import fixtureIds from "./fixture-ids.json"
 import { fontSample } from "./fontSamples"
+import { normalizeCatalogTheme } from "./catalogTheme"
 import { mountCatalogPreviewList } from "./CatalogPreviewList"
 
 type Action = {
@@ -67,7 +68,7 @@ let tab: Tab = (
 let selectedId = tab === "assets" ? initial.get("id") || "" : ""
 let query = ""
 let mode = initial.get("device") || "both"
-let theme = initial.get("theme") || "dark"
+let theme = normalizeCatalogTheme(initial.get("theme"))
 let cleanupPreviews: (() => void)[] = []
 let cleanupIcons: (() => void)[] = []
 const root = document.getElementById("catalog")!
@@ -233,7 +234,7 @@ function bindActions() {
   const themeSelect = root.querySelector<HTMLSelectElement>(".actions select")
   if (themeSelect)
     themeSelect.onchange = (e) => {
-      theme = (e.target as HTMLSelectElement).value
+      theme = normalizeCatalogTheme((e.target as HTMLSelectElement).value)
       updateURL()
       renderMain()
     }
@@ -528,7 +529,7 @@ function renderAssets(main: Element) {
   main.innerHTML = `<div class="main-heading"><div><h1>Assets</h1><div class="subline">${entries.length.toLocaleString()} items</div></div><div class="actions"><select aria-label="App theme"><option value="light" ${theme === "light" ? "selected" : ""}>Light</option><option value="dark" ${theme === "dark" ? "selected" : ""}>Dark</option></select></div></div><div class="asset-grid">${entries
     .map(
       (e) =>
-        `<button class="asset-card" data-asset="${esc(e.id)}" aria-label="View ${esc(e.label)}"><div class="asset-pair ${theme}">${["Desktop", "Mobile"].map((d, i) => `<div class="asset-slot"><div class="glyph" data-glyph="${esc(e.id)}" data-size="${i ? 24 : 32}">${["svg", "image"].includes(e.type || "") ? `<img src="${esc(assetURL(e))}" alt="" loading="lazy">` : e.type === "font" ? `<span style="font-family:catalog-${e.id};font-size:${i ? 28 : 40}px">${fontSample(e.source)}</span>` : e.type === "video" ? "▶" : e.type === "audio" ? "♫" : ""}</div><span>${d}</span></div>`).join("")}</div><div class="asset-label"><b>${esc(e.label)}</b><small>${esc(e.type)}</small></div></button>`
+        `<button class="asset-card" data-asset="${esc(e.id)}" aria-label="View ${esc(e.label)}"><div class="asset-pair ${esc(theme)}">${["Desktop", "Mobile"].map((d, i) => `<div class="asset-slot"><div class="glyph" data-glyph="${esc(e.id)}" data-size="${i ? 24 : 32}">${["svg", "image"].includes(e.type || "") ? `<img src="${esc(assetURL(e))}" alt="" loading="lazy">` : e.type === "font" ? `<span style="font-family:catalog-${e.id};font-size:${i ? 28 : 40}px">${fontSample(e.source)}</span>` : e.type === "video" ? "▶" : e.type === "audio" ? "♫" : ""}</div><span>${d}</span></div>`).join("")}</div><div class="asset-label"><b>${esc(e.label)}</b><small>${esc(e.type)}</small></div></button>`
     )
     .join("")}</div>`
   bindActions()
