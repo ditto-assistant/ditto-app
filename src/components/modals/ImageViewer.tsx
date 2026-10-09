@@ -64,6 +64,7 @@ export default function ImageViewer() {
   const {
     mediaUrl,
     mediaMetadata,
+    setMediaUrl,
     mediaGallery,
     mediaGalleryIndex,
     selectMedia,
@@ -71,7 +72,10 @@ export default function ImageViewer() {
     returnFocusTo,
     setReturnFocusTo,
   } = useImageViewer()
-  onCleanup(() => setReturnFocusTo(null))
+  onCleanup(() => {
+    setReturnFocusTo(null)
+    if (mediaMetadata().ownedObjectURL) setMediaUrl("")
+  })
 
   // Determine media type from URL
   const getMediaType = (url: string): MediaType => {

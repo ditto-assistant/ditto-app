@@ -14,6 +14,7 @@ import {
   untrack,
 } from "solid-js"
 import { useInfiniteQuery } from "@tanstack/solid-query"
+import { Key } from "@solid-primitives/keyed"
 import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
@@ -83,6 +84,7 @@ import {
   persistConnectorFolderPrefs,
 } from "@/lib/connectorFolders"
 import { isImageArtifact } from "@/lib/artifactTypes"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -1933,16 +1935,21 @@ function ContactImages(props: {
       ) ?? props.contact.conversations[0]
   )
   const hasDittoImages = () => Boolean(props.contact.resourceAgentId)
+  const connectorSessionId = () =>
+    props.contact.kind === "app" &&
+    activeConversation()?.session?.type === "external"
+      ? activeConversation()?.id
+      : null
   return (
     <>
       <Show when={hasDittoImages()}>
         <ContactArtifacts
           agentId={props.contact.resourceAgentId!}
           mode="images"
-          hideEmptyState
+          hideEmptyState={Boolean(connectorSessionId())}
         />
       </Show>
-      <Show when={activeConversation()?.id}>
+      <Show when={connectorSessionId()}>
         {(sessionId) => (
           <ConnectorConversationImages
             sessionId={sessionId()}
@@ -1950,7 +1957,7 @@ function ContactImages(props: {
           />
         )}
       </Show>
-      <Show when={!hasDittoImages() && !activeConversation()?.id}>
+      <Show when={!hasDittoImages() && !connectorSessionId()}>
         <ContactEmptyState
           icon={<ImageIcon size={20} />}
           title={t(msg("No images yet"))}
@@ -1967,6 +1974,7 @@ function ConnectorConversationImages(props: {
   sessionId: string
   title: string
 }) {
+  const t = useT()
   const { user } = useAuth()
   const query = useInfiniteQuery(() => ({
     queryKey: ["connector-chat-info-images", user()?.uid, props.sessionId],
@@ -1984,16 +1992,22 @@ function ConnectorConversationImages(props: {
     enabled: Boolean(user()?.uid && props.sessionId),
     staleTime: 30_000,
   }))
-  const messages = createMemo(() =>
-    query.isPending
-      ? []
-      : (query.data?.pages.flatMap((page) => page.messages) ?? [])
-  )
+  const messages = createMemo(() => {
+    void user()?.uid
+    void props.sessionId
+    return (
+      untrackedQueryData(query)?.pages.flatMap((page) => page.messages) ?? []
+    )
+  })
   const imageAttachments = createMemo(() =>
     messages().flatMap((message) =>
       message.attachments
         .filter((attachment) => attachment.type === "image" && attachment.url)
-        .map((attachment) => ({ message, attachment }))
+        .map((attachment, index) => ({
+          key: `${message.id}:${index}`,
+          message,
+          attachment,
+        }))
     )
   )
   return (
@@ -2001,35 +2015,47 @@ function ConnectorConversationImages(props: {
       <Show when={imageAttachments().length > 0}>
         <p class="v2-chat-contact-panel__eyebrow">{props.title}</p>
       </Show>
-      <Show when={query.isPending}>
+      <Show when={user()?.uid && query.isPending}>
         <div class="v2-chat-contacts__state" role="status">
-          Loading images…
+          {t(msg("Loading images…"))}
         </div>
       </Show>
-      <Show when={query.isError && imageAttachments().length === 0}>
+      <Show when={query.isError}>
         <ContactEmptyState
           icon={<ImageIcon size={20} />}
-          title="Images could not be loaded"
-          detail="Try again when the connected chat is available."
+          title={t(msg("Images could not be loaded"))}
+          detail={t(msg("Try again when the connected chat is available."))}
         />
+        <button
+          type="button"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          {t(msg("Retry images"))}
+        </button>
       </Show>
       <Show
         when={
-          !query.isPending && !query.isError && imageAttachments().length === 0
+          (!user()?.uid || !query.isPending) &&
+          !query.isError &&
+          imageAttachments().length === 0
         }
       >
         <ContactEmptyState
           icon={<ImageIcon size={20} />}
-          title="No images in this chat yet"
-          detail="Images shared in this chat will appear here."
+          title={t(msg("No images in this chat yet"))}
+          detail={t(msg("Images shared in this chat will appear here."))}
         />
       </Show>
       <div class="v2-chat-contact-artifacts is-images">
-        <For each={imageAttachments()}>
-          {({ message, attachment }) => (
-            <ConnectorChatImage message={message} attachment={attachment} />
+        <Key each={imageAttachments()} by="key">
+          {(entry) => (
+            <ConnectorChatImage
+              message={entry().message}
+              attachment={entry().attachment}
+            />
           )}
-        </For>
+        </Key>
       </div>
       <Show when={query.hasNextPage}>
         <button
@@ -2037,7 +2063,9 @@ function ConnectorConversationImages(props: {
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          {query.isFetchingNextPage ? "Loading more…" : "Load older images"}
+          {query.isFetchingNextPage
+            ? t(msg("Loading more…"))
+            : t(msg("Load older images"))}
         </button>
       </Show>
     </>
@@ -2048,14 +2076,23 @@ function ConnectorChatImage(props: {
   message: ConnectorMessage
   attachment: ConnectorAttachment
 }) {
+  const t = useT()
   const modal = useModal()
   const { setMediaUrl } = useMediaViewer()
   const [imageURL, setImageURL] = createSignal("")
   const [failed, setFailed] = createSignal(false)
+  const [retryCount, setRetryCount] = createSignal(0)
+  let imageBlob: Blob | undefined
   let objectURL = ""
   let controller: AbortController | undefined
   createEffect(() => {
+    void retryCount()
     const url = props.attachment.url
+    controller?.abort()
+    controller = undefined
+    if (objectURL) URL.revokeObjectURL(objectURL)
+    objectURL = ""
+    imageBlob = undefined
     setImageURL("")
     setFailed(false)
     if (!url) return
@@ -2063,7 +2100,6 @@ function ConnectorChatImage(props: {
       setImageURL(url)
       return
     }
-    controller?.abort()
     controller = new AbortController()
     const request = controller
     void fetchConnectorAttachment(url, request.signal).then((result) => {
@@ -2072,7 +2108,8 @@ function ConnectorChatImage(props: {
         setFailed(true)
         return
       }
-      objectURL = URL.createObjectURL(result.ok)
+      imageBlob = result.ok
+      objectURL = URL.createObjectURL(imageBlob)
       setImageURL(objectURL)
     })
   })
@@ -2083,10 +2120,25 @@ function ConnectorChatImage(props: {
   return (
     <button
       type="button"
-      aria-label={`Open image from ${props.message.senderName || "chat"}`}
+      disabled={!imageURL() && !failed()}
+      aria-label={
+        failed()
+          ? t(msg("Retry image"))
+          : t(msg("Open image from {{sender}}"), {
+              sender: props.message.senderName || t(msg("chat")),
+            })
+      }
       onClick={() => {
+        if (failed()) {
+          setRetryCount((count) => count + 1)
+          return
+        }
         if (!imageURL()) return
-        setMediaUrl(imageURL())
+        // The modal owns a separate URL so a cache refresh, account switch,
+        // or tile disposal cannot revoke the image the reader has open.
+        if (imageBlob)
+          setMediaUrl(URL.createObjectURL(imageBlob), { ownedObjectURL: true })
+        else setMediaUrl(imageURL())
         modal.createOpenHandler(ModalId.imageViewer)()
       }}
     >
@@ -2095,7 +2147,9 @@ function ConnectorChatImage(props: {
         fallback={
           <ImageIcon
             size={20}
-            aria-label={failed() ? "Image unavailable" : "Loading image"}
+            aria-label={
+              failed() ? t(msg("Image unavailable")) : t(msg("Loading image"))
+            }
           />
         }
       >
@@ -2105,12 +2159,13 @@ function ConnectorChatImage(props: {
             alt={props.attachment.name || ""}
             loading="lazy"
             decoding="async"
+            onError={() => setFailed(true)}
           />
         )}
       </Show>
       <span>
-        <strong>{props.attachment.name || "Image"}</strong>
-        <small>{props.message.senderName || "Connected chat"}</small>
+        <strong>{props.attachment.name || t(msg("Image"))}</strong>
+        <small>{props.message.senderName || t(msg("Connected chat"))}</small>
       </span>
     </button>
   )

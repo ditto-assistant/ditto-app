@@ -4,11 +4,14 @@ import {
   createContext,
   createSignal,
   JSX,
+  onCleanup,
   useContext,
 } from "solid-js"
 import type { ArtifactFileDownloadTarget } from "@/hooks/useArtifactFileDownload"
 
 export interface MediaMetadata {
+  /** The viewer owns this blob URL and releases it on replacement or close. */
+  ownedObjectURL?: boolean
   contentType?: string
   filename?: string
   sizeBytes?: number
@@ -69,7 +72,13 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
     null
   )
   let galleryId = ""
+  const releaseOwnedURL = () => {
+    if (mediaMetadata().ownedObjectURL && mediaUrl())
+      URL.revokeObjectURL(mediaUrl())
+  }
+  onCleanup(releaseOwnedURL)
   const setMediaUrl = (url: string, metadata: MediaMetadata = {}) => {
+    releaseOwnedURL()
     batch(() => {
       galleryId = ""
       setMediaGalleryItems(metadata.gallery ?? [])
@@ -103,6 +112,7 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
     items: MediaGalleryItem[],
     index: number
   ) => {
+    releaseOwnedURL()
     galleryId = id
     setMediaGalleryItems(items)
     selectGalleryItem(index)
