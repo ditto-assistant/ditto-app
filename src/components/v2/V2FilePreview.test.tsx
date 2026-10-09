@@ -472,24 +472,22 @@ describe("V2FilePreview", () => {
   )
 
   it("assigns distinct stable drawer identities to mounted preview instances", async () => {
-    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {})
     renderPreview()
     renderPreview()
     const triggers = screen.getAllByRole("button", {
       name: "More file actions for Project brief",
     })
     expect(triggers).toHaveLength(2)
-    await fireEvent.click(triggers[0])
-    await fireEvent.click(triggers[1])
-    const menus = screen.getAllByRole("menu", { name: "File actions" })
-    expect(menus).toHaveLength(2)
-    expect(new Set(menus.map((menu) => menu.id)).size).toBe(2)
+    const ids: string[] = []
     for (const trigger of triggers) {
-      const menu = trigger
-        .closest(".v2-file-preview")!
-        .querySelector('[role="menu"]')!
+      await fireEvent.click(trigger)
+      const menu = await screen.findByRole("menu", { name: "File actions" })
+      ids.push(menu.id)
       expect(trigger).toHaveAttribute("aria-controls", menu.id)
+      await fireEvent.keyDown(trigger, { key: "Escape" })
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
     }
+    expect(new Set(ids).size).toBe(2)
   })
   it("clears abandoned pointer intent before a keyboard activation", async () => {
     renderPreview()
