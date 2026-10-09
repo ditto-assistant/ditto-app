@@ -331,6 +331,28 @@ describe("billing card account authority", () => {
     expect(await screen.findByText(/unavailable for this account/)).toBeTruthy()
     expect(screen.queryByTestId("credits")).toBeNull()
   })
+  it.each(["owner", "admin", "viewer"])(
+    "keeps owner-funded spending fail-closed when the wallet owner UID is omitted (%s)",
+    async (role) => {
+      mocks.role = role
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({ ownerFunded: true, fundingOwnerUID: undefined })
+      )
+      render(() => (
+        <GenUIBillingControl
+          control={{ kind: "billing", view: "topup", companyId: "org" }}
+        />
+      ))
+      expect(await screen.findByText(/Only the billing manager/)).toBeTruthy()
+      expect(screen.queryByTestId("credits")).toBeNull()
+      expect(screen.queryByText("Local auto-top-up controls")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+      expect(screen.getByTestId("plans")).toHaveAttribute(
+        "data-manager",
+        "false"
+      )
+    }
+  )
   it("uses the funding owner's org scope without exposing personal balance", async () => {
     mocks.resources.mockResolvedValue(
       resourcesFixture({ ownerFunded: true, fundingOwnerUID: "me" })

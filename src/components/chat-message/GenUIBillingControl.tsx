@@ -58,6 +58,8 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
   const canManage = () => {
     if (!billing.query.isSuccess || !billing.snapshot()?.enabled) return false
     if (!props.control.companyId) return true
+    // Only the resolved wallet owner can authorize spending. An absent UID
+    // is incomplete authority, not a grant to the organization owner/admin.
     if (billing.snapshot()?.ownerFunded)
       return billing.snapshot()?.fundingOwnerUID === user()?.uid
     return companyRole() === "owner" || companyRole() === "admin"
