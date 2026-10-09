@@ -309,13 +309,15 @@ export async function listSignedInUsers(): Promise<
   return signedIn
 }
 
-// Refresh failures that mean the credential itself is gone. Firebase signs the
-// user out of that instance when it sees one of these.
+// Refresh failures that mean the credential itself is gone. The SDK names
+// server codes it does not map by kebab-casing them, so the secure-token
+// INVALID_REFRESH_TOKEN arrives as auth/invalid-refresh-token.
 const ENDED_SESSION_ERROR_CODES = new Set([
   "auth/user-token-expired",
   "auth/user-disabled",
   "auth/user-not-found",
   "auth/invalid-user-token",
+  "auth/invalid-refresh-token",
 ])
 
 /**
@@ -350,7 +352,8 @@ export async function restoreAccountSessionUser(
     }
     // Offline, rate limited and the like say nothing about the session.
   }
-  return targetAuth.currentUser
+  // Only the user whose credential was just checked counts as restored.
+  return targetAuth.currentUser === user ? user : null
 }
 
 export async function hydrateAccountSession(customToken: string) {

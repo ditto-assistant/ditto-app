@@ -293,6 +293,34 @@ describe("restoreAccountSessionUser", () => {
     await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
   })
 
+  it("treats an invalid refresh token as an ended session", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    slotAuth("work-session").currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        throw Object.assign(new Error("invalid refresh token"), {
+          code: "auth/invalid-refresh-token",
+        })
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
+  })
+
+  it("does not report a user other than the one whose credential it checked", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    const auth = slotAuth("work-session")
+    auth.currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        auth.currentUser = { uid: "someone-else" }
+        return "token"
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
+  })
+
   it("keeps the user when the refresh fails for an unrelated reason", async () => {
     const { restoreAccountSessionUser } = await importFreshFirebaseModule()
     const user = {
