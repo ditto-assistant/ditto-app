@@ -153,27 +153,25 @@ describe("ReferralsTabContent", () => {
         ...historical,
         {
           planTier: 103,
-          planName: "Business",
-          planVersion: "2026_10_flexible_credits_v4",
-          planKey: "business",
-          monthlyPriceCents: 2500,
+          planName: "Pro",
+          planVersion: "2026_10_actual_usage_v5",
+          planKey: "pro",
+          monthlyPriceCents: 9700,
           refereeTokens: 12.5 * B,
           referrerTokens: 18.75 * B,
           instantTokens: 7.5 * B,
           stayedTokens: 4.6875 * B,
         },
       ],
-      referrals: [
-        referral("converted", { planTier: 103, planName: "Business" }),
-      ],
+      referrals: [referral("converted", { planTier: 103, planName: "Pro" })],
     })
     renderTab()
-    const row = screen.getByRole("row", { name: /Business.*\$25\/mo/ })
+    const row = screen.getByRole("row", { name: /Pro.*\$97\/mo/ })
     expect(row).toHaveTextContent("$12.50")
     expect(row).toHaveTextContent("$18.75")
     expect(screen.getAllByText("Legacy or native plan").length).toBe(2)
     expect(screen.getByRole("list", { name: "Referrals" })).toHaveTextContent(
-      "Business"
+      "Pro"
     )
     expect(
       screen.getByRole("list", { name: "Referrals" })

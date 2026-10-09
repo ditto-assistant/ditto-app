@@ -28,7 +28,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
                 billingModel: "flexible_credits",
                 features: { manualModels: false },
               }
-            : { status: "legacy", billingModel: "resource_buckets" },
+            : { status: "legacy" },
     }
   },
 }))
@@ -144,7 +144,7 @@ describe("RecipeForm step model", () => {
       else expect(auto).toHaveAttribute("aria-disabled", "true")
       expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
       expect(
-        screen.queryByText("Manual model selection requires Pro or Business.")
+        screen.queryByText("Manual model selection requires Pro.")
       ).toBeNull()
       expect(
         screen.getByText(
@@ -184,7 +184,7 @@ describe("RecipeForm step model", () => {
     expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
     expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
     expect(
-      screen.queryByText("Manual model selection requires Pro or Business.")
+      screen.queryByText("Manual model selection requires Pro.")
     ).toBeNull()
     expect(
       screen.getByText("Could not check model access. Please try again.")
@@ -198,7 +198,7 @@ describe("RecipeForm step model", () => {
     expect(screen.getByText("Auto (default)")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Change" }))
     expect(
-      screen.getByText("Manual model selection requires Pro or Business.")
+      screen.getByText("Manual model selection requires Pro.")
     ).toBeTruthy()
     expect(screen.queryByText("picked model price")).toBeNull()
   })

@@ -9,7 +9,7 @@ export const ResourceSubscriptionSchema = z.object({
   // omitted this optional field. Normalize only that known representation.
   billingModel: z.preprocess(
     (value) => (value === "" ? undefined : value),
-    z.enum(["resource_buckets", "flexible_credits"]).optional()
+    z.literal("flexible_credits").optional()
   ),
   includedSeats: z.number().int().nonnegative().optional(),
   fundingOwnerUID: z.string().optional(),
@@ -18,7 +18,6 @@ export const ResourceSubscriptionSchema = z.object({
   status: z.string(),
   paidSeats: z.number().int().nonnegative(),
   assignedSeats: z.number().int().nonnegative(),
-  extraSpaceSlots: z.number().int().nonnegative().optional(),
   assignedMemberUIDs: z.array(z.string()),
   periodStart: z.string(),
   periodEnd: z.string(),
@@ -155,7 +154,7 @@ export function confirmSubscriptionChange(
     { method: "POST", body: { ...change, quoteId, explicitConsent: true } }
   )
 }
-export function assignBusinessSeat(
+export function assignOrgSeat(
   companyId: string,
   memberUID: string,
   assigned: boolean
@@ -165,45 +164,5 @@ export function assignBusinessSeat(
       `${resourceSubscriptionURL(companyId)(userId)}/seats/${encodeURIComponent(memberUID)}`,
     z.unknown(),
     { method: "PUT", body: { assigned } }
-  )
-}
-
-export const SpaceAddonQuoteSchema = z.object({
-  quoteId: z.string(),
-  quantity: z.number().int().nonnegative(),
-  amountDueCents: z.number().int().nonnegative(),
-  monthlyAmountCents: z.number().int().nonnegative(),
-  currency: z.literal("usd"),
-  effectiveAt: z.string(),
-  expiresAt: z.string().datetime({ offset: true }),
-})
-export type SpaceAddonQuote = z.infer<typeof SpaceAddonQuoteSchema>
-export function previewSpaceAddon(quantity: number, companyId?: string) {
-  return fetchDittoAPIOrThrow(
-    subscriptionActionURL("spaces/preview", companyId),
-    SpaceAddonQuoteSchema,
-    { method: "POST", body: { quantity } }
-  )
-}
-export function confirmSpaceAddon(
-  quantity: number,
-  quoteId: string,
-  companyId?: string
-) {
-  return fetchDittoAPIOrThrow(
-    subscriptionActionURL("spaces/change", companyId),
-    z.object({
-      url: z.string().url().optional(),
-      invoiceUrl: z.string().url().optional(),
-    }),
-    {
-      method: "POST",
-      body: {
-        quantity,
-        quoteId,
-        explicitConsent: true,
-        returnUrl: `${window.location.origin}/settings/usage`,
-      },
-    }
   )
 }

@@ -14,7 +14,6 @@ const free = {
   price: { currency: "usd", interval: "month", amountCents: 0 },
   assignedMemberUIDs: [],
   includedSeats: 0,
-  extraSpaceSlots: 0,
   paidSeats: 0,
   assignedSeats: 0,
   available: true,
@@ -36,15 +35,17 @@ describe("subscription contract compatibility", () => {
     ).toBeUndefined()
   })
 
-  it("retains known models and rejects unknown nonempty models", () => {
-    for (const billingModel of ["resource_buckets", "flexible_credits"])
-      expect(
-        ResourceSubscriptionSchema.parse({ ...free, billingModel }).billingModel
-      ).toBe(billingModel)
+  it("retains the flexible model and rejects retired or unknown models", () => {
     expect(
-      ResourceSubscriptionSchema.safeParse({ ...free, billingModel: "unknown" })
-        .success
-    ).toBe(false)
+      ResourceSubscriptionSchema.parse({
+        ...free,
+        billingModel: "flexible_credits",
+      }).billingModel
+    ).toBe("flexible_credits")
+    for (const billingModel of ["resource_buckets", "unknown"])
+      expect(
+        ResourceSubscriptionSchema.safeParse({ ...free, billingModel }).success
+      ).toBe(false)
     expect(
       ResourceSubscriptionSchema.safeParse({ ...free, billingModel: null })
         .success

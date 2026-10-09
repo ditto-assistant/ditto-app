@@ -1,13 +1,6 @@
-import { type Component, createSignal, Show } from "solid-js"
+import { type Component, Show } from "solid-js"
 import { type BillingPlan } from "@/api/billingResources"
-import { Info } from "lucide-solid"
-import {
-  Popover,
-  PopoverContent,
-  PopoverPortal,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { msg, T, useT, Var } from "@/i18n"
+import { T, Var } from "@/i18n"
 
 const money = (value: number) => `$${value.toFixed(2)}`
 
@@ -18,84 +11,19 @@ const BillingPriceSummary: Component<{
   seats: number
   creditUnitsPerUSD: number
 }> = (props) => {
-  const t = useT()
-  const [infoOpen, setInfoOpen] = createSignal(false)
-  const infoKeyDown = (event: KeyboardEvent) => {
-    if (infoOpen() && event.key === "Escape") {
-      event.preventDefault()
-      event.stopPropagation()
-      setInfoOpen(false)
-    }
-  }
   const extraSeats = () =>
     Math.max(0, props.seats - (props.plan.includedSeats ?? 1))
   const monthlyCents = () =>
-    props.plan.perSeat
-      ? props.plan.monthlyAmountCents * props.seats
-      : props.plan.monthlyAmountCents +
-        extraSeats() * (props.plan.additionalSeatAmountCents ?? 0)
-  const recurring = () =>
-    props.plan.purchaseType === "subscription" ||
-    (props.plan.purchaseType === undefined &&
-      (monthlyCents() > 0 ||
-        (props.plan.resources.find((row) => row.resource === "inference")
-          ?.included ?? 0) > 0))
+    props.plan.monthlyAmountCents +
+    extraSeats() * (props.plan.additionalSeatAmountCents ?? 0)
+  const recurring = () => props.plan.purchaseType === "subscription"
   const included = () =>
     ((props.plan.resources.find(
       (row) =>
         row.resource === "inference" && row.quantityUnit === "credit_unit"
-    )?.included ?? 0) *
-      (props.plan.perSeat ? props.seats : 1) +
-      (props.plan.perSeat
-        ? 0
-        : extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0))) /
+    )?.included ?? 0) +
+      extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0)) /
     props.creditUnitsPerUSD
-  const storageQuota = () =>
-    props.plan.capacities.find(
-      (capacity) => capacity.resource === "managed_object_bytes"
-    )?.limit
-  const storageRate = () => {
-    const rate = props.plan.resources.find(
-      (row) => row.resource === "object_storage"
-    )
-    return rate && rate.rateQuantity > 0
-      ? rate.creditUnitsPerQuantity /
-          rate.rateQuantity /
-          props.creditUnitsPerUSD
-      : undefined
-  }
-  const storageInfo = () => (
-    <>
-      <Show when={props.plan.purchaseType === "deposit"}>
-        <p>
-          <Show when={storageQuota() !== undefined}>
-            <T>
-              <Var>{(storageQuota()! / 1_000_000_000).toLocaleString()}</Var> GB
-              storage quota.
-            </T>{" "}
-          </Show>
-          <T>
-            <Var>
-              {(
-                (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
-              ).toLocaleString()}
-            </Var>{" "}
-            GB of included storage. Additional storage requires funded credits
-            and spending consent.
-          </T>
-        </p>
-      </Show>
-      <Show when={storageRate() !== undefined}>
-        <p>
-          <T>
-            Storage above your included allowance:{" "}
-            <Var>{money(storageRate()!)}</Var> of credits per GB-month, based on
-            storage size and time.
-          </T>
-        </p>
-      </Show>
-    </>
-  )
   return (
     <section
       aria-label={`${props.plan.name} pricing summary`}
@@ -181,17 +109,6 @@ const BillingPriceSummary: Component<{
               <dd class="tabular-nums">{props.seats}</dd>
             </div>
           </Show>
-          <div class="flex justify-between gap-4">
-            <dt>
-              <T>Included storage</T>
-            </dt>
-            <dd class="tabular-nums">
-              {(
-                (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
-              ).toLocaleString()}{" "}
-              GB
-            </dd>
-          </div>
           <div class="flex justify-between gap-4 border-t pt-4">
             <dt>
               <T>Additional usage</T>
@@ -214,26 +131,12 @@ const BillingPriceSummary: Component<{
                     when={props.seats === 1}
                     fallback={
                       <T>
-                        <Var>{props.seats}</Var> seats ·{" "}
-                        <Var>
-                          {(
-                            (props.plan.includedRetentionBytes ?? 0) /
-                            1_000_000_000
-                          ).toLocaleString()}
-                        </Var>{" "}
-                        GB
+                        <Var>{props.seats}</Var> seats
                       </T>
                     }
                   >
                     <T>
-                      <Var>{props.seats}</Var> seat ·{" "}
-                      <Var>
-                        {(
-                          (props.plan.includedRetentionBytes ?? 0) /
-                          1_000_000_000
-                        ).toLocaleString()}
-                      </Var>{" "}
-                      GB
+                      <Var>{props.seats}</Var> seat
                     </T>
                   </Show>
                 }
@@ -243,26 +146,13 @@ const BillingPriceSummary: Component<{
                   fallback={
                     <T>
                       <Var>{money(included())}</Var> of credits each month ·{" "}
-                      <Var>{props.seats}</Var> seats ·{" "}
-                      <Var>
-                        {(
-                          (props.plan.includedRetentionBytes ?? 0) /
-                          1_000_000_000
-                        ).toLocaleString()}
-                      </Var>{" "}
-                      GB
+                      <Var>{props.seats}</Var> seats
                     </T>
                   }
                 >
                   <T>
                     <Var>{money(included())}</Var> of credits each month ·{" "}
-                    <Var>{props.seats}</Var> seat ·{" "}
-                    <Var>
-                      {(
-                        (props.plan.includedRetentionBytes ?? 0) / 1_000_000_000
-                      ).toLocaleString()}
-                    </Var>{" "}
-                    GB
+                    <Var>{props.seats}</Var> seat
                   </T>
                 </Show>
               </Show>
@@ -291,7 +181,6 @@ const BillingPriceSummary: Component<{
                 require funded credits and spending consent.
               </T>
             </p>
-            {storageInfo()}
             <Show
               when={props.plan.purchaseType === "deposit"}
               fallback={
@@ -319,36 +208,14 @@ const BillingPriceSummary: Component<{
           </div>
         }
       >
-        <Popover
-          placement="bottom-start"
-          open={infoOpen()}
-          onOpenChange={setInfoOpen}
+        <a
+          class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          href="https://heyditto.ai/pricing"
+          target="_blank"
+          rel="noopener noreferrer"
         >
-          <PopoverTrigger
-            onKeyDown={infoKeyDown}
-            class="inline-flex min-h-11 items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Info class="size-4 shrink-0" aria-hidden="true" />
-            <T>Storage pricing</T>
-          </PopoverTrigger>
-          <PopoverPortal>
-            <PopoverContent
-              aria-label={t(msg("Storage pricing"))}
-              onKeyDown={infoKeyDown}
-              class="max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto text-sm"
-            >
-              {storageInfo()}
-              <a
-                class="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-                href="https://heyditto.ai/pricing"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <T>Full pricing and billing terms</T>
-              </a>
-            </PopoverContent>
-          </PopoverPortal>
-        </Popover>
+          <T>Full pricing and billing terms</T>
+        </a>
       </Show>
     </section>
   )

@@ -287,8 +287,8 @@ export default function CampaignReward() {
                               <Var>
                                 {formatDollarBalance(reward().creditUnits)}
                               </Var>{" "}
-                              of usage credits and 50 GB of storage. The month
-                              starts when you claim it.
+                              of usage credits. The month starts when you claim
+                              it.
                             </T>
                           </p>
                           <p class="mt-2 text-sm text-muted-foreground">
@@ -301,9 +301,8 @@ export default function CampaignReward() {
                       </Show>
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          Usage is prepaid. Extra usage and storage require
-                          available credits. Auto-top-up remains a separate
-                          opt-in.
+                          Usage is prepaid. Extra usage requires available
+                          credits. Auto-top-up remains a separate opt-in.
                         </T>
                       </p>
                       <Show
