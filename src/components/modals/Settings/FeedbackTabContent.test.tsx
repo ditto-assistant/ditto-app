@@ -9,6 +9,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import FeedbackTabContent from "./FeedbackTabContent"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 
 const mocks = vi.hoisted(() => ({
   message: "",
@@ -166,6 +167,74 @@ describe("FeedbackTabContent empty state", () => {
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [null, false],
+    ["selected-thread", false],
+    [null, true],
+    ["selected-thread", true],
+  ] as const)(
+    "defers all report mutations until leave approval: thread=%s allowed=%s",
+    async (threadId, allowed) => {
+      mocks.activeThreadId = threadId
+      let decide: ((allowed: boolean) => void) | undefined
+      const beforeLeave = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            decide = resolve
+          })
+      )
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave,
+      })
+      const expectUnchanged = () => {
+        expect(mocks.requestNewChat).not.toHaveBeenCalled()
+        expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+        expect(mocks.queuePrefill).not.toHaveBeenCalled()
+        expect(mocks.setMessage).not.toHaveBeenCalled()
+        expect(mocks.focusMainInput).not.toHaveBeenCalled()
+      }
+      try {
+        render(() => <FeedbackTabContent />)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Start a report in chat" })
+        )
+        expect(beforeLeave).toHaveBeenCalledOnce()
+        expectUnchanged()
+        decide!(allowed)
+        await Promise.resolve()
+        if (!allowed) {
+          expectUnchanged()
+          expect(mocks.activeThreadId).toBe(threadId)
+        } else {
+          await waitFor(() =>
+            expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+          )
+          if (threadId) {
+            expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+            expect(mocks.queuePrefill).toHaveBeenCalledWith(
+              "feedback-user",
+              "main",
+              "Help me draft a report about a problem or idea. Don't send it yet."
+            )
+            expect(mocks.setMessage).not.toHaveBeenCalled()
+          } else {
+            expect(mocks.setMessage).toHaveBeenCalledWith(
+              "Help me draft a report about a problem or idea. Don't send it yet."
+            )
+            expect(mocks.queuePrefill).not.toHaveBeenCalled()
+          }
+          await waitFor(() =>
+            expect(mocks.focusMainInput).toHaveBeenCalledOnce()
+          )
+        }
+        expect(mocks.handleSubmit).not.toHaveBeenCalled()
+      } finally {
+        unregister()
+      }
+    }
+  )
 
   it("keeps the filter reset when a successful report list becomes empty", async () => {
     const [reports, setReports] = createSignal<unknown[]>([

@@ -29,6 +29,7 @@ import { requestNewChat } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { useAuth } from "@/hooks/useAuth"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -92,21 +93,26 @@ const FeedbackTabContent: Component = () => {
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
   const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
   const startReportInChat = () => {
-    const uid = user()?.uid
-    if (!uid) return
-    const prompt = t(
-      msg("Help me draft a report about a problem or idea. Don't send it yet.")
-    )
-    const switchingFromThread = !!threads.activeThreadId()
-    if (switchingFromThread) {
-      queueComposerPrefill(uid, MAIN_SESSION_ID, prompt)
-      threads.setActiveThreadId(null)
-      requestNewChat()
-    } else {
-      requestNewChat()
-      if (!compose.message().trim()) compose.setMessage(prompt)
-    }
-    requestAnimationFrame(() => compose.focusMainInput())
+    if (!user()?.uid) return
+    runAfterSurfaceLeave(() => {
+      const uid = user()?.uid
+      if (!uid) return
+      const prompt = t(
+        msg(
+          "Help me draft a report about a problem or idea. Don't send it yet."
+        )
+      )
+      const switchingFromThread = !!threads.activeThreadId()
+      if (switchingFromThread) {
+        queueComposerPrefill(uid, MAIN_SESSION_ID, prompt)
+        threads.setActiveThreadId(null)
+        requestNewChat()
+      } else {
+        requestNewChat()
+        if (!compose.message().trim()) compose.setMessage(prompt)
+      }
+      requestAnimationFrame(() => compose.focusMainInput())
+    })
   }
 
   return (
