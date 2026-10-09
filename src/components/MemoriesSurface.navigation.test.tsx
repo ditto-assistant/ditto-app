@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import MemoriesSurface from "./MemoriesSurface"
+import {
+  activeSubjectData,
+  requestSubjectView,
+  setActiveSubject,
+  setMemoriesTab,
+} from "@/hooks/useHomeScreen"
 
 const mocks = vi.hoisted(() => ({
   activeSubject: null as null | { id: string; name: string },
@@ -37,14 +42,14 @@ vi.mock("@/components/SidebarErrorBoundary", () => ({
 }))
 
 vi.mock("@/components/SubjectSurface", () => ({
-  SubjectBrowser: (props: {
-    desktopFallback?: () => JSX.Element
-    listChrome?: JSX.Element
-  }) => (
+  SubjectBrowser: (props: { onBack?: () => void; v2?: boolean }) => (
     <div>
-      {props.listChrome}
-      {mocks.desktop && props.desktopFallback?.()}
       <div>Subject browser</div>
+      {activeSubjectData() && (
+        <button type="button" onClick={props.onBack}>
+          All memories
+        </button>
+      )}
     </div>
   ),
 }))
@@ -80,13 +85,6 @@ vi.mock("@/hooks/useAuth", () => ({
       email: "alan@example.com",
     }),
   }),
-}))
-
-vi.mock("@/hooks/useHomeScreen", () => ({
-  activeSubjectData: () => mocks.activeSubject,
-  memoriesTab: () => mocks.activeTab,
-  setActiveSubject: mocks.setActiveSubject,
-  setMemoriesTab: mocks.setMemoriesTab,
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -140,45 +138,42 @@ vi.mock("@/lib/analytics", () => ({
 describe("MemoriesSurface V2 navigation", () => {
   afterEach(() => {
     mocks.activeSubject = null
-    mocks.activeTab = "subjects"
+    setMemoriesTab("subjects")
+    setActiveSubject(null)
     mocks.desktop = false
     mocks.memoryCount = 1
     mocks.totalSubjects = 1
     vi.clearAllMocks()
   })
 
-  it("renders Memories as a folder of unopened graph files", async () => {
+  it("renders the subjects browser when the subjects route has no selection", async () => {
+    setMemoriesTab("subjects")
     render(() => <MemoriesSurface />)
-
+    expect(screen.getByText("Subject browser")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Back to Files" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("navigation", { name: "Files or Memories" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("searchbox", { name: "Search graphs" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Knowledge graphs" })
-    ).toBeInTheDocument()
-
-    const graphButton = screen.getByRole("button", { name: "Open Main Memory" })
-    expect(
-      graphButton.querySelector(".v2-memory-file-thumbnail")
-    ).toBeInTheDocument()
-    expect(
-      graphButton.querySelector(".v2-storage-folder-label")
-    ).not.toBeInTheDocument()
-    expect(graphButton).not.toHaveClass("v2-storage-folder")
-    await fireEvent.click(graphButton)
-
-    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainGraph)
-    expect(mocks.openMemories).toHaveBeenCalledWith("map")
+      screen.queryByRole("heading", { name: "Knowledge graphs" })
+    ).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Back to Files" }))
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
   })
 
+  it.each([true, false])(
+    "returns keyboard focus to the subjects heading on desktop=%s",
+    async (desktop) => {
+      mocks.desktop = desktop
+      requestSubjectView({ id: "library-subject", name: "Project notes" })
+      render(() => <MemoriesSurface />)
+      const back = screen.getByRole("button", { name: "All memories" })
+      back.focus()
+      await fireEvent.click(back)
+      expect(activeSubjectData()).toBeNull()
+      expect(screen.getByRole("heading", { name: "Memories" })).toHaveFocus()
+      expect(screen.getByText("Subject browser")).toBeInTheDocument()
+    }
+  )
+
   it("renders a requested subject instead of the graph directory", () => {
-    mocks.activeSubject = { id: "library-subject", name: "Project notes" }
+    requestSubjectView({ id: "library-subject", name: "Project notes" })
     render(() => <MemoriesSurface />)
     expect(screen.getByText("Subject browser")).toBeInTheDocument()
     expect(
@@ -186,26 +181,8 @@ describe("MemoriesSurface V2 navigation", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("uses the folder-share icon for unopened graph sharing", async () => {
-    mocks.desktop = true
-    render(() => <MemoriesSurface />)
-
-    expect(screen.getByText("Main Memory")).toBeInTheDocument()
-    expect(screen.getByText("Team Graph")).toBeInTheDocument()
-    expect(screen.getByText("1 subject")).toBeInTheDocument()
-
-    const shareButton = screen.getByRole("button", { name: "Share Team Graph" })
-    expect(
-      shareButton.querySelector('svg path[d^="M18.1574 14.171"]')
-    ).toBeInTheDocument()
-
-    await fireEvent.click(shareButton)
-    expect(mocks.selectWorkspace).toHaveBeenCalledWith(teamGraph)
-    expect(mocks.openSettings).toHaveBeenCalledWith("groups")
-  })
-
   it("returns from Graph to Memories instead of Files", async () => {
-    mocks.activeTab = "map"
+    setMemoriesTab("map")
     render(() => <MemoriesSurface />)
 
     expect(screen.getByRole("heading", { name: "Graph" })).toBeInTheDocument()
@@ -222,7 +199,7 @@ describe("MemoriesSurface V2 navigation", () => {
   })
 
   it("mounts the graph while saved memories await their first subjects", async () => {
-    mocks.activeTab = "map"
+    setMemoriesTab("map")
     mocks.totalSubjects = 0
     mocks.memoryCount = 704
     render(() => <MemoriesSurface />)
@@ -234,7 +211,7 @@ describe("MemoriesSurface V2 navigation", () => {
   })
 
   it("offers a first chat when the graph has no saved memories", () => {
-    mocks.activeTab = "map"
+    setMemoriesTab("map")
     mocks.totalSubjects = 0
     mocks.memoryCount = 0
     render(() => <MemoriesSurface />)

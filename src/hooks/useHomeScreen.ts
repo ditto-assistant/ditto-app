@@ -76,8 +76,6 @@ const setMainSurface = (next: MainSurface): MainSurface => {
     rememberChatSurfaceDeparture()
   }
   return batch(() => {
-    if (mainSurface() === "memories" && next !== "memories")
-      setActiveSubjectData(null)
     if (mainSurface() === "new-chat" && next !== "new-chat")
       clearPendingAgentThread()
     return setMainSurfaceSignal(next)
@@ -238,12 +236,12 @@ const returnFromAgentTasks = () => {
 const requestAutomations = () => {
   requestAI("workflows")
 }
-// An explicit Memories request opens its requested tab, not a retained subject.
-// Subject entry points use requestSubjectView and preserve their own selection.
+// Entering Memories from another primary surface starts at its requested tab.
+// In-surface tab changes and Settings return preserve the subject being read.
 const requestMemories = () => {
   if (deferSurfaceLeave(requestMemories)) return
   batch(() => {
-    setActiveSubjectData(null)
+    if (mainSurface() !== "memories") setActiveSubjectData(null)
     setMainSurface("memories")
   })
 }

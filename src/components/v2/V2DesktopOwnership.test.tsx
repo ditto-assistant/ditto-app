@@ -1108,7 +1108,7 @@ describe("V2 desktop content ownership", () => {
       expect(mocks.openMemories).not.toHaveBeenCalled()
       expect(
         await screen.findByRole("application", {
-          name: "Knowledge graph viewer",
+          name: "Memory topics overview",
         })
       ).toBeInTheDocument()
       expect(
@@ -1132,7 +1132,7 @@ describe("V2 desktop content ownership", () => {
 
       expect(
         await screen.findByRole("application", {
-          name: "Knowledge graph viewer",
+          name: "Memory topics overview",
         })
       ).toBeInTheDocument()
       expect(

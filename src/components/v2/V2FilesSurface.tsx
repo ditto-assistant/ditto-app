@@ -65,7 +65,9 @@ import {
 import "./V2StudioDirectories.css"
 import "./V2StudioFilesLibrary.css"
 
-const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
+const MemoryMapView = lazy(
+  () => import("@/components/memories/MemoryGraphOverview")
+)
 
 export default function V2FilesSurface() {
   const t = useT()

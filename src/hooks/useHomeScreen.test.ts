@@ -35,12 +35,14 @@ import {
   returnFromSettings,
   setActiveSubject,
   setMainSurface,
+  setMemoriesTab,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 
 const resetHomeScreen = () => {
   setMainSurface("new-chat")
+  setActiveSubject(null)
   setSettingsSurfaceTab("general")
   requestSettings()
   returnFromSettings()
@@ -88,6 +90,7 @@ describe("useHomeScreen settings navigation", () => {
     requestSettings()
     returnFromSettings()
     expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()?.id).toBe("subject-1")
   })
 
   it("opens a full subject from the Library surface", () => {
@@ -99,11 +102,11 @@ describe("useHomeScreen settings navigation", () => {
     expect(activeSubjectData()).toEqual(subject)
   })
 
-  it("clears a subject when leaving Memories and keeps a newly requested subject", () => {
+  it("clears retained selection on an explicit entry and keeps a newly requested subject", () => {
     const subject = { id: "library-subject", name: "Project notes" }
     requestSubjectView(subject)
     requestFiles()
-    expect(activeSubjectData()).toBeNull()
+    expect(activeSubjectData()).toEqual(subject)
     requestMemories()
     expect(mainSurface()).toBe("memories")
     expect(memoriesTab()).toBe("subjects")
@@ -111,6 +114,18 @@ describe("useHomeScreen settings navigation", () => {
     requestNewChat()
     requestSubjectView(subject)
     expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()).toEqual(subject)
+  })
+
+  it("preserves the selected subject through Graph and back to Subjects", () => {
+    const subject = { id: "selected", name: "Subject being read" }
+    requestSubjectView(subject)
+    setMemoriesTab("map")
+    requestMemories()
+    expect(activeSubjectData()).toEqual(subject)
+    setMemoriesTab("subjects")
+    requestMemories()
+    expect(memoriesTab()).toBe("subjects")
     expect(activeSubjectData()).toEqual(subject)
   })
 

@@ -13,6 +13,7 @@ import {
   mainSurface,
   requestFiles,
   setActiveSubject,
+  setSubjectsFilter,
 } from "@/hooks/useHomeScreen"
 
 vi.mock("@/hooks/useTopSubjects", () => ({
@@ -24,8 +25,23 @@ vi.mock("@/hooks/useTopSubjects", () => ({
     isFetchingNextPage: () => false,
   }),
 }))
+const ingestion = vi.hoisted(() => ({
+  pending: false,
+  pendingId: "pending-subject",
+}))
 vi.mock("@/hooks/useAtlasStatus", () => ({
-  useAtlasStatus: () => ({ status: () => null, pendingCount: () => 0 }),
+  useAtlasStatus: () => ({
+    status: () =>
+      ingestion.pending
+        ? {
+            pendingSubjects: [
+              { id: ingestion.pendingId, title: "Pending subject" },
+            ],
+          }
+        : null,
+    pendingCount: () => (ingestion.pending ? 1 : 0),
+    isLoading: () => false,
+  }),
 }))
 
 afterEach(cleanup)
@@ -76,6 +92,30 @@ describe("Library subject navigation", () => {
     expect(mainSurface()).toBe("memories")
     expect(activeSubjectData()?.id).toBe("subject-1")
   })
+
+  it.each(["pending-subject", "subject-1"])(
+    "keeps ingesting subject %s on the Library surface",
+    async (pendingId) => {
+      requestFiles()
+      setActiveSubject(null)
+      ingestion.pending = true
+      ingestion.pendingId = pendingId
+      setSubjectsFilter("ingesting")
+      render(() => <V2SubjectDirectory fileTray />)
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name:
+            pendingId === "subject-1"
+              ? "View memory subject: Library subject"
+              : "View memory subject: Pending subject",
+        })
+      )
+      expect(mainSurface()).toBe("files")
+      expect(activeSubjectData()?.id).toBe(pendingId)
+      ingestion.pending = false
+      setSubjectsFilter("all")
+    }
+  )
 
   it("keeps embedded sidebar selection on its current surface", async () => {
     requestFiles()

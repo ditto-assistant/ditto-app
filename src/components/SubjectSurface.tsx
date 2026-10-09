@@ -250,7 +250,7 @@ export const SubjectBrowser: Component<{
                   class="v2-memory-detail-back"
                 >
                   <V2Icon name="back" />
-                  All memories
+                  <T>All memories</T>
                 </button>
               </Show>
               <SubjectDetail subject={subject()!} v2 />
@@ -333,12 +333,10 @@ const SubjectList: Component<{
     const pending = atlas.status()?.pendingSubjects ?? []
     const loadedById = new Map(topSubjects.subjects().map((s) => [s.id, s]))
     return pending.map(
-      (p): Subject =>
-        loadedById.get(p.id) ?? {
-          id: p.id,
-          subjectText: p.title,
-          pending: true,
-        }
+      (p): Subject => ({
+        ...(loadedById.get(p.id) ?? { id: p.id, subjectText: p.title }),
+        pending: true,
+      })
     )
   })
 
@@ -599,7 +597,8 @@ const SubjectList: Component<{
                               description: subject().description,
                               pairCount: subject().pairCount,
                             }
-                            if (props.fileTray) requestSubjectView(target)
+                            if (props.fileTray && !subject().pending)
+                              requestSubjectView(target)
                             else setActiveSubject(target)
                           }}
                           aria-current={isSelected() ? "page" : undefined}
