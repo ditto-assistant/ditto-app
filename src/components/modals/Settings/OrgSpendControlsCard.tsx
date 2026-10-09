@@ -7,6 +7,7 @@ import {
   For,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import {
   type OrgSpendControlChange,
@@ -127,27 +128,35 @@ const OrgSpendControlsCard: Component<{
     setOrgDirty(false)
     setDefaultDirty(false)
   }
+  const resetDraft = () => {
+    setSnapshot(undefined)
+    setOrgLimit("")
+    setDefaultLimit("")
+    setMemberLimits({})
+    setEditedMembers([])
+    setResetMembers([])
+    setOrgDirty(false)
+    setDefaultDirty(false)
+    setDirty(false)
+    setFundingConsent(false)
+  }
   let identity = ""
+  let fundingOwnerUID = ""
   createEffect(() => {
-    const next = `${user()?.uid ?? ""}:${props.companyId}:${props.canManage}:${props.creditUnitsPerUSD}`
+    // Cached data remains available on a failed refetch. Only an observed new
+    // funding owner invalidates the old owner's draft and consent.
+    const ownerUID = query.data?.ownerUID ?? fundingOwnerUID
+    const next = `${user()?.uid ?? ""}:${props.companyId}:${props.canManage}:${props.creditUnitsPerUSD}:${ownerUID}`
     if (next !== identity) {
       identity = next
+      fundingOwnerUID = ownerUID
       operation++
       setPending(false)
-      setSnapshot(undefined)
-      setOrgLimit("")
-      setDefaultLimit("")
-      setMemberLimits({})
-      setEditedMembers([])
-      setResetMembers([])
-      setOrgDirty(false)
-      setDefaultDirty(false)
-      setDirty(false)
-      setFundingConsent(false)
+      resetDraft()
     }
     if (query.isSuccess && query.data && rateReady()) {
       setSnapshot(query.data)
-      if (!dirty()) {
+      if (!untrack(dirty)) {
         applyDraft(query.data)
       }
     }
@@ -228,8 +237,16 @@ const OrgSpendControlsCard: Component<{
       if (!isCurrent()) return
       if (!refreshed.isSuccess || !refreshed.data)
         throw refreshed.error ?? new Error("Org spending limits refresh failed")
-      if (refreshed.data.ownerUID !== ownerUID)
-        throw new Error("Org funding owner changed during refresh")
+      if (refreshed.data.ownerUID !== ownerUID) {
+        // Even if the observer has not published this result yet, never leave
+        // a previous owner's draft available for another authorization.
+        batch(() => {
+          operation++
+          setPending(false)
+          resetDraft()
+        })
+        return
+      }
       batch(() => {
         setSnapshot(refreshed.data)
         setDirty(false)

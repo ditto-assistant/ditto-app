@@ -62,12 +62,10 @@ describe("owner-funded org spend controls", () => {
     spendSnapshotAccessor = () => mocks.snapshot
     mocks.error = false
     mocks.save.mockReset().mockResolvedValue({})
-    mocks.refetch
-      .mockReset()
-      .mockImplementation(async () => ({
-        isSuccess: true,
-        data: spendSnapshotAccessor(),
-      }))
+    mocks.refetch.mockReset().mockImplementation(async () => ({
+      isSuccess: true,
+      data: spendSnapshotAccessor(),
+    }))
     vi.mocked(notifyError).mockClear()
     mocks.snapshot = {
       ownerFunded: true,
@@ -186,19 +184,74 @@ describe("owner-funded org spend controls", () => {
     ).toBeEnabled()
     expect(notifyError).not.toHaveBeenCalled()
   })
-  it("rejects a refresh from a changed funding owner without discarding the draft", async () => {
+  it("resets the old owner's draft when the authoritative funding owner changes", async () => {
+    const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
+    spendSnapshotAccessor = snapshot
+    let complete!: (result: unknown) => void
+    mocks.refetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve
+        })
+    )
+    card()
+    const input = screen.getByLabelText("Monthly org spending limit (USD)")
+    const save = screen.getByRole("button", {
+      name: "Save org spending limits",
+    })
+    fireEvent.input(input, { target: { value: "75" } })
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
+    const fresh = {
+      ...mocks.snapshot!,
+      ownerUID: "new-owner",
+      orgLimitCreditUnits: 40_000_000_000,
+    }
+    setSnapshot(fresh)
+    expect(input).toHaveValue("40")
+    expect(save).toBeDisabled()
+    complete({ isSuccess: true, data: fresh })
+    await Promise.resolve()
+    expect(input).toHaveValue("40")
+    expect(save).toBeDisabled()
+    expect(mocks.save).toHaveBeenCalledOnce()
+  })
+  it("fences a changed-owner response until the observer publishes fresh data", async () => {
     mocks.refetch.mockResolvedValue({
       isSuccess: true,
       data: { ...mocks.snapshot!, ownerUID: "new-owner" },
     })
     card()
-    const input = screen.getByLabelText("Monthly org spending limit (USD)")
-    fireEvent.input(input, { target: { value: "75" } })
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "75" },
+    })
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
-    await waitFor(() => expect(notifyError).toHaveBeenCalledOnce())
-    expect(input).toHaveValue("75")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Save org spending limits" })
+      ).toBeNull()
+    )
+    expect(mocks.save).toHaveBeenCalledOnce()
+  })
+  it("clears funding consent when the same org moves to another funding owner", () => {
+    const [snapshot, setSnapshot] = createSignal({
+      ...mocks.snapshot!,
+      ownerFunded: false,
+    })
+    spendSnapshotAccessor = snapshot
+    card()
+    const consent = screen.getByLabelText(/I authorize this org/)
+    const fund = screen.getByRole("button", {
+      name: "Fund org from my shared credits",
+    })
+    fireEvent.click(consent)
+    expect(fund).toBeEnabled()
+    setSnapshot({ ...snapshot(), ownerUID: "new-owner" })
+    expect(consent).not.toBeChecked()
+    expect(fund).toBeDisabled()
+    expect(mocks.save).not.toHaveBeenCalled()
   })
   it("ignores refresh completion after management authority is lost", async () => {
     const [canManage, setCanManage] = createSignal(true)
