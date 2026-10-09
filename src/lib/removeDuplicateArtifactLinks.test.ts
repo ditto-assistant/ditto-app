@@ -44,6 +44,13 @@ describe("generated artifact link deduplication", () => {
     ).toBe("> intro\ncontinued output\n")
   })
 
+  it("keeps following lines quoted when removing a multiline link destination", () => {
+    const input = `> [artifact](\nditto://artifact/${id}\n> )\n> trailing\n`
+    expect(removeDuplicateArtifactLinks(input, ids)).toBe(
+      "> artifact\n> trailing\n"
+    )
+  })
+
   it("drops matching internal autolinks but retains ordinary labels and unrelated links", () => {
     const other = "22222222-2222-4222-8222-222222222222"
     const input = `Result <ditto://artifact/${id}> and ${link}; <ditto://artifact/${other}>; <https://example.com>.`

@@ -91,6 +91,19 @@ export function removeDuplicateArtifactLinks(
         .join("\n")
       const rewritten = rewriteChildren(body, token.tokens ?? [])
       if (rewritten === body) return token.raw
+      const rewrittenLines = rewritten.split("\n")
+      if (rewrittenLines.length !== lines.length) {
+        // A multiline link destination can disappear. Its original line
+        // indices no longer map to the result; keep every remaining line
+        // explicitly in the already-parsed quote instead of using shifted
+        // lazy-continuation prefixes.
+        const prefix = prefixes.find(Boolean) ?? "> "
+        return rewrittenLines
+          .map((line, index) =>
+            index === rewrittenLines.length - 1 && !line ? "" : prefix + line
+          )
+          .join("\n")
+      }
       return rewritten
         .split("\n")
         .map((line, index) => (prefixes[index] ?? "> ") + line)
