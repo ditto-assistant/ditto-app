@@ -61,7 +61,8 @@ import {
 import type { Company } from "@/api/companies"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeatureAccess } from "@/hooks/useFeatures"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   useApps,
   useCreateApp,
@@ -1713,13 +1714,43 @@ export const MyAppsSection: Component<{ companyId: string }> = (props) => {
 const AdminTabContent: Component = () => {
   const t = useT()
   const companies = useCompanies()
-  const companiesEnabled = useFeature(FLAG_COMPANIES)
-  const companyFlags = useFeatures()
+  const companyFlags = useFeatureAccess()
+  const companiesEnabled = () => {
+    void user()?.uid
+    return (
+      !companyFlags.isPending &&
+      !companyFlags.isLoading &&
+      !companyFlags.isError &&
+      untrackedQueryData(companyFlags)?.features[FLAG_COMPANIES] === true
+    )
+  }
   const companyAccessPending = () =>
     companyFlags.isPending || companyFlags.isLoading
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
+  const CompanyAccessState = (props: { unavailable: string }) => (
+    <Show
+      when={companyFlags.isError}
+      fallback={
+        <Show when={companyAccessPending()} fallback={props.unavailable}>
+          <T>Checking company access…</T>
+        </Show>
+      }
+    >
+      <span>
+        <T>Company access couldn't be checked.</T>
+      </span>{" "}
+      <button
+        type="button"
+        disabled={companyFlags.isFetching}
+        onClick={() => void companyFlags.refetch()}
+        class="underline"
+      >
+        <T>Retry company access</T>
+      </button>
+    </Show>
+  )
 
   // A focus refetch can briefly report this query as pending even after it
   // already resolved. Keep the last authoritative company list so the parent
@@ -1830,16 +1861,13 @@ const AdminTabContent: Component = () => {
                 when={companiesEnabled()}
                 fallback={
                   <p class="text-xs text-muted-foreground">
-                    <Show
-                      when={companyAccessPending()}
-                      fallback={
-                        <T>
-                          Company settings are not available for this account.
-                        </T>
-                      }
-                    >
-                      <T>Checking company access…</T>
-                    </Show>
+                    <CompanyAccessState
+                      unavailable={t(
+                        msg(
+                          "Company settings are not available for this account."
+                        )
+                      )}
+                    />
                   </p>
                 }
               >
@@ -1894,17 +1922,13 @@ const AdminTabContent: Component = () => {
                   <Show
                     when={companiesEnabled()}
                     fallback={
-                      <Show
-                        when={companyAccessPending()}
-                        fallback={
-                          <T>
-                            Company management is not available for this
-                            account.
-                          </T>
-                        }
-                      >
-                        <T>Checking company access…</T>
-                      </Show>
+                      <CompanyAccessState
+                        unavailable={t(
+                          msg(
+                            "Company management is not available for this account."
+                          )
+                        )}
+                      />
                     }
                   >
                     <T>

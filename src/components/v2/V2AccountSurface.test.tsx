@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   settingsTab: "storage",
   settingsTabRead: undefined as (() => string) | undefined,
   profileRevisionRead: undefined as (() => number) | undefined,
+  cacheRevisionRead: undefined as (() => number) | undefined,
   profilePending: false,
   profileMissing: false,
   authUIDRead: undefined as (() => string) | undefined,
@@ -91,6 +92,10 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
     getQueryData: () => ({ features: mocks.featureFlags }),
   }),
 }))
+vi.mock("@/lib/untrackedQueryData", async (original) => ({
+  ...(await original<typeof import("@/lib/untrackedQueryData")>()),
+  useQueryCacheRevision: () => () => mocks.cacheRevisionRead?.() ?? 0,
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))
@@ -156,6 +161,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
+  userQueryKey: (uid: string | undefined) => ["user", uid],
   useUser: () => ({
     get data() {
       mocks.profileRevisionRead?.()
@@ -356,6 +362,7 @@ describe("V2AccountSurface", () => {
 
   beforeEach(() => {
     mocks.profileRevisionRead = undefined
+    mocks.cacheRevisionRead = undefined
     mocks.profilePending = false
     mocks.profileMissing = false
     mocks.authUIDRead = undefined
@@ -432,6 +439,19 @@ describe("V2AccountSurface", () => {
     expect(screen.getByText("Plan unavailable")).toBeInTheDocument()
     expect(screen.queryByText("Loading plan…")).not.toBeInTheDocument()
     expect(screen.queryByText("Free plan")).not.toBeInTheDocument()
+  })
+
+  it("adopts successive profile cache revisions with an unchanged query timestamp", async () => {
+    const [revision, setRevision] = createSignal(0)
+    mocks.cacheRevisionRead = revision
+    render(() => <V2AccountSurface />)
+    expect(screen.getByText("Rowan Ellis")).toBeInTheDocument()
+    mocks.profileData = { ...mocks.profileData, firstName: "Newer" }
+    setRevision(1)
+    await screen.findByText("Newer Ellis")
+    mocks.profileData = { ...mocks.profileData, firstName: "Newest" }
+    setRevision(2)
+    await screen.findByText("Newest Ellis")
   })
 
   it("retains the identity above an open profile draft during an idle-pending query reset", async () => {

@@ -16,6 +16,8 @@ const authState = vi.hoisted(() => ({
   uid: "test-uid",
   companiesEnabled: true,
   companyFlagsPending: false,
+  companyFlagsError: false,
+  featureRefetch: vi.fn(),
 }))
 // Routes the strict queryFns (fetchTryoutLinkOrNone / fetchPublishRequestOrNone)
 // per URL so each test controls pending / 404 / 500 / success independently.
@@ -95,12 +97,22 @@ vi.mock("@/hooks/useAdminKeys", () => ({
 
 vi.mock("@/hooks/useCompanies", () => ({ useCompanies: vi.fn() }))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => authState.companiesEnabled,
-  useFeatures: () => ({
+  useFeatureAccess: () => ({
     get isPending() {
       return authState.companyFlagsPending
     },
+    get isError() {
+      return authState.companyFlagsError
+    },
     isLoading: false,
+    isFetching: false,
+    dataUpdatedAt: 1,
+    status: "success",
+    fetchStatus: "idle",
+    get data() {
+      return { features: { companies: authState.companiesEnabled } }
+    },
+    refetch: authState.featureRefetch,
   }),
 }))
 
@@ -231,6 +243,8 @@ beforeEach(() => {
   authState.uid = "test-uid"
   authState.companiesEnabled = true
   authState.companyFlagsPending = false
+  authState.companyFlagsError = false
+  authState.featureRefetch.mockClear()
   const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
   vi.mocked(useCreateAdminKey).mockReturnValue(mutation as never)
   vi.mocked(useUpdateAdminKey).mockReturnValue(mutation as never)
@@ -778,6 +792,21 @@ describe("AdminTabContent company destination gating", () => {
       screen.queryByText("Company settings are not available for this account.")
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Open Companies" })).toBeNull()
+  })
+
+  it("distinguishes a company flag fetch failure from an authoritative disabled flag", async () => {
+    authState.companiesEnabled = false
+    authState.companyFlagsError = true
+    renderWithMembership()
+    const retry = await screen.findByRole("button", {
+      name: "Retry company access",
+    })
+    expect(
+      screen.queryByText("Company settings are not available for this account.")
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open Companies" })).toBeNull()
+    fireEvent.click(retry)
+    expect(authState.featureRefetch).toHaveBeenCalledOnce()
   })
 
   it("does not offer the Companies destination when its feature is disabled", async () => {

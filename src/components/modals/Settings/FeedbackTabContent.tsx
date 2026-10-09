@@ -92,12 +92,14 @@ const FeedbackTabContent: Component = () => {
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
   const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
   const startReportInChat = () => {
+    const uid = user()?.uid
+    if (!uid) return
     const prompt = t(
       msg("Help me draft a report about a problem or idea. Don't send it yet.")
     )
     const switchingFromThread = !!threads.activeThreadId()
     if (switchingFromThread) {
-      queueComposerPrefill(user()?.uid ?? "", MAIN_SESSION_ID, prompt)
+      queueComposerPrefill(uid, MAIN_SESSION_ID, prompt)
       threads.setActiveThreadId(null)
       requestNewChat()
     } else {

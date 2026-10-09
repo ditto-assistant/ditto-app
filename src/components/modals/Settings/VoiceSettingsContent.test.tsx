@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import VoiceSettingsContent from "./VoiceSettingsContent"
 
 const mocks = vi.hoisted(() => ({
@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   setModel: vi.fn(),
   requestVoicePreview: vi.fn(),
   audio: vi.fn(),
+  supported: true,
+  refetch: vi.fn(),
 }))
 
 vi.mock("@/hooks/useVoices", () => ({
@@ -17,22 +19,24 @@ vi.mock("@/hooks/useVoices", () => ({
     isPending: false,
     isError: false,
     data: {
-      voices: [
-        {
-          name: "en-US-Chirp3-HD-Charon",
-          ssmlGender: "MALE",
-          languageCodes: ["en-US"],
-          naturalSampleRateHertz: 24000,
-        },
-        {
-          name: "en-US-Chirp3-HD-Leda",
-          ssmlGender: "FEMALE",
-          languageCodes: ["en-US"],
-          naturalSampleRateHertz: 24000,
-        },
-      ],
+      voices: mocks.supported
+        ? [
+            {
+              name: "en-US-Chirp3-HD-Charon",
+              ssmlGender: "MALE",
+              languageCodes: ["en-US"],
+              naturalSampleRateHertz: 24000,
+            },
+            {
+              name: "en-US-Chirp3-HD-Leda",
+              ssmlGender: "FEMALE",
+              languageCodes: ["en-US"],
+              naturalSampleRateHertz: 24000,
+            },
+          ]
+        : [],
     },
-    refetch: vi.fn(),
+    refetch: mocks.refetch,
   }),
 }))
 
@@ -66,6 +70,9 @@ vi.mock("@/api/voicePreview", () => ({
 }))
 
 describe("VoiceSettingsContent", () => {
+  beforeEach(() => {
+    mocks.supported = true
+  })
   it("keeps the current voice visible and filters the grouped voice list", () => {
     render(() => <VoiceSettingsContent />)
 
@@ -88,6 +95,20 @@ describe("VoiceSettingsContent", () => {
     })
     expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
+  })
+
+  it("keeps the reload action for an empty supported voice list after searching", () => {
+    mocks.supported = false
+    render(() => <VoiceSettingsContent />)
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
+      target: { value: "anything" },
+    })
+    expect(
+      screen.getByText("No supported voices are available")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Reload voices" }))
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    expect(screen.queryByText("No matching voices")).toBeNull()
   })
 
   it("shows a useful empty result when no voice matches", () => {

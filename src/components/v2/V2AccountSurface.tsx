@@ -43,7 +43,8 @@ import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useUser } from "@/hooks/useUser"
+import { useUser, userQueryKey } from "@/hooks/useUser"
+import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { DittoAccountSession } from "@/lib/firebase"
@@ -386,12 +387,14 @@ function V2AccountLanding(props: {
   const accountFallback = (): string => t(msg("Ditto account"))
   // Query resets must not remove the identity rows above an open editor and
   // shift its scroll position. Retain the last profile only for this user.
+  const profileRevision = useQueryCacheRevision(() => userQueryKey(user()?.uid))
   const retainedProfile = createMemo<{ uid: string; data: User } | undefined>(
     (previous) => {
       const uid = user()?.uid
       if (!uid) return undefined
       const retained = previous?.uid === uid ? previous : undefined
       if (profile.isPending || profile.isLoading) return retained
+      void profileRevision()
       void profile.dataUpdatedAt
       const data = untrack(() => profile.data)
       return data ? { uid, data } : undefined
@@ -423,7 +426,7 @@ function V2AccountLanding(props: {
   const plan = createMemo(() => {
     const data = profileData()
     if (!data)
-      return profile.isPending || profile.isLoading
+      return profile.isPending || profile.isLoading || !user()?.uid
         ? t(msg("Loading plan…"))
         : t(msg("Plan unavailable"))
     const planTier = data.planTier ?? 0

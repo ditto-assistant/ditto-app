@@ -424,7 +424,12 @@ const VoiceSettingsContent: Component = () => {
               }
               fallback={
                 <Show
-                  when={voiceSearch().trim()}
+                  when={
+                    voiceSearch().trim() &&
+                    retainedVoices.some((voice) =>
+                      voice.name.includes("Chirp3-HD")
+                    )
+                  }
                   fallback={
                     <V2SettingsEmpty
                       title={t(msg("No supported voices are available"))}

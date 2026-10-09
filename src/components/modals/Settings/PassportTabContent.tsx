@@ -419,7 +419,12 @@ function PassportExportSummary(props: {
           class="min-h-11 sm:min-h-8"
           disabled={props.blocked || props.loading || !props.estimate}
           onClick={props.onExport}
-          aria-label={t(msg("Download passport.zip"))}
+          aria-label={
+            props.exporting
+              ? props.status || t(msg("Preparing download…"))
+              : t(msg("Download passport.zip"))
+          }
+          aria-busy={props.exporting}
         >
           <Show
             when={props.exporting}

@@ -17,6 +17,16 @@ export function useFeatures() {
   })
 }
 
+/** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
+export function useFeatureAccess() {
+  return useDittoQuery({
+    queryKey: "feature-access",
+    url: "/api/v5/features",
+    schema: FeaturesResponseSchema,
+    staleTime: 30 * 1000,
+  })
+}
+
 export const FEATURES_QUERY_KEY = "features"
 
 /**

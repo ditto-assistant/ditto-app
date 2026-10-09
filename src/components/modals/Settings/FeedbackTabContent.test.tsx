@@ -75,6 +75,7 @@ vi.mock("@/components/chat-message/FeedbackReportDialog", () => ({
 describe("FeedbackTabContent empty state", () => {
   beforeEach(() => {
     mocks.message = ""
+    mocks.uid = "feedback-user"
     mocks.setMessage.mockClear()
     mocks.focusMainInput.mockClear()
     mocks.handleSubmit.mockClear()
@@ -132,6 +133,18 @@ describe("FeedbackTabContent empty state", () => {
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.handleSubmit).not.toHaveBeenCalled()
+  })
+
+  it("does not change the active thread while the account identity is unresolved", async () => {
+    mocks.uid = ""
+    mocks.activeThreadId = "current-thread"
+    render(() => <FeedbackTabContent />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    )
+    expect(mocks.queuePrefill).not.toHaveBeenCalled()
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+    expect(mocks.requestNewChat).not.toHaveBeenCalled()
   })
 
   it("routes a selected thread draft to a fresh main chat without overwriting its draft", async () => {

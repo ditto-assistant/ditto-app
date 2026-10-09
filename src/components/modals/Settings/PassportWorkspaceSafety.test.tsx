@@ -663,6 +663,11 @@ describe("passport workspace safety", () => {
     await waitFor(() =>
       expect(passportMocks.startExport).toHaveBeenCalledWith("app_a_owner")
     )
+    await waitFor(() => expect(download).toHaveAttribute("aria-busy", "true"))
+    expect(download).not.toHaveAttribute("aria-label", "Download passport.zip")
+    expect(download.getAttribute("aria-label")).toBe(
+      download.textContent?.trim()
+    )
     setActiveGraph({
       alias: "space-b",
       kgID: "app_b_owner",
