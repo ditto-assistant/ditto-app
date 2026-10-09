@@ -114,6 +114,9 @@
   .connector-bubble-column {
   flex: 0 1 min(78%, 44rem);
   align-items: flex-end;
+  --v2-connector-own-actions-align: flex-end;
+  --v2-connector-own-picker-left: auto;
+  --v2-connector-own-picker-right: 0;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
