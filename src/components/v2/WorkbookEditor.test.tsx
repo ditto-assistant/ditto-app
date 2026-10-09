@@ -10,6 +10,7 @@ import { createSignal } from "solid-js"
 import { IDBFactory } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import WorkbookEditor from "./WorkbookEditor"
+import { newWorkbook } from "./workbookEngine"
 
 const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
@@ -56,6 +57,27 @@ function mount(canSave = true) {
     />
   ))
   return screen.getByRole("button", { name: "Save workbook to Library" })
+}
+async function seedDraft(baseRevision?: number, dirty?: boolean) {
+  const book = newWorkbook()
+  book.worksheets[0].getCell("A1").value = 42
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("ditto-local-workbooks", 1)
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore("workbooks")
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("workbooks", "readwrite")
+    tx.objectStore("workbooks").put(
+      { name: "QA.xlsx", model: book.model, baseRevision, dirty },
+      "qa-user::qa-workbook"
+    )
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
 }
 describe("Workbook editor persistence and permissions", () => {
   beforeEach(() => {
@@ -226,5 +248,121 @@ describe("Workbook editor persistence and permissions", () => {
       screen.getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
     expect(mocks.request).not.toHaveBeenCalled()
+  })
+  it("downloads the latest source instead of reopening a clean stale cache", async () => {
+    await seedDraft(3, false)
+    const latest = newWorkbook()
+    latest.worksheets[0].getCell("A1").value = 99
+    const bytes = await latest.xlsx.writeBuffer()
+    const fetchSource = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => null },
+      arrayBuffer: async () => bytes,
+    })
+    vi.stubGlobal("fetch", fetchSource)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={4}
+        initialFilename="QA.xlsx"
+        initialURL="https://example.com/latest.xlsx"
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 99" })).toBeVisible()
+    )
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+  })
+  it.each([3, undefined])(
+    "preserves a dirty draft from revision %s without writing over the current Library version",
+    async (base) => {
+      await seedDraft(base, true)
+      const fetchSource = vi.fn()
+      vi.stubGlobal("fetch", fetchSource)
+      render(() => (
+        <WorkbookEditor
+          onBack={() => {}}
+          artifactId="qa-workbook"
+          artifactRevision={4}
+          initialFilename="Renamed.xlsx"
+          initialURL="https://example.com/latest.xlsx"
+        />
+      ))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+      )
+      expect(
+        screen.getByRole("button", { name: "Save workbook to Library" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Download Excel workbook" })
+      ).toBeEnabled()
+      expect(screen.getByText(/Library version changed/i)).toBeVisible()
+      expect(fetchSource).not.toHaveBeenCalled()
+      expect(mocks.upload).not.toHaveBeenCalled()
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
+  it("holds a dirty open workbook when another revision arrives", async () => {
+    const [remoteRevision, setRemoteRevision] = createSignal(3)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={remoteRevision()}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save workbook to Library" })
+      ).toBeEnabled()
+    )
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "42" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    setRemoteRevision(4)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save workbook to Library" })
+      ).toBeDisabled()
+    )
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+  it("uses the acknowledged revision for the next save", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
+    expect(mocks.update.mock.calls[1][0].baseRevision).toBe(4)
+  })
+  it("blocks undo after write access is revoked", async () => {
+    const [graph, setGraph] = createSignal({
+      ready: true,
+      canWrite: true,
+      kgID: "",
+    })
+    mocks.graph.mockImplementation(graph)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "42" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    setGraph({ ready: true, canWrite: false, kgID: "" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Undo workbook changes" })
+      ).toBeDisabled()
+    )
+    await fireEvent.keyDown(input, { key: "z", ctrlKey: true })
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
 })

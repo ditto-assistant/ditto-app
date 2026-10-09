@@ -87,6 +87,8 @@ interface StoredWorkbook {
   name: string
   model?: ExcelJS.Workbook["model"]
   native?: LegacyWorkbookSnapshot
+  baseRevision?: number
+  dirty?: boolean
 }
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -139,6 +141,14 @@ export default function WorkbookEditor(props: {
   const [cloudSaving, setCloudSaving] = createSignal(false)
   const [book, setBook] = createSignal(newWorkbook())
   const [revision, setRevision] = createSignal(0)
+  const [baseRevision, setBaseRevision] = createSignal<number | undefined>(
+    props.artifactRevision
+  )
+  const [dirty, setDirty] = createSignal(false)
+  const [saveConflict, setSaveConflict] = createSignal(false)
+  let hydratedScope = ""
+  const conflictMessage =
+    "The Library version changed. Your edits are safe locally. Download a copy before reopening the latest version."
   const [name, setName] = createSignal("Untitled.xlsx")
   const [sheetName, setSheetName] = createSignal("Sheet1")
   const [selected, setSelected] = createSignal({ row: 1, column: 1 })
@@ -194,7 +204,7 @@ export default function WorkbookEditor(props: {
   let restoreVersion = 0
   let persistence = Promise.resolve()
   const scope = () =>
-    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${draftKey() || new URLSearchParams(window.location.search).get("artifact") || "new"}`
+    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${draftKey() || props.artifactId || new URLSearchParams(window.location.search).get("artifact") || "new"}`
   const currentSheet = createMemo(() => {
     revision()
     return book().getWorksheet(sheetName()) ?? book().worksheets[0]
@@ -278,15 +288,20 @@ export default function WorkbookEditor(props: {
     retry: false,
     gcTime: 0,
   }))
-  const persist = () => {
+  const persist = (quiet = false) => {
     const key = scope(),
       currentRevision = revision(),
-      record = { name: name(), model: structuredClone(book().model) }
-    setStatus("Saving locally…")
+      record = {
+        name: name(),
+        model: structuredClone(book().model),
+        baseRevision: baseRevision(),
+        dirty: dirty(),
+      }
+    if (!quiet) setStatus("Saving locally…")
     persistence = persistence.then(async () => {
       try {
         await storage(key, record)
-        if (scope() === key && revision() === currentRevision)
+        if (!quiet && scope() === key && revision() === currentRevision)
           setStatus("Saved locally")
       } catch {
         if (scope() === key) {
@@ -299,6 +314,7 @@ export default function WorkbookEditor(props: {
     })
   }
   const changed = () => {
+    setDirty(true)
     setRevision(revision() + 1)
     setApplied(false)
     persist()
@@ -466,7 +482,7 @@ export default function WorkbookEditor(props: {
     setInput(String(rawValue(1, 1) ?? ""))
   }
   const undo = () => {
-    if (loading()) return
+    if (loading() || !hydrated() || !canWrite()) return
     const previous = undoStack().at(-1)
     if (!previous) return
     setRedoStack([...redoStack(), snapshot()])
@@ -485,7 +501,7 @@ export default function WorkbookEditor(props: {
     setInput(String(rawValue(selected().row, selected().column) ?? ""))
   }
   const redo = () => {
-    if (loading()) return
+    if (loading() || !hydrated() || !canWrite()) return
     const next = redoStack().at(-1)
     if (!next) return
     setUndoStack([...undoStack(), snapshot()])
@@ -508,7 +524,10 @@ export default function WorkbookEditor(props: {
       stop()
       restoreVersion++
       setDraftKey(crypto.randomUUID())
+      setBaseRevision(undefined)
+      setSaveConflict(false)
       adoptedDraftScope = scope()
+      hydratedScope = scope()
       setHydrated(true)
       setBook(workbook)
       setName(filename)
@@ -578,13 +597,19 @@ export default function WorkbookEditor(props: {
       !target.ready ||
       !target.canWrite ||
       cloudSaving() ||
+      loading() ||
+      !hydrated() ||
       props.canSave === false
     )
       return
     const artifactId = draftKey() ? undefined : props.artifactId,
-      baseRevision = props.artifactRevision,
+      capturedBaseRevision = baseRevision(),
       agentId = props.artifactAgentId ?? "main",
       capturedRevision = revision()
+    if (artifactId && (saveConflict() || capturedBaseRevision === undefined)) {
+      setError(conflictMessage)
+      return
+    }
     setCloudSaving(true)
     setError("")
     try {
@@ -615,18 +640,22 @@ export default function WorkbookEditor(props: {
           "Your write access changed before the Library entry could be saved. Your workbook is still available locally."
         )
       const content = `# ${filename}\n\n[workbook-source]: ${uploaded.fileURL}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${context}\n\`\`\``
-      if (artifactId && baseRevision !== undefined) {
+      if (artifactId && capturedBaseRevision !== undefined) {
         acknowledgedSource = uploaded.fileURL
         acknowledgedScope = key
-        await updateArtifact.mutateAsync({
+        const saved = await updateArtifact.mutateAsync({
           agentId,
           artifactId,
-          baseRevision,
+          baseRevision: capturedBaseRevision,
           content,
           title: filename,
           kg: target.kgID,
           silent: true,
         })
+        if (key === scope()) {
+          setBaseRevision(saved.revision)
+          setSaveConflict(false)
+        }
       } else
         await createArtifact.mutateAsync({
           agentId: "main",
@@ -644,10 +673,13 @@ export default function WorkbookEditor(props: {
             workbookFileID: uploaded.fileID,
           },
         })
-      if (key === scope())
+      if (key === scope()) {
+        setDirty(capturedRevision !== revision())
+        persist(true)
         setStatus(
           `${artifactId ? "Saved to Library" : "Copy saved to Library"}${capturedRevision === revision() ? "" : " · newer edits saved locally"}`
         )
+      }
     } catch (cause) {
       if (key === scope())
         setError(
@@ -833,6 +865,7 @@ export default function WorkbookEditor(props: {
   }
   const restore = async () => {
     const requestVersion = ++restoreVersion
+    const sourceRevision = props.artifactRevision
     const source = draftKey() ? undefined : props.initialURL,
       sourceFilename = draftKey() ? undefined : props.initialFilename
     setHydrated(false)
@@ -849,9 +882,27 @@ export default function WorkbookEditor(props: {
     stop()
     setLoading(true)
     try {
+      await persistence
       const record = await storage(key)
+      const matching =
+        props.artifactId && !draftKey()
+          ? record
+          : sourceFilename && record?.name !== sourceFilename
+            ? undefined
+            : record
+      // Older records have no revision provenance: keep their edits, but never
+      // attach them to the newest Library revision for a blind overwrite.
       const saved =
-        sourceFilename && record?.name !== sourceFilename ? undefined : record
+        matching &&
+        !(matching.dirty === false && matching.baseRevision !== sourceRevision)
+          ? matching
+          : undefined
+      const conflict = !!(
+        saved &&
+        props.artifactId &&
+        !draftKey() &&
+        saved.baseRevision !== sourceRevision
+      )
       if (scope() !== key || requestVersion !== restoreVersion) return
       const workbook = newWorkbook()
       const legacy =
@@ -882,6 +933,11 @@ export default function WorkbookEditor(props: {
         if (key !== scope() || requestVersion !== restoreVersion) return
         workbook.model = loaded.model
       }
+      hydratedScope = key
+      setBaseRevision(saved ? saved.baseRevision : sourceRevision)
+      setDirty(saved ? saved.dirty !== false : false)
+      setSaveConflict(conflict)
+      setError(conflict ? conflictMessage : "")
       setHydrated(true)
       setBook(workbook)
       setName(saved?.name ?? sourceFilename ?? "Untitled.xlsx")
@@ -927,6 +983,7 @@ export default function WorkbookEditor(props: {
           graph().ready,
           props.initialFilename,
           props.initialURL,
+          props.artifactRevision,
         ]),
       () => {
         if (scope() === adoptedDraftScope && hydrated() && graph().ready) return
@@ -934,9 +991,21 @@ export default function WorkbookEditor(props: {
         if (
           hydrated() &&
           scope() === acknowledgedScope &&
-          props.initialURL === acknowledgedSource
+          props.initialURL === acknowledgedSource &&
+          (cloudSaving() || props.artifactRevision === baseRevision())
         )
           return
+        if (hydrated() && scope() === hydratedScope && dirty()) {
+          if (
+            props.artifactId &&
+            !draftKey() &&
+            props.artifactRevision !== baseRevision()
+          ) {
+            setSaveConflict(true)
+            setError(conflictMessage)
+          }
+          return
+        }
         void restore()
       },
       { defer: true }
@@ -944,9 +1013,14 @@ export default function WorkbookEditor(props: {
   )
   onCleanup(() => {
     stop()
-    if (!loading() && hydrated()) {
+    if (!loading() && hydrated() && dirty()) {
       const key = scope(),
-        record = { name: name(), model: structuredClone(book().model) }
+        record = {
+          name: name(),
+          model: structuredClone(book().model),
+          baseRevision: baseRevision(),
+          dirty: dirty(),
+        }
       persistence = persistence
         .then(async () => {
           await storage(key, record)
@@ -1137,6 +1211,8 @@ export default function WorkbookEditor(props: {
             disabled={
               loading() ||
               cloudSaving() ||
+              !hydrated() ||
+              saveConflict() ||
               props.canSave === false ||
               createArtifact.isPending ||
               !graph().ready ||
@@ -1177,7 +1253,9 @@ export default function WorkbookEditor(props: {
           <button
             class="v2-doc-tool"
             aria-label="Undo workbook changes"
-            disabled={!undoStack().length}
+            disabled={
+              !undoStack().length || !canWrite() || !hydrated() || loading()
+            }
             onClick={undo}
           >
             <Undo2 size={18} />
@@ -1185,7 +1263,9 @@ export default function WorkbookEditor(props: {
           <button
             class="v2-doc-tool"
             aria-label="Redo workbook changes"
-            disabled={!redoStack().length}
+            disabled={
+              !redoStack().length || !canWrite() || !hydrated() || loading()
+            }
             onClick={redo}
           >
             <Redo2 size={18} />
@@ -2097,7 +2177,9 @@ export default function WorkbookEditor(props: {
           }
           reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
           applied={applied()}
-          canUndo={!!undoStack().length}
+          canUndo={
+            !!undoStack().length && canWrite() && hydrated() && !loading()
+          }
           requestDisabled={
             !user() ||
             loading() ||
