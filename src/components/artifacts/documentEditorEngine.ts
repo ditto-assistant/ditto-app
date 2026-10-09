@@ -891,6 +891,9 @@ const serializeOne = (element: Element): string => {
   // Leading whitespace in a paragraph is literal, including Markdown code indentation.
   if (copy.matches("p") && /^[ \t]/.test(copy.textContent ?? ""))
     copy.classList.add("markdown-html-block")
+  // Entity-like literal text must remain text, including inside link labels.
+  if (!copy.matches("pre") && (copy.textContent ?? "").includes("&"))
+    copy.classList.add("markdown-html-block")
   // Literal punctuation must not become Markdown on reopening. Safe HTML is
   // already part of the persisted format and avoids ambiguous escaping rules.
   if (!copy.matches("pre") && !needsRichFormatting(copy)) {

@@ -780,6 +780,10 @@ describe("document editor engine", () => {
     "+ Literal item",
     "1. Literal item",
     "1) Literal item",
+    "A &copy; B",
+    "A &#35; B",
+    "A &#x41; B",
+    "A &amp; B",
     "> Literal quote",
   ])(
     "preserves Find/Replace literal paragraph %s through repeated model saves",
@@ -859,6 +863,22 @@ describe("document editor engine", () => {
       text: "# literal **stars** [brackets] <angle> `ticks`",
     })
     expect(roundtrip(editor).getHTML()).toBe(editor.getHTML())
+  })
+
+  it("preserves literal entity text in hyperlink labels across model save and restore", () => {
+    let current = mount(
+      '<p><a href="https://example.com">A &amp;copy; B</a></p>'
+    )
+    expect(current.state.doc.textContent).toBe("A &copy; B")
+    for (let round = 0; round < 3; round += 1) {
+      const expected = current.getJSON()
+      const saved = serializeDocumentEditorNode(current.state.doc)
+      current = mount(saved)
+      expect(current.state.doc.textContent).toBe("A &copy; B")
+      expect(current.getJSON()).toEqual(expected)
+      replaceDocumentEditorContent(current, saved)
+      expect(current.getJSON()).toEqual(expected)
+    }
   })
 
   it("refreshes command state for stored mark transactions and respects current read-only state", () => {
