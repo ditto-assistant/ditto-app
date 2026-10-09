@@ -65,6 +65,7 @@ vi.mock("lucide-solid", () => {
     Check: Icon,
     CircleAlert: Icon,
     Info: Icon,
+    Layers: Icon,
     Loader2: Icon,
     Lock: Icon,
     RefreshCw: Icon,
@@ -76,10 +77,6 @@ vi.mock("lucide-solid", () => {
 
 vi.mock("sonner-solid", () => ({
   toast: { error: vi.fn() },
-}))
-
-vi.mock("@/components/model-preferences/FusionModeControl", () => ({
-  FusionModeControl: () => <div data-testid="fusion-mode-control" />,
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -354,6 +351,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       name: "Select Model Alpha",
     })
     expect(modelButton).toBeDisabled()
+    expect(
+      screen.getByRole("switch", { name: "Toggle Fusion mode" })
+    ).toBeDisabled()
+    expect(screen.getByText("Read-only workspace")).toBeTruthy()
     fireEvent.click(modelButton)
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
     expect(mocks.maybeWarnBeforeModelSelect).not.toHaveBeenCalled()
@@ -510,7 +511,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(screen.queryByTestId("model-picker-dialog")).not.toBeInTheDocument()
     expect(within(picker).getByTestId("billing-source")).toBeInTheDocument()
     expect(
-      within(picker).getByTestId("fusion-mode-control")
+      within(picker).getByRole("switch", { name: "Toggle Fusion mode" })
     ).toBeInTheDocument()
     expect(
       within(picker).getByRole("button", { name: "Select Model Alpha" })

@@ -32,12 +32,12 @@ export async function startTokenCheckout(
 ): Promise<boolean> {
   if (isNativePlatform())
     throw new Error("Use native credit funding on this platform.")
-  const normalizedUsd = normalizeTokenTopUpUsd(usd)
   if (import.meta.env.VITE_SIMULATOR) {
     const { showDemoHandoff } = await import("@/simulator/demoHandoff")
     showDemoHandoff()
     return false
   }
+  const normalizedUsd = normalizeTokenTopUpUsd(usd)
   const result = await fetchDittoAPIOrThrow(
     (userId: string) =>
       `/api/v5/users/${encodeURIComponent(userId)}/billing/credit-checkout`,

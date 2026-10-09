@@ -372,14 +372,29 @@ export const ModelPreferencesModal: Component = () => {
       >
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
-            <SelectedModel
-              compact
-              manualModelsAllowed={
-                billing.snapshot()
-                  ? !flexiblePlanRestricts(billing.snapshot(), "manualModels")
-                  : undefined
+            <Show
+              when={billing.snapshot()}
+              fallback={
+                <p
+                  class="flex min-h-11 items-center text-sm text-muted-foreground"
+                  role="status"
+                >
+                  <Show
+                    when={billing.query.isError}
+                    fallback={<T>Checking model access…</T>}
+                  >
+                    <T>Could not check model access. Please try again.</T>
+                  </Show>
+                </p>
               }
-            />
+            >
+              <SelectedModel
+                compact
+                manualModelsAllowed={
+                  !flexiblePlanRestricts(billing.snapshot(), "manualModels")
+                }
+              />
+            </Show>
           </div>
           <Button
             type="button"
@@ -431,9 +446,11 @@ export const ModelPreferencesModal: Component = () => {
                   ? billing.query.isError
                     ? t(msg("Could not check model access. Please try again."))
                     : t(msg("Checking model access…"))
-                  : !canWriteModels()
-                    ? t(msg("Fusion requires Pro"))
-                    : undefined
+                  : !activeGraph().canWrite
+                    ? t(msg("Read-only workspace"))
+                    : !canWriteModels()
+                      ? t(msg("Fusion requires Pro"))
+                      : undefined
               }
               compact
               enabled={fusion.enabled()}

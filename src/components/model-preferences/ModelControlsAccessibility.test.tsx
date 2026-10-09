@@ -561,6 +561,8 @@ describe("Models settings controls", () => {
     render(() => <ModelPreferencesModal />)
     fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
     fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    expect(screen.getByText("Read-only workspace")).toBeTruthy()
+    expect(screen.queryByText("Fusion requires Pro")).toBeNull()
     fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
     expect(mocks.setEnabled).not.toHaveBeenCalled()
@@ -569,6 +571,25 @@ describe("Models settings controls", () => {
       "false"
     )
   })
+  it.each([false, true])(
+    "shows neutral model status before billing resolves (error=%s)",
+    (error) => {
+      mocks.manualModelsAccess = undefined
+      mocks.billingError = error
+      mocks.readFusion = () => true
+      render(() => <ModelPreferencesModal />)
+      expect(screen.queryByTestId("selected-model")).toBeNull()
+      expect(
+        screen.getAllByText(
+          error
+            ? "Could not check model access. Please try again."
+            : "Checking model access…"
+        ).length
+      ).toBeGreaterThan(0)
+      expect(mocks.setEnabled).not.toHaveBeenCalled()
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
   it("shows a retry rather than perpetual checking after billing fails", () => {
     mocks.manualModelsAccess = undefined
     mocks.billingError = true

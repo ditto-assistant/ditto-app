@@ -775,9 +775,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 disabledReason={
                   !resourceBilling.snapshot()
                     ? t(msg("Checking model access…"))
-                    : autoOnly()
-                      ? t(msg("Fusion requires Pro"))
-                      : undefined
+                    : !activeGraph().ready
+                      ? t(msg("Checking workspace access…"))
+                      : !activeGraph().canWrite
+                        ? t(msg("Read-only workspace"))
+                        : autoOnly()
+                          ? t(msg("Fusion requires Pro"))
+                          : undefined
                 }
                 class="mt-2"
                 enabled={fusion.enabled()}

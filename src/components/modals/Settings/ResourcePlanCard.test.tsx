@@ -85,6 +85,7 @@ function renderCard(
       />
     </QueryClientProvider>
   ))
+  return client
 }
 const quote = {
   amountDueCents: 2150,
@@ -149,6 +150,61 @@ describe("resource plans and voluntary migrations", () => {
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     })
     mocks.spaceConfirm.mockReset().mockResolvedValue({})
+  })
+  it.each([
+    ["pending", undefined],
+    ["failed", undefined],
+    ["pending", "org-1"],
+    ["failed", "org-1"],
+  ])(
+    "blocks plan actions with a %s wallet snapshot for %s",
+    async (state, companyId) => {
+      if (state === "pending")
+        mocks.resources.mockImplementation(() => new Promise(() => {}))
+      else mocks.resources.mockRejectedValue(new Error("wallet unavailable"))
+      renderCard(companyId)
+      await screen.findByText(/Current legacy subscription/)
+      const preview = await screen.findByRole("button", {
+        name: "Preview plan change",
+      })
+      expect(preview).toBeDisabled()
+      fireEvent.click(preview)
+      expect(mocks.preview).not.toHaveBeenCalled()
+      expect(mocks.checkout).not.toHaveBeenCalled()
+    }
+  )
+  it("blocks Flex preview until the wallet snapshot is available", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.resources.mockImplementation(() => new Promise(() => {}))
+    renderCard()
+    const preview = await screen.findByRole("button", {
+      name: "Preview Flex deposit",
+    })
+    await waitFor(() => expect(mocks.payg).toHaveBeenCalled())
+    expect(preview).toBeDisabled()
+    fireEvent.click(preview)
+    expect(mocks.paygPreview).not.toHaveBeenCalled()
+  })
+  it("blocks confirmation if the wallet read fails after a quote was previewed", async () => {
+    const client = renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    const confirm = await screen.findByRole("button", {
+      name: "Confirm and continue",
+    })
+    fireEvent.click(screen.getByRole("checkbox"))
+    expect(confirm).toBeEnabled()
+    mocks.resources.mockRejectedValue(new Error("wallet refresh unavailable"))
+    await client.refetchQueries({
+      queryKey: ["billingResources", "me", "personal"],
+    })
+    await waitFor(() => expect(confirm).toBeDisabled())
+    fireEvent.click(confirm)
+    expect(mocks.confirm).not.toHaveBeenCalled()
   })
   it("keeps retired legacy checkout unavailable on catalog failure and offers an explicit retry", async () => {
     const onCatalogReady = vi.fn()

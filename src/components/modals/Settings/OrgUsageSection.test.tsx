@@ -329,6 +329,25 @@ describe("OrgUsageSection", () => {
     ).toBeTruthy()
     expect(screen.queryByTestId("org-spend-manager")).toBeNull()
   })
+  it.each([false, true])(
+    "does not block a legacy org on its owner's personal billing (error=%s)",
+    (error) => {
+      mocks.personalUnavailable = true
+      mocks.personalError = error
+      mocks.companies = [acme]
+      renderSection()
+      expect(screen.getByText(/1,750,000/)).toBeTruthy()
+      expect(
+        screen.queryByText("Loading organization billing status")
+      ).toBeNull()
+      expect(
+        screen.queryByText("Couldn't load organization billing status")
+      ).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Transfer credits to org" })
+      ).toBeTruthy()
+    }
+  )
   it("keeps the authoritative legacy balance and transfer visible after a background billing refresh fails", () => {
     mocks.billingError = true
     mocks.companies = [acme]
@@ -341,6 +360,11 @@ describe("OrgUsageSection", () => {
   it.each([false, true])(
     "shows personal owner billing %s recovery before hiding spend controls",
     (failed) => {
+      mocks.billing = resourcesFixture({
+        status: "unfunded",
+        billingModel: "flexible_credits",
+        ownerFunded: false,
+      })
       mocks.personalUnavailable = true
       mocks.personalError = failed
       mocks.billingError = failed

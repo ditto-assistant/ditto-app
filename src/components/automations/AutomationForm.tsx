@@ -402,7 +402,8 @@ export const AutomationForm: Component<{
       modelScopeReady() && !!modelBilling.snapshot(),
       autoOnly()
     )
-  const removesSavedModel = () => !!f.model && selectedModelName() !== f.model
+  const removesSavedModel = () =>
+    !!f.model.trim() && selectedModelName() !== f.model
   const currentSpec = () => ({
     ...toSpec(f),
     model: selectedModelName().trim(),

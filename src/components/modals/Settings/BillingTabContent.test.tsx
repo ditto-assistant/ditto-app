@@ -306,6 +306,10 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("Credit top-up")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
     expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+    expect(screen.queryByText("Resource plans")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
   })
 
   it("keeps browser handoff billing for other native platforms", () => {
@@ -318,6 +322,10 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+    expect(screen.queryByText("Resource plans")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
   })
 
   it("shows Stripe portal management only when a Stripe customer is present", () => {

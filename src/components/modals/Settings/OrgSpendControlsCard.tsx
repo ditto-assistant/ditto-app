@@ -141,6 +141,9 @@ const OrgSpendControlsCard: Component<{
     setFundingConsent(false)
   }
   let identity = ""
+  let authorityIdentity = ""
+  let lastCanManage = false
+  let revokedSaveOperation: number | undefined
   let fundingOwnerUID = ""
   createEffect(() => {
     // Cached data remains available on a failed refetch. Only an observed new
@@ -149,8 +152,23 @@ const OrgSpendControlsCard: Component<{
       query.isSuccess || query.isError
         ? (query.data?.ownerUID ?? fundingOwnerUID)
         : fundingOwnerUID
-    const next = `${user()?.uid ?? ""}:${props.companyId}:${props.canManage}:${props.creditUnitsPerUSD}:${ownerUID}`
+    const nextAuthority = JSON.stringify([
+      user()?.uid ?? "",
+      props.companyId,
+      props.creditUnitsPerUSD,
+      ownerUID,
+    ])
+    const next = `${nextAuthority}:${props.canManage}`
     if (next !== identity) {
+      // Preserve notification eligibility only for the current operation whose
+      // sole invalidation was lost permission. Actor, org, owner or rate changes
+      // and a later permission restoration must fence the old result entirely.
+      revokedSaveOperation =
+        nextAuthority === authorityIdentity && lastCanManage && !props.canManage
+          ? operation
+          : undefined
+      authorityIdentity = nextAuthority
+      lastCanManage = props.canManage
       identity = next
       fundingOwnerUID = ownerUID
       operation++
@@ -256,7 +274,12 @@ const OrgSpendControlsCard: Component<{
         applyDraft(refreshed.data)
       })
     } catch (error) {
-      if (isCurrent())
+      if (
+        isCurrent() ||
+        (!disposed &&
+          !props.canManage &&
+          revokedSaveOperation === currentOperation)
+      )
         notifyError(error, t, {
           operation: t(msg("Unable to save org spending limits")),
           where: "Settings › Org usage",
@@ -509,7 +532,11 @@ const OrgSpendControlsCard: Component<{
                           </T>
                           <Input
                             inputmode="decimal"
-                            value={memberLimits()[member.userUID] ?? ""}
+                            value={
+                              resetMembers().includes(member.userUID)
+                                ? defaultLimit()
+                                : (memberLimits()[member.userUID] ?? "")
+                            }
                             disabled={!props.canManage || pending()}
                             onInput={(event) => {
                               setMemberLimits((previous) => ({

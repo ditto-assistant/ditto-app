@@ -75,9 +75,21 @@ describe("face-value web credit funding", () => {
     for (const usd of [25, 37, 50, 100])
       expect(estimateTokenTopUpTokens(usd)).toBe(usd * 1000000000)
   })
-  it("opens the demo handoff without payment or network mutation", async () => {
+  it.each([10, 25])(
+    "opens the demo handoff for $%s without payment or network mutation",
+    async (amount) => {
+      vi.stubEnv("VITE_SIMULATOR", "true")
+      await expect(startTokenCheckout(amount)).resolves.toBe(false)
+      expect(fetch).not.toHaveBeenCalled()
+      expect(assign).not.toHaveBeenCalled()
+    }
+  )
+  it("keeps native funding unavailable even in the simulator", async () => {
+    platform.native = true
     vi.stubEnv("VITE_SIMULATOR", "true")
-    await expect(startTokenCheckout(25)).resolves.toBe(false)
+    await expect(startTokenCheckout(10)).rejects.toThrow(
+      "native credit funding"
+    )
     expect(fetch).not.toHaveBeenCalled()
     expect(assign).not.toHaveBeenCalled()
   })

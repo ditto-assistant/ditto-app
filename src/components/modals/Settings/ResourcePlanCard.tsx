@@ -227,6 +227,8 @@ const WebResourcePlanCard: Component<{
       !resources.snapshot()?.ownerFunded ||
       resources.snapshot()?.fundingOwnerUID === user()?.uid)
   const purchaseReady = () =>
+    !!resources.snapshot() &&
+    !resources.query.isError &&
     !!catalog()?.enabled &&
     !!subscription()?.available &&
     !(props.companyId && flexible() && !resources.snapshot()?.ownerFunded) &&

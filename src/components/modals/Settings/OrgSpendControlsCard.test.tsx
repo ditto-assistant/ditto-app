@@ -12,8 +12,9 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   error: false,
 }))
+let actorUIDAccessor = () => "owner"
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "owner" }) }),
+  useAuth: () => ({ user: () => ({ uid: actorUIDAccessor() }) }),
 }))
 vi.mock("@/hooks/useCompanies", () => ({
   useCompanyMembers: () => ({
@@ -53,7 +54,7 @@ function card(
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   })
-  render(() => (
+  return render(() => (
     <QueryClientProvider client={client}>
       <OrgSpendControlsCard
         companyId={typeof companyId === "function" ? companyId() : companyId}
@@ -66,6 +67,7 @@ function card(
 }
 describe("owner-funded org spend controls", () => {
   beforeEach(() => {
+    actorUIDAccessor = () => "owner"
     queryPendingAccessor = () => false
     spendSnapshotAccessor = () => mocks.snapshot
     mocks.error = false
@@ -99,6 +101,97 @@ describe("owner-funded org spend controls", () => {
       ],
     }
   })
+  it("keeps a reset member display aligned with the edited default", async () => {
+    card()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use default member limit" })
+    )
+    fireEvent.input(
+      screen.getByLabelText("Default monthly member limit (USD)"),
+      { target: { value: "23" } }
+    )
+    expect(screen.getByLabelText("Monthly limit for Alex (USD)")).toHaveValue(
+      "23"
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith("org", {
+        defaultMemberLimitCreditUnits: 23_000_000_000,
+        memberLimits: [{ userUID: "member", limitCreditUnits: null }],
+      })
+    )
+  })
+  it("reports a rejected save when only management permission was revoked", async () => {
+    const [canManage, setCanManage] = createSignal(true)
+    let reject!: (error: Error) => void
+    mocks.save.mockImplementation(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail
+        })
+    )
+    card(canManage)
+    fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
+      target: { value: "75" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save org spending limits" })
+    )
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+    setCanManage(false)
+    const error = new Error("save rejected after revocation")
+    reject(error)
+    await waitFor(() =>
+      expect(notifyError).toHaveBeenCalledWith(
+        error,
+        expect.anything(),
+        expect.objectContaining({
+          operation: "Unable to save org spending limits",
+        })
+      )
+    )
+    expect(mocks.refetch).not.toHaveBeenCalled()
+  })
+  it.each(["actor", "org", "funding owner", "disposed", "restored permission"])(
+    "does not reveal an old rejected save after %s changes",
+    async (changed) => {
+      const [canManage, setCanManage] = createSignal(true)
+      const [actor, setActor] = createSignal("owner")
+      const [company, setCompany] = createSignal("org")
+      const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
+      actorUIDAccessor = actor
+      spendSnapshotAccessor = snapshot
+      let reject!: (error: Error) => void
+      mocks.save.mockImplementation(
+        () =>
+          new Promise((_resolve, fail) => {
+            reject = fail
+          })
+      )
+      const view = card(canManage, 1_000_000_000, company)
+      fireEvent.input(
+        screen.getByLabelText("Monthly org spending limit (USD)"),
+        { target: { value: "75" } }
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save org spending limits" })
+      )
+      await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+      setCanManage(false)
+      if (changed === "actor") setActor("another-user")
+      else if (changed === "org") setCompany("another-org")
+      else if (changed === "funding owner")
+        setSnapshot({ ...mocks.snapshot!, ownerUID: "another-owner" })
+      else if (changed === "disposed") view.unmount()
+      else setCanManage(true)
+      reject(new Error("stale private error"))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(notifyError).not.toHaveBeenCalled()
+      expect(mocks.refetch).not.toHaveBeenCalled()
+    }
+  )
   it("keeps the submitted draft locked until the authoritative refresh arrives", async () => {
     const [snapshot, setSnapshot] = createSignal(mocks.snapshot)
     spendSnapshotAccessor = snapshot
