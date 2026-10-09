@@ -146,6 +146,8 @@ jobs:
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
             if [[ -n "$DEDUPE" ]]; then
               echo "preview=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$PR_ACTION" == "edited" && -z "$PREVIOUS_PR_TITLE" ]]; then
+              echo "preview=false" >> "$GITHUB_OUTPUT"
             else
               echo "preview=true" >> "$GITHUB_OUTPUT"
             fi

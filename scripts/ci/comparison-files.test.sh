@@ -5,6 +5,9 @@ ci_dir="$(cd "$(dirname "$0")" && pwd)"
 fixture_dir="$(mktemp -d "${TMPDIR:-/tmp}/ditto-ci-comparison.XXXXXX")"
 trap 'rm -rf "$fixture_dir"' EXIT
 git init --bare --quiet "$fixture_dir/origin.git"
+# This local-only fixture models a server that permits exact reachable-SHA
+# requests. Unavailable-server behavior is asserted separately below.
+git -C "$fixture_dir/origin.git" config uploadpack.allowReachableSHA1InWant true
 git init --quiet "$fixture_dir/source"
 git -C "$fixture_dir/source" config user.name "CI comparison fixture"
 git -C "$fixture_dir/source" config user.email "fixture@example.invalid"

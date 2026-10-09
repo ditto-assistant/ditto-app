@@ -8434,12 +8434,12 @@ async function main() {
 
                 composer.focus({ preventScroll: true })
                 // Read actual placement instead of trusting the assignment.
-                const maxScroll = scroll.scrollHeight - scroll.clientHeight
                 await new Promise<void>((resolve) =>
                   requestAnimationFrame(() =>
                     requestAnimationFrame(() => resolve())
                   )
                 )
+                const maxScroll = scroll.scrollHeight - scroll.clientHeight
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
