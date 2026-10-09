@@ -110,7 +110,7 @@
 
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-message.is-own.is-continuation {
-  padding-right: 0;
+  padding-right: 36px;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
