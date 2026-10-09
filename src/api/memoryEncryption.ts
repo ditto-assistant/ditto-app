@@ -84,6 +84,8 @@ export const GraphEncryptionSchema = z.object({
   /** Above this many memories an encrypted-embedding graph loses vector search
    * entirely. Positive by contract; a 0 would make every warning a lie. */
   exhaustiveRescoreCap: z.number().int().positive(),
+  /** Older backends keep the legacy safeguard. Never assume pilot support. */
+  privateSearchIndexAvailable: z.boolean().optional(),
   /** memory_pairs in this graph, compared against the cap. */
   memoryCount: z.number().int().nonnegative(),
   /** Memories not yet converted while enrolled; 0 otherwise. */
@@ -171,6 +173,7 @@ export async function hideGraphSearchData(
     return { err: new Error("Search privacy is not available") }
   if (
     result.ok.embeddingMode !== "encrypted" &&
+    !result.ok.privateSearchIndexAvailable &&
     result.ok.memoryCount > result.ok.exhaustiveRescoreCap
   ) {
     return { err: new Error("Search privacy size limit exceeded") }

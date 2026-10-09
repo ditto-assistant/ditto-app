@@ -361,7 +361,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const showVaultSetup = () => holdVaultCard() || needsVault()
 
   const aboveCap = (s: GraphEncryption) =>
-    s.memoryCount > s.exhaustiveRescoreCap
+    !s.privateSearchIndexAvailable && s.memoryCount > s.exhaustiveRescoreCap
 
   const irreversible = () =>
     t(msg("This can't be turned off from the app once it's on."))
@@ -397,12 +397,23 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
       return
     showConfirmationDialog({
       title: t(msg("Hide search data too?")),
-      content: `${t(
-        msg(
-          "Search by meaning over this graph stops using an index and gets slower. If the graph grows past {{cap}} memories it turns off entirely; it has {{count}} now."
-        ),
-        { cap: count(s.exhaustiveRescoreCap), count: count(s.memoryCount) }
-      )} ${irreversible()}`,
+      content: `${
+        s.privateSearchIndexAvailable
+          ? t(
+              msg(
+                "Search data is encrypted too. Search by meaning stays available without a memory-count cutoff. Searches may take longer as your memory grows, especially the first search or after updates while the private index is prepared. Ditto still decrypts the index on its servers to search it."
+              )
+            )
+          : t(
+              msg(
+                "Search by meaning over this graph stops using an index and gets slower. If the graph grows past {{cap}} memories it turns off entirely; it has {{count}} now."
+              ),
+              {
+                cap: count(s.exhaustiveRescoreCap),
+                count: count(s.memoryCount),
+              }
+            )
+      } ${irreversible()}`,
       confirmLabel: t(msg("Hide search data too")),
       variant: "destructive",
       onConfirm: () => hideSearchData.mutate({ kgID }),
@@ -642,12 +653,24 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   </Switch>
                 }
                 costs={
-                  <T>
-                    Search by meaning stops using an index and gets slower.
-                    Above <Var>{count(s().exhaustiveRescoreCap)}</Var> memories
-                    it turns off entirely. Partial-word topic search is also
-                    limited. This can't be turned off from the app once it's on.
-                  </T>
+                  s().privateSearchIndexAvailable ? (
+                    <T>
+                      Search data is encrypted too. Search by meaning stays
+                      available without a memory-count cutoff. Searches may take
+                      longer as your memory grows, especially the first search
+                      or after updates while the private index is prepared.
+                      Ditto still decrypts the index on its servers to search
+                      it. This can't be turned off from the app once it's on.
+                    </T>
+                  ) : (
+                    <T>
+                      Search by meaning stops using an index and gets slower.
+                      Above <Var>{count(s().exhaustiveRescoreCap)}</Var>{" "}
+                      memories it turns off entirely. Partial-word topic search
+                      is also limited. This can't be turned off from the app
+                      once it's on.
+                    </T>
+                  )
                 }
                 enabled={
                   s().embeddingMode === "encrypted" &&

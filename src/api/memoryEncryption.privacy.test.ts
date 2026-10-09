@@ -60,4 +60,16 @@ describe("search privacy preset", () => {
     expect((await hideGraphSearchData("a")).err).toBeUndefined()
     expect(fetchAPI).toHaveBeenCalledTimes(1)
   })
+  it("allows a large graph only when the live backend offers private indexes", async () => {
+    fetchAPI
+      .mockResolvedValueOnce({
+        ok: state({ memoryCount: 10453, privateSearchIndexAvailable: true }),
+      })
+      .mockResolvedValueOnce({ ok: state({ subjectTextMode: "encrypted" }) })
+      .mockResolvedValueOnce({
+        ok: state({ subjectTextMode: "encrypted", embeddingMode: "encrypted" }),
+      })
+    expect((await hideGraphSearchData("large")).err).toBeUndefined()
+    expect(fetchAPI).toHaveBeenCalledTimes(3)
+  })
 })
