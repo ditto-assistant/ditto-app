@@ -172,14 +172,13 @@ describe("RecipeForm step model", () => {
       })
     )
   })
-  it("disables model writes pending access and offers retry without claiming a plan restriction", () => {
+  it("allows returning to Auto after a billing failure without claiming a plan restriction", () => {
     billing.unresolved = true
     billing.error = true
     renderStep("openai/gpt-6-luna")
     fireEvent.click(screen.getByRole("button", { name: "Change" }))
-    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
+    expect(screen.getByRole("switch", { name: "Auto" })).not.toHaveAttribute(
+      "aria-disabled"
     )
     expect(screen.queryByRole("radio", { name: "Balanced" })).toBeNull()
     expect(screen.getByText("openai/gpt-6-luna")).toBeTruthy()
