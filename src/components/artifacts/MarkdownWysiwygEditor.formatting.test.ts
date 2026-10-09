@@ -30,6 +30,46 @@ const roundtrip = (root: HTMLElement) => {
 }
 
 describe("document formatting persistence", () => {
+  it("preserves adjacent standard Markdown paragraphs through repeated saving", () => {
+    let root = host(markdownToEditableHtml("Alpha\n\nBeta\n\n> # Heading"))
+    expect(root.querySelectorAll(":scope > p")).toHaveLength(2)
+    for (let pass = 0; pass < 3; pass++) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toContain("Alpha\n\nBeta")
+      expect(
+        Array.from(
+          restored.querySelectorAll(":scope > p"),
+          (p) => p.textContent
+        )
+      ).toEqual(["Alpha", "Beta"])
+      expect(restored.querySelector("blockquote h1")?.textContent).toBe(
+        "Heading"
+      )
+      root = restored
+    }
+    expect(editableElementToMarkdown(host("<p>Alpha</p><p>Beta</p>"))).toBe(
+      "Alpha\nBeta"
+    )
+  })
+
+  it.each(["> note", "- item", "+ item", "1. foo", "7) bar", "---"])(
+    "preserves literal structural text %s in standard Markdown paragraphs",
+    (text) => {
+      let root = host(markdownToEditableHtml("Original\n\n> # Heading"))
+      const paragraph = root.querySelector("p")!
+      expect(paragraph.hasAttribute("data-markdown-standard")).toBe(true)
+      paragraph.textContent = text
+      for (let pass = 0; pass < 3; pass++) {
+        const { restored } = roundtrip(root)
+        expect(restored.firstElementChild?.tagName).toBe("P")
+        expect(restored.firstElementChild?.textContent).toBe(text)
+        expect(restored.querySelectorAll("ul,ol,hr")).toHaveLength(0)
+        expect(restored.querySelectorAll("blockquote")).toHaveLength(1)
+        root = restored
+      }
+    }
+  )
+
   it("keeps Ditto's font in-app and supplies portable fallbacks to other editors", () => {
     expect(editorFontFamilyCSS("Ditto Brand Local")).toBe(
       '"Ditto Brand Local", Arial, sans-serif'

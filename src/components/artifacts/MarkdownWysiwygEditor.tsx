@@ -805,7 +805,7 @@ const markdownTextFromNode = (node: Node): string => {
       node.parentElement?.closest("code,pre,[data-markdown-escaped]")
     )
       return text
-    return text.replace(/([\\`*_[\]#])/g, "\\$1")
+    return text.replace(/([\\`*_#[\]<>+().-])/g, "\\$1")
   }
   if (!(node instanceof Element)) return ""
 
@@ -1450,7 +1450,10 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       (block, index) => block !== "" || index === 0 || blocks[index - 1] !== ""
     )
     .join(
-      root.matches("li,blockquote") && root.closest("[data-markdown-standard]")
+      root.closest("[data-markdown-standard]") ||
+        Array.from(root.children).some((child) =>
+          child.hasAttribute("data-markdown-standard")
+        )
         ? "\n\n"
         : "\n"
     )
