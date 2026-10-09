@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import OrgUsageSection from "./OrgUsageSection"
+import { DittoHTTPError } from "@/types/errors"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
 
@@ -48,7 +49,10 @@ vi.mock("@/hooks/useResourceBilling", () => ({
       },
       get error() {
         return mocks.billingErrorStatus
-          ? { status: mocks.billingErrorStatus }
+          ? new DittoHTTPError(
+              mocks.billingErrorStatus,
+              "Billing status denied"
+            )
           : undefined
       },
       refetch: mocks.refetchBilling,
@@ -63,6 +67,7 @@ const mocks = vi.hoisted(() => ({
   personalError: false,
   billingError: false,
   billingErrorStatus: 0,
+  legacyDataError: undefined as Error | undefined,
   refetchBilling: vi.fn(),
   transfer: vi.fn(),
   queryOptions: vi.fn(),
@@ -153,7 +158,12 @@ vi.mock("@/lib/useDittoQuery", () => ({
       isLoading: false,
       isPending: false,
       isSuccess: true,
-      isError: false,
+      get error() {
+        return mocks.legacyDataError
+      },
+      get isError() {
+        return !!mocks.legacyDataError
+      },
       refetch: vi.fn(),
     }
   },
@@ -222,6 +232,7 @@ describe("OrgUsageSection", () => {
   )
   beforeEach(() => {
     mocks.billingErrorStatus = 0
+    mocks.legacyDataError = undefined
     mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.billingError = false
     mocks.personalUnavailable = false
@@ -280,6 +291,21 @@ describe("OrgUsageSection", () => {
         "data-manage",
         "false"
       )
+    }
+  )
+  it.each([401, 403])(
+    "does not show legacy balances when the legacy endpoints themselves deny access (%s)",
+    (status) => {
+      mocks.billing = undefined
+      mocks.billingError = true
+      mocks.billingErrorStatus = 403
+      mocks.legacyDataError = new DittoHTTPError(status, "Legacy read denied")
+      mocks.companies = [acme]
+      renderSection()
+      expect(screen.queryByText(/1,750,000/)).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Transfer credits to org" })
+      ).toBeNull()
     }
   )
   it("keeps legacy org admins read-only while allowing flexible org admins", () => {
