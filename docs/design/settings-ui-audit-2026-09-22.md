@@ -271,7 +271,7 @@ The committed remediation baseline includes shared Settings layout/compactness w
 
 ### Current follow-up working tree
 
-Changes made after that baseline include a modest desktop inner inset for Settings section headings and content; more compact Profile editing and adjacent avatar actions; a compact Export summary with technical details disclosed; feedback empty-state navigation; company eligibility messaging; localized, compact keyboard rows; a selected-voice summary and searchable voice list; and receipt formatting for very small charges. The notification settings surface already owns translated labels; the hook now retains notification kinds only as ordering metadata. These are code changes under review, not deployment claims.
+Changes made after that baseline include a modest desktop inner inset for Settings section headings and content; adjacent avatar actions while preserving the current inline Profile editor; a compact Export summary with technical details disclosed; feedback empty-state navigation; company eligibility messaging; localized, compact keyboard rows; a selected-voice summary and searchable voice list; and receipt formatting for very small charges. The existing notification hook and its current workflow notification kinds are preserved. These are code changes under review, not deployment claims.
 
 ### Remaining work and acceptance boundary
 
@@ -291,3 +291,8 @@ Local validation completed:
 - Manual production-simulator checks at 320, 390, 1024, and 1280px cover the changed layouts in light/dark appearances: Export's Download action is visible on the initial phone screen, voice search preserves the selected voice, closing/reopening Profile preserves its draft, Escape cancels shortcut recording with focus retained, and the desktop header/body inset leaves both navigation columns visible.
 
 These checks use simulator fixtures. Live sign-in, payment/export operations, native devices, translation coverage, contrast measurements, RTL, and 200% zoom remain outside this validation. No production account or billing data was mutated.
+
+
+## October 8 ownership rebase
+
+The branch now contains only the original follow-up commit and scoped repairs on current main. The existing inline Profile editor, current notification kinds, and main Settings spacing are preserved. Identity retention is keyed by account and cleared when a settled profile is empty. Earlier September simulator results above describe the original branch; they do not establish QA of this rebased head. Current-head validation is recorded in the PR.

@@ -11,6 +11,7 @@ import {
   onMount,
   Show,
   Suspense,
+  untrack,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { User } from "@/api/getUser"
