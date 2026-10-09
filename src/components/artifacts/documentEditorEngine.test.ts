@@ -1,4 +1,6 @@
-import { writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
 import { closeHistory } from "@tiptap/pm/history"
@@ -951,7 +953,7 @@ it("keeps a long business document editable through serialize and reopen", () =>
   expect(reopened.state.doc.textContent).toContain("Synthetic paragraph 1000")
   expect(reopened.isEditable).toBe(true)
   writeFileSync(
-    "/private/tmp/ditto-document-stress.json",
+    join(mkdtempSync(join(tmpdir(), "ditto-document-stress-")), "metrics.json"),
     JSON.stringify({
       headings,
       tables,
