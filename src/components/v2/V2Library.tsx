@@ -946,6 +946,33 @@ function V2LibraryRow(props: { entry: V2LibraryEntry; now: number }) {
   )
 }
 
+export function V2LibraryCompactActivity(props: {
+  entry: V2LibraryEntry
+  now: number
+  favorite: boolean
+}) {
+  const t = useT()
+  const activity = () => formatV2LibraryActivity(props.entry, t, props.now)
+  return (
+    <span
+      class="v2-library-card-compact-activity"
+      role="img"
+      title={activity()}
+      aria-label={`${props.favorite ? `${t(msg("Favorite"))}, ` : ""}${activity()}`}
+    >
+      <Show when={props.entry.source === "google_drive"}>
+        <DriveLogo size={14} aria-hidden="true" />
+      </Show>
+      <Show when={props.favorite}>
+        <span class="v2-library-card-favorite-mark" aria-hidden="true">
+          <V2FileStarIcon filled />
+        </span>
+      </Show>
+      <span>{formatV2LibraryActivity(props.entry, t, props.now, true)}</span>
+    </span>
+  )
+}
+
 function V2LibraryCard(props: { entry: V2LibraryEntry; now: number }) {
   const t = useT()
   const directory = useV2FilesDirectory()
@@ -982,27 +1009,11 @@ function V2LibraryCard(props: { entry: V2LibraryEntry; now: number }) {
         </span>
       </button>
       <span class="v2-library-card-actions">
-        <span
-          class="v2-library-card-compact-activity"
-          title={formatV2LibraryActivity(props.entry, t, props.now)}
-          aria-label={formatV2LibraryActivity(props.entry, t, props.now)}
-        >
-          <Show when={props.entry.source === "google_drive"}>
-            <DriveLogo size={14} aria-hidden="true" />
-          </Show>
-          <Show when={directory.isEntryFavorite(props.entry)}>
-            <span
-              class="v2-library-card-favorite-mark"
-              role="img"
-              aria-label={t(msg("Favorite"))}
-            >
-              <V2FileStarIcon filled />
-            </span>
-          </Show>
-          <span>
-            {formatV2LibraryActivity(props.entry, t, props.now, true)}
-          </span>
-        </span>
+        <V2LibraryCompactActivity
+          entry={props.entry}
+          now={props.now}
+          favorite={directory.isEntryFavorite(props.entry)}
+        />
         <V2LibraryFavoriteButton entry={props.entry} />
         <V2LibraryEntryMenu entry={props.entry} />
       </span>
