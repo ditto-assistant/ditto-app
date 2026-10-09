@@ -64,7 +64,10 @@ afterEach(() => {
   mocks.request.mockReset()
 })
 
-const mountAssistant = (initialInstruction = "Fix the first sentence") => {
+const mountAssistant = (
+  initialInstruction = "Fix the first sentence",
+  reviewError = ""
+) => {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   })
@@ -129,7 +132,7 @@ const mountAssistant = (initialInstruction = "Fix the first sentence") => {
             messages={assistant.messages()}
             variants={[]}
             selectedVariantId=""
-            reviewError=""
+            reviewError={reviewError}
             reviewNotice=""
             applied={false}
             canUndo={false}
@@ -311,4 +314,23 @@ describe("document assistant failed request recovery", () => {
     expect(composer()).toHaveValue("Unsent ninth request")
     client.clear()
   })
+})
+
+it("shows the retained review error alongside a failed follow-up request", async () => {
+  mocks.request.mockRejectedValueOnce(new Error("provider failure"))
+  const client = mountAssistant(
+    "Try again",
+    "The document changed after this proposal."
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Send editing request" }))
+  await waitFor(() =>
+    expect(
+      screen.getByText("Couldn't edit the document. Try again.")
+    ).toBeVisible()
+  )
+  expect(
+    screen.getByText("The document changed after this proposal.")
+  ).toBeVisible()
+  expect(screen.getAllByRole("alert")).toHaveLength(2)
+  client.clear()
 })

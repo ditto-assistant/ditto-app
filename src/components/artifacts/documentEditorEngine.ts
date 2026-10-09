@@ -1162,8 +1162,22 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
           )
         }
       },
-      handlePaste: (view, event, _slice) => {
+      handlePaste: (view, event, slice) => {
         const clipboard = event.clipboardData
+        // An unformatted HTML wrapper is common when copying Markdown text.
+        // Preserve actual rich structure/marks rather than reinterpreting its
+        // plain-text fallback (for example, a code block containing # comment).
+        if (clipboard?.getData("text/html")) {
+          let rich = false
+          slice.content.descendants((node) => {
+            if (
+              node.marks.length ||
+              !["paragraph", "text"].includes(node.type.name)
+            )
+              rich = true
+          })
+          if (rich) return false
+        }
         const text = clipboard?.getData("text/plain") ?? ""
         if (!text || !hasMarkdownClipboardSyntax(text)) return false
 

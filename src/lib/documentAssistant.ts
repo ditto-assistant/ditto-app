@@ -131,7 +131,7 @@ const operationSchema = z.discriminatedUnion("type", [
 const responseSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("proposals"),
-    message: z.string().max(2_000),
+    message: z.string().min(1).max(2_000),
     requiresReview: z.boolean().default(true),
     variants: z
       .array(
@@ -237,7 +237,7 @@ export function buildDocumentAssistantPrompt(
   }
   const prompt = JSON.stringify(request)
   // Never silently remove document text: the model must see the entire target.
-  if (prompt.length > 160_000) {
+  if (new TextEncoder().encode(prompt).byteLength > 160_000) {
     throw new DocumentAssistantValidationError("document_too_large")
   }
   return prompt
@@ -355,5 +355,14 @@ export function canAutoApplyDocumentProposal(
         operation.before === literalBefore && operation.after === literalAfter
       )
     })
+  )
+}
+
+/** Formatting permission follows the user's instruction, including plural nouns. */
+export function documentInstructionAllowsFormatting(
+  instruction: string
+): boolean {
+  return /\b(?:fonts?|typefaces?|bold|italic|underline|align(?:ments?)?|headings?|line spacing|text colou?rs?|font sizes?|format(?:s|ting)?)\b/i.test(
+    instruction
   )
 }

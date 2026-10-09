@@ -487,9 +487,14 @@ export default function DocumentAssistantSheet(props: {
                 )}
               </p>
             </Show>
-            <Show when={props.error || props.reviewError}>
+            <Show when={props.error}>
               <p class="v2-document-assistant-error" role="alert">
-                {props.error || props.reviewError}
+                {props.error}
+              </p>
+            </Show>
+            <Show when={props.reviewError && props.reviewError !== props.error}>
+              <p class="v2-document-assistant-error" role="alert">
+                {props.reviewError}
               </p>
             </Show>
           </div>

@@ -962,3 +962,53 @@ it("keeps a long business document editable through serialize and reopen", () =>
     })
   )
 }, 60000)
+
+describe("restack rich clipboard and insertion regressions", () => {
+  it("preserves a copied code block whose plain text looks like a heading", () => {
+    const editor = mount("Before")
+    editor.commands.selectAll()
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) =>
+          type === "text/html"
+            ? "<pre><code># comment</code></pre>"
+            : type === "text/plain"
+              ? "# comment"
+              : "",
+      },
+    })
+    editor.view.pasteHTML("<pre><code># comment</code></pre>", event)
+    expect(editor.view.dom.querySelector("pre")?.textContent).toBe("# comment")
+    expect(editor.view.dom.querySelector("h1")).toBeNull()
+    const markdown = "```\n# comment\n```"
+    expect(documentEditorMarkdown(editor)).toBe(markdown)
+    const restored = roundtrip(editor)
+    expect(restored.view.dom.querySelector("pre")?.textContent).toBe(
+      "# comment"
+    )
+    expect(documentEditorMarkdown(restored)).toBe(markdown)
+  })
+  it("combines insertions at the shared boundary of adjacent blocks in proposal order", () => {
+    const editor = mount("<p>First</p><p>Second</p>")
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const prepared = bridge.prepareProposal(snapshot, [
+      {
+        type: "insert_after",
+        blockId: snapshot.blocks[0]!.id,
+        content: "Inserted A",
+      },
+      {
+        type: "insert_before",
+        blockId: snapshot.blocks[1]!.id,
+        content: "Inserted B",
+      },
+    ])
+    bridge.applyPreparedProposal(prepared)
+    expect(
+      Array.from(editor.view.dom.querySelectorAll("p"), (p) => p.textContent)
+    ).toEqual(["First", "Inserted A", "Inserted B", "Second"])
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+})

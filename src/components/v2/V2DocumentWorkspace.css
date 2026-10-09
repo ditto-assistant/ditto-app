@@ -123,3 +123,14 @@
     min-height: 44px;
   }
 }
+
+.v2-document-workspace.is-outline-open:not(.is-outline-narrow)
+  > .v2-document-outline {
+  grid-column: 2;
+  grid-row: 1;
+}
+.v2-document-workspace.is-outline-open:not(.is-outline-narrow)
+  > .v2-document-workspace-content {
+  grid-column: 1;
+  grid-row: 1;
+}

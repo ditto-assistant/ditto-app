@@ -58,6 +58,7 @@ import type {
 import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
 import {
   canAutoApplyDocumentProposal,
+  documentInstructionAllowsFormatting,
   type DocumentAssistantSubmission,
 } from "@/lib/documentAssistant"
 import { Button } from "@/components/ui/button"
@@ -958,9 +959,7 @@ export default function V2FilePreview(props: {
               variant.operations,
               {
                 allowFormattingChanges:
-                  /\b(?:font|typeface|bold|italic|underline|align(?:ment)?|heading|line spacing|text colou?r|font size|format(?:ting)?)\b/i.test(
-                    instruction
-                  ),
+                  documentInstructionAllowsFormatting(instruction),
               }
             ),
           })

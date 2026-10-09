@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   canAutoApplyDocumentProposal,
+  documentInstructionAllowsFormatting,
+  buildDocumentAssistantPrompt,
+  parseDocumentAssistantResponse,
+  type DocumentAssistantContext,
   type DocumentAssistantSubmission,
 } from "./documentAssistant"
 
@@ -65,5 +69,72 @@ describe("document assistant automatic edits", () => {
         proposal
       )
     ).toBe(false)
+  })
+})
+
+describe("formatting instruction permission", () => {
+  it.each([
+    "change the headings",
+    "adjust fonts",
+    "use different typefaces",
+    "change text colours",
+    "change font sizes",
+    "fix alignments",
+  ])("allows %s", (instruction) => {
+    expect(documentInstructionAllowsFormatting(instruction)).toBe(true)
+  })
+  it.each(["replace heading with title", "summarize this paragraph"])(
+    "keeps unrelated authority constrained for %s",
+    (instruction) => {
+      // The explicit singular heading phrase remains compatible with previous permission.
+      if (instruction.includes("heading"))
+        expect(documentInstructionAllowsFormatting(instruction)).toBe(true)
+      else expect(documentInstructionAllowsFormatting(instruction)).toBe(false)
+    }
+  )
+})
+
+describe("assistant bounded document validation", () => {
+  it("rejects oversized UTF-8 content locally even when JS character count fits", () => {
+    const context = {
+      snapshot: {
+        selection: { from: 1, to: 1, blockIds: [] },
+        blocks: [
+          { id: "one", type: "paragraph", text: "界".repeat(55_000), html: "" },
+        ],
+      },
+    } as unknown as DocumentAssistantContext
+    expect(() =>
+      buildDocumentAssistantPrompt(context, "Summarize", [])
+    ).toThrow(/document_too_large/)
+  })
+  it("rejects an empty proposal description", () => {
+    const snapshot = {
+      blocks: [{ id: "one" }],
+    } as unknown as DocumentAssistantContext["snapshot"]
+    expect(() =>
+      parseDocumentAssistantResponse(
+        JSON.stringify({
+          type: "proposals",
+          message: "",
+          variants: [
+            {
+              id: "one",
+              title: "Edit",
+              summary: "Edit",
+              operations: [
+                {
+                  type: "replace_text",
+                  blockId: "one",
+                  before: "A",
+                  after: "B",
+                },
+              ],
+            },
+          ],
+        }),
+        snapshot
+      )
+    ).toThrow(/response_invalid/)
   })
 })

@@ -607,7 +607,23 @@ export function createDocumentAssistantEditorBridge(
           changedCharacters += content.size
         }
       }
-      const ordered = patches.toSorted(
+      // Adjacent blocks share an insertion boundary. Preserve proposal order
+      // for several inserts there instead of treating them as replacing edits.
+      const insertions = new Map<number, Patch>()
+      const replacements: Patch[] = []
+      for (const patch of patches) {
+        if (patch.from !== patch.to) replacements.push(patch)
+        else {
+          const previous = insertions.get(patch.from)
+          insertions.set(
+            patch.from,
+            previous
+              ? { ...previous, content: previous.content.append(patch.content) }
+              : patch
+          )
+        }
+      }
+      const ordered = [...replacements, ...insertions.values()].toSorted(
         (left, right) => right.from - left.from || right.to - left.to
       )
       for (let index = 1; index < ordered.length; index += 1) {
