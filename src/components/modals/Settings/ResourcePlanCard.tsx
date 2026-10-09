@@ -772,11 +772,16 @@ const WebResourcePlanCard: Component<{
         await resources.query.refetch()
       }
     } catch (error) {
-      if (owner === identity)
-        notifyError(error, t, {
-          operation: t(msg("Unable to update this member's license")),
-          where: "Settings › Organization billing",
-        })
+      if (owner === identity) {
+        if (getErrorCode(error) === "billing_details_required") {
+          setNeedsBillingDetails(true)
+          await prepareFunding()
+        } else
+          notifyError(error, t, {
+            operation: t(msg("Unable to update this member's license")),
+            where: "Settings › Organization billing",
+          })
+      }
     } finally {
       if (owner === identity) setBusy(false)
     }
@@ -1113,7 +1118,7 @@ const WebResourcePlanCard: Component<{
                   </h4>
                   <div
                     class="grid grid-cols-3 gap-2 sm:gap-3"
-                    role="group"
+                    role="radiogroup"
                     aria-label={t(msg("Choose a Ditto plan"))}
                   >
                     <For
@@ -1123,7 +1128,7 @@ const WebResourcePlanCard: Component<{
                           ["solo", "pro"].includes(plan.planKey)
                       )}
                     >
-                      {(plan) => {
+                      {(plan, index) => {
                         const deposit = () => plan.purchaseType === "deposit"
                         const lastReviewed = () =>
                           hasReviewedPlan() &&
@@ -1137,7 +1142,53 @@ const WebResourcePlanCard: Component<{
                             aria-label={t(msg("Choose {{plan}}"), {
                               plan: plan.name,
                             })}
-                            aria-pressed={lastReviewed()}
+                            role="radio"
+                            aria-checked={lastReviewed()}
+                            tabIndex={
+                              lastReviewed() ||
+                              (!hasReviewedPlan() && index() === 0)
+                                ? 0
+                                : -1
+                            }
+                            onKeyDown={(event) => {
+                              const step =
+                                event.key === "ArrowRight" ||
+                                event.key === "ArrowDown"
+                                  ? 1
+                                  : event.key === "ArrowLeft" ||
+                                      event.key === "ArrowUp"
+                                    ? -1
+                                    : 0
+                              if (
+                                !step &&
+                                event.key !== "Home" &&
+                                event.key !== "End"
+                              )
+                                return
+                              event.preventDefault()
+                              if (busy()) return
+                              const options = Array.from(
+                                event.currentTarget
+                                  .closest('[role="radiogroup"]')!
+                                  .querySelectorAll<HTMLButtonElement>(
+                                    '[role="radio"]'
+                                  )
+                              )
+                              const current = options.indexOf(
+                                event.currentTarget
+                              )
+                              const next =
+                                event.key === "Home"
+                                  ? 0
+                                  : event.key === "End"
+                                    ? options.length - 1
+                                    : (current + step + options.length) %
+                                      options.length
+                              const option = options[next]
+                              if (!option || option.disabled) return
+                              option.focus()
+                              option.click()
+                            }}
                             class="flex min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
                             classList={{
                               "border-foreground bg-muted/30": lastReviewed(),

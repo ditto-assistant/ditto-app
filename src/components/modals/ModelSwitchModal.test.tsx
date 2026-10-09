@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
     kgID: "main",
   },
   billingError: false,
+  fusionEnabled: false,
+  fusionCanPersist: true,
+  fusionToggle: vi.fn(),
+  toastError: vi.fn(),
   billingRefetch: vi.fn(),
   autoOnly: undefined as undefined | (() => boolean),
   promptModels: [] as LLMModel[],
@@ -77,7 +81,7 @@ vi.mock("lucide-solid", () => {
 })
 
 vi.mock("sonner-solid", () => ({
-  toast: { error: vi.fn() },
+  toast: { error: mocks.toastError },
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -194,10 +198,11 @@ vi.mock("@/hooks/useModelPreferences", () => ({
 
 vi.mock("@/hooks/useFusionModels", () => ({
   useFusionModels: () => ({
-    enabled: () => false,
+    enabled: () => mocks.fusionEnabled,
+    canPersist: () => mocks.fusionCanPersist,
     count: () => 0,
     setEnabled: vi.fn(),
-    toggleModel: vi.fn(() => true),
+    toggleModel: mocks.fusionToggle,
     isModelInFusion: () => false,
   }),
 }))
@@ -316,6 +321,9 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     })
     mocks.billingError = false
     mocks.autoOnly = undefined
+    mocks.fusionEnabled = false
+    mocks.fusionCanPersist = true
+    mocks.fusionToggle.mockReset().mockReturnValue(true)
     mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
@@ -364,6 +372,25 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(mocks.maybeWarnBeforeModelSelect).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])(
+    "explains a rejected Fusion toggle (canPersist=%s)",
+    (canPersist) => {
+      mocks.fusionEnabled = true
+      mocks.fusionCanPersist = canPersist
+      mocks.fusionToggle.mockReturnValue(false)
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Add Model Alpha to fusion" })
+      )
+      expect(mocks.fusionToggle).toHaveBeenCalledOnce()
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        canPersist
+          ? "You can fuse up to 5 models"
+          : "Sign in or switch to a writable workspace to use Fusion"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
   it("keeps manual models unavailable until billing entitlements resolve", () => {
     mocks.billing = undefined
     render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)

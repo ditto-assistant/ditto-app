@@ -14,10 +14,19 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   invalidate: vi.fn(),
   clear: vi.fn(),
+  token: "private-token",
+  hash: null as (() => string) | null,
   setSwitching: null as ((pending: boolean) => void) | null,
   account: null as (() => User | null) | null,
 }))
-vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
+  useLocation: () => ({
+    get hash() {
+      return mocks.hash?.() ?? ""
+    },
+  }),
+}))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
 }))
@@ -29,7 +38,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.account?.(), isLoading: () => false }),
 }))
 vi.mock("@/lib/campaignRewardToken", () => ({
-  readCampaignRewardToken: () => "private-token",
+  readCampaignRewardToken: () => mocks.token,
   clearCampaignRewardToken: mocks.clear,
 }))
 vi.mock("@/components/ActingAccountChooser", () => ({
@@ -56,6 +65,8 @@ describe("campaign reward confirmation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.setSwitching = null
+    mocks.token = "private-token"
+    mocks.hash = null
     mocks.preview.mockResolvedValue({ ok: { reward: offer } })
     mocks.redeem.mockResolvedValue({
       ok: {
@@ -69,6 +80,68 @@ describe("campaign reward confirmation", () => {
     mocks.account = createSignal<User | null>(recipient)[0]
   })
   afterEach(cleanup)
+  it("updates a reward fragment in place and ignores an old in-flight claim", async () => {
+    const [hash, setHash] = createSignal("")
+    mocks.hash = hash
+    let finish: ((result: unknown) => void) | undefined
+    mocks.redeem.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    expect(mocks.redeem).toHaveBeenCalledWith("private-token", recipient)
+    mocks.token = "next-private-token"
+    setHash("#next")
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        "next-private-token",
+        recipient
+      )
+    )
+    expect(
+      await screen.findByRole("button", { name: "Claim reward" })
+    ).toBeEnabled()
+    finish!({ ok: { reward: { ...offer, status: "redeemed" } } })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText("Reward claimed")).toBeNull()
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    // Fragment scrubbing/auth redirects retain the captured tab token.
+    setHash("")
+    expect(screen.getByRole("button", { name: "Claim reward" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
+    await screen.findByText("Reward claimed")
+    expect(mocks.redeem).toHaveBeenLastCalledWith(
+      "next-private-token",
+      recipient
+    )
+  })
+  it("does not accept a previous claim after navigating away and back to the same token", async () => {
+    const [hash, setHash] = createSignal("")
+    mocks.hash = hash
+    let finish: ((result: unknown) => void) | undefined
+    mocks.redeem.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    mocks.token = "another-token"
+    setHash("#another")
+    await screen.findByRole("button", { name: "Claim reward" })
+    mocks.token = "private-token"
+    setHash("#original")
+    await screen.findByRole("button", { name: "Claim reward" })
+    finish!({ ok: { reward: { ...offer, status: "redeemed" } } })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText("Reward claimed")).toBeNull()
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Claim reward" })).toBeEnabled()
+  })
   it.each(["expired", "revoked"])(
     "does not offer redemption for a %s reward",
     async (status) => {

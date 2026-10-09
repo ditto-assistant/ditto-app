@@ -108,7 +108,7 @@ export function useFusionModels(
    *   caller should surface a toast in that case).
    */
   const toggleModel = (slug: string): boolean | undefined => {
-    if (!canPersist()) return undefined
+    if (!user() || !canWrite()) return undefined
     const current = models()
     if (current.includes(slug)) {
       return persist({

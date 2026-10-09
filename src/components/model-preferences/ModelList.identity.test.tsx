@@ -231,7 +231,7 @@ describe("ModelList identity", () => {
     }
   )
 
-  it("uses the manual reasoning default while the saved profile is unresolved", () => {
+  it("preserves loaded manual reasoning while the separate profile query is pending", () => {
     detailsState.profilePending = true
     Object.assign(detailsState.preferences, {
       mainModel: "gpt-5.6-luna",
@@ -247,7 +247,7 @@ describe("ModelList identity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select model" }))
     expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
       mainModel: "gpt-5.6-sol",
-      reasoningEffort: "medium",
+      reasoningEffort: "high",
     })
   })
 

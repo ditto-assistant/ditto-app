@@ -460,9 +460,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     if (!canWriteScope() || autoOnly()) return
     triggerHaptic(VibrationPatterns.Success)
     const applied = fusion.toggleModel(fusionSlug(model))
-    if (applied === false && fusion.canPersist()) {
+    if (!applied) {
       toast.error(
-        t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
+        fusion.canPersist()
+          ? t(msg("You can fuse up to {{max}} models"), {
+              max: MAX_FUSION_MODELS,
+            })
+          : t(msg("Sign in or switch to a writable workspace to use Fusion"))
       )
     }
   }

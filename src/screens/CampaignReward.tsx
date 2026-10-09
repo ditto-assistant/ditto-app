@@ -1,6 +1,13 @@
-import { useNavigate } from "@solidjs/router"
+import { useLocation, useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createResource, createSignal, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  on,
+  Show,
+} from "solid-js"
 import { Gift } from "lucide-solid"
 import {
   previewCampaignReward,
@@ -21,24 +28,45 @@ export default function CampaignReward() {
   const { user, isLoading } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const token = readCampaignRewardToken()
+  const location = useLocation()
+  const token = createMemo(() => {
+    // Router hash changes re-read the tab's token; the helper also preserves it
+    // after scrubbing the fragment or returning from authentication.
+    location.hash
+    return readCampaignRewardToken()
+  })
   const [pending, setPending] = createSignal(false)
   const [switching, setSwitching] = createSignal(false)
   const [error, setError] = createSignal("")
   const [claimed, setClaimed] = createSignal<{
     uid: string
+    token: string
     reward: Reward
   } | null>(null)
+  let claimGeneration = 0
+  createEffect(
+    on(
+      token,
+      () => {
+        claimGeneration++
+        setPending(false)
+        setError("")
+        setClaimed(null)
+      },
+      { defer: true }
+    )
+  )
   const [preview, { refetch }] = createResource(
     () => {
       const account = user()
-      return account && token ? { account, token } : false
+      return account && token() ? { account, token: token() } : false
     },
     async ({ account, token }) => previewCampaignReward(token, account)
   )
   const offer = () => {
     const done = claimed()
-    if (done && done.uid === user()?.uid) return done.reward
+    if (done && done.uid === user()?.uid && done.token === token())
+      return done.reward
     return preview.loading || preview.error ? undefined : preview()?.ok?.reward
   }
   const failure = () =>
@@ -52,36 +80,62 @@ export default function CampaignReward() {
     const account = user()
     if (!account || offer()?.status !== "pending" || pending() || switching())
       return
+    const claimToken = token()
+    const generation = ++claimGeneration
     setPending(true)
     setError("")
     try {
-      const result = await redeemCampaignReward(token, account)
-      if (user()?.uid !== account.uid) return
+      const result = await redeemCampaignReward(claimToken, account)
+      if (
+        user()?.uid !== account.uid ||
+        token() !== claimToken ||
+        generation !== claimGeneration
+      )
+        return
       if (result.err) {
         setError(getErrorMessage(result.err))
         return
       }
-      setClaimed({ uid: account.uid, reward: result.ok.reward })
+      setClaimed({
+        uid: account.uid,
+        token: claimToken,
+        reward: result.ok.reward,
+      })
       // Keep the link in this tab so returning can fetch the server's redeemed
       // receipt. It grants nothing automatically and stays bound to its recipient.
       void invalidateBillingQueries(queryClient, account.uid)
     } catch (cause) {
-      if (user()?.uid === account.uid) setError(getErrorMessage(cause))
+      if (
+        user()?.uid === account.uid &&
+        token() === claimToken &&
+        generation === claimGeneration
+      )
+        setError(getErrorMessage(cause))
     } finally {
-      setPending(false)
+      if (generation === claimGeneration) setPending(false)
     }
   }
   async function refresh() {
     const account = user()
     if (!account || pending() || switching()) return
+    const refreshToken = token()
     setError("")
     try {
       await account.reload()
       await account.getIdToken(true)
-      if (user()?.uid !== account.uid || switching()) return
+      if (
+        user()?.uid !== account.uid ||
+        token() !== refreshToken ||
+        switching()
+      )
+        return
       await refetch()
     } catch (cause) {
-      if (user()?.uid === account.uid && !switching())
+      if (
+        user()?.uid === account.uid &&
+        token() === refreshToken &&
+        !switching()
+      )
         setError(getErrorMessage(cause))
     }
   }
@@ -104,7 +158,7 @@ export default function CampaignReward() {
             }
           >
             <Show
-              when={token}
+              when={token()}
               fallback={
                 <p role="alert">
                   <T>Open the reward link you received to continue.</T>

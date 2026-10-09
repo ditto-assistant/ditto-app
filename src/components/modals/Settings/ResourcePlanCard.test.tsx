@@ -90,11 +90,11 @@ function renderCard(
   return client
 }
 async function choosePlan(name: "Flex" | "Plus" | "Pro") {
-  const choices = await screen.findByRole("group", {
+  const choices = await screen.findByRole("radiogroup", {
     name: "Choose a Ditto plan",
   })
   fireEvent.click(
-    within(choices).getByRole("button", { name: new RegExp(name) })
+    within(choices).getByRole("radio", { name: new RegExp(name) })
   )
   await screen.findByRole("heading", { name: `Review ${name}` })
 }
@@ -358,17 +358,17 @@ describe("resource plans and voluntary migrations", () => {
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
     renderCard()
-    const choices = await screen.findByRole("group", {
+    const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    expect(within(choices).getAllByRole("button")).toHaveLength(3)
+    expect(within(choices).getAllByRole("radio")).toHaveLength(3)
     expect(within(choices).getByText("Flex")).toBeTruthy()
     expect(within(choices).getByText("Plus")).toBeTruthy()
-    fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
+    fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
     expect(screen.getByLabelText("Total licensed seats")).toHaveValue(4)
     expect(screen.getByRole("heading", { name: "Review Pro" })).toBeTruthy()
     expect(
-      screen.getByRole("group", { name: "Choose a Ditto plan" })
+      screen.getByRole("radiogroup", { name: "Choose a Ditto plan" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("region", { name: "Flex pricing summary" })
@@ -381,10 +381,10 @@ describe("resource plans and voluntary migrations", () => {
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
     renderCard()
-    const choices = await screen.findByRole("group", {
+    const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    fireEvent.click(within(choices).getByRole("button", { name: /Flex/ }))
+    fireEvent.click(within(choices).getByRole("radio", { name: /Flex/ }))
     expect(screen.queryByLabelText("New plan")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Confirm and continue" })
@@ -406,14 +406,16 @@ describe("resource plans and voluntary migrations", () => {
     )
     renderCard()
     await screen.findByRole("heading", { name: "Choose a plan" })
-    const choices = screen.getByRole("group", { name: "Choose a Ditto plan" })
-    const buttons = within(choices).getAllByRole("button")
+    const choices = screen.getByRole("radiogroup", {
+      name: "Choose a Ditto plan",
+    })
+    const buttons = within(choices).getAllByRole("radio")
     expect(screen.queryByRole("region", { name: /pricing summary/ })).toBeNull()
     const announcement = screen.getByRole("status")
     expect(announcement).toBeEmptyDOMElement()
     const scroll = vi.spyOn(window, "scrollTo")
     for (const name of ["Flex", "Pro", "Plus", "Flex"] as const) {
-      const button = within(choices).getByRole("button", {
+      const button = within(choices).getByRole("radio", {
         name: new RegExp(name),
       })
       button.focus()
@@ -422,12 +424,12 @@ describe("resource plans and voluntary migrations", () => {
       expect(screen.getAllByRole("status")).toContain(announcement)
       expect(announcement).toHaveTextContent(`Review ${name}`)
       expect(document.activeElement).toBe(button)
-      expect(button).toHaveAttribute("aria-pressed", "true")
-      expect(within(choices).getAllByRole("button")).toEqual(buttons)
+      expect(button).toHaveAttribute("aria-checked", "true")
+      expect(within(choices).getAllByRole("radio")).toEqual(buttons)
       expect(
         within(choices)
-          .getAllByRole("button")
-          .filter((button) => button.getAttribute("aria-pressed") === "true")
+          .getAllByRole("radio")
+          .filter((button) => button.getAttribute("aria-checked") === "true")
       ).toHaveLength(1)
     }
     expect(scroll).not.toHaveBeenCalled()
@@ -437,6 +439,41 @@ describe("resource plans and voluntary migrations", () => {
     expect(
       screen.queryByRole("region", { name: "Pro pricing summary" })
     ).toBeNull()
+  })
+  it("supports exclusive radio choices with arrow, Home and End navigation without moving the page", async () => {
+    mocks.plans.mockResolvedValue(paygPlansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    renderCard()
+    const group = await screen.findByRole("radiogroup", {
+      name: "Choose a Ditto plan",
+    })
+    const options = within(group).getAllByRole("radio")
+    expect(options.map((option) => option.tabIndex)).toEqual([0, -1, -1])
+    options[0].focus()
+    for (const [key, next] of [
+      ["ArrowRight", 1],
+      ["End", 2],
+      ["Home", 0],
+      ["ArrowLeft", 2],
+    ] as const) {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      })
+      document.activeElement!.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(options[next]).toHaveFocus()
+      expect(options[next]).toHaveAttribute("aria-checked", "true")
+      expect(options.filter((option) => option.tabIndex === 0)).toEqual([
+        options[next],
+      ])
+      expect(within(group).getAllByRole("radio")).toEqual(options)
+    }
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("does not convert per-seat non-credit inference quantities into shared dollars", async () => {
     const plans = flexiblePlansFixture()
@@ -508,7 +545,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(screen.getByRole("heading", { name: "Review Pro" })).toBeTruthy()
     expect(screen.queryByLabelText("New plan")).toBeNull()
     expect(
-      screen.getByRole("group", { name: "Choose a Ditto plan" })
+      screen.getByRole("radiogroup", { name: "Choose a Ditto plan" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(
@@ -627,10 +664,10 @@ describe("resource plans and voluntary migrations", () => {
       .depositAmountCents
     mocks.plans.mockResolvedValue(plans)
     renderCard()
-    const choices = await screen.findByRole("group", {
+    const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    const flex = within(choices).getByRole("button", { name: /Flex/ })
+    const flex = within(choices).getByRole("radio", { name: /Flex/ })
     expect(flex).toHaveTextContent("—")
     expect(flex).not.toHaveTextContent("$5.00")
   })
@@ -643,10 +680,10 @@ describe("resource plans and voluntary migrations", () => {
     allowance.included = 1_000_000_000
     mocks.plans.mockResolvedValue(plans)
     renderCard()
-    const choices = await screen.findByRole("group", {
+    const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    const plus = within(choices).getByRole("button", { name: /Plus/ })
+    const plus = within(choices).getByRole("radio", { name: /Plus/ })
     expect(plus).toHaveTextContent("$0.00 credits / month")
     expect(plus).not.toHaveTextContent("$1.00 credits / month")
   })
@@ -689,10 +726,10 @@ describe("resource plans and voluntary migrations", () => {
       status: 400,
     })
     renderCard()
-    const choices = await screen.findByRole("group", {
+    const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
-    fireEvent.click(within(choices).getByRole("button", { name: /Pro/ }))
+    fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
     fireEvent.click(
       screen.getByRole("checkbox", { name: /I have reviewed the price/ })
     )
@@ -1683,6 +1720,30 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() =>
       expect(mocks.assign).toHaveBeenCalledWith("company-1", "member-1", true)
     )
+  })
+  it("opens billing-details recovery when assigning a purchased license requires billing details", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        planKey: "business",
+        paidSeats: 1,
+        assignedSeats: 0,
+      })
+    )
+    mocks.members = [
+      { userUid: "member-1", name: "Active member", status: "active" },
+    ]
+    mocks.assign.mockRejectedValueOnce({ code: "billing_details_required" })
+    renderCard("company-1")
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Active member" })
+    )
+    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
+    expect(mocks.assign).toHaveBeenCalledWith("company-1", "member-1", true)
+    expect(
+      await screen.findByRole("button", { name: "Prepare billing details" })
+    ).toBeEnabled()
+    expect(mocks.checkout).not.toHaveBeenCalled()
   })
   it("prevents assigning licenses beyond the purchased seat count", async () => {
     mocks.subscription.mockResolvedValue(
