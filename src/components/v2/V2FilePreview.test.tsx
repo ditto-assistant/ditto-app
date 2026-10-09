@@ -323,7 +323,7 @@ describe("V2FilePreview", () => {
     await Promise.resolve()
     expect(trigger).toHaveAttribute(
       "aria-controls",
-      "v2-preview-actions-drawer"
+      screen.getByRole("menu", { name: "File actions" }).id
     )
     expect(document.activeElement).toBe(trigger)
     focus.mockRestore()
@@ -440,9 +440,14 @@ describe("V2FilePreview", () => {
     expect(trigger).toHaveFocus()
   })
 
-  it.each(["touch", "pen"])(
-    "keeps a %s trigger tap closed when pointer focus dismisses the drawer before click",
-    async (pointerType) => {
+  it.each([
+    ["touch", 0],
+    ["touch", 1],
+    ["pen", 0],
+    ["pen", 1],
+  ] as const)(
+    "keeps a %s detail=%s trigger tap closed after pointer focus dismissal",
+    async (pointerType, detail) => {
       renderPreview()
       const trigger = screen.getByRole("button", {
         name: "More file actions for Project brief",
@@ -454,17 +459,52 @@ describe("V2FilePreview", () => {
       trigger.focus()
       expect(trigger).toHaveAttribute("aria-expanded", "false")
       await fireEvent.pointerUp(trigger, { button: 0, pointerType })
-      await fireEvent.click(trigger, { detail: 1 })
+      await fireEvent.click(trigger, { detail })
       expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
       expect(trigger).toHaveFocus()
 
       // The next complete pointer activation still opens normally.
       await fireEvent.pointerDown(trigger, { button: 0, pointerType })
       await fireEvent.pointerUp(trigger, { button: 0, pointerType })
-      await fireEvent.click(trigger, { detail: 1 })
+      await fireEvent.click(trigger, { detail })
       expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
     }
   )
+
+  it("assigns distinct stable drawer identities to mounted preview instances", async () => {
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {})
+    renderPreview()
+    renderPreview()
+    const triggers = screen.getAllByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    expect(triggers).toHaveLength(2)
+    await fireEvent.click(triggers[0])
+    await fireEvent.click(triggers[1])
+    const menus = screen.getAllByRole("menu", { name: "File actions" })
+    expect(menus).toHaveLength(2)
+    expect(new Set(menus.map((menu) => menu.id)).size).toBe(2)
+    for (const trigger of triggers) {
+      const menu = trigger
+        .closest(".v2-file-preview")!
+        .querySelector('[role="menu"]')!
+      expect(trigger).toHaveAttribute("aria-controls", menu.id)
+    }
+  })
+  it("clears abandoned pointer intent before a keyboard activation", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    trigger.focus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.keyDown(trigger, { key: "Enter" })
+    await fireEvent.click(trigger, { detail: 0 })
+    expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+  })
 
   it("does not reuse cancelled pointer intent for keyboard activation", async () => {
     renderPreview()

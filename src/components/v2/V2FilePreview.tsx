@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
   lazy,
@@ -565,6 +566,7 @@ export default function V2FilePreview(props: {
   const [actionsOpen, setActionsOpen] = createSignal(false)
   let actionsTrigger: HTMLButtonElement | undefined
   let actionsDrawer: HTMLDivElement | undefined
+  const actionsDrawerId = `v2-preview-actions-${createUniqueId()}`
   let actionsPointerWasOpen: boolean | undefined
   const closeActions = (returnFocus = false): void => {
     setActionsOpen(false)
@@ -1533,9 +1535,7 @@ export default function V2FilePreview(props: {
             })}
             aria-haspopup="menu"
             aria-expanded={actionsOpen()}
-            aria-controls={
-              actionsOpen() ? "v2-preview-actions-drawer" : undefined
-            }
+            aria-controls={actionsOpen() ? actionsDrawerId : undefined}
             // Touch may focus the trigger before click, dismissing the drawer.
             // Preserve the pointer's toggle intent across that focus-out.
             onPointerDown={(event) => {
@@ -1547,16 +1547,14 @@ export default function V2FilePreview(props: {
             }}
             onMouseDown={(event) => event.preventDefault()}
             onKeyDown={(event) => {
+              actionsPointerWasOpen = undefined
               if (actionsOpen() && event.key === "Escape") {
                 event.preventDefault()
                 closeActions(true)
               }
             }}
-            onClick={(event) => {
-              const wasOpen =
-                event.detail > 0
-                  ? (actionsPointerWasOpen ?? actionsOpen())
-                  : actionsOpen()
+            onClick={() => {
+              const wasOpen = actionsPointerWasOpen ?? actionsOpen()
               actionsPointerWasOpen = undefined
               // Closing removes the focused item, so hand focus back here.
               if (wasOpen) closeActions(true)
@@ -1578,7 +1576,7 @@ export default function V2FilePreview(props: {
             More tools drawer) rather than a floating menu, grouped by what
             they do: view and file, copy and export, then delete. */}
         <div
-          id="v2-preview-actions-drawer"
+          id={actionsDrawerId}
           class="v2-preview-actions-drawer"
           role="menu"
           aria-label={t(msg("File actions"))}
