@@ -441,6 +441,7 @@ export default function AppsStep(props: {
       <ChatAppDialog
         app={openChatApp()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
+        billingChecking={chat.billingReady?.() === false}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenChatAppId(null)

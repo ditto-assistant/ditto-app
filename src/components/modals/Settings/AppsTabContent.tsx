@@ -545,6 +545,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       <ChatAppDialog
         app={openChatApp()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
+        billingChecking={chat.billingReady?.() === false}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
@@ -1893,16 +1894,17 @@ const SlackMCPGuide: Component = () => {
  * history-sync section), so the dialog owns the heading and the feature gate.
  * See ChatAppDialog.
  */
-export const DiscordBotPanel: Component<{ paidPlanRequired?: boolean }> = (
-  props
-) => {
+export const DiscordBotPanel: Component<{
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+}> = (props) => {
   const t = useT()
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const handleConnect = () => {
-    if (!props.paidPlanRequired) connect()
+    if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
   const installs = createMemo(() =>
@@ -1967,7 +1969,11 @@ export const DiscordBotPanel: Component<{ paidPlanRequired?: boolean }> = (
             >
               <Button
                 onClick={handleConnect}
-                disabled={props.paidPlanRequired || isConnecting()}
+                disabled={
+                  props.paidPlanRequired ||
+                  props.billingChecking ||
+                  isConnecting()
+                }
                 variant="outline"
                 class="gap-2"
               >
@@ -2010,7 +2016,11 @@ export const DiscordBotPanel: Component<{ paidPlanRequired?: boolean }> = (
             </ul>
             <Button
               onClick={handleConnect}
-              disabled={props.paidPlanRequired || isConnecting()}
+              disabled={
+                props.paidPlanRequired ||
+                props.billingChecking ||
+                isConnecting()
+              }
               variant="outline"
               size="sm"
               class="gap-2"
@@ -2039,16 +2049,17 @@ export const DiscordBotPanel: Component<{ paidPlanRequired?: boolean }> = (
  * Panel, not card — see DiscordBotPanel. The two long guides sit behind
  * disclosures so the dialog opens on the controls, not on a wall of prose.
  */
-export const SlackBotPanel: Component<{ paidPlanRequired?: boolean }> = (
-  props
-) => {
+export const SlackBotPanel: Component<{
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+}> = (props) => {
   const t = useT()
   const status = useSlackStatus()
   const { connect, disconnect, isConnecting } = useSlackOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const handleConnect = () => {
-    if (!props.paidPlanRequired) connect()
+    if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
   const installs = createMemo(() =>
@@ -2109,7 +2120,11 @@ export const SlackBotPanel: Component<{ paidPlanRequired?: boolean }> = (
               <div class="space-y-3">
                 <Button
                   onClick={handleConnect}
-                  disabled={props.paidPlanRequired || isConnecting()}
+                  disabled={
+                    props.paidPlanRequired ||
+                    props.billingChecking ||
+                    isConnecting()
+                  }
                   variant="outline"
                   class="gap-2"
                 >
@@ -2138,7 +2153,11 @@ export const SlackBotPanel: Component<{ paidPlanRequired?: boolean }> = (
             </For>
             <Button
               onClick={handleConnect}
-              disabled={props.paidPlanRequired || isConnecting()}
+              disabled={
+                props.paidPlanRequired ||
+                props.billingChecking ||
+                isConnecting()
+              }
               variant="outline"
               size="sm"
               class="gap-2"

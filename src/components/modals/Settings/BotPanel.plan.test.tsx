@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), confirm: vi.fn() }))
@@ -75,5 +76,40 @@ it.each(["slack", "discord"])(
     expect(remove).toBeEnabled()
     fireEvent.click(remove)
     expect(mocks.confirm).toHaveBeenCalledOnce()
+  }
+)
+
+it.each(["slack", "discord"])(
+  "holds %s OAuth while checking, enables eligible access and holds restricted access",
+  (provider) => {
+    const [checking, setChecking] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(false)
+    render(() =>
+      provider === "slack" ? (
+        <SlackBotPanel
+          billingChecking={checking()}
+          paidPlanRequired={restricted()}
+        />
+      ) : (
+        <DiscordBotPanel
+          billingChecking={checking()}
+          paidPlanRequired={restricted()}
+        />
+      )
+    )
+    const add = screen.getByRole("button", {
+      name: provider === "slack" ? "Add workspace" : "Add another server",
+    })
+    expect(add).toBeDisabled()
+    fireEvent.click(add)
+    expect(mocks.connect).not.toHaveBeenCalled()
+    setChecking(false)
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    expect(mocks.connect).toHaveBeenCalledOnce()
+    setRestricted(true)
+    expect(add).toBeDisabled()
+    fireEvent.click(add)
+    expect(mocks.connect).toHaveBeenCalledOnce()
   }
 )

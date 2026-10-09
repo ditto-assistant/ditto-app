@@ -340,5 +340,6 @@ export function useChatApps(
     handleConnect,
     handleDisconnect,
     requiresPaidPlan,
+    billingReady: () => resourceBilling.snapshot() !== undefined,
   }
 }

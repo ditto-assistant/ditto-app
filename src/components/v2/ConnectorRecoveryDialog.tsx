@@ -79,6 +79,7 @@ function RecoveryContent(props: RecoveryProps) {
         <ChatAppDialog
           app={app()}
           paidPlanRequired={chat.requiresPaidPlan?.()}
+          billingChecking={chat.billingReady?.() === false}
           onRefresh={chat.refreshConnections}
           onOpenChange={(open) => {
             if (!open) props.onClose()

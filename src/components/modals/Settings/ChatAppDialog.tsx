@@ -132,6 +132,7 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 export const ChatAppDialog: Component<{
   app: ChatApp | null
   paidPlanRequired?: boolean
+  billingChecking?: boolean
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -173,7 +174,12 @@ export const ChatAppDialog: Component<{
           description={app().description}
           status={chatAppStatus(app())}
         >
-          <Show when={props.paidPlanRequired}>
+          <Show when={props.billingChecking}>
+            <p role="status" class="p-3 text-sm">
+              <T>Checking plan access…</T>
+            </p>
+          </Show>
+          <Show when={props.paidPlanRequired && !props.billingChecking}>
             <p role="status" class="p-3 text-sm">
               <T>
                 Chat connections require a paid plan. Compare plans in Settings
@@ -190,10 +196,15 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
-            <Show when={!props.paidPlanRequired || app().connection}>
+            <Show
+              when={
+                (!props.paidPlanRequired && !props.billingChecking) ||
+                app().connection
+              }
+            >
               <ConnectPanel
                 app={app()}
-                canReconnect={!props.paidPlanRequired}
+                canReconnect={!props.paidPlanRequired && !props.billingChecking}
                 onCancel={() => props.onOpenChange(false)}
                 onConnect={props.onConnect}
                 onDisconnect={props.onDisconnect}
@@ -212,16 +223,21 @@ export const ChatAppDialog: Component<{
           >
             <Show
               when={
-                !props.paidPlanRequired ||
+                (!props.paidPlanRequired && !props.billingChecking) ||
                 app().bot === null ||
                 app().botInstalls > 0
               }
               fallback={
                 <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  <T>
-                    Using the Ditto bot in this app requires a paid plan.
-                    Compare plans in Settings › Usage.
-                  </T>
+                  <Show
+                    when={!props.billingChecking}
+                    fallback={<T>Checking plan access…</T>}
+                  >
+                    <T>
+                      Using the Ditto bot in this app requires a paid plan.
+                      Compare plans in Settings › Usage.
+                    </T>
+                  </Show>
                 </p>
               }
             >
@@ -237,10 +253,16 @@ export const ChatAppDialog: Component<{
                 }
               >
                 <Match when={app().bot === "slack"}>
-                  <SlackBotPanel paidPlanRequired={props.paidPlanRequired} />
+                  <SlackBotPanel
+                    paidPlanRequired={props.paidPlanRequired}
+                    billingChecking={props.billingChecking}
+                  />
                 </Match>
                 <Match when={app().bot === "discord"}>
-                  <DiscordBotPanel paidPlanRequired={props.paidPlanRequired} />
+                  <DiscordBotPanel
+                    paidPlanRequired={props.paidPlanRequired}
+                    billingChecking={props.billingChecking}
+                  />
                 </Match>
               </Switch>
             </Show>
