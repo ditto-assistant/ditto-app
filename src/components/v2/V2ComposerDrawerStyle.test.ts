@@ -56,11 +56,23 @@ describe("V2 mobile composer drawer styles", () => {
     const fallback = feedStyles.match(
       /\.connector-destination-shelf\s*\{([^}]*)\}/
     )?.[1]
-    expect(fallback).toContain("pointer-events: auto")
+    expect(fallback).toContain("pointer-events: none")
+    expect(feedStyles).toMatch(
+      /\.connector-destination-shelf \.v2-connector-mode-option\[aria-pressed\]\s*\{[^}]*pointer-events:\s*auto;/
+    )
     expect(fallback).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
     expect(feedStyles).toMatch(
       /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf\s*\{[^}]*pointer-events:\s*none;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
     )
+  })
+
+  it("keeps the destination dock expanded for disabled and action-needed composers", () => {
+    for (const condition of [
+      '.v2-connector-composer[data-composer-disabled="true"]',
+      ".v2-connector-composer-help.is-action-needed",
+    ]) {
+      expect(feedStyles.split(condition)).toHaveLength(5)
+    }
   })
 
   it("keeps Add compact and lets the trailing column fit Stop plus Queue", () => {

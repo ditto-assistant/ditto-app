@@ -3698,6 +3698,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         data-platform={platform()}
         data-mode="thread"
         data-testid="v2-connector-composer"
+        data-composer-disabled={!composer().enabled ? "true" : undefined}
         onDragOver={(event) => {
           if (!composer().enabled) return
           if (!event.dataTransfer?.types.includes("Files")) return
