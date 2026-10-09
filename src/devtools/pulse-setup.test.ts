@@ -134,3 +134,33 @@ describe("Pulse query diagnostics", () => {
     expect(badge).toHaveBeenCalledOnce()
   })
 })
+
+it.each(['{"dom":true}', '{"queryOverlay":false}'])(
+  "enables the simulator URL overlay opt-in despite preset %s",
+  async (preset) => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    vi.stubEnv("VITE_PULSE_FEATURES", preset)
+    window.history.replaceState(null, "", "/?pulseFeatures=queryOverlay")
+    const pulse = initPulse({
+      bridge: false,
+      banner: false,
+      features: { queryOverlay: false },
+    })
+    const badge = vi.spyOn(pulse.overlay!, "badge")
+    try {
+      setup(pulse)
+      await queryClient.fetchQuery({
+        queryKey: ["late-url-opt-in"],
+        queryFn: async () => "loaded",
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(badge).toHaveBeenCalledOnce()
+    } finally {
+      queryClient.clear()
+      pulse.destroy()
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+      window.history.replaceState(null, "", "/")
+    }
+  }
+)
