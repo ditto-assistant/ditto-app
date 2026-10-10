@@ -81,6 +81,9 @@ const mocks = vi.hoisted(() => ({
   useProjects: vi.fn(),
   projectsError: false,
   artifactsError: false,
+  libraryError: false,
+  refetchLibrary: vi.fn(),
+  refetchArtifacts: vi.fn(),
   projectRows: [] as V2ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
@@ -97,6 +100,7 @@ const mocks = vi.hoisted(() => ({
     loaded: [] as Array<{ items: unknown[] }>,
     remaining: [] as Array<{ items: unknown[] }>,
     fetches: 0,
+    failAt: 0,
     // Set by the test file once Solid is imported; the mock factory cannot
     // import it itself.
     revision: (() => 0) as () => number,
@@ -114,6 +118,11 @@ vi.mock("@/hooks/useLibraryItems", () => ({
     items: () => [],
     sources: () => [],
     available: () => false,
+    isError: () => {
+      mocks.feed.revision()
+      return mocks.libraryError
+    },
+    refetch: mocks.refetchLibrary,
     driveSource: () => undefined,
     setFavorite: async () => {},
     setHidden: async () => {},
@@ -206,13 +215,22 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         return false
       },
       fetchNextPage: () => {
-        const next = mocks.feed.remaining.shift()
-        if (!next) return
+        if (!mocks.feed.remaining.length) return
         mocks.feed.fetches += 1
+        if (mocks.feed.fetches === mocks.feed.failAt) {
+          mocks.artifactsError = true
+          mocks.feed.bump()
+          return
+        }
+        const next = mocks.feed.remaining.shift()!
         mocks.feed.loaded = [...mocks.feed.loaded, next]
         mocks.feed.bump()
       },
-      isError: mocks.artifactsError,
+      refetch: mocks.refetchArtifacts,
+      get isError() {
+        mocks.feed.revision()
+        return mocks.artifactsError
+      },
       isLoading: false,
       isPending: false,
     }
@@ -397,6 +415,100 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("stops all-source filter paging on Drive failure and resumes after retry", async () => {
+    mocks.libraryError = true
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = [{ items: [otherArtifact] }]
+    mocks.feed.bump()
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.setQuery("Meeting")
+    directory.toggleTypeFilter("document")
+    await Promise.resolve()
+    expect(directory.categoryError()).toBe(true)
+    expect(directory.filterDraining()).toBe(false)
+    expect(mocks.feed.fetches).toBe(0)
+    expect(directory.hasMoreFiles()).toBe(true)
+    mocks.refetchLibrary.mockImplementationOnce(() => {
+      mocks.libraryError = false
+      mocks.feed.bump()
+    })
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    await waitFor(() => expect(mocks.feed.fetches).toBe(1))
+    expect(directory.categoryError()).toBe(false)
+    expect(directory.libraryEntries().map((entry) => entry.name)).toContain(
+      "Meeting notes"
+    )
+  })
+
+  it("keeps artifact-only filter paging available during an unrelated Drive failure", async () => {
+    mocks.libraryError = true
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = [{ items: [otherArtifact] }]
+    mocks.feed.bump()
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectSourceFilter("generated")
+    await waitFor(() => expect(mocks.feed.fetches).toBe(1))
+    expect(directory.categoryError()).toBe(false)
+  })
+
+  it("retries the selected Drive listing and reports its failure", () => {
+    mocks.libraryError = true
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectSourceFilter("google-drive")
+    expect(directory.categoryError()).toBe(true)
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    directory.selectSourceFilter("generated")
+    expect(directory.categoryError()).toBe(false)
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+  })
+
   it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
     const image = {
       ...artifact,
@@ -626,6 +738,7 @@ describe("V2FilesDirectory", () => {
   beforeEach(() => {
     mocks.projectsError = false
     mocks.artifactsError = false
+    mocks.libraryError = false
     mocks.projectRows = []
     setFilesRouteState({
       category: "docs",
@@ -635,6 +748,7 @@ describe("V2FilesDirectory", () => {
     mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
+    mocks.feed.failAt = 0
     mocks.sidebarAgents = []
     mocks.chatAgents = []
     mocks.feed.bump()
@@ -1149,6 +1263,45 @@ describe("V2FilesDirectory", () => {
 
     expect(mocks.feed.fetches).toBe(1)
     expect(screen.getByTestId("matches")).toHaveTextContent("")
+  })
+
+  it("retries the failed final page after exhausting the filter-drain budget", async () => {
+    mocks.sidebarAgents = [telegramAgent, telegramSibling]
+    mocks.feed.loaded = [{ items: [artifact] }]
+    mocks.feed.remaining = [
+      ...Array.from({ length: 19 }, () => ({ items: [] })),
+      { items: [telegramArtifact] },
+    ]
+    mocks.feed.failAt = 20
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectAgentFilter("connector:telegram")
+    await waitFor(() => expect(mocks.feed.fetches).toBe(20))
+    expect(directory.categoryError()).toBe(true)
+    expect(directory.filterDraining()).toBe(false)
+    expect(directory.hasMoreFiles()).toBe(true)
+    expect(directory.artifacts()).toHaveLength(0)
+    mocks.refetchArtifacts.mockImplementationOnce(() => {
+      mocks.artifactsError = false
+      mocks.feed.bump()
+    })
+    directory.retryListing()
+    await waitFor(() => expect(mocks.feed.fetches).toBe(21))
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    expect(directory.categoryError()).toBe(false)
+    expect(directory.artifacts().map((row) => row.id)).toContain(
+      telegramArtifact.id
+    )
+    expect(directory.hasMoreFiles()).toBe(false)
   })
   it.each([
     { id: "agent-9", mainThreadId: "launch-main" },
