@@ -3,7 +3,9 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
+  type JSX,
   lazy,
   Match,
   on,
@@ -14,7 +16,14 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { ArrowLeft, Eye, FileText, Pencil } from "lucide-solid"
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Pencil,
+} from "lucide-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -47,14 +56,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import V2DocumentWorkspace from "@/components/v2/V2DocumentWorkspace"
 import { v2FileKind } from "@/components/v2/V2FileDirectoryControls"
 import type { V2FilePreviewTarget } from "@/components/v2/V2FilesDirectory"
@@ -515,6 +517,93 @@ export default function V2FilePreview(props: {
     track("files", { action: next ? "fullscreen_on" : "fullscreen_off" })
   }
 
+  // File actions drawer: opens under the header from the "…" button.
+  const [actionsOpen, setActionsOpen] = createSignal(false)
+  let actionsTrigger: HTMLButtonElement | undefined
+  let actionsDrawer: HTMLDivElement | undefined
+  const actionsDrawerId = `v2-preview-actions-${createUniqueId()}`
+  let actionsPointerWasOpen: boolean | undefined
+  const closeActions = (returnFocus = false): void => {
+    setActionsOpen(false)
+    if (returnFocus) actionsTrigger?.focus({ preventScroll: true })
+  }
+  createEffect(() => {
+    if (!actionsOpen()) return
+    const dismiss = (event: PointerEvent): void => {
+      const target = event.target as Node
+      if (actionsDrawer?.contains(target) || actionsTrigger?.contains(target))
+        return
+      // Only text-entry targets reliably take focus from a pointer (Safari and
+      // Firefox on macOS skip buttons and links). Otherwise removing the
+      // focused menu item strands focus on the body.
+      const acceptsFocus =
+        target instanceof Element &&
+        !!target.closest(
+          'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]'
+        )
+      closeActions(!acceptsFocus)
+    }
+    document.addEventListener("pointerdown", dismiss)
+    onCleanup(() => document.removeEventListener("pointerdown", dismiss))
+  })
+  /** Menu keyboard model: arrows move, Home/End jump, Escape closes. */
+  const onActionsKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      closeActions(true)
+      return
+    }
+    const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]
+    if (![...keys, "Home", "End"].includes(event.key)) return
+    const items = Array.from(
+      actionsDrawer?.querySelectorAll<HTMLElement>(
+        "[role=menuitem]:not(:disabled)"
+      ) ?? []
+    )
+    if (!items.length) return
+    const current = items.indexOf(document.activeElement as HTMLElement)
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : (current + step + items.length) % items.length
+    event.preventDefault()
+    items[next].focus({ preventScroll: true })
+  }
+  const DrawerAction = (action: {
+    /** A product icon, or a Lucide element where the product set has none. */
+    icon: V2IconName | JSX.Element
+    label: string
+    onSelect: () => void
+    danger?: boolean
+    disabled?: boolean
+  }) => (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={action.disabled}
+      tabindex="-1"
+      class="v2-preview-drawer-item"
+      classList={{ "v2-menu-danger": !!action.danger }}
+      onClick={() => {
+        // Return focus to "…" before the action runs; an action that opens
+        // a dialog then takes focus from there as usual.
+        closeActions(true)
+        action.onSelect()
+      }}
+    >
+      {typeof action.icon === "string" ? (
+        <V2Icon name={action.icon as V2IconName} />
+      ) : (
+        action.icon
+      )}
+      <span>{action.label}</span>
+    </button>
+  )
+
   createEffect(() => {
     if (
       !props.focusDocument ||
@@ -974,7 +1063,9 @@ export default function V2FilePreview(props: {
                   setRenaming(false)
                 }
               }}
-              onBlur={(event) => commitRename(event.currentTarget.value)}
+              onBlur={(event) => {
+                if (renaming()) commitRename(event.currentTarget.value)
+              }}
             />
           </Show>
           <Show when={status()}>
@@ -1129,131 +1220,191 @@ export default function V2FilePreview(props: {
               <V2Icon name={fullscreen() ? "collapse" : "expand"} />
             </button>
           </Show>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              as="button"
-              type="button"
-              class="v2-preview-action v2-preview-overflow"
-              aria-label={t(msg("More file actions for {{title}}"), {
-                title: title(),
-              })}
-            >
-              <V2Icon name="more" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="v2-portal-scope">
-              <Show when={displayKind() === "markdown"}>
-                <Show when={canShowSource()}>
-                  <DropdownMenuItem
-                    class="v2-preview-mobile-document-action"
-                    onSelect={() =>
-                      setViewMode(
-                        viewMode() === "source" ? "preview" : "source"
-                      )
-                    }
-                  >
-                    <V2Icon name="code-mode" />
-                    <span>
-                      {viewMode() === "source"
-                        ? t(msg("Show visual editor"))
-                        : t(msg("Show file source"))}
-                    </span>
-                  </DropdownMenuItem>
-                </Show>
-                <Show when={!isDesktop()}>
-                  <DropdownMenuItem
-                    class="v2-preview-mobile-document-action"
-                    onSelect={toggleFullscreen}
-                  >
-                    <V2Icon name={fullscreen() ? "collapse" : "expand"} />
-                    <span>
-                      {fullscreen()
-                        ? t(msg("Exit full screen"))
-                        : t(msg("View full screen"))}
-                    </span>
-                  </DropdownMenuItem>
-                </Show>
-              </Show>
-              <DropdownMenuItem onClick={() => setShareOpen(true)}>
-                <V2Icon name="share" />
-                <span>Share</span>
-              </DropdownMenuItem>
-              <Show when={sourceMessageID()}>
-                {(pairID) => (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      runAfterSurfaceLeave(() => viewMemory(pairID()))
-                    }
-                  >
-                    <V2Icon name="chat" size={18} />
-                    {t(msg("View source message"))}
-                  </DropdownMenuItem>
-                )}
-              </Show>
-              <DropdownMenuItem onClick={openDetails}>
-                <V2Icon name="info" />
-                <span>Details</span>
-              </DropdownMenuItem>
-              <Show when={editable()}>
-                <DropdownMenuItem onClick={() => setRenaming(true)}>
-                  <V2Icon name="edit" />
-                  <span>Rename</span>
-                </DropdownMenuItem>
-              </Show>
-              <DropdownMenuSeparator />
-              <Show when={canCopyContent()}>
-                <DropdownMenuItem
-                  onClick={() => void copy(draft(), "Contents")}
-                >
-                  <V2Icon name="copy" />
-                  <span>Copy contents</span>
-                </DropdownMenuItem>
-              </Show>
-              <DropdownMenuItem
-                onClick={() => void copy(artifact()?.path || title(), "Path")}
-              >
-                <V2Icon name="copy" />
-                <span>Copy path</span>
-              </DropdownMenuItem>
-              <Show when={shareURL()}>
-                {(url) => (
-                  <DropdownMenuItem
-                    onClick={() => void copy(url(), "Share link")}
-                  >
-                    <V2Icon name="link" />
-                    <span>Copy share link</span>
-                  </DropdownMenuItem>
-                )}
-              </Show>
-              <DropdownMenuItem onClick={() => void download()}>
-                <V2Icon name="down" />
-                <span>Download</span>
-              </DropdownMenuItem>
-              <Show when={openURL()}>
-                {(url) => (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      window.open(url(), "_blank", "noopener,noreferrer")
-                    }
-                  >
-                    <V2Icon name="forward" />
-                    <span>Open in new tab</span>
-                  </DropdownMenuItem>
-                )}
-              </Show>
-              <Show when={editable()}>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  class="v2-menu-danger"
-                  onClick={() => setConfirmingDelete(true)}
-                >
-                  <V2Icon name="trash" />
-                  <span>Delete</span>
-                </DropdownMenuItem>
-              </Show>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <button
+            type="button"
+            class="v2-preview-action v2-preview-overflow"
+            ref={(element) => {
+              actionsTrigger = element
+            }}
+            aria-label={t(msg("More file actions for {{title}}"), {
+              title: title(),
+            })}
+            aria-haspopup="menu"
+            aria-expanded={actionsOpen()}
+            aria-controls={actionsOpen() ? actionsDrawerId : undefined}
+            // Touch may focus the trigger before click, dismissing the drawer.
+            // Preserve the pointer's toggle intent across that focus-out.
+            onPointerDown={(event) => {
+              actionsPointerWasOpen =
+                event.button === 0 ? actionsOpen() : undefined
+            }}
+            onPointerCancel={() => {
+              actionsPointerWasOpen = undefined
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              actionsPointerWasOpen = undefined
+              if (actionsOpen() && event.key === "Escape") {
+                event.preventDefault()
+                closeActions(true)
+              }
+            }}
+            onClick={() => {
+              const wasOpen = actionsPointerWasOpen ?? actionsOpen()
+              actionsPointerWasOpen = undefined
+              // Closing removes the focused item, so hand focus back here.
+              if (wasOpen) closeActions(true)
+              else setActionsOpen(true)
+            }}
+          >
+            <V2Icon name="more" />
+          </button>
         </div>
       </header>
+      <Show when={actionsOpen()}>
+        {/* File actions open as a drawer under the header (like the editor's
+            More tools drawer) rather than a floating menu, grouped by what
+            they do: view and file, copy and export, then delete. */}
+        <div
+          id={actionsDrawerId}
+          class="v2-preview-actions-drawer"
+          role="menu"
+          aria-label={t(msg("File actions"))}
+          ref={(element) => {
+            actionsDrawer = element
+            queueMicrotask(() =>
+              element
+                .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
+                ?.focus({ preventScroll: true })
+            )
+          }}
+          onKeyDown={onActionsKeyDown}
+          onFocusOut={(event) => {
+            const next = event.relatedTarget as Node | null
+            if (next) {
+              if (!actionsDrawer?.contains(next)) closeActions()
+              return
+            }
+            // Browsers omit relatedTarget when focus leaves the document.
+            // Defer until focus settles so Safari clicks inside the drawer
+            // can still activate their action.
+            queueMicrotask(() => {
+              if (!actionsOpen()) return
+              const activeElement = document.activeElement
+              const documentFocused = document.hasFocus()
+              if (!documentFocused || !actionsDrawer?.contains(activeElement))
+                closeActions(
+                  documentFocused &&
+                    (activeElement === document.body ||
+                      activeElement === document.documentElement)
+                )
+            })
+          }}
+        >
+          <div class="v2-preview-drawer-group" role="none">
+            <Show when={displayKind() === "markdown"}>
+              <Show when={canShowSource()}>
+                <DrawerAction
+                  icon="code-mode"
+                  label={
+                    viewMode() === "source"
+                      ? t(msg("Show visual editor"))
+                      : t(msg("Show file source"))
+                  }
+                  onSelect={() =>
+                    setViewMode(viewMode() === "source" ? "preview" : "source")
+                  }
+                />
+              </Show>
+              <Show when={!isDesktop()}>
+                <DrawerAction
+                  icon={fullscreen() ? "collapse" : "expand"}
+                  label={
+                    fullscreen()
+                      ? t(msg("Exit full screen"))
+                      : t(msg("View full screen"))
+                  }
+                  onSelect={toggleFullscreen}
+                />
+              </Show>
+            </Show>
+            <DrawerAction
+              icon="share"
+              label="Share"
+              onSelect={() => setShareOpen(true)}
+            />
+            <Show when={sourceMessageID()}>
+              {(pairID) => (
+                <DrawerAction
+                  icon="chat"
+                  label={t(msg("View source message"))}
+                  onSelect={() =>
+                    runAfterSurfaceLeave(() => viewMemory(pairID()))
+                  }
+                />
+              )}
+            </Show>
+            <DrawerAction icon="info" label="Details" onSelect={openDetails} />
+            <Show when={editable()}>
+              <DrawerAction
+                icon="edit"
+                label="Rename"
+                onSelect={() => setRenaming(true)}
+              />
+            </Show>
+          </div>
+          <div class="v2-preview-drawer-group" role="none">
+            <Show when={canCopyContent()}>
+              <DrawerAction
+                icon="copy"
+                label="Copy contents"
+                onSelect={() => void copy(draft(), "Contents")}
+              />
+            </Show>
+            <DrawerAction
+              icon="copy"
+              label="Copy path"
+              onSelect={() => void copy(artifact()?.path || title(), "Path")}
+            />
+            <Show when={shareURL()}>
+              {(url) => (
+                <DrawerAction
+                  icon="link"
+                  label="Copy share link"
+                  onSelect={() => void copy(url(), "Share link")}
+                />
+              )}
+            </Show>
+            <DrawerAction
+              icon={<Download size={16} aria-hidden="true" />}
+              label="Download"
+              disabled={fileDownload.downloading(artifact()?.id ?? "")}
+              onSelect={() => void download()}
+            />
+            <Show when={openURL()}>
+              {(url) => (
+                <DrawerAction
+                  icon={<ExternalLink size={16} aria-hidden="true" />}
+                  label="Open in new tab"
+                  onSelect={() =>
+                    window.open(url(), "_blank", "noopener,noreferrer")
+                  }
+                />
+              )}
+            </Show>
+          </div>
+          <Show when={editable()}>
+            <div class="v2-preview-drawer-group" role="none">
+              <DrawerAction
+                icon="trash"
+                label="Delete"
+                danger
+                onSelect={() => setConfirmingDelete(true)}
+              />
+            </div>
+          </Show>
+        </div>
+      </Show>
 
       <Show when={detail()?.truncated}>
         <div class="v2-preview-conflict" role="status">
