@@ -7506,7 +7506,6 @@
   "Refresh billing": "請求情報を更新",
   "Review the payment fee reserve, net credits and tax in the deposit quote before paying.": "支払う前に、入金見積もりの決済手数料引当分、正味のクレジット、税額をご確認ください。",
   "Sign in to view current billing and authorize payments.": "現在の請求情報の確認と支払いの承認にはログインしてください。",
-  "Storage above included retention: {0} of credits per GB-month, based on storage size and time.": "含まれる容量を超えるストレージ：保存容量と期間に応じて、GB・月あたり {0} 分のクレジット。",
   "Stripe shows tax and any proration before payment. Taxes do not add credits.": "支払い前に Stripe が税額と日割り額を表示します。税金はクレジットに加算されません。",
   "These apps belong to your personal account and use your plan allowance. An org is optional.": "これらのアプリは個人アカウントに属し、プランの利用枠を使用します。組織の作成は任意です。",
   "Total licensed seats": "合計ライセンス席数",
