@@ -9,8 +9,16 @@ on:
       - main
     paths:
       - "src/**"
+      - "public/**"
       # Static social metadata lives in the Vite HTML entry point.
       - "index.html"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.*"
+      - "tsconfig*.json"
+      - "firebase.json"
+      - ".firebaserc"
+      - "scripts/**"
       - ".github/workflows/firebase-hosting-merge.yml"
 
 # Only `contents: read`, for the checkout. The deploy action gates both its
