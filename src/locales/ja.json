@@ -7545,5 +7545,6 @@
   "The selected plan changed. Preview the plan change again before confirming.": "選択したプランが変更されました。確定する前にプラン変更をもう一度プレビューしてください。",
   "This quote expired. Preview the plan change again before confirming.": "この見積もりは期限切れです。確定する前にプラン変更をもう一度プレビューしてください。",
   "Try again before changing billing settings.": "請求設定を変更する前に、もう一度お試しください。",
-  "Unable to load billing status. Try again.": "請求状況を読み込めませんでした。もう一度お試しください。"
+  "Unable to load billing status. Try again.": "請求状況を読み込めませんでした。もう一度お試しください。",
+  "Monthly total": "月額合計"
 }
