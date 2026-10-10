@@ -7506,7 +7506,6 @@
   "Refresh billing": "Abrechnung aktualisieren",
   "Review the payment fee reserve, net credits and tax in the deposit quote before paying.": "Prüfen Sie vor der Zahlung die Rücklage für Zahlungsgebühren, das Nettoguthaben und die Steuern im Einzahlungsangebot.",
   "Sign in to view current billing and authorize payments.": "Melden Sie sich an, um die aktuelle Abrechnung anzuzeigen und Zahlungen zu autorisieren.",
-  "Storage above included retention: {0} of credits per GB-month, based on storage size and time.": "Speicher über der enthaltenen Kapazität: {0} Guthaben pro GB-Monat, abhängig von Speichergröße und Dauer.",
   "Stripe shows tax and any proration before payment. Taxes do not add credits.": "Stripe zeigt Steuern und anteilige Beträge vor der Zahlung an. Steuern erhöhen das Guthaben nicht.",
   "These apps belong to your personal account and use your plan allowance. An org is optional.": "Diese Apps gehören zu Ihrem persönlichen Konto und nutzen das Kontingent Ihres Tarifs. Eine Organisation ist optional.",
   "Total licensed seats": "Gesamtzahl lizenzierter Plätze",

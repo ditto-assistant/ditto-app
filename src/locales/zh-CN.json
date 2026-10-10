@@ -7506,7 +7506,6 @@
   "Refresh billing": "刷新账单",
   "Review the payment fee reserve, net credits and tax in the deposit quote before paying.": "付款前，请在充值报价中核对支付手续费预留金额、净积分和税费。",
   "Sign in to view current billing and authorize payments.": "请登录以查看当前账单并授权付款。",
-  "Storage above included retention: {0} of credits per GB-month, based on storage size and time.": "超出包含容量的存储：按存储大小和时间计算，每 GB·月消耗 {0} 的积分。",
   "Stripe shows tax and any proration before payment. Taxes do not add credits.": "Stripe 会在付款前显示税费和任何按比例计算的费用。税费不会增加积分。",
   "These apps belong to your personal account and use your plan allowance. An org is optional.": "这些应用属于您的个人账户，使用您套餐的额度。创建组织是可选的。",
   "Total licensed seats": "授权席位总数",
