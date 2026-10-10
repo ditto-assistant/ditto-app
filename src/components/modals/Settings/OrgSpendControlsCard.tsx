@@ -16,6 +16,7 @@ import {
   orgSpendControlsURL,
   updateOrgSpendControls,
 } from "@/api/orgSpendControls"
+import { hasErrorStatus } from "@/types/errors"
 import { dollarsToCreditUnits } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -202,7 +203,16 @@ const OrgSpendControlsCard: Component<{
         applyDraft(query.data)
       }
     }
-    if (query.isError || !rateReady()) setSnapshot(undefined)
+    // A failed refresh keeps the cached snapshot and draft visible (saving stays
+    // disabled while the query is in error); lost access clears it.
+    if (
+      !rateReady() ||
+      (query.isError &&
+        (query.data === undefined ||
+          hasErrorStatus(query.error, 401) ||
+          hasErrorStatus(query.error, 403)))
+    )
+      setSnapshot(undefined)
   })
   const change = (): OrgSpendControlChange | undefined => {
     if (!rateReady()) return undefined
