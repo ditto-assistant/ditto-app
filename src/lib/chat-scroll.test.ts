@@ -558,6 +558,24 @@ describe("gesture buffer sizing", () => {
     expect(streamingOverscrollTarget(list)).toBe(1800)
   })
 
+  it("measures from the latest turn when a status row follows it", () => {
+    // Same overscroll as above, with a 40px indicator rendered after the
+    // turn: the reader comes back to the turn, not to the indicator, and the
+    // space kept leaves room for both (656 - 72 - 0 - 140).
+    const { list } = createList(
+      { scrollTop: 1900, scrollHeight: 2596, clientHeight: 656 },
+      -60
+    )
+    const indicator = document.createElement("div")
+    indicator.getBoundingClientRect = () =>
+      ({ top: -60, bottom: -20, height: 40 }) as DOMRect
+    list.appendChild(indicator)
+    list.style.setProperty("--gesture-buffer", "656px")
+
+    expect(streamingOverscrollTarget(list)).toBe(1740)
+    expect(measureRetainedGestureBuffer(list)).toBe(444)
+  })
+
   it("leaves a reader alone who has the live turn in view, or has no buffer", () => {
     const { list } = createList(
       { scrollTop: 1000, scrollHeight: 2000, clientHeight: 656 },

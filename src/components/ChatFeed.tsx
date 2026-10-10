@@ -2501,6 +2501,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         const settle = () => {
           const top = streamingOverscrollTarget(containerRef)
           if (top === null) return
+          // Coming back to the turn is following again, like "Jump to
+          // latest": drop the anchor from the scroll into the buffer, or the
+          // next token restores it mid-animation.
+          stopRestoringStreamReader()
+          clearChatStreamReaderSnapshot()
+          // A first turn sits at the very top of the feed; the guard would
+          // read a scroll back to it as a reset and undo it.
+          streamScrollResetGuard?.reset(top)
           scrollContainer.scrollTo({
             top,
             behavior: prefersReducedMotion() ? "auto" : "smooth",

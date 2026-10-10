@@ -337,33 +337,41 @@ export const clearGestureBuffer = (listContainer: HTMLElement) => {
 }
 
 /**
+ * The latest turn and the row that ends the list. They differ when a status
+ * row (summarizing, compaction) is rendered after the messages: the turn is
+ * what the reader should see, the last row is where the content stops.
+ */
+const latestTurnRows = (listContainer: HTMLElement) => {
+  const lastRow = listContainer.lastElementChild as HTMLElement | null
+  if (!lastRow) return null
+  const turns = listContainer.querySelectorAll<HTMLElement>(
+    ":scope > .message-pair"
+  )
+  return { turn: turns[turns.length - 1] ?? lastRow, lastRow }
+}
+
+/**
  * The most empty space the latest turn can use: enough for its top to reach
  * the top of the scroll viewport, and no more. Any buffer beyond this is room
  * to scroll the whole turn out of view and sit on a blank feed.
  */
 const gestureBufferRoomForLatestTurn = (
-  listContainer: HTMLElement,
   scrollContainer: HTMLElement,
-  lastRow: HTMLElement
-): number => {
-  const reserve =
-    parseFloat(
-      getComputedStyle(listContainer).getPropertyValue(
-        "--chat-feed-bottom-reserve"
-      )
-    ) || 0
-  const rowMarginBottom =
-    parseFloat(getComputedStyle(lastRow).marginBottom) || 0
-  return Math.max(
+  turn: HTMLElement,
+  lastRow: HTMLElement,
+  reserve: number,
+  lastRowMarginBottom: number
+): number =>
+  Math.max(
     0,
     Math.round(
       scrollContainer.clientHeight -
         reserve -
-        rowMarginBottom -
-        lastRow.getBoundingClientRect().height
+        lastRowMarginBottom -
+        (lastRow.getBoundingClientRect().bottom -
+          turn.getBoundingClientRect().top)
     )
   )
-}
 
 /**
  * Where to bring a reader back to when they have scrolled past the live turn
@@ -380,15 +388,15 @@ export const streamingOverscrollTarget = (
   const scrollContainer = listContainer.closest(
     DEFAULT_CHAT_SCROLL_SELECTOR
   ) as HTMLElement | null
-  const lastRow = listContainer.lastElementChild as HTMLElement | null
-  if (!scrollContainer || !lastRow) return null
+  const rows = latestTurnRows(listContainer)
+  if (!scrollContainer || !rows) return null
   const buffer =
     parseFloat(listContainer.style.getPropertyValue("--gesture-buffer")) || 0
   if (buffer <= 0) return null
   const { scrollTop, scrollHeight, clientHeight } = scrollContainer
   const turnTop =
     scrollTop +
-    lastRow.getBoundingClientRect().top -
+    rows.turn.getBoundingClientRect().top -
     scrollContainer.getBoundingClientRect().top
   const turnEnd = scrollHeight - clientHeight - buffer
   const limit = Math.max(0, turnTop, turnEnd)
@@ -412,8 +420,9 @@ export const measureRetainedGestureBuffer = (
   const scrollContainer = listContainer.closest(
     DEFAULT_CHAT_SCROLL_SELECTOR
   ) as HTMLElement | null
-  const lastRow = listContainer.lastElementChild as HTMLElement | null
-  if (!scrollContainer || !lastRow) return 0
+  const rows = latestTurnRows(listContainer)
+  if (!scrollContainer || !rows) return 0
+  const { turn, lastRow } = rows
   const containerRect = scrollContainer.getBoundingClientRect()
   const rowRect = lastRow.getBoundingClientRect()
   const listStyle = getComputedStyle(listContainer)
@@ -424,7 +433,13 @@ export const measureRetainedGestureBuffer = (
   const visibleGap = containerRect.bottom - rowRect.bottom
   return Math.min(
     Math.max(0, Math.round(visibleGap - rowMarginBottom - reserve)),
-    gestureBufferRoomForLatestTurn(listContainer, scrollContainer, lastRow)
+    gestureBufferRoomForLatestTurn(
+      scrollContainer,
+      turn,
+      lastRow,
+      reserve,
+      rowMarginBottom
+    )
   )
 }
 
