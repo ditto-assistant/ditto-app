@@ -539,7 +539,7 @@ export default function V2FilePreview(props: {
       const acceptsFocus =
         target instanceof Element &&
         !!target.closest(
-          'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]'
+          'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable]:not([contenteditable="false"])'
         )
       closeActions(!acceptsFocus)
     }

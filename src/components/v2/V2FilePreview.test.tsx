@@ -560,6 +560,25 @@ describe("V2FilePreview", () => {
     input.remove()
   })
 
+  it.each(["true", "", "plaintext-only"])(
+    "leaves focus to an outside contenteditable=%j target",
+    async (value) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      const editable = document.createElement("div")
+      editable.setAttribute("contenteditable", value)
+      document.querySelector(".v2-file-preview")!.append(editable)
+      await fireEvent.click(trigger)
+      await screen.findByRole("menuitem", { name: "Details" })
+      const restore = vi.spyOn(trigger, "focus")
+      await fireEvent.pointerDown(editable)
+      expect(restore).not.toHaveBeenCalled()
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    }
+  )
+
   it("restores drawer focus after an outside button click that browsers may not focus", async () => {
     renderPreview()
     const trigger = screen.getByRole("button", {
