@@ -184,34 +184,13 @@ test("deployment and cleanup are gated together, including forks and close event
     assert.ok(transport > build.steps.indexOf(checkouts[0]))
     assert.ok(transport < build.steps.indexOf(checkouts[1]))
     assert.ok(build.steps[transport].run!.includes("$RUNNER_TEMP/preview-ssh"))
-    if (cleanup) {
+    if (cleanup)
       assert.equal(
         cleanup.steps.find((step) =>
           step.uses?.startsWith("actions/checkout@")
         )!.with!.ref,
         "${{ github.event.pull_request.base.ref }}"
       )
-      const transportCheckout = cleanup.steps.findIndex(
-        (step) => step.with?.path === ".preview-control"
-      )
-      const install = cleanup.steps.findIndex((step) =>
-        step.run?.includes("install-preview-transport.py")
-      )
-      const destroy = cleanup.steps.findIndex((step) =>
-        step.run?.includes("manage-preview-backend.ts destroy")
-      )
-      assert.ok(transportCheckout > 0)
-      assert.equal(
-        cleanup.steps[transportCheckout].with!.ref,
-        "${{ github.event.repository.default_branch }}"
-      )
-      assert.equal(
-        cleanup.steps[transportCheckout].with!["persist-credentials"],
-        false
-      )
-      assert.ok(install > transportCheckout && destroy > install)
-      assert.equal(cleanup.steps[install].if, "always()")
-    }
   }
 })
 

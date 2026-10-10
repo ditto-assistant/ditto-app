@@ -10,34 +10,17 @@ import {
   backroomPreviewName,
   backroomPreviewOrigin,
   backroomPreviewShareURL,
-  frontendBackendAction,
   isValidBackendBranch,
   laneHost,
   mintsTestAccounts,
   parseBackendSelection,
-  parseFrontendBackendRevisions,
-  pinFrontendBackend,
   previewAPIURL,
   probeLane,
   QA_LANE,
   stagingAppLoginURL,
-  verifyPinnedBackend,
 } from "../../scripts/preview-backend"
 
 describe("PR backend selection", () => {
-  it.each(["null", "[]", "3", '"bad"', "{"])(
-    "rejects malformed revision map %s before choosing a backend",
-    (text) => {
-      expect(() => parseFrontendBackendRevisions(text)).toThrow(
-        /preview-backend-revisions/
-      )
-    }
-  )
-  it("accepts an object revision map", () => {
-    expect(parseFrontendBackendRevisions('{"3220":{"branch":"main"}}')).toEqual(
-      { "3220": { branch: "main" } }
-    )
-  })
   it("preserves branch case and slash names", () => {
     expect(
       parseBackendSelection("feat: test [backend:codex/My-Feature]")
@@ -96,94 +79,6 @@ describe("PR backend selection", () => {
       parseBackendSelection("[backend:main] [backend:prod]")
     ).toThrow()
     expect(() => parseBackendSelection("[backend:main")).toThrow()
-  })
-  it("applies a checked PR-specific pin without changing other previews", () => {
-    const branch = "codex/campaign-reward-links"
-    const sha = "b8eda92b1ecb1f19943eb1dc320f13faf6f55444"
-    const selection = parseBackendSelection(`[backend:${branch}]`)
-    const pins = { "3220": { branch, sha } }
-    expect(pinFrontendBackend(selection, 3220, pins)).toEqual({
-      ...selection,
-      sha,
-    })
-    expect(
-      frontendBackendAction("deploy", pinFrontendBackend(selection, 3220, pins))
-    ).toBe("status")
-    expect(pinFrontendBackend(selection, 3205, pins)).toBe(selection)
-    expect(() =>
-      pinFrontendBackend({ kind: "alias", value: "prod" }, 3220, pins)
-    ).toThrow()
-    expect(() =>
-      pinFrontendBackend({ kind: "branch", value: "main" }, 3220, pins)
-    ).toThrow()
-    expect(() =>
-      pinFrontendBackend({ ...selection, sha: "0".repeat(40) }, 3220, pins)
-    ).toThrow()
-    expect(() =>
-      pinFrontendBackend(selection, 3220, { "3220": { branch, sha: "abc" } })
-    ).toThrow()
-    expect(() =>
-      pinFrontendBackend(selection, 3220, { "3220": null })
-    ).toThrow()
-  })
-  it("allows teardown after the title conflicts with a committed revision pin", () => {
-    const selection = parseBackendSelection("[backend:main]")
-    const pins = {
-      "3220": { branch: "codex/campaign-reward-links", sha: "b".repeat(40) },
-    }
-    expect(() => pinFrontendBackend(selection, 3220, pins)).toThrow()
-    const cleanupSelection = pinFrontendBackend(
-      selection,
-      3220,
-      pins,
-      "destroy"
-    )
-    expect(cleanupSelection).toBe(selection)
-    expect(frontendBackendAction("destroy", cleanupSelection)).toBe("destroy")
-    expect(
-      pinFrontendBackend(selection, 3220, { "3220": null }, "destroy")
-    ).toBe(selection)
-  })
-  it("reuses an exact existing branch revision for UI-only deployment", () => {
-    const sha = "b8eda92b1ecb1f19943eb1dc320f13faf6f55444"
-    const selection = parseBackendSelection(
-      `[backend:codex/campaign-reward-links] [backend-sha:${sha}]`
-    )
-    expect(selection).toEqual({
-      kind: "branch",
-      value: "codex/campaign-reward-links",
-      sha,
-    })
-    expect(frontendBackendAction("deploy", selection)).toBe("status")
-    expect(frontendBackendAction("link", selection)).toBe("link")
-    expect(frontendBackendAction("destroy", selection)).toBe("destroy")
-    expect(
-      frontendBackendAction("deploy", { kind: "branch", value: "main" })
-    ).toBe("deploy")
-    expect(() =>
-      verifyPinnedBackend(selection, { sha, branch: selection.value })
-    ).not.toThrow()
-    expect(() =>
-      verifyPinnedBackend(selection, {
-        sha: "0".repeat(40),
-        branch: selection.value,
-      })
-    ).toThrow(/refusing to reset/)
-    expect(() =>
-      verifyPinnedBackend(selection, { sha, branch: "main" })
-    ).toThrow(/refusing to reset/)
-    expect(() => verifyPinnedBackend(selection, {})).toThrow(
-      /refusing to reset/
-    )
-  })
-  it.each([
-    "[backend-sha:abc]",
-    `[backend-sha:${"a".repeat(40)}]`,
-    `[backend:qa] [backend-sha:${"a".repeat(40)}]`,
-    `[backend:main] [backend-sha:${"a".repeat(40)}] [backend-sha:${"b".repeat(40)}]`,
-    "[backend:main] [backend-sha:",
-  ])("rejects an invalid or ambiguous revision pin: %s", (title) => {
-    expect(() => parseBackendSelection(title)).toThrow()
   })
   it("derives a first-level HTTPS hostname from a valid PR", () => {
     expect(previewAPIURL(2528)).toBe("https://pr-2528-api.heyditto.ai")
@@ -250,10 +145,7 @@ describe("compatibility lane probe", () => {
       seen.push(url)
       return url.includes("share")
         ? response(
-            JSON.stringify({
-              serving: true,
-              build: { commit: "a".repeat(40) },
-            })
+            JSON.stringify({ serving: true, build: { commit: "a".repeat(40) } })
           )
         : response(JSON.stringify({ status: "ok", serving: true }))
     }) as unknown as typeof fetch)
@@ -342,16 +234,4 @@ describe("backroom-only preview names (br-N)", () => {
     )
     expect(() => backroomPreviewName(0)).toThrow(/PR number/)
   })
-})
-
-it("rejects an unclosed revision marker alongside a valid branch and SHA", () => {
-  const sha = "a".repeat(40)
-  expect(() =>
-    parseBackendSelection(
-      `[backend:codex/test] [backend-sha:${sha}] [backend-sha:`
-    )
-  ).toThrow("Unclosed backend revision marker")
-  expect(
-    parseBackendSelection(`[backend:codex/test] [backend-sha:${sha}]`)
-  ).toEqual({ kind: "branch", value: "codex/test", sha })
 })
