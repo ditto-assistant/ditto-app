@@ -312,16 +312,23 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
 
 export const mcpServerRoutes: SimulatorRoute[] = [
   // Fixture only: no provider traffic or real credential validation.
+  route("POST", "/api/v2/mcp/ephemeris/validate", ({ body }) => {
+    if (body.api_key !== "pc_live_simulator")
+      return failure(401, "Use the simulator-only key pc_live_simulator.")
+    return { connected: true }
+  }),
   route("POST", "/api/v2/mcp/servers/:id/ephemeris/validate", ({ params }) => {
     const server = findServer(params.id)
     if (!server) return notFound()
+    if (!server.enabled)
+      return failure(409, "Enable the Cascade Ephemeris server first.")
     if (
-      !server.enabled ||
-      server.config.url !== "https://ephemeris.cascade.industries/api/mcp" ||
-      server.config.headers?.Authorization !== "Bearer pc_live_simulator"
-    ) {
-      return failure(400, "Use the simulator-only key pc_live_simulator.")
-    }
+      server.config.url?.replace(/\/+$/, "") !==
+      "https://ephemeris.cascade.industries/api/mcp"
+    )
+      return failure(400, "This server does not point at Cascade Ephemeris.")
+    if (server.config.headers?.Authorization !== "Bearer pc_live_simulator")
+      return failure(401, "Use the simulator-only key pc_live_simulator.")
     return { connected: true }
   }),
   route("GET", "/api/v2/mcp/servers/:id/tools", ({ params }) => {

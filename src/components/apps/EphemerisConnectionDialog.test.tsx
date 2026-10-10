@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   validate: vi.fn(),
+  validateKey: vi.fn(),
   refresh: vi.fn(),
   error: vi.fn(),
 }))
@@ -45,6 +46,7 @@ vi.mock("@/api/mcpServers", () => ({
   updateMCPServer: (...args: unknown[]) => state.update(...args),
   deleteMCPServer: (...args: unknown[]) => state.remove(...args),
   validateEphemerisConnection: (...args: unknown[]) => state.validate(...args),
+  validateEphemerisKey: (...args: unknown[]) => state.validateKey(...args),
 }))
 
 function fixture(): MCPServer {
@@ -56,13 +58,13 @@ function fixture(): MCPServer {
     updated_at: new Date(),
   }
 }
-function mount() {
+function mount(onOpenChange: (open: boolean) => void = () => {}) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <EphemerisConnectionDialog open={true} onOpenChange={() => {}} />
+      <EphemerisConnectionDialog open={true} onOpenChange={onOpenChange} />
     </QueryClientProvider>
   ))
 }
@@ -74,6 +76,7 @@ beforeEach(() => {
   state.update.mockResolvedValue({ ok: { id: "saved" } })
   state.remove.mockResolvedValue({ ok: { success: true } })
   state.validate.mockResolvedValue({ ok: { connected: true } })
+  state.validateKey.mockResolvedValue({ ok: { connected: true } })
 })
 describe("Ephemeris key setup", () => {
   it("saves a bearer key, validates the account, clears the form and refreshes templates", async () => {
@@ -82,7 +85,8 @@ describe("Ephemeris key setup", () => {
     expect(input.type).toBe("password")
     fireEvent.input(input, { target: { value: "pc_live_new" } })
     fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
-    await waitFor(() => expect(state.validate).toHaveBeenCalledWith("new"))
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.validateKey).toHaveBeenCalledWith("pc_live_new")
     expect(state.create).toHaveBeenCalledWith(ephemerisRequest("pc_live_new"))
     expect(input.value).toBe("")
     await waitFor(() => expect(state.refresh).toHaveBeenCalled())
@@ -98,7 +102,8 @@ describe("Ephemeris key setup", () => {
     expect(document.body.textContent).not.toContain("pc_live_saved_secret")
     fireEvent.input(input, { target: { value: "pc_live_rotated" } })
     fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
-    await waitFor(() => expect(state.validate).toHaveBeenCalledWith("saved"))
+    await waitFor(() => expect(state.update).toHaveBeenCalled())
+    expect(state.validateKey).toHaveBeenCalledWith("pc_live_rotated")
     expect(state.update).toHaveBeenCalledWith(
       "saved",
       ephemerisRequest("pc_live_rotated")
@@ -113,7 +118,7 @@ describe("Ephemeris key setup", () => {
     )
     await waitFor(() => expect(state.remove).toHaveBeenCalledWith("saved"))
     await waitFor(() => expect(state.refresh).toHaveBeenCalled())
-    expect(state.validate).not.toHaveBeenCalled()
+    expect(state.validateKey).not.toHaveBeenCalled()
   })
   it("does not claim successful validation or retry a rejected key", async () => {
     state.servers = [fixture()]
@@ -121,14 +126,50 @@ describe("Ephemeris key setup", () => {
       err: new Error("provider-private-sentinel"),
     })
     mount()
+    await waitFor(() => expect(state.validate).toHaveBeenCalledTimes(1))
     fireEvent.click(
       await screen.findByRole("button", { name: "Validate saved key" })
     )
     await waitFor(() => expect(state.error).toHaveBeenCalledTimes(1))
-    expect(state.validate).toHaveBeenCalledTimes(1)
+    expect(state.validate).toHaveBeenCalledTimes(2)
     expect(
       screen.queryByText("API key validated. Forecasting tools are available.")
     ).not.toBeInTheDocument()
     expect(document.body.textContent).not.toContain("provider-private-sentinel")
+  })
+  it("keeps the working key when a replacement fails validation", async () => {
+    state.servers = [fixture()]
+    state.validateKey.mockResolvedValue({ err: new Error("invalid candidate") })
+    mount()
+    fireEvent.input(await screen.findByLabelText("Replacement API key"), {
+      target: { value: "bad-replacement" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
+    await waitFor(() => expect(state.error).toHaveBeenCalledTimes(1))
+    expect(state.update).not.toHaveBeenCalled()
+    expect(state.create).not.toHaveBeenCalled()
+    expect(state.servers[0].config.headers?.Authorization).toBe(
+      "Bearer pc_live_saved_secret"
+    )
+  })
+  it("allows closing while validation is pending", async () => {
+    state.validateKey.mockReturnValue(new Promise(() => {}))
+    const close = vi.fn()
+    mount(close)
+    fireEvent.input(screen.getByLabelText("Ephemeris API key"), {
+      target: { value: "pending-candidate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
+    await waitFor(() => expect(state.validateKey).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(close).toHaveBeenCalledWith(false)
+  })
+  it("checks a saved key on open and shows revoked access as needing attention", async () => {
+    state.servers = [fixture()]
+    state.validate.mockResolvedValue({ err: new Error("revoked") })
+    mount()
+    await waitFor(() => expect(state.validate).toHaveBeenCalledTimes(1))
+    await screen.findByText("Needs attention")
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument()
   })
 })

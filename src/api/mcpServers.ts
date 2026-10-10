@@ -146,6 +146,15 @@ export function validateEphemerisConnection(id: string) {
   )
 }
 
+/** Validate a candidate without replacing a working saved key. */
+export function validateEphemerisKey(apiKey: string) {
+  return fetchDittoAPI(
+    "/api/v2/mcp/ephemeris/validate",
+    z.object({ connected: z.literal(true) }),
+    { method: "POST", body: { api_key: apiKey } }
+  )
+}
+
 export function startMCPServerOAuth(
   id: string
 ): Promise<Result<StartMCPServerOAuthResponse>> {

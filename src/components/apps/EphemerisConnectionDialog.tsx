@@ -6,11 +6,13 @@ import {
   deleteMCPServer,
   updateMCPServer,
   validateEphemerisConnection,
+  validateEphemerisKey,
 } from "@/api/mcpServers"
 import { SettingsAppDialog } from "@/components/modals/Settings/SettingsAppShell"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
+import { useEphemerisValidation } from "@/hooks/useEphemerisValidation"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
@@ -32,6 +34,7 @@ export const EphemerisConnectionDialog: Component<{
   const query = useMCPServersList(() => props.open)
   const data = useRetainedQueryData(query)
   const server = () => data()?.servers.find(isEphemerisServer)
+  const access = useEphemerisValidation(server)
   const refresh = useRefreshConnections()
   const [key, setKey] = createSignal("")
   const [validated, setValidated] = createSignal(false)
@@ -57,18 +60,23 @@ export const EphemerisConnectionDialog: Component<{
         }
         return false
       }
-      let id = existing?.id
+      const id = existing?.id
       if (operation === "save") {
-        const request = ephemerisRequest(key())
+        const candidate = key().trim()
+        const check = await validateEphemerisKey(candidate)
+        if (check.err || !check.ok)
+          throw check.err ?? new Error("Validation failed")
+        if (user()?.uid !== uid) return false
+        const request = ephemerisRequest(candidate)
         const result = existing
           ? await updateMCPServer(existing.id, request)
           : await createMCPServer(request)
         if (result.err || !result.ok)
           throw result.err ?? new Error("Connection could not be saved")
-        id = result.ok.id
         // Never leave an entered key in the form after saving it.
         setKey("")
         await client.invalidateQueries({ queryKey: ["mcpServers"] })
+        return user()?.uid === uid
       }
       if (!id) throw new Error("Save an API key first")
       const validation = await validateEphemerisConnection(id)
@@ -79,6 +87,7 @@ export const EphemerisConnectionDialog: Component<{
     onSuccess: async (valid) => {
       setValidated(valid)
       await client.invalidateQueries({ queryKey: ["mcpServers"] })
+      await client.invalidateQueries({ queryKey: ["ephemerisValidation"] })
       await refresh()
     },
     onError: (error) => {
@@ -94,17 +103,19 @@ export const EphemerisConnectionDialog: Component<{
   return (
     <SettingsAppDialog
       open={props.open}
-      onOpenChange={(open) => {
-        if (!change.isPending) props.onOpenChange(open)
-      }}
+      onOpenChange={props.onOpenChange}
       icon={<ChartNoAxesColumnIncreasing size={22} />}
       name={EPHEMERIS_NAME}
       status={
-        validated() || (server()?.enabled && !change.isError)
-          ? "connected"
-          : server()
-            ? "attention"
-            : "available"
+        access.isFetching
+          ? "pending"
+          : (validated() || access.isSuccess) &&
+              !change.isError &&
+              !access.isError
+            ? "connected"
+            : server()
+              ? "attention"
+              : "available"
       }
       description={<T>Forecast your time series with probabilistic models.</T>}
     >
@@ -174,7 +185,9 @@ export const EphemerisConnectionDialog: Component<{
         </form>
         <Show when={server()}>
           <p class="text-sm" role="status">
-            {validated() ? (
+            {(validated() || access.isSuccess) &&
+            !change.isError &&
+            !access.isError ? (
               <T>API key validated. Forecasting tools are available.</T>
             ) : (
               <T>
