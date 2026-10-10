@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 const fetch = vi.hoisted(() => vi.fn())
+const platform = vi.hoisted(() => ({ native: false }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetch }))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => platform.native }))
 import {
   getPayg,
   PaygQuoteSchema,
@@ -45,6 +47,21 @@ describe("settled PAYG deposit and immutable quote", () => {
         returnUrl: `${window.location.origin}/settings/usage`,
       },
     })
+  })
+  it("never sends a native bundle origin as the Flex deposit return URL", () => {
+    platform.native = true
+    try {
+      expect(() => startPaygCheckout("quote-displayed-to-user")).toThrow(
+        "on the web"
+      )
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      platform.native = false
+    }
+    startPaygCheckout("quote-displayed-to-user")
+    const returnUrl: string = fetch.mock.lastCall![2].body.returnUrl
+    expect(returnUrl).toBe(`${window.location.origin}/settings/usage`)
+    expect(returnUrl).toMatch(/^https?:\/\//)
   })
   it("retains exact net credits rather than equating the deposit with face value", () => {
     const quote = {
