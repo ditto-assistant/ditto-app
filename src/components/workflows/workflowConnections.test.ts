@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest"
 import { missingApps, stepToolNames } from "./workflowConnections"
 
 describe("the apps a workflow needs", () => {
+  it("offers the Ephemeris key flow, not a Composio connection", () => {
+    expect(missingApps(["ephemeris__forecast"], [])).toEqual([
+      {
+        app: "Cascade Ephemeris",
+        tools: ["ephemeris__forecast"],
+        connect: { kind: "ephemeris" },
+      },
+    ])
+    expect(
+      missingApps(["ephemeris__forecast"], ["ephemeris__get_balance"])
+    ).toEqual([])
+  })
   it("reads every tool a step may call: its lists and its code", () => {
     expect(
       stepToolNames({

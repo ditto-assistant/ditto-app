@@ -1,4 +1,11 @@
-import { Component, createEffect, createSignal, on, onCleanup } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
@@ -15,6 +22,7 @@ import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { msg, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
 import { TextAction } from "./WorkflowActions"
+import { EphemerisConnectionDialog } from "@/components/apps/EphemerisConnectionDialog"
 
 // How long to keep re-checking readiness after the person finishes an OAuth
 // popup: long enough for the provider's redirect and our token exchange.
@@ -53,6 +61,7 @@ export const ConnectAppButton: Component<{
   const googleConnected = () =>
     googleStatus.isSuccess && googleStatus.data.isConnected
   const [busy, setBusy] = createSignal(false)
+  const [ephemerisOpen, setEphemerisOpen] = createSignal(false)
   // Set while a Google OAuth popup is open for a service still to enable.
   const [pendingGoogleService, setPendingGoogleService] = createSignal("")
 
@@ -150,6 +159,10 @@ export const ConnectAppButton: Component<{
     setBusy(true)
     try {
       switch (c.kind) {
+        case "ephemeris":
+          setBusy(false)
+          setEphemerisOpen(true)
+          return
         case "composio":
           if (c.toolkit) connectComposio(c.toolkit)
           else setBusy(false)
@@ -196,8 +209,8 @@ export const ConnectAppButton: Component<{
       ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
       : t(msg("Connect {{app}}"), { app: props.requirement.app })
 
-  if (props.look === "text")
-    return (
+  const action = () =>
+    props.look === "text" ? (
       <TextAction
         data-connect-app-action
         aria-busy={working()}
@@ -213,31 +226,40 @@ export const ConnectAppButton: Component<{
         )}
         {label()}
       </TextAction>
+    ) : (
+      <Button
+        size="sm"
+        variant="outline"
+        class={
+          props.size === "xs"
+            ? "h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
+            : undefined
+        }
+        disabled={!props.requirement.connect || working()}
+        onClick={(e: MouseEvent) => {
+          // Rows it sits in are clickable themselves.
+          e.stopPropagation()
+          void onClick()
+        }}
+        title={props.requirement.why || undefined}
+      >
+        {working() ? (
+          <Loader2 size={12} class="animate-spin" />
+        ) : (
+          <Plug size={12} />
+        )}
+        {label()}
+      </Button>
     )
-
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      class={
-        props.size === "xs"
-          ? "h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
-          : undefined
-      }
-      disabled={!props.requirement.connect || working()}
-      onClick={(e: MouseEvent) => {
-        // Rows it sits in are clickable themselves.
-        e.stopPropagation()
-        void onClick()
-      }}
-      title={props.requirement.why || undefined}
-    >
-      {working() ? (
-        <Loader2 size={12} class="animate-spin" />
-      ) : (
-        <Plug size={12} />
-      )}
-      {label()}
-    </Button>
+    <>
+      {action()}
+      <Show when={ephemerisOpen()}>
+        <EphemerisConnectionDialog
+          open={ephemerisOpen()}
+          onOpenChange={setEphemerisOpen}
+        />
+      </Show>
+    </>
   )
 }

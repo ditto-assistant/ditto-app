@@ -28,6 +28,9 @@ import {
 import { createStore, reconcile } from "solid-js/store"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import { EphemerisConnectionDialog } from "@/components/apps/EphemerisConnectionDialog"
+import { EPHEMERIS_NAME, isEphemerisServer } from "@/components/apps/ephemeris"
+import { useMCPServersList } from "@/hooks/useMCPServers"
 import AppCatalog, {
   type ConnectionDirectoryView,
   type NativeCatalogApp,
@@ -268,6 +271,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const chat = useChatApps()
   const githubStatus = useGitHubStatus()
+  const mcpServers = useMCPServersList()
+  const mcpData = useRetainedQueryData(mcpServers)
+  const ephemeris = () => mcpData()?.servers.find(isEphemerisServer)
   const googleStatus = useGoogleStatus()
 
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
@@ -458,6 +464,24 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    apps.push({
+      slug: "__ephemeris",
+      name: EPHEMERIS_NAME,
+      description: t(
+        msg("Forecasting with your own API key and Ephemeris credits.")
+      ),
+      categories: ["Data & analytics"],
+      connected: !!ephemeris(),
+      status: ephemeris()?.enabled
+        ? "connected"
+        : ephemeris() || mcpServers.isError
+          ? "attention"
+          : mcpServers.isFetched
+            ? "available"
+            : "pending",
+      icon: <Server size={20} />,
+      onManage: () => setOpenAppId("__ephemeris"),
+    })
     return apps
   })
 
@@ -555,6 +579,14 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }}
         onDisconnect={chat.handleDisconnect}
       />
+      <Show when={openAppId() === "__ephemeris"}>
+        <EphemerisConnectionDialog
+          open={openAppId() === "__ephemeris"}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+        />
+      </Show>
 
       <SettingsAppDialog
         open={openAppId() === GITHUB_APP_ID}

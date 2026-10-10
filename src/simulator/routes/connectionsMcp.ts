@@ -22,7 +22,7 @@ export type SimulatorMcpServer = {
   user_id: string
   name: string
   description?: string
-  transport: "sse"
+  transport: "sse" | "streamable_http"
   config: McpConfig
   enabled: boolean
   created_at: string
@@ -103,7 +103,8 @@ export function createSimulatorMcpServer(
     ...(typeof input.description === "string" && input.description
       ? { description: input.description }
       : {}),
-    transport: "sse",
+    transport:
+      input.transport === "streamable_http" ? "streamable_http" : "sse",
     config: readConfig(input.config),
     enabled: input.enabled !== false,
     created_at: now,
@@ -281,6 +282,19 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
 }
 
 export const mcpServerRoutes: SimulatorRoute[] = [
+  // Fixture only: no provider traffic or real credential validation.
+  route("POST", "/api/v2/mcp/servers/:id/ephemeris/validate", ({ params }) => {
+    const server = findServer(params.id)
+    if (!server) return notFound()
+    if (
+      !server.enabled ||
+      server.config.url !== "https://ephemeris.cascade.industries/api/mcp" ||
+      server.config.headers?.Authorization !== "Bearer pc_live_simulator"
+    ) {
+      return failure(400, "Use the simulator-only key pc_live_simulator.")
+    }
+    return { connected: true }
+  }),
   route("GET", "/api/v2/mcp/servers/:id/tools", ({ params }) => {
     const server = findServer(params.id)
     if (!server) return notFound()
