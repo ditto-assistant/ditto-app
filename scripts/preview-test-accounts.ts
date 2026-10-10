@@ -661,9 +661,7 @@ export function deriveAccounts(
 }
 
 export interface ProvisionOutcome {
-  /** Authored fixture used for reuse matching; never reset after human QA. */
   fixtureState?: "ready" | "fresh"
-  observedFixtureState?: "ready" | "fresh" | "mixed"
   termsVersion?: string
   aiConsentVersion?: string
   handle: string
@@ -674,8 +672,6 @@ export interface ProvisionOutcome {
   balance?: number
   memoriesInserted?: number
   memoriesSkipped?: number
-  memoriesUnavailable?: boolean
-  memoriesUnavailableReason?: string
   /** Backroom role the preview backend confirmed for this account, if any. */
   backroomRole?: string
   /** Organization role and handle the preview backend confirmed, if any. */
@@ -699,42 +695,6 @@ export function confirmedPreviewFixture(
     typeof result.termsVersion === "string" &&
     /^[a-zA-Z0-9_.-]{1,80}$/.test(result.termsVersion)
   )
-}
-
-/** Revalidation observes QA progress; it must not reset a used fresh fixture. */
-export function reusablePreviewFixture(
-  input: unknown,
-  expected: "ready" | "fresh"
-): boolean {
-  if (typeof input !== "object" || input === null) return false
-  const result = input as Record<string, unknown>
-  if (!confirmedPreviewFixture({ ...result, fixtureState: expected }, expected))
-    return false
-  return expected === "fresh"
-    ? result.fixtureState === "fresh" ||
-        result.fixtureState === "mixed" ||
-        result.fixtureState === "ready"
-    : result.fixtureState === "ready" || result.fixtureState === "mixed"
-}
-
-/** Record live consent progress without rewriting the authored fixture or balance. */
-export function observePreviewFixture(
-  outcome: ProvisionOutcome,
-  input: unknown
-): ProvisionOutcome {
-  if (!reusablePreviewFixture(input, outcome.fixtureState ?? "ready"))
-    throw new Error("preview consent state changed")
-  const live = input as {
-    fixtureState: "ready" | "fresh" | "mixed"
-    termsVersion: string
-    aiConsentVersion: string
-  }
-  return {
-    ...outcome,
-    observedFixtureState: live.fixtureState,
-    termsVersion: live.termsVersion,
-    aiConsentVersion: live.aiConsentVersion,
-  }
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
@@ -768,17 +728,11 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
     (outcome.fixtureState === undefined ||
       ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
         confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
-    (outcome.observedFixtureState === undefined ||
-      ["fresh", "mixed", "ready"].includes(outcome.observedFixtureState)) &&
     (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
     (outcome.memoriesInserted === undefined ||
       nonnegativeInteger(outcome.memoriesInserted)) &&
     (outcome.memoriesSkipped === undefined ||
       nonnegativeInteger(outcome.memoriesSkipped)) &&
-    (outcome.memoriesUnavailable === undefined ||
-      typeof outcome.memoriesUnavailable === "boolean") &&
-    (outcome.memoriesUnavailableReason === undefined ||
-      typeof outcome.memoriesUnavailableReason === "string") &&
     (outcome.backroomRole === undefined ||
       typeof outcome.backroomRole === "string") &&
     (outcome.orgRole === undefined || typeof outcome.orgRole === "string") &&
@@ -823,7 +777,7 @@ export function decodeCommentState(comment: string): CommentState | null {
   }
 }
 
-/** Candidates must still pass live login, consent and feature checks before reuse. */
+/** Reuse only a ready result for this exact backend build and roster persona. */
 export function reusablePreviewOutcomes(
   state: CommentState | null,
   expected: {
@@ -839,7 +793,7 @@ export function reusablePreviewOutcomes(
     !expected.backendSHA ||
     state.pr !== expected.pr ||
     state.scope !== expected.scope ||
-    !state.backendSHA ||
+    state.backendSHA !== expected.backendSHA ||
     state.apiURL !== expected.apiURL
   ) {
     return new Map()
@@ -857,10 +811,6 @@ export function reusablePreviewOutcomes(
           outcome.email === account.email &&
           outcome.uid === account.uid &&
           outcome.planTier === account.planTier &&
-          // Compare the authored fixture, never the account’s live spent balance.
-          (account.balanceTokens === undefined ||
-            outcome.balance === undefined ||
-            outcome.balance === account.balanceTokens) &&
           outcome.fixtureState === (account.fixtureState ?? "ready") &&
           outcome.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
           typeof outcome.termsVersion === "string" &&
@@ -1034,10 +984,8 @@ export function renderComment(input: CommentInput): string {
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
-    const liveFixture = o.observedFixtureState ?? o.fixtureState
-    const memories = o.memoriesUnavailable
-      ? "unavailable: reviewed memory cost profile unavailable"
-      : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
+    const memories =
+      o.memoriesInserted === undefined && o.memoriesSkipped === undefined
         ? "none"
         : (o.memoriesInserted ?? 0) +
           " new / " +
@@ -1061,19 +1009,15 @@ export function renderComment(input: CommentInput): string {
       " | " +
       memories +
       " | " +
-      (liveFixture === "ready"
-        ? (o.fixtureState === "fresh"
-            ? "consent accepted; onboarding complete (Terms "
-            : "synthetic consent; onboarding complete (Terms ") +
+      (o.fixtureState === "ready"
+        ? "synthetic consent; onboarding complete (Terms " +
           (o.termsVersion ?? "?") +
           "; AI " +
           (o.aiConsentVersion ?? "?") +
           ")"
-        : liveFixture === "mixed"
-          ? "in progress; finish consent and onboarding in the app"
-          : liveFixture === "fresh"
-            ? "fresh; consent and onboarding required"
-            : "unverified") +
+        : o.fixtureState === "fresh"
+          ? "fresh; consent and onboarding required"
+          : "unverified") +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       (org
         ? " | " +
@@ -1090,9 +1034,7 @@ export function renderComment(input: CommentInput): string {
       " |"
     )
   })
-  const ready = input.outcomes.filter(
-    (o) => o.status === "ready" && !o.memoriesUnavailable
-  ).length
+  const ready = input.outcomes.filter((o) => o.status === "ready").length
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),
@@ -1110,16 +1052,7 @@ export function renderComment(input: CommentInput): string {
       // Persist only reusable success state. Failure diagnostics stay in the
       // visible table and are retried on the next run; omitting them also keeps
       // arbitrary backend error text out of the hidden HTML comment.
-      outcomes: input.outcomes
-        .filter(
-          (outcome) =>
-            outcome.status === "ready" && !outcome.memoriesUnavailable
-        )
-        .map((outcome) => ({
-          ...outcome,
-          memoriesUnavailableReason: undefined,
-          error: undefined,
-        })),
+      outcomes: input.outcomes.filter((outcome) => outcome.status === "ready"),
     }),
     "## Preview test accounts",
     "",
@@ -1149,7 +1082,7 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Initial plan | Initially seeded credits | Memories | Consent / onboarding |" +
+    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
       (flags ? " Flags |" : "") +
@@ -1160,8 +1093,6 @@ export function renderComment(input: CommentInput): string {
       (flags ? " --- |" : "") +
       " --- |",
     ...rows,
-    "",
-    "The plan and credits above describe initial provisioning, not current billing state. QA may change them; check Settings → Usage for the current plan and balance. Revalidation preserves that progress.",
     "",
     ...(laneNote ? [laneNote, ""] : []),
     ...provenance.flatMap((line) => [line, ""]),
