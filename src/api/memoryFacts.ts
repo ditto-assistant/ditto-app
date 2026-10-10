@@ -11,7 +11,7 @@ import type { Result } from "@/types/common"
 /** Who a fact is about when it is about the person themselves. */
 export const FACT_ENTITY_SELF = "self"
 
-export const MemoryFactTopicSchema = z.object({
+const MemoryFactTopicSchema = z.object({
   key: z.string(),
   label: z.string(),
   /** Several values can hold at once (health conditions); a new one is added. */
@@ -19,7 +19,7 @@ export const MemoryFactTopicSchema = z.object({
 })
 export type MemoryFactTopic = z.infer<typeof MemoryFactTopicSchema>
 
-export const MemoryFactSchema = z.object({
+const MemoryFactSchema = z.object({
   id: z.string(),
   topic: z.string(),
   /** Who or what the fact is about: "self", or a label such as "daughter". */
