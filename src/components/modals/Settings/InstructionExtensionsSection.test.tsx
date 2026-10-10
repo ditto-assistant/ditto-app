@@ -79,6 +79,11 @@ const mount = () =>
       <InstructionExtensionsSection />
     </QueryClientProvider>
   ))
+const press = (element: HTMLElement) => {
+  fireEvent.pointerDown(element, { button: 0, pointerType: "mouse" })
+  fireEvent.pointerUp(element, { button: 0, pointerType: "mouse" })
+  fireEvent.click(element)
+}
 beforeEach(() => {
   localStorage.clear()
   mocks.save.mockReset()
@@ -193,25 +198,41 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
   await screen.findByRole("textbox", { name: "Style" })
-  fireEvent.change(screen.getByLabelText("Apply to"), {
-    target: { value: "main" },
+  const scopeTrigger = screen.getByRole("button", {
+    name: "Apply to",
   })
-  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
-    "Cached agent draft"
+  expect(screen.getByText("Apply to", { selector: "label" }).textContent).toBe(
+    scopeTrigger.getAttribute("aria-label")
+  )
+  press(scopeTrigger)
+  const mainAgent = await screen.findByRole("menuitemradio", {
+    name: "Main Agent",
+  })
+  press(mainAgent)
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+      "Cached agent draft"
+    )
   )
 })
 
 it("saves a named user-defined preference topic without rewriting its instruction", async () => {
   mount()
+  fireEvent.click(screen.getByText("Topic maintenance and sources"))
   fireEvent.input(screen.getByLabelText("Extension name"), {
     target: { value: "Recipe style" },
   })
   fireEvent.input(screen.getByLabelText("Keep a topic in sync (optional)"), {
     target: { value: "Recipe measurements and formatting" },
   })
-  fireEvent.change(screen.getByLabelText("Maintain as"), {
-    target: { value: "preference" },
+  const maintainTrigger = await screen.findByRole("button", {
+    name: "Maintain Recipe style as",
   })
+  press(maintainTrigger)
+  const preferenceOption = await screen.findByRole("menuitemradio", {
+    name: "Response preferences",
+  })
+  press(preferenceOption)
   mocks.save.mockImplementation(async (_url, settings) => ({
     ok: { ...initial(), revision: 2, settings },
   }))

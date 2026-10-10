@@ -15,6 +15,8 @@ import {
   saveInstructionExtensions,
 } from "@/api/instructionExtensions"
 import { Button } from "@/components/ui/button"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -168,35 +170,44 @@ export default function InstructionExtensionsSection() {
   }
   return (
     <section
-      class="space-y-4 rounded-lg border bg-card p-4"
+      class="v2-instructions-editor space-y-4"
       data-testid="instruction-extensions"
     >
       <div>
-        <h2 class="text-base font-semibold">Custom instructions</h2>
+        <h2 class="sr-only">Custom instructions</h2>
         <p class="mt-1 text-sm text-muted-foreground">
-          Choose how Ditto responds. Hero and Legend can keep preferences in
-          sync with clear evidence from your memories, in any language. You can
-          also choose topics such as family or current projects.
+          Tell Ditto how you want it to respond. Changes apply to your next
+          message.
         </p>
       </div>
-      <label class="block text-sm font-medium">
-        Apply to
-        <select
-          class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+      <div class="v2-instructions-scope space-y-1">
+        <label for="instruction-scope" class="text-sm font-medium">
+          Apply to
+        </label>
+        <ThemedSelect
+          id="instruction-scope"
+          aria-label="Apply to"
           value={agentId()}
           disabled={dirty() || save.isPending}
-          onChange={(e) => {
-            setAgentId(e.currentTarget.value)
+          options={[
+            { value: "", label: "Your account" },
+            { value: "main", label: "Main Agent" },
+            ...choices().map((agent) => ({
+              value: agent.id,
+              label: agent.name || "Untitled Ditto",
+            })),
+          ]}
+          onChange={(value) => {
+            setAgentId(value)
             setMessage("")
           }}
-        >
-          <option value="">Your account</option>
-          <option value="main">Main Agent</option>
-          <For each={choices()}>
-            {(a) => <option value={a.id}>{a.name || "Untitled Ditto"}</option>}
-          </For>
-        </select>
-      </label>
+        />
+      </div>
+      <Show when={dirty()}>
+        <p class="text-xs text-muted-foreground">
+          Save or discard your changes before switching scope.
+        </p>
+      </Show>
       <Show when={query.isError}>
         <p role="alert" class="text-sm text-destructive">
           Could not load instructions.{" "}
@@ -217,87 +228,35 @@ export default function InstructionExtensionsSection() {
         {(view) => (
           <>
             <label class="flex min-h-11 items-center gap-3 text-sm">
-              <input
-                type="checkbox"
+              <SettingsSwitch
+                aria-label="Use custom instructions"
                 checked={view().settings.enabled}
-                onChange={(e) => {
-                  setDraft(
-                    "view",
-                    "settings",
-                    "enabled",
-                    e.currentTarget.checked
-                  )
+                onChange={(checked) => {
+                  setDraft("view", "settings", "enabled", checked)
                   changed()
                 }}
               />
               Use custom instructions
             </label>
-            <label class="flex min-h-11 items-center gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={view().settings.syncEnabled}
-                disabled={!view().eligible}
-                onChange={(e) => {
-                  setDraft(
-                    "view",
-                    "settings",
-                    "syncEnabled",
-                    e.currentTarget.checked
-                  )
-                  changed()
-                }}
-              />
-              Enable Instruction keeper
-            </label>
-            <label class="block text-sm">
-              Update frequency
-              <select
-                class="ml-3 min-h-11 rounded-md border bg-background px-3"
-                value={view().settings.cadence}
-                disabled={!view().eligible}
-                onChange={(e) => {
-                  setDraft(
-                    "view",
-                    "settings",
-                    "cadence",
-                    e.currentTarget.value as "daily" | "weekly" | "monthly"
-                  )
-                  changed()
-                }}
-              >
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
-            </label>
-            <p class="text-sm text-muted-foreground">
-              Sync: {view().status}. Next check:{" "}
-              {new Date(view().nextSyncAt).toLocaleString()}. Your edits take
-              priority over learned preferences. Turning off an agent
-              instruction overrides the same account instruction.
-            </p>
             <Show when={view().settings.extensions.length === 0}>
-              <p class="text-sm">
-                No instructions yet. Add your own, or let Ditto learn supported
-                preferences. It will leave uncertain preferences blank.
-              </p>
+              <p class="text-sm">Add preferences for how Ditto responds.</p>
             </Show>
             <For each={view().settings.extensions}>
               {(extension, index) => (
                 <div class="space-y-2 border-t pt-4">
                   <div class="flex items-center justify-between gap-3">
                     <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
-                      <input
-                        type="checkbox"
+                      <SettingsSwitch
+                        aria-label={`Enable ${extension.title || "custom instruction"}`}
                         checked={extension.enabled}
-                        onChange={(e) => {
+                        onChange={(checked) => {
                           setDraft(
                             "view",
                             "settings",
                             "extensions",
                             index(),
                             "enabled",
-                            e.currentTarget.checked
+                            checked
                           )
                           changed()
                         }}
@@ -332,7 +291,8 @@ export default function InstructionExtensionsSection() {
                     />
                   </label>
                   <textarea
-                    class="min-h-28 w-full rounded-md border bg-background p-3 text-sm"
+                    class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
+                    placeholder="For example: Keep answers concise and explain unfamiliar terms."
                     aria-label={extension.title || "Custom instruction"}
                     maxLength={1200}
                     value={extension.text}
@@ -348,67 +308,81 @@ export default function InstructionExtensionsSection() {
                       changed()
                     }}
                   />
-                  <label class="block text-sm">
-                    Keep a topic in sync (optional)
-                    <input
-                      class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                      maxLength={240}
-                      placeholder="For example: close family and their projects"
-                      value={extension.syncQuery ?? ""}
-                      onInput={(e) => {
-                        setDraft(
-                          "view",
-                          "settings",
-                          "extensions",
-                          index(),
-                          "syncQuery",
-                          e.currentTarget.value
-                        )
-                        changed()
-                      }}
-                    />
-                  </label>
-                  <Show when={extension.syncQuery}>
-                    <label class="block text-sm">
-                      Maintain as
-                      <select
-                        class="ml-3 min-h-11 rounded-md border bg-background px-3"
-                        value={extension.syncKind || "context"}
-                        onChange={(e) => {
-                          setDraft(
-                            "view",
-                            "settings",
-                            "extensions",
-                            index(),
-                            "syncKind",
-                            e.currentTarget.value as "context" | "preference"
-                          )
-                          changed()
-                        }}
-                      >
-                        <option value="context">Background context</option>
-                        <option value="preference">Response preferences</option>
-                      </select>
-                    </label>
-                    <p class="text-xs text-muted-foreground">
-                      Maintenance:{" "}
-                      {extension.syncStatus || "Awaiting next check"}. Ditto
-                      keeps dated source statements, leaves uncertain or
-                      conflicting facts blank, and preserves your instruction
-                      text. Up to three topics per layer.
-                    </p>
-                  </Show>
-                  <For each={extension.context ?? []}>
-                    {(excerpt) => (
-                      <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
-                        {excerpt.text}
-                        <footer class="mt-1 text-xs">
-                          Memory {excerpt.memoryId} ·{" "}
-                          {new Date(excerpt.observedAt).toLocaleDateString()}
-                        </footer>
-                      </blockquote>
-                    )}
-                  </For>
+                  <details class="v2-instruction-context text-sm">
+                    <summary class="min-h-11 cursor-pointer font-medium">
+                      Topic maintenance and sources
+                    </summary>
+                    <div class="space-y-3 pt-2">
+                      <label class="block text-sm">
+                        Keep a topic in sync (optional)
+                        <input
+                          class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                          maxLength={240}
+                          placeholder="For example: close family and their projects"
+                          value={extension.syncQuery ?? ""}
+                          onInput={(e) => {
+                            setDraft(
+                              "view",
+                              "settings",
+                              "extensions",
+                              index(),
+                              "syncQuery",
+                              e.currentTarget.value
+                            )
+                            changed()
+                          }}
+                        />
+                      </label>
+                      <Show when={extension.syncQuery}>
+                        <label class="block text-sm">
+                          Maintain as
+                          <ThemedSelect
+                            aria-label={`Maintain ${extension.title || "instruction"} as`}
+                            class="mt-1 min-h-11"
+                            value={extension.syncKind || "context"}
+                            options={[
+                              { value: "context", label: "Background context" },
+                              {
+                                value: "preference",
+                                label: "Response preferences",
+                              },
+                            ]}
+                            onChange={(value) => {
+                              setDraft(
+                                "view",
+                                "settings",
+                                "extensions",
+                                index(),
+                                "syncKind",
+                                value
+                              )
+                              changed()
+                            }}
+                          />
+                        </label>
+                        <p class="text-xs text-muted-foreground">
+                          Maintenance:{" "}
+                          {extension.syncStatus || "Awaiting next check"}. Ditto
+                          keeps dated source statements, leaves uncertain or
+                          conflicting facts blank, and preserves your
+                          instruction text. Up to three topics per layer.
+                        </p>
+                      </Show>
+                      <For each={extension.context ?? []}>
+                        {(excerpt) => (
+                          <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
+                            {excerpt.text}
+                            <footer class="mt-1 text-xs">
+                              Memory {excerpt.memoryId} ·{" "}
+                              {new Date(
+                                excerpt.observedAt
+                              ).toLocaleDateString()}
+                            </footer>
+                          </blockquote>
+                        )}
+                      </For>
+                    </div>
+                  </details>
                   <Button
                     variant="ghost"
                     onClick={() => {
@@ -438,38 +412,44 @@ export default function InstructionExtensionsSection() {
                 </div>
               )}
             </For>
-            <Button
-              variant="outline"
-              disabled={view().settings.extensions.length >= 16}
-              onClick={() => {
-                setDraft("view", "settings", "extensions", (items) => [
-                  ...items,
-                  {
-                    key: "custom." + crypto.randomUUID(),
-                    title: "Custom instruction",
-                    text: "",
-                    enabled: true,
-                    origin: "user" as const,
-                    evidence: [],
-                    updatedAt: new Date().toISOString(),
-                  },
-                ])
-                changed()
-              }}
-            >
-              Add instruction
-            </Button>
-            <div class="flex flex-wrap items-center gap-3">
+            <div class="v2-instructions-save-bar flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                disabled={view().settings.extensions.length >= 16}
+                onClick={() => {
+                  setDraft("view", "settings", "extensions", (items) => [
+                    ...items,
+                    {
+                      key: "custom." + crypto.randomUUID(),
+                      title: "Custom instruction",
+                      text: "",
+                      enabled: true,
+                      origin: "user" as const,
+                      evidence: [],
+                      updatedAt: new Date().toISOString(),
+                    },
+                  ])
+                  changed()
+                }}
+              >
+                Add instruction
+              </Button>
               <Button
                 disabled={!dirty() || save.isPending}
                 onClick={() => save.mutate()}
               >
-                {save.isPending ? "Saving…" : "Save instructions"}
+                {save.isPending
+                  ? "Saving…"
+                  : save.isError
+                    ? "Retry save"
+                    : "Save instructions"}
               </Button>
               <Show when={dirty()}>
                 <Button
                   variant="ghost"
+                  disabled={save.isPending}
                   onClick={() => {
+                    editRevision++
                     try {
                       localStorage.removeItem(storageKey())
                     } catch {
@@ -486,10 +466,67 @@ export default function InstructionExtensionsSection() {
               </Show>
             </div>
             <Show when={message()}>
-              <p role="status" class="text-sm">
+              <p
+                role={save.isError ? "alert" : "status"}
+                class="text-sm"
+                classList={{ "text-destructive": save.isError }}
+              >
                 {message()}
               </p>
             </Show>
+            <details class="v2-instructions-keeper border-t pt-4 text-sm">
+              <summary class="min-h-11 cursor-pointer font-medium">
+                Instruction keeper
+              </summary>
+              <div class="space-y-3 pt-3">
+                <p class="text-sm text-muted-foreground">
+                  Hero and Legend can keep preferences updated from clear
+                  evidence in your memories. Your own edits take priority.
+                </p>
+                <label class="flex min-h-11 items-center gap-3 text-sm">
+                  <SettingsSwitch
+                    aria-label="Enable Instruction keeper"
+                    checked={view().settings.syncEnabled}
+                    disabled={!view().eligible}
+                    onChange={(checked) => {
+                      setDraft("view", "settings", "syncEnabled", checked)
+                      changed()
+                    }}
+                  />
+                  Enable Instruction keeper
+                </label>
+                <div class="space-y-1">
+                  <label for="instruction-frequency" class="text-sm">
+                    Update frequency
+                  </label>
+                  <ThemedSelect
+                    id="instruction-frequency"
+                    aria-label="Update frequency"
+                    value={view().settings.cadence}
+                    disabled={!view().eligible || !view().settings.syncEnabled}
+                    options={[
+                      { value: "daily", label: "Daily" },
+                      { value: "weekly", label: "Weekly" },
+                      { value: "monthly", label: "Monthly" },
+                    ]}
+                    onChange={(value) => {
+                      setDraft("view", "settings", "cadence", value)
+                      changed()
+                    }}
+                  />
+                </div>
+                <p class="text-sm text-muted-foreground">
+                  Sync: {view().status}. Next check:{" "}
+                  {view().nextSyncAt &&
+                  !Number.isNaN(Date.parse(view().nextSyncAt))
+                    ? new Date(view().nextSyncAt).toLocaleString()
+                    : "Not scheduled"}
+                  . Your edits take priority over learned preferences. Turning
+                  off an agent instruction overrides the same account
+                  instruction.
+                </p>
+              </div>
+            </details>
             <details class="border-t pt-4 text-sm">
               <summary class="cursor-pointer font-medium">
                 Effective instructions (saved)

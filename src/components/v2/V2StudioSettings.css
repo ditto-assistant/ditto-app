@@ -1889,3 +1889,177 @@ html
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* The same bounded form rhythm applies in Settings, AI and Connections.
+   Catalogs and editors keep their own full-width compositions. */
+.v2-studio-shell
+  .v2-studio-settings-content
+  .v2-settings-page:not(
+    .settings-apps-content,
+    .v2-settings-groups-page,
+    .v2-storage-settings-page,
+    .v2-teleport-settings-page,
+    .v2-settings-mcp-page
+  ) {
+  width: 100%;
+  max-width: 760px;
+}
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-group-heading
+  h3 {
+  font-size: 1.125rem;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-copy {
+  min-width: 0;
+  max-width: 52ch;
+}
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-title {
+  font-size: var(--v2-font-control, 0.875rem);
+  line-height: 1.5;
+  font-weight: 500;
+}
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-description {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-action {
+  max-width: min(100%, 340px);
+}
+.v2-studio-shell
+  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-settings-row-action:has([role="switch"], .ditto-switch-hit) {
+  margin-inline-start: auto;
+  flex: none;
+}
+.v2-studio-shell .v2-instructions-page {
+  margin: 0;
+  padding: 18px 32px 40px;
+}
+.v2-instructions-editor {
+  min-width: 0;
+  width: 100%;
+}
+.v2-instructions-editor textarea:focus-visible,
+.v2-instructions-editor input:focus-visible,
+.v2-instructions-editor select:focus-visible,
+.v2-instructions-editor summary:focus-visible {
+  outline: 2px solid var(--v2-studio-accent);
+  outline-offset: 3px;
+}
+.v2-instructions-scope {
+  max-width: 340px;
+  display: block;
+}
+.v2-instructions-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  min-height: 64px;
+  padding-block: 10px;
+  border-top: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+}
+.v2-notification-category + .v2-notification-category {
+  margin-top: 24px;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-notification-category
+  > h3 {
+  margin: 0;
+  padding-block: 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--v2-muted);
+}
+.v2-personalization-current-theme {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 16px;
+}
+.v2-personalization-current-theme .v2-personalization-advanced-theme-swatch {
+  width: 44px;
+  height: 36px;
+}
+.v2-personalization-current-theme p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .v2-studio-shell .v2-instructions-page {
+    padding: 12px 18px 28px;
+  }
+  .v2-studio-shell .v2-studio-settings-content .v2-settings-row-action {
+    max-width: 100%;
+  }
+  html
+    .v2-product-shell.v2-studio-shell
+    .v2-studio-settings-layout
+    :is(input, textarea, select) {
+    font-size: max(16px, 1rem) !important;
+  }
+  .v2-instructions-scope {
+    max-width: none;
+  }
+}
+
+.v2-instructions-editor .v2-instructions-save-bar > button {
+  flex: 0 1 auto;
+  width: auto;
+}
+.v2-instructions-editor label:has([role="switch"]) {
+  justify-content: space-between;
+  flex-direction: row-reverse;
+}
+.v2-personalization-current-theme .v2-personalization-advanced-theme-swatch {
+  --v2-theme-chip-ground: var(--v2-surface);
+  --v2-theme-chip-ink: var(--v2-ink);
+}
+
+/* AI and connection forms center a 760px page inside the wider workspace.
+   Give their outer title that same measure and gutter. Catalogs never match. */
+@media (min-width: 1024px) {
+  .v2-studio-shell
+    .v2-studio-settings-layout:not([data-space="settings"])
+    .v2-studio-settings-content:has(.v2-settings-route > .v2-settings-page):not(
+      :has(.settings-apps-content)
+    )
+    > .v2-studio-configuration-heading {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+    padding-inline: 32px;
+  }
+  .v2-studio-shell
+    .v2-studio-settings-layout:not([data-space="settings"])
+    .v2-settings-route
+    > .v2-settings-page:not(.settings-apps-content) {
+    padding-inline: 32px;
+  }
+  .v2-instructions-editor .v2-instructions-save-bar > [data-slot="button"] {
+    height: auto;
+    min-height: max(36px, 2.25rem);
+  }
+}
+
+.v2-studio-shell .v2-instructions-page {
+  font-size: var(--v2-font-control, 0.875rem);
+}
+.v2-studio-shell .v2-instructions-page :is(h2, h3) {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
