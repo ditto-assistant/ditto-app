@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
-const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const styles =
+  readFileSync(resolve("src/components/v2/v2-semantic.css"), "utf8") +
+  readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 const overlay = readFileSync(
   resolve("src/components/v2/V2LiquidNotificationOverlay.tsx"),
   "utf8"

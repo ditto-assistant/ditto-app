@@ -274,9 +274,6 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
         <header class="v2-depth-header v2-friends-header">
           <div class="v2-friends-header-title">
             <h1>{t(msg("Friends"))}</h1>
-            <p class="text-sm text-muted-foreground">
-              {t(msg("Your people and pending requests."))}
-            </p>
           </div>
           <button
             type="button"
@@ -304,6 +301,7 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
           requests={requests()}
           isLoading={friendsQuery.isPending || friendsQuery.isLoading}
           hasError={friendsQuery.isError && friends().length === 0}
+          onRetryFriends={() => void friendsQuery.refetch()}
           requestsLoading={requestsQuery.isPending || requestsQuery.isLoading}
           requestsError={requestsQuery.isError && requests().length === 0}
           onRetryRequests={() => void requestsQuery.refetch()}
@@ -368,6 +366,7 @@ function ContactsView(props: {
   requests: Friendship[]
   isLoading: boolean
   hasError: boolean
+  onRetryFriends: () => void
   requestsLoading: boolean
   requestsError: boolean
   onRetryRequests: () => void
@@ -549,8 +548,15 @@ function ContactsView(props: {
             </div>
           </Match>
           <Match when={props.hasError}>
-            <div class="v2-directory-state is-error">
-              Friends could not be loaded.
+            <div class="v2-directory-state is-error" role="alert">
+              <p>{t(msg("Friends could not be loaded."))}</p>
+              <button
+                type="button"
+                class="v2-directory-primary-action"
+                onClick={props.onRetryFriends}
+              >
+                {t(msg("Try again"))}
+              </button>
             </div>
           </Match>
           <Match when={props.friends.length === 0}>
@@ -705,8 +711,15 @@ function FriendSearch(props: {
           </div>
         </Match>
         <Match when={search.isError && results().length === 0}>
-          <div class="v2-directory-state is-error">
-            Profiles could not be searched.
+          <div class="v2-directory-state is-error" role="alert">
+            <p>{t(msg("Profiles could not be searched."))}</p>
+            <button
+              type="button"
+              class="v2-directory-primary-action"
+              onClick={() => void search.refetch()}
+            >
+              {t(msg("Try again"))}
+            </button>
           </div>
         </Match>
         <Match when={results().length === 0}>
@@ -886,9 +899,6 @@ function V2FriendDetail(props: {
                 <V2Icon name="forward" />
                 <span>
                   <strong>{t(msg("Share profile"))}</strong>
-                  <small>
-                    Send this Ditto contact using the device share sheet
-                  </small>
                 </span>
               </button>
             </div>
