@@ -93,7 +93,7 @@ const MemoriesSurface: Component = () => {
             <button
               type="button"
               onClick={leaveMemories}
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
               aria-label={
                 memoriesTab() === "map" || memoriesTab() === "facts"
                   ? t(msg("Back to memories"))
@@ -119,7 +119,7 @@ const MemoriesSurface: Component = () => {
               <button
                 type="button"
                 onClick={() => surfaces.openMemories("map")}
-                class="ml-auto flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                class="ml-auto flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                 aria-label="Open graph"
                 title="Open graph"
               >
@@ -141,7 +141,7 @@ const MemoriesSurface: Component = () => {
                 track("memories", { action: "share" })
               }}
               class={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
+                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
                 memoriesTab() === "map" || memoriesTab() === "facts"
                   ? "ml-auto"
                   : ""
@@ -150,22 +150,11 @@ const MemoriesSurface: Component = () => {
               title={t(msg("Share this workspace"))}
             >
               <Share2 class="h-4 w-4" />
-              <span class="hidden sm:inline">
+              <span>
                 <T>Share</T>
               </span>
             </button>
           </header>
-
-          {/* Plain-language framing so the Atlas isn't a wall of unexplained nodes.
-          Hidden once a graph is empty — the empty state does the explaining. */}
-          <Show when={memoriesTab() === "map" && !isEmpty() && !isErrored()}>
-            <p class="v2-memory-graph-copy shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
-              <T>
-                Your memories are grouped by topic. Each bubble is something
-                Ditto has learned about you.
-              </T>
-            </p>
-          </Show>
 
           <Show when={memoriesTab() !== "facts"}>
             <AtlasPipeline v2 />
