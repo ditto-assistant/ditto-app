@@ -337,13 +337,74 @@ export const clearGestureBuffer = (listContainer: HTMLElement) => {
 }
 
 /**
+ * The most empty space the latest turn can use: enough for its top to reach
+ * the top of the scroll viewport, and no more. Any buffer beyond this is room
+ * to scroll the whole turn out of view and sit on a blank feed.
+ */
+const gestureBufferRoomForLatestTurn = (
+  listContainer: HTMLElement,
+  scrollContainer: HTMLElement,
+  lastRow: HTMLElement
+): number => {
+  const reserve =
+    parseFloat(
+      getComputedStyle(listContainer).getPropertyValue(
+        "--chat-feed-bottom-reserve"
+      )
+    ) || 0
+  const rowMarginBottom =
+    parseFloat(getComputedStyle(lastRow).marginBottom) || 0
+  return Math.max(
+    0,
+    Math.round(
+      scrollContainer.clientHeight -
+        reserve -
+        rowMarginBottom -
+        lastRow.getBoundingClientRect().height
+    )
+  )
+}
+
+/**
+ * Where to bring a reader back to when they have scrolled past the live turn
+ * into the gesture buffer, or null when they have not. The buffer is a
+ * viewport of empty space under the reply, there so a just-sent prompt can be
+ * lifted to the top of the feed; scrolling down to follow the reply runs
+ * straight into it and shows a blank feed. The furthest useful position is the
+ * turn's top at the top of the viewport or, for a turn taller than the
+ * viewport, its end at the bottom (where "Jump to latest" lands).
+ */
+export const streamingOverscrollTarget = (
+  listContainer: HTMLElement
+): number | null => {
+  const scrollContainer = listContainer.closest(
+    DEFAULT_CHAT_SCROLL_SELECTOR
+  ) as HTMLElement | null
+  const lastRow = listContainer.lastElementChild as HTMLElement | null
+  if (!scrollContainer || !lastRow) return null
+  const buffer =
+    parseFloat(listContainer.style.getPropertyValue("--gesture-buffer")) || 0
+  if (buffer <= 0) return null
+  const { scrollTop, scrollHeight, clientHeight } = scrollContainer
+  const turnTop =
+    scrollTop +
+    lastRow.getBoundingClientRect().top -
+    scrollContainer.getBoundingClientRect().top
+  const turnEnd = scrollHeight - clientHeight - buffer
+  const limit = Math.max(0, turnTop, turnEnd)
+  return scrollTop > limit + 1 ? Math.round(limit) : null
+}
+
+/**
  * How much of the gesture buffer to keep after a stream ends so the last
  * exchange stays exactly where the reader has it (ChatGPT keeps a viewport of
  * min-height on the latest turn for the same reason). Measures the empty
  * space currently visible between the last message and the bottom of the
  * scroll viewport, minus the list's own bottom reserve; collapsing to that
  * value changes nothing on screen, while collapsing to 0 would drag a short
- * answer from the top of the feed down to the composer.
+ * answer from the top of the feed down to the composer. Never more than the
+ * turn needs to sit at the top of the feed: a reader who scrolled past it into
+ * the buffer would otherwise keep a blank screen for good.
  */
 export const measureRetainedGestureBuffer = (
   listContainer: HTMLElement
@@ -361,7 +422,10 @@ export const measureRetainedGestureBuffer = (
   const rowMarginBottom =
     parseFloat(getComputedStyle(lastRow).marginBottom) || 0
   const visibleGap = containerRect.bottom - rowRect.bottom
-  return Math.max(0, Math.round(visibleGap - rowMarginBottom - reserve))
+  return Math.min(
+    Math.max(0, Math.round(visibleGap - rowMarginBottom - reserve)),
+    gestureBufferRoomForLatestTurn(listContainer, scrollContainer, lastRow)
+  )
 }
 
 interface CollapseGestureBufferOptions {

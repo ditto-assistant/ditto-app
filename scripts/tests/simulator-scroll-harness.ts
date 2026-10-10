@@ -7581,6 +7581,77 @@ async function main() {
         },
       },
       {
+        // Scrolling down while a reply streamed used to run past the reply
+        // into a viewport of empty buffer, and a short reply then kept that
+        // blank screen for good. The reader is brought back to the latest
+        // turn at the top of the feed, during the reply and after it.
+        id: "scroll-down-mid-reply-keeps-latest-turn-in-view",
+        run: async () => {
+          const readLatestTurnTop = () =>
+            page.evaluate(() => {
+              const scrollView = document.querySelector(".messages-scroll-view")
+              const turn = scrollView?.querySelector(
+                ".messages-list > .message-pair:last-of-type"
+              )
+              if (!scrollView || !turn) return null
+              return (
+                turn.getBoundingClientRect().top -
+                scrollView.getBoundingClientRect().top
+              )
+            })
+          const assertInView = (when: string, top: number | null) => {
+            if (top === null) throw new Error(`${when}: latest turn not found`)
+            if (top < -2) {
+              throw new Error(
+                `${when}: the latest turn is scrolled ${Math.round(-top)}px above the feed, leaving empty space under it`
+              )
+            }
+          }
+          const streamConfig = await page.evaluate(() => {
+            const previous = window.__dittoSimulatorStreamConfig
+            window.__dittoSimulatorStreamConfig = {
+              paragraphs: 1,
+              chunkMs: 200,
+            }
+            return previous
+          })
+          try {
+            await sendMessage(page, `scroll past ${viewport.id}`)
+            await page.waitForTimeout(1200)
+            await page.evaluate(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              el.dispatchEvent(
+                new WheelEvent("wheel", { deltaY: 120, bubbles: true })
+              )
+              el.scrollTop = el.scrollHeight
+              el.dispatchEvent(new Event("scroll"))
+            })
+            // The feed eases back once the scroll has come to rest.
+            await page.waitForTimeout(900)
+            const midStream = await readLatestTurnTop()
+            assertInView("mid-reply", midStream)
+            await page
+              .locator('[data-streaming="true"]')
+              .waitFor({ state: "hidden", timeout: 15_000 })
+            // Stream-end grace (1400ms) + collapse animation + settle.
+            await page.waitForTimeout(2600)
+            const settled = await readLatestTurnTop()
+            assertInView("after the reply", settled)
+            return {
+              midStream,
+              settled,
+              retainedBuffer: await readGestureBufferPx(page),
+            }
+          } finally {
+            await page.evaluate((previous) => {
+              window.__dittoSimulatorStreamConfig = previous
+            }, streamConfig)
+          }
+        },
+      },
+      {
         id: "remote-stream-preserves-existing-reader-position",
         run: async () => {
           await page.evaluate(() =>

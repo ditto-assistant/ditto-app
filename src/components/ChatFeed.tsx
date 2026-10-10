@@ -137,6 +137,7 @@ import {
   scrollChatFeedToBottom,
   setActiveChatFeedKey,
   shouldPreserveChatScroll,
+  streamingOverscrollTarget,
   takeChatSurfaceReturn,
 } from "@/lib/chat-scroll"
 import {
@@ -2482,6 +2483,43 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             }, 1000)
           }, STREAM_END_COLLAPSE_GRACE_MS)
         }
+      }
+    )
+  )
+
+  // The buffer is a viewport of empty space under the reply. A reader who
+  // scrolls down to follow the reply runs into it and is left on a blank feed,
+  // so when their scroll comes to rest past the live turn, bring the turn back
+  // into view. A followed run has no buffer.
+  createEffect(
+    on(
+      () => props.isStreaming && !props.followStreamTail,
+      (streaming) => {
+        if (!streaming || !containerRef) return
+        const scrollContainer = getStreamScrollContainer()
+        if (!scrollContainer) return
+        const settle = () => {
+          const top = streamingOverscrollTarget(containerRef)
+          if (top === null) return
+          scrollContainer.scrollTo({
+            top,
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          })
+        }
+        // Not every browser has scrollend: fall back to scrolling going quiet.
+        const hasScrollEnd = "onscrollend" in window
+        let quietTimer: ReturnType<typeof setTimeout> | undefined
+        const settleWhenQuiet = () => {
+          clearTimeout(quietTimer)
+          quietTimer = setTimeout(settle, 150)
+        }
+        const type = hasScrollEnd ? "scrollend" : "scroll"
+        const listener = hasScrollEnd ? settle : settleWhenQuiet
+        scrollContainer.addEventListener(type, listener, { passive: true })
+        onCleanup(() => {
+          clearTimeout(quietTimer)
+          scrollContainer.removeEventListener(type, listener)
+        })
       }
     )
   )
