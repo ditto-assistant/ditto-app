@@ -7527,5 +7527,8 @@
   "This reward is no longer available.": "此奖励已无法使用。",
   "Retry preview": "重试预览",
   "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "首先，在 Stripe 中保存您的账单地址和银行卡。付款前，您可以查看充值金额和扣除费用后的积分。自动充值将保持关闭。",
-  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "您的 Flex 充值已到账。选择订阅时，现有积分仍保留在钱包中。"
+  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "您的 Flex 充值已到账。选择订阅时，现有积分仍保留在钱包中。",
+  "Fusion requires Pro": "Fusion 需要 Pro",
+  "Unable to verify org funding": "无法验证组织资金",
+  "Checking model access…": "正在检查模型访问权限…"
 }
