@@ -7544,5 +7544,6 @@
   "Retry preview": "Retry preview",
   "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.",
   "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.",
-  "This organization billing scope isn't available to your account.": "This organization billing scope isn't available to your account."
+  "This organization billing scope isn't available to your account.": "This organization billing scope isn't available to your account.",
+  "Saved, but couldn't refresh org spending limits": "Saved, but couldn't refresh org spending limits"
 }

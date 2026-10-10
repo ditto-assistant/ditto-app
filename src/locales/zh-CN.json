@@ -7530,5 +7530,6 @@
   "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "您的 Flex 充值已到账。选择订阅时，现有积分仍保留在钱包中。",
   "Fusion requires Pro": "Fusion 需要 Pro",
   "Unable to verify org funding": "无法验证组织资金",
-  "Checking model access…": "正在检查模型访问权限…"
+  "Checking model access…": "正在检查模型访问权限…",
+  "Saved, but couldn't refresh org spending limits": "已保存，但无法刷新组织支出限额"
 }

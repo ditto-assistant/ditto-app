@@ -7530,5 +7530,6 @@
   "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Flexの入金は確定しています。サブスクリプションを選択しても、既存のクレジットはウォレットに残ります。",
   "Fusion requires Pro": "FusionにはProが必要です",
   "Unable to verify org funding": "組織の資金状況を確認できませんでした",
-  "Checking model access…": "モデルへのアクセスを確認中…"
+  "Checking model access…": "モデルへのアクセスを確認中…",
+  "Saved, but couldn't refresh org spending limits": "保存しましたが、組織の支出上限を更新できませんでした"
 }
