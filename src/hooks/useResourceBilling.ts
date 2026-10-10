@@ -26,9 +26,13 @@ export function useResourceBilling(
       setSnapshot(undefined)
     }
   })
+  // A failed background refetch keeps the last successful data (TanStack
+  // retains it alongside isError), so only an error with nothing to show
+  // clears the snapshot. Effects never suspend, so reading .data here is safe.
   createEffect(() => {
-    if (query.isError) setSnapshot(undefined)
-    else if (query.isSuccess && query.data) setSnapshot(query.data)
+    const data = query.data
+    if (data) setSnapshot(data)
+    else if (query.isError) setSnapshot(undefined)
   })
   return { query, snapshot }
 }

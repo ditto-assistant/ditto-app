@@ -44,15 +44,16 @@ describe("resource billing authority after refresh", () => {
     client.clear()
   })
   it.each([new Error("network unavailable"), new Error("server unavailable")])(
-    "drops stale permissions after %s and restores only a fresh success",
+    "keeps the last successful snapshot when a background refetch fails with %s",
     async (error) => {
       const pro = resourcesFixture({
         features: { ...resourcesFixture().features, manualModels: true },
       })
+      const fresh = resourcesFixture()
       read
         .mockResolvedValueOnce(pro)
         .mockRejectedValueOnce(error)
-        .mockResolvedValueOnce(pro)
+        .mockResolvedValueOnce(fresh)
       const client = new QueryClient({
         defaultOptions: { queries: { retry: false } },
       })
@@ -67,11 +68,29 @@ describe("resource billing authority after refresh", () => {
       ))
       await waitFor(() => expect(billing.snapshot()).toEqual(pro))
       await billing.query.refetch()
-      await waitFor(() => expect(billing.snapshot()).toBeUndefined())
-      expect(billing.query.isError).toBe(true)
+      await waitFor(() => expect(billing.query.isError).toBe(true))
+      expect(billing.snapshot()).toEqual(pro)
       await billing.query.refetch()
-      await waitFor(() => expect(billing.snapshot()).toEqual(pro))
+      await waitFor(() => expect(billing.snapshot()).toEqual(fresh))
       client.clear()
     }
   )
+  it("has no snapshot when the first load fails", async () => {
+    read.mockReset().mockRejectedValueOnce(new Error("server unavailable"))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    let billing!: ReturnType<typeof useResourceBilling>
+    render(() => (
+      <QueryClientProvider client={client}>
+        {(() => {
+          billing = useResourceBilling()
+          return null
+        })()}
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(billing.query.isError).toBe(true))
+    expect(billing.snapshot()).toBeUndefined()
+    client.clear()
+  })
 })
