@@ -7527,5 +7527,8 @@
   "This reward is no longer available.": "Cette récompense n’est plus disponible.",
   "Retry preview": "Réessayer l’aperçu",
   "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "Enregistrez d’abord votre adresse de facturation et votre carte avec Stripe. Vous vérifierez le montant du dépôt et les crédits nets avant de payer. La recharge automatique reste désactivée.",
-  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Votre dépôt Flex est confirmé. Vos crédits existants restent dans votre portefeuille lorsque vous choisissez un abonnement."
+  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Votre dépôt Flex est confirmé. Vos crédits existants restent dans votre portefeuille lorsque vous choisissez un abonnement.",
+  "Fusion requires Pro": "Fusion nécessite Pro",
+  "Unable to verify org funding": "Impossible de vérifier le financement de l’organisation",
+  "Checking model access…": "Vérification de l’accès aux modèles…"
 }

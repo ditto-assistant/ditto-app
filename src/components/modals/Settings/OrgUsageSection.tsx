@@ -199,6 +199,17 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </Show>
         </div>
       </Show>
+      <Show
+        when={
+          !isOwner() &&
+          resourceBilling.query.isPending &&
+          !resourceBilling.snapshot()
+        }
+      >
+        <p role="status">
+          <T>Loading organization billing status</T>
+        </p>
+      </Show>
       <Show when={resourceBilling.query.isError && !resourceBilling.snapshot()}>
         <ErrorState
           title={t(msg("Couldn't load organization billing status"))}
