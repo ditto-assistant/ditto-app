@@ -7477,5 +7477,12 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "All statuses": "All statuses",
+  "Clear task filters": "Clear task filters",
+  "Find tasks": "Find tasks",
+  "No matching recent tasks": "No matching recent tasks",
+  "Search covers only the task data currently loaded.": "Search covers only the task data currently loaded.",
+  "Search recent tasks": "Search recent tasks",
+  "Task status": "Task status"
 }

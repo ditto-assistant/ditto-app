@@ -7477,5 +7477,12 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "All statuses": "Tutti gli stati",
+  "Clear task filters": "Cancella i filtri delle attività",
+  "Find tasks": "Trova attività",
+  "No matching recent tasks": "Nessuna attività recente corrispondente",
+  "Search covers only the task data currently loaded.": "La ricerca include solo i dati delle attività attualmente caricati.",
+  "Search recent tasks": "Cerca attività recenti",
+  "Task status": "Stato dell’attività"
 }
