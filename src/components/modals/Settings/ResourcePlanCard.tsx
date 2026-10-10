@@ -643,6 +643,7 @@ const WebResourcePlanCard: Component<{
       } else if (depositRecovery) {
         const result = await previewPaygDeposit()
         if (owner !== identity || fundingRecoveryIntent() !== "deposit") return
+        setPaygQuoteExpired(false)
         setPaygQuote(result)
       } else if (noRecurringContract()) {
         const next = change()
@@ -742,7 +743,9 @@ const WebResourcePlanCard: Component<{
         displayedCapacity(current.resource) &&
         (limit === undefined
           ? current.used + current.reserved > 0
-          : limit.limit >= 0 && current.used + current.reserved > limit.limit)
+          : limit.limit >= 0 &&
+            current.used + current.reserved >
+              limit.limit * (limit.perSeat ? (change()?.paidSeats ?? 1) : 1))
       )
     })
   })
