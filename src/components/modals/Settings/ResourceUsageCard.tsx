@@ -184,8 +184,23 @@ const ResourceUsageCard: Component<{
         setDraftSettings(settingsKey(refreshed))
         if (budget() === savedBudget && overage() === savedOverage)
           setDirty(false)
+      } else if (!result?.isSuccess) {
+        // The save committed; adopt it as the baseline so a later refresh that
+        // shows it is not mistaken for a change made elsewhere.
+        setDraftSettings(
+          settingsKey({
+            ...current,
+            wallet: {
+              ...current.wallet,
+              overageEnabled: savedOverage,
+              spendingBudgetCreditUnits: units,
+            },
+          })
+        )
+        if (budget() === savedBudget && overage() === savedOverage)
+          setDirty(false)
       } else if (
-        result?.isSuccess &&
+        result.isSuccess &&
         refreshed?.payerScope === current.payerScope &&
         refreshed?.payerId === current.payerId &&
         refreshed?.creditUnitsPerUSD === current.creditUnitsPerUSD
