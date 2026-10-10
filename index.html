@@ -45,14 +45,15 @@
     <!-- OpenGraph / Twitter card defaults — STATIC fallback for every route.
          Dynamic per-company OG for /companies/join/:token ("Join {Company} on
          Ditto") is future work (needs a Firebase Hosting rewrite → function
-         before the SPA fallback); tracked in ditto-app#1868. -->
+         before the SPA fallback); tracked in ditto-app#1868.
+         Omit og:url here: a fixed URL would give all SPA deep links the same
+         Open Graph identity. Add it with route-specific metadata. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Ditto" />
     <meta
       property="og:title"
       content="Ditto: Persistent AI Memory For Every App &amp; Agent"
     />
-    <meta property="og:url" content="https://app.heyditto.ai/" />
     <meta
       property="og:description"
       content="Persistent AI memory for every app and agent you use. Ditto keeps your context and gets the follow-up done."
