@@ -278,6 +278,35 @@ describe("V2FilePreview", () => {
 
   // The point of the redesign: chrome is one bar, not header + segmented
   // control + footer.
+  it("retains preview actions for legacy XLSX without workbook metadata or a source URL", async () => {
+    const legacy = {
+      ...artifact,
+      title: "Legacy.xlsx",
+      path: "Legacy.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = { artifact: legacy }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: legacy.id,
+          agentId: legacy.agentId,
+          artifact: legacy,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector(".v2-file-preview")).not.toHaveClass(
+        "has-workbook"
+      )
+    )
+    expect(document.querySelector(".v2-preview-bar")).toBeInTheDocument()
+  })
   it("spends a single bar on chrome", () => {
     renderPreview()
     expect(document.querySelectorAll(".v2-preview-bar")).toHaveLength(1)

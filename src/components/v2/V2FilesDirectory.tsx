@@ -1,3 +1,4 @@
+import { uploadFile } from "@/api/userContent"
 import {
   type Accessor,
   batch,
@@ -162,7 +163,7 @@ interface V2FilesDirectory {
   /** Records a by-id open in Recents once its detail has resolved. */
   noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: V2ProjectSummary) => Promise<void>
-  createDocument: () => Promise<void>
+  createDocument: (kind?: "spreadsheet") => Promise<void>
   openUploadPicker: () => void
   /** True while more rows exist behind the cursor. */
   hasMoreFiles: Accessor<boolean>
@@ -1151,17 +1152,28 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const createDocument = async (): Promise<void> => {
-    if (deferSurfaceLeave(() => void createDocument())) return
+  const createDocument = async (kind?: "spreadsheet"): Promise<void> => {
+    if (deferSurfaceLeave(() => void createDocument(kind))) return
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
     const artifact = await createArtifact.mutateAsync({
       agentId: "main",
       kg: kgID,
-      title: "Untitled document",
-      path: `Untitled document ${newDocumentPathId()}.md`,
+      title: kind === "spreadsheet" ? "Untitled.xlsx" : "Untitled document",
+      path:
+        kind === "spreadsheet"
+          ? `workbooks/${newDocumentPathId()}.md`
+          : `Untitled document ${newDocumentPathId()}.md`,
       artifactType: "markdown",
+      ...(kind === "spreadsheet"
+        ? {
+            metadata: {
+              workbookFormat: "xlsx",
+              workbookFilename: "Untitled.xlsx",
+            },
+          }
+        : {}),
       fileType: "md",
       contentType: "text/markdown",
       content: "",
@@ -1186,40 +1198,65 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
           extension?.toLowerCase() ?? ""
         )
-      const textArtifactType =
-        file.type === "text/html" ||
-        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
-          ? "html"
-          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
-            ? "csv"
-            : "markdown"
-      const textSuffix =
-        textArtifactType === "markdown" ? "md" : textArtifactType
-      // Text imports become editable documents. The backend requires a suffix
-      // matching that document kind; retain the original name as the title.
-      const uploadPath =
-        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
-          ? `${file.name}.${textSuffix}`
-          : file.name
-      const content = isTextFile
-        ? { content: await file.text() }
-        : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
-      if (!sameScope()) return
-      await createArtifact.mutateAsync({
-        kg: kgID,
-        agentId: "main",
-        title: file.name,
-        path: uploadPath,
-        artifactType: file.type.startsWith("image/")
-          ? "image"
-          : isTextFile
-            ? textArtifactType
-            : "attachment",
-        fileType: extension || file.type,
-        contentType: file.type || "application/octet-stream",
-        originalFilename: file.name,
-        ...content,
-      })
+      if (extension?.toLowerCase() === "xlsx") {
+        try {
+          const { readWorkbook, workbookLibrarySnapshot } =
+            await import("./workbookEngine")
+          const workbook = await readWorkbook(await file.arrayBuffer())
+          const principal = user()
+          if (!principal || !sameScope()) return
+          const uploaded = await uploadFile(file, "workbooks", {
+            user: principal,
+          })
+          if (uploaded instanceof Error) throw uploaded
+          if (!sameScope()) return
+          await createArtifact.mutateAsync({
+            kg: kgID,
+            agentId: "main",
+            title: file.name,
+            path: `workbooks/${crypto.randomUUID()}.md`,
+            artifactType: "markdown",
+            fileType: "md",
+            contentType: "text/markdown",
+            content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
+            metadata: {
+              workbookFormat: "xlsx",
+              workbookFileURL: uploaded.fileURL,
+              workbookFilename: file.name,
+              workbookFileID: uploaded.fileID,
+            },
+          })
+        } catch (cause) {
+          if (sameScope())
+            toast.error(
+              cause instanceof Error
+                ? cause.message
+                : "Could not upload this workbook."
+            )
+          if (!sameScope()) return
+          continue
+        }
+      } else {
+        const content = isTextFile
+          ? { content: await file.text() }
+          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+        if (!sameScope()) return
+        await createArtifact.mutateAsync({
+          kg: kgID,
+          agentId: "main",
+          title: file.name,
+          path: file.name,
+          artifactType: file.type.startsWith("image/")
+            ? "image"
+            : isTextFile
+              ? "document"
+              : "attachment",
+          fileType: extension || file.type,
+          contentType: file.type || "application/octet-stream",
+          originalFilename: file.name,
+          ...content,
+        })
+      }
       if (!sameScope()) return
       if (uploadPath !== file.name) {
         toast.success(`Imported ${file.name} as ${uploadPath}`)

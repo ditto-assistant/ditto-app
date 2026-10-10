@@ -347,6 +347,14 @@ function V2LibraryNewMenu() {
             </span>
             <span>{t(msg("Document"))}</span>
           </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => void directory.createDocument("spreadsheet")}
+          >
+            <span class="v2-library-menu-glyph is-document">
+              <V2Icon name="file-doc" />
+            </span>
+            <span>{t(msg("Spreadsheet"))}</span>
+          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={directory.openUploadPicker}>
