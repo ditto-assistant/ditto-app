@@ -321,7 +321,12 @@ const OrgSpendControlsCard: Component<{
         throw new Error("Org funding refresh did not confirm funding")
       props.onFundingChanged?.()
     } catch (error) {
-      if (!disposed && currentOperation === operation && props.canManage)
+      if (
+        (!disposed && currentOperation === operation && props.canManage) ||
+        (!disposed &&
+          !props.canManage &&
+          revokedSaveOperation === currentOperation)
+      )
         notifyError(error, t, {
           operation: fundingCommitted
             ? t(msg("Unable to verify org funding"))
