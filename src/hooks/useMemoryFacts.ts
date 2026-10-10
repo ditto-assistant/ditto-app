@@ -12,7 +12,7 @@ import {
   undoMemoryFactRemoval,
 } from "@/api/memoryFacts"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const QUERY_KEY = "memory-facts"
@@ -20,6 +20,8 @@ const QUERY_KEY = "memory-facts"
 export interface MemoryFactsController {
   /** The memory_facts flag: closed until it is known to be on. */
   enabled: Accessor<boolean>
+  /** The flags have answered, so a closed flag really means off. */
+  flagKnown: Accessor<boolean>
   /** Nothing to show yet: the first answer has not arrived. */
   loading: Accessor<boolean>
   /** The first load failed and there is nothing to show. */
@@ -49,6 +51,7 @@ export function useMemoryFacts(): MemoryFactsController {
   const { user } = useAuth()
   const client = useQueryClient()
   const enabled = useFeature(FLAG_MEMORY_FACTS)
+  const features = useFeatures()
   const query = useDittoQuery({
     queryKey: [QUERY_KEY],
     url: (uid) => memoryFactsPath(uid),
@@ -72,7 +75,11 @@ export function useMemoryFacts(): MemoryFactsController {
 
   return {
     enabled,
-    loading: () => enabled() && query.isPending,
+    // isSuccess is a plain store property: reading it cannot suspend.
+    flagKnown: () => features.isSuccess,
+    // Until the flags answer, "off" is not known yet: keep loading rather
+    // than telling someone with the flag that this isn't available.
+    loading: () => !features.isSuccess || (enabled() && query.isPending),
     // A failed background refresh keeps the facts already on screen: only a
     // failure with nothing to show is the error state.
     failed: () => query.isError && cached() === undefined,

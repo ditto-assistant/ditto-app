@@ -68,6 +68,7 @@ function mount(
   )
   state.controller = {
     enabled: () => mode !== "off",
+    flagKnown: () => true,
     loading: () => mode === "loading",
     failed: () => mode === "failed",
     list,
@@ -155,6 +156,25 @@ describe("AboutYouView", () => {
     expect(state.save.mock.invocationCallOrder[0]).toBeLessThan(
       state.remove.mock.invocationCallOrder[0]
     )
+  })
+
+  it("says so when the new value saved but the old one could not be removed", async () => {
+    state.remove.mockRejectedValue(new Error("boom"))
+    mount([fact({ id: "h1", topic: "health", value: "astma" })])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
+    const input = screen.getByLabelText("Corrected value")
+    fireEvent.input(input, { target: { value: "asthma" } })
+    fireEvent.submit(input.closest("form")!)
+    await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
+    expect(state.save).toHaveBeenCalled()
+    const [, , options] = state.notifyError.mock.calls[0] as [
+      unknown,
+      unknown,
+      { operation: string },
+    ]
+    expect(options.operation).toMatch(/couldn't remove the old one/)
+    // The edit is closed: the new value is saved.
+    expect(screen.queryByLabelText("Corrected value")).toBeNull()
   })
 
   it("a failed correction leaves the old value in place", async () => {

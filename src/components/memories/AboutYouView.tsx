@@ -130,14 +130,25 @@ const AboutYouView: Component = () => {
     setBusyId(fact.id)
     try {
       await facts.save({ topic: fact.topic, entity: fact.entity, value: next })
-      // A topic that holds several values added the new one beside the old,
-      // so the old one is taken away, and only after the new one is safely
-      // saved: a failed save must leave the fact as it was.
-      if (topicFor(fact.topic)?.multiple) await facts.remove(fact.id)
       track("memories", { action: "fact_correct", topic: fact.topic })
       setEditingId(null)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't save that")) })
+      setBusyId(null)
+      return
+    }
+    try {
+      // A topic that holds several values added the new one beside the old,
+      // so the old one is taken away, and only after the new one is safely
+      // saved: a failed save must leave the fact as it was.
+      if (topicFor(fact.topic)?.multiple) await facts.remove(fact.id)
+    } catch (error) {
+      // The new value is in; say so, and that the old one is still listed.
+      notifyError(error, t, {
+        operation: t(
+          msg("Saved the new value, but couldn't remove the old one")
+        ),
+      })
     } finally {
       setBusyId(null)
     }
@@ -147,7 +158,7 @@ const AboutYouView: Component = () => {
     <div class="h-full overflow-y-auto" data-testid="about-you">
       <div class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-5">
         <Switch>
-          <Match when={!facts.enabled()}>
+          <Match when={facts.flagKnown() && !facts.enabled()}>
             <p class="py-10 text-center text-sm text-muted-foreground">
               <T>This isn't available on your account yet.</T>
             </p>
