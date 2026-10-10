@@ -247,12 +247,12 @@ export const ModelList = (props: ModelListProps) => {
 
   const toggleFusionModel = (model: LLMModel) => {
     if (!props.canWrite) return
-    triggerHaptic(VibrationPatterns.Success)
-    if (props.onToggleFusionModel(model) === false) {
+    const applied = props.onToggleFusionModel(model)
+    if (applied === false) {
       toast.error(
         t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
       )
-    }
+    } else if (applied) triggerHaptic(VibrationPatterns.Success)
   }
 
   const viewMode = () => props.viewMode ?? "grid"
