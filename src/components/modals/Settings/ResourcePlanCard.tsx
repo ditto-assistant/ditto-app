@@ -374,7 +374,10 @@ const WebResourcePlanCard: Component<{
           if (owner === identity) showDemoHandoff()
           return
         }
-        window.location.assign(session.url)
+        const checkoutUrl = new URL(session.url)
+        if (checkoutUrl.protocol !== "https:")
+          throw new Error("The checkout URL is unavailable")
+        window.location.assign(checkoutUrl.href)
       }
     } catch (error) {
       if (owner !== identity) return
