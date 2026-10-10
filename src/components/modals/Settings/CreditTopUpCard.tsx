@@ -624,10 +624,18 @@ const CreditTopUpCard: Component<{
       window.location.assign(result.url)
     } catch (error) {
       setIsStartingWebCheckout(false)
-      notifyError(error, t, {
-        operation: t(msg("Unable to prepare billing details")),
-        where: "Settings › Billing",
-      })
+      const code = getErrorCode(error)
+      if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      ) {
+        setNeedsBillingDetails(false)
+        setFundingUnavailable(true)
+      } else
+        notifyError(error, t, {
+          operation: t(msg("Unable to prepare billing details")),
+          where: "Settings › Billing",
+        })
     }
   }
 
