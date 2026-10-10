@@ -139,11 +139,10 @@ export function V2CodeSurface(props: {
             await deleteJob(jobId)
             back()
           } catch (err) {
-            toast.error(
-              err instanceof Error
-                ? err.message
-                : t(msg("Failed to delete task"))
-            )
+            notifyError(err, t, {
+              operation: t(msg("Couldn't delete the task")),
+              where: "Code › delete task",
+            })
           }
         })()
       },
