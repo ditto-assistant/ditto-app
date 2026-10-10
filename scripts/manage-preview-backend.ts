@@ -22,7 +22,6 @@
 import { spawnSync } from "node:child_process"
 import {
   appendFileSync,
-  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -43,18 +42,14 @@ import {
   backroomPreviewShareURL,
   type DatabaseMode,
   describeDatabaseMode,
-  frontendBackendAction,
   isValidBackendBranch,
   parseBackendSelection,
   parseDatabaseSelection,
-  parseFrontendBackendRevisions,
-  pinFrontendBackend,
   previewAPIURL,
   type PreviewKind,
   probeLane,
   QA_LANE,
   stagingAppLoginURL,
-  verifyPinnedBackend,
 } from "./preview-backend"
 
 import {
@@ -417,18 +412,7 @@ if (previewKind === "backroom") {
 
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
-const revisionsFile = new URL(
-  "../.github/preview-backend-revisions.json",
-  import.meta.url
-)
-const selection = pinFrontendBackend(
-  parseBackendSelection(process.env.PR_TITLE ?? ""),
-  pr,
-  action !== "destroy" && existsSync(revisionsFile)
-    ? parseFrontendBackendRevisions(readFileSync(revisionsFile, "utf8"))
-    : {},
-  action
-)
+const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
 const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
 
 const PRODUCTION_OUTPUTS = {
@@ -516,7 +500,7 @@ if (
 )
   throw new Error("Exact app head SHA required for unified service linking")
 const request = {
-  action: frontendBackendAction(action, selection),
+  action,
   ...(action === "link" && selection.kind === "alias"
     ? { lane: aliasLane(selection.value) }
     : { pr }),
@@ -537,12 +521,8 @@ const request = {
     : {}),
 }
 const manifest = callPreviewHost(request)
-if (action !== "destroy") verifyPinnedBackend(selection, manifest)
 if (action === "link" && request.services)
   verifyUnifiedLink(pr, request.services, manifest)
-// The frontend build still needs a healthy, exact API and mint outputs when
-// its backend request was downgraded to status. Validate readiness here even
-// for pinned reuse; this does not provision or restore the backend database.
 if (action === "deploy") {
   const expected = previewAPIURL(pr)
   if (manifest.status !== "ready" || manifest.api_url !== expected) {
