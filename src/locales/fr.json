@@ -7545,5 +7545,6 @@
   "The selected plan changed. Preview the plan change again before confirming.": "Le forfait sélectionné a changé. Prévisualisez à nouveau le changement de forfait avant de confirmer.",
   "This quote expired. Preview the plan change again before confirming.": "Ce devis a expiré. Prévisualisez à nouveau le changement de forfait avant de confirmer.",
   "Try again before changing billing settings.": "Réessayez avant de modifier les paramètres de facturation.",
-  "Unable to load billing status. Try again.": "Impossible de charger l’état de facturation. Réessayez."
+  "Unable to load billing status. Try again.": "Impossible de charger l’état de facturation. Réessayez.",
+  "Monthly total": "Total mensuel"
 }

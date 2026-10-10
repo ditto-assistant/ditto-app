@@ -70,7 +70,7 @@ const BillingPriceSummary: Component<{
         <dl class="space-y-4 p-4 text-sm">
           <div class="flex justify-between gap-4">
             <dt>
-              <T>Monthly base</T>
+              <T>Monthly total</T>
             </dt>
             <dd class="text-right font-medium tabular-nums">
               <Show when={recurring()} fallback={<T>No monthly fee</T>}>

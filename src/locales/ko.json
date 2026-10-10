@@ -7545,5 +7545,6 @@
   "The selected plan changed. Preview the plan change again before confirming.": "선택한 플랜이 변경되었습니다. 확인하기 전에 플랜 변경을 다시 미리 보세요.",
   "This quote expired. Preview the plan change again before confirming.": "이 견적이 만료되었습니다. 확인하기 전에 플랜 변경을 다시 미리 보세요.",
   "Try again before changing billing settings.": "결제 설정을 변경하기 전에 다시 시도하세요.",
-  "Unable to load billing status. Try again.": "결제 상태를 불러올 수 없습니다. 다시 시도하세요."
+  "Unable to load billing status. Try again.": "결제 상태를 불러올 수 없습니다. 다시 시도하세요.",
+  "Monthly total": "월 합계"
 }

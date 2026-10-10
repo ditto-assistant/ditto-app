@@ -7545,5 +7545,6 @@
   "The selected plan changed. Preview the plan change again before confirming.": "Il piano selezionato è cambiato. Visualizza di nuovo l’anteprima della modifica del piano prima di confermare.",
   "This quote expired. Preview the plan change again before confirming.": "Questo preventivo è scaduto. Visualizza di nuovo l’anteprima della modifica del piano prima di confermare.",
   "Try again before changing billing settings.": "Riprova prima di modificare le impostazioni di fatturazione.",
-  "Unable to load billing status. Try again.": "Impossibile caricare lo stato di fatturazione. Riprova."
+  "Unable to load billing status. Try again.": "Impossibile caricare lo stato di fatturazione. Riprova.",
+  "Monthly total": "Totale mensile"
 }
