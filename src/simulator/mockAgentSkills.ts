@@ -25,8 +25,14 @@ export function handleMockAgentSkills(
     /^\/api\/v5\/chat-threads\/([^/]+)\/skills$/
   )
   if (!match && !threadMatch) return null
-  const requested = decodeURIComponent((match ?? threadMatch)![1])
-  const kg = url.searchParams.get("kg") ?? ""
+  let requested: string
+  try {
+    requested = decodeURIComponent((match ?? threadMatch)![1])
+  } catch {
+    return { handled: true, status: 400, body: { message: "Invalid id" } }
+  }
+  const rawKg = url.searchParams.get("kg") ?? ""
+  const kg = rawKg === "user_memories_simulator" ? "" : rawKg
   const thread = threadMatch
     ? simulatorSessionsForGraph(kg).find((s) => s.id === requested)
     : undefined
@@ -104,7 +110,8 @@ export function handleMockAgentSkills(
       text
         .match(/^#\s+(.+)$/m)?.[1]
         ?.toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-") ??
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") ??
       ""
     const description = scalar(
       fields.match(/^description:\s*(.+)$/m)?.[1] ?? '""'

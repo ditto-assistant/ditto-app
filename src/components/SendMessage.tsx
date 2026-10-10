@@ -310,6 +310,7 @@ import {
 } from "@/components/RepoMentionPopover"
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
+import { useArtifactOwnerAgents } from "@/hooks/useChatAgents"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
@@ -1826,14 +1827,29 @@ export default function SendMessage(props: SendMessageProps) {
   // The sidebar's copy of a thread carries no allow-list, so a thread's own
   // policy is read from the thread while a mention is open (the main agent
   // keeps every authorized tool).
+  const pendingSkillAgent = useArtifactOwnerAgents(
+    () => (pendingAgentThread() ? [pendingAgentThread()!.agentId] : []),
+    { enabled: () => mentionActive() && skillPickerActive() }
+  )
+  const policyThreadId = () => {
+    const pending = pendingAgentThread()
+    if (!pending || !skillPickerActive()) return activeThreadId() ?? null
+    void pendingSkillAgent.dataUpdatedAt
+    return (
+      untrackedQueryData(pendingSkillAgent)?.find(
+        (agent) => agent.id === pending.agentId
+      )?.mainThreadId || null
+    )
+  }
   const threadToolPolicy = useThreadToolPolicy(
-    () => activeThreadId() ?? null,
-    () => mentionActive() && !!activeThreadId()
+    policyThreadId,
+    () => mentionActive() && !!policyThreadId()
   )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
     const fromThread = threadToolPolicy()
     if (fromThread.status === "known") return fromThread.tools ?? undefined
+    if (pendingAgentThread() && skillPickerActive()) return undefined
     return threadSessions().find((session) => session.id === id)?.metadata
       ?.allowed_tools
   })
@@ -1841,8 +1857,9 @@ export default function SendMessage(props: SendMessageProps) {
   // targets yet: failing closed is the only answer that cannot be wrong.
   const threadPolicyPending = () =>
     mentionActive() &&
-    !!activeThreadId() &&
-    threadToolPolicy().status === "pending"
+    (pendingAgentThread() && skillPickerActive()
+      ? !policyThreadId() || threadToolPolicy().status !== "known"
+      : !!activeThreadId() && threadToolPolicy().status === "pending")
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
@@ -2099,7 +2116,7 @@ export default function SendMessage(props: SendMessageProps) {
           (skill) =>
             skill.enabled &&
             (!q ||
-              skill.name.includes(q) ||
+              skill.name.toLowerCase().includes(q) ||
               skill.description.toLowerCase().includes(q))
         )
         .map(
@@ -6544,7 +6561,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleKeyDown = (e: KeyboardEvent) => {
     // Escape also dismisses an empty or loading skill picker.
-    if (mentionActive() && e.key === "Escape") {
+    if (mentionActive() && e.key === "Escape" && !editingMessage()) {
       e.preventDefault()
       closeMobileMentionMenu()
       return

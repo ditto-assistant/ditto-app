@@ -51,6 +51,7 @@ export function AgentSkillsDialog(props: {
   const [dirty, setDirty] = createSignal(false)
   const [message, setMessage] = createSignal("")
   const [source, setSource] = createSignal("")
+  const [reloading, setReloading] = createSignal(false)
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -91,6 +92,13 @@ export function AgentSkillsDialog(props: {
       const user = requirePrincipal()
       if (!draft.view) throw new Error("Skills have not loaded")
       const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
+      if (
+        new Set(view.skills.map((skill) => skill.name)).size !==
+        view.skills.length
+      )
+        throw new Error(
+          "Each skill must have a unique name. Rename the duplicate before saving."
+        )
       return saveAgentSkills(initialAgent, initialGraph, view, user)
     },
     onSuccess: (view) => {
@@ -134,7 +142,7 @@ export function AgentSkillsDialog(props: {
       if (sameScope()) setMessage(err.message)
     },
   }))
-  const busy = () => save.isPending || imported.isPending
+  const busy = () => save.isPending || imported.isPending || reloading()
   const current = () => draft.view?.skills[selected()]
   function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
     if (!current()) return
@@ -171,16 +179,27 @@ export function AgentSkillsDialog(props: {
       if (sameScope()) setMessage("Couldn't read this file.")
     }
   }
+  const discardAllowed = () =>
+    !dirty() || window.confirm("Discard unsaved changes to these skills?")
+  const requestClose = () => {
+    if (discardAllowed()) props.onClose()
+  }
   const reload = async () => {
-    const result = await query.refetch()
-    if (!sameScope() || !result.data) return
-    setDraft("view", structuredClone(unwrap(result.data)))
-    setDirty(false)
-    setSelected(result.data.skills.length ? 0 : -1)
-    setMessage("Loaded the latest saved skills.")
+    if (busy() || !discardAllowed()) return
+    setReloading(true)
+    try {
+      const result = await query.refetch()
+      if (!sameScope() || !result.data || result.isError) return
+      setDraft("view", structuredClone(unwrap(result.data)))
+      setDirty(false)
+      setSelected(result.data.skills.length ? 0 : -1)
+      setMessage("Loaded the latest saved skills.")
+    } finally {
+      setReloading(false)
+    }
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+    <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent
         class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
         data-testid="agent-skills-dialog"
@@ -267,7 +286,7 @@ export function AgentSkillsDialog(props: {
                   <input
                     class="rounded-md border bg-background p-2"
                     value={current()?.requiredApps.join(", ") ?? ""}
-                    onChange={(e) =>
+                    onInput={(e) =>
                       change(
                         "requiredApps",
                         e.currentTarget.value
@@ -381,7 +400,7 @@ export function AgentSkillsDialog(props: {
           >
             <T>Reload saved skills</T>
           </Button>
-          <Button variant="outline" onClick={() => props.onClose()}>
+          <Button variant="outline" onClick={requestClose}>
             <T>Close</T>
           </Button>
           <Button

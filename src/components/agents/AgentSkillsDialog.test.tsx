@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   imported: vi.fn(),
   closed: vi.fn(),
+  refetch: vi.fn(),
   user: () => ({ uid: "user-a" }),
   graph: () => "",
 }))
@@ -46,7 +47,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
     isPending: false,
     isError: false,
     data: createStore(structuredClone(initial))[0],
-    refetch: vi.fn(),
+    refetch: mocks.refetch,
   }),
 }))
 vi.mock("@/api/agentSkills", async (importOriginal) => ({
@@ -71,10 +72,49 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.user = () => ({ uid: "user-a" })
   mocks.graph = () => ""
+  mocks.refetch.mockResolvedValue({ data: structuredClone(initial) })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe("AgentSkillsDialog", () => {
+  it("keeps unsaved edits when closing or reloading is cancelled", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false)
+    show()
+    const textarea = await screen.findByLabelText("Markdown instructions")
+    fireEvent.input(textarea, { target: { value: "Unsaved work" } })
+    fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Reload saved skills" }))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(mocks.closed).not.toHaveBeenCalled()
+    expect(mocks.refetch).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue("Unsaved work")
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole("button", { name: "Reload saved skills" }))
+    await waitFor(() => expect(textarea).toHaveValue("Read notes"))
+    fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    expect(mocks.closed).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledTimes(3)
+  })
+  it("enables saving required apps before blur and rejects duplicate names", async () => {
+    show()
+    fireEvent.input(
+      await screen.findByLabelText("Required apps (comma separated)"),
+      { target: { value: "gmail" } }
+    )
+    expect(screen.getByRole("button", { name: "Save skills" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "meeting-prep" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await screen.findByText(
+      "Each skill must have a unique name. Rename the duplicate before saving."
+    )
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
   it("saves edited Markdown with the loaded revision and immutable principal", async () => {
     mocks.save.mockImplementation((_agent, _kg, view) =>
       Promise.resolve({ ...view, revision: 8 })

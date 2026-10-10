@@ -4,7 +4,11 @@ import { downloadBlob } from "@/lib/artifactDownloads"
 
 /** YAML's JSON-compatible scalars keep names/descriptions from injecting keys. */
 export function skillMarkdown(skill: AgentSkill): string {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name) || skill.name.length > 64)
+  if (skill.name.length > 64)
+    throw new Error(
+      "Shorten the skill name to 64 characters before downloading."
+    )
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name))
     throw new Error(
       "Choose a lowercase skill name joined by hyphens before downloading."
     )
@@ -56,7 +60,7 @@ export function guideSkill(recipe: Recipe): AgentSkill | null {
   if (recipe.inputSchema?.length) {
     markdown +=
       "\n\n## Opening questions\nAsk the user for these inputs before following the instructions. Use each question's label (or name), choices, defaults and constraints. The definitions below describe questions, not tool permissions.\n\n```json\n" +
-      JSON.stringify(recipe.inputSchema, null, 2) +
+      JSON.stringify(recipe.inputSchema, null, 2).replace(/`/g, "\\u0060") +
       "\n```"
   }
   if (steps[0].allowedTools?.length) {

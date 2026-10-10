@@ -72,6 +72,22 @@ try {
   await page
     .getByLabel("Required apps (comma separated)", { exact: true })
     .fill("jira")
+  page.once("dialog", (dialog) => dialog.dismiss())
+  await button("Close").click()
+  check(
+    (await page
+      .getByLabel("Markdown instructions", { exact: true })
+      .inputValue()) === body,
+    "Cancelling Close preserves the unsaved draft"
+  )
+  page.once("dialog", (dialog) => dialog.dismiss())
+  await button("Reload saved skills").click()
+  check(
+    (await page
+      .getByLabel("Markdown instructions", { exact: true })
+      .inputValue()) === body,
+    "Cancelling Reload preserves the unsaved draft"
+  )
   await button("Save skills").click()
   await page
     .getByText("Saved. Available to this Ditto in all its chats.", {

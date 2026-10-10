@@ -56,7 +56,8 @@ const agentThreads = vi.hoisted(() => ({
   ensureSpaceMain: vi.fn(),
   kgID: undefined as string | undefined,
 }))
-vi.mock("@/api/chatAgents", () => ({
+vi.mock("@/api/chatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/chatAgents")>()),
   createChatAgentThread: agentThreads.create,
   ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
@@ -1792,6 +1793,70 @@ afterEach(() => {
 // ============================================================================
 
 describe("SendMessage", () => {
+  it("Escape cancels message editing when the skill picker is empty", () => {
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isPending: false,
+      data: { scope: { kgId: "" }, skills: [] },
+    }))
+    mockEditingMessage[1]({
+      pairID: "pair",
+      originalText: "Original",
+      agentID: "main",
+    })
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    fireEvent.input(textarea, { target: { value: "/missing" } })
+    fireEvent.keyDown(textarea, { key: "Escape" })
+    expect(mockCancelMessageEdit).toHaveBeenCalled()
+  })
+  it.each([true, false])(
+    "uses the pending agent's skill policy (allowed=%s)",
+    async (allowed) => {
+      realComposerQueries.set("artifact-owner-agents", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: [{ id: "pending-agent", mainThreadId: "pending-main" }],
+      }))
+      realComposerQueries.set("thread-tool-policy", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: allowed ? ["get_skill"] : ["search_memory"],
+      }))
+      realComposerQueries.set("agentSkills", () => ({
+        status: "success",
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: {
+            userId: "test-user-123",
+            agentId: "pending-agent",
+            kgId: "",
+          },
+          revision: 0,
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+      }))
+      startNewAgentThread({
+        agentId: "pending-agent",
+        agentName: "Pending agent",
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/" },
+      })
+      await waitFor(() => {
+        const options = capturedUseQueryOptions.find(
+          (options) => options().queryKey[0] === "thread-tool-policy"
+        )!()
+        expect(options.queryKey.at(-1)).toBe("pending-main")
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(picker?.items.some((item) => item.label === "/review")).toBe(
+          allowed
+        )
+      })
+    }
+  )
   // --------------------------------------------------------------------------
   // Rendering & Initial State
   // --------------------------------------------------------------------------
