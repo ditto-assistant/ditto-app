@@ -579,6 +579,20 @@ describe("V2FilePreview", () => {
     }
   )
 
+  it("restores drawer focus after a press on an invalid contenteditable value", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    const inert = document.createElement("div")
+    inert.setAttribute("contenteditable", "typo")
+    document.querySelector(".v2-file-preview")!.append(inert)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(inert)
+    expect(trigger).toHaveFocus()
+  })
+
   it("restores drawer focus after an outside button click that browsers may not focus", async () => {
     renderPreview()
     const trigger = screen.getByRole("button", {

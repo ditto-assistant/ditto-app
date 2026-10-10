@@ -538,9 +538,10 @@ export default function V2FilePreview(props: {
       // focused menu item strands focus on the body.
       const acceptsFocus =
         target instanceof Element &&
-        !!target.closest(
-          'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable]:not([contenteditable="false"])'
-        )
+        (!!target.closest(
+          "input:not(:disabled), select:not(:disabled), textarea:not(:disabled)"
+        ) ||
+          isEditableContent(target))
       closeActions(!acceptsFocus)
     }
     document.addEventListener("pointerdown", dismiss)
@@ -1641,6 +1642,22 @@ export default function V2FilePreview(props: {
       </Show>
     </div>
   )
+}
+
+/**
+ * Resolved contenteditable state: the nearest valid value wins, and an invalid
+ * value inherits from its ancestors (as browsers do for `isContentEditable`).
+ */
+function isEditableContent(element: Element): boolean {
+  let node = element.closest("[contenteditable]")
+  while (node) {
+    const value = node.getAttribute("contenteditable")?.toLowerCase()
+    if (value === "" || value === "true" || value === "plaintext-only")
+      return true
+    if (value === "false") return false
+    node = node.parentElement?.closest("[contenteditable]") ?? null
+  }
+  return false
 }
 
 function extractHtmlDocument(content: string): string {
