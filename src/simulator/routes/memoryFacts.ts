@@ -87,11 +87,14 @@ const seed = (): MemoryFact[] => [
 
 let facts = seed()
 let nextId = 1
+/** Removed facts by removal id, with where they sat, so undo is exact. */
+let removals = new Map<string, { fact: MemoryFact; index: number }>()
 
 /** Test-only: back to the seeded facts. */
 export function resetSimulatorMemoryFacts(): void {
   facts = seed()
   nextId = 1
+  removals = new Map()
 }
 
 const USER = "/api/v2/users/:userId/memory-facts"
@@ -99,7 +102,9 @@ const fold = (value: string) => value.trim().toLowerCase()
 const entityOf = (value: unknown): string => {
   const entity =
     typeof value === "string" ? fold(value).replace(/^my /, "") : ""
-  return entity === "" || entity === "me" ? "self" : entity
+  return ["", "me", "i", "myself", "self", "user", "the user"].includes(entity)
+    ? "self"
+    : entity
 }
 
 const unavailable = () =>
@@ -149,9 +154,25 @@ export const memoryFactRoutes: SimulatorRoute[] = [
   route("DELETE", `${USER}/:id`, ({ params }) => {
     const off = unavailable()
     if (off) return off
-    if (!facts.some((fact) => fact.id === params.id))
-      return failure(404, "We couldn't find that.")
+    const index = facts.findIndex((fact) => fact.id === params.id)
+    if (index < 0) return failure(404, "We couldn't find that.")
+    const removalId = `sim-removal-${nextId++}`
+    removals.set(removalId, { fact: facts[index], index })
     facts = facts.filter((fact) => fact.id !== params.id)
+    return { removalId }
+  }),
+
+  route("POST", `${USER}/removals/:id/undo`, ({ params }) => {
+    const off = unavailable()
+    if (off) return off
+    const removal = removals.get(params.id)
+    if (!removal) return failure(404, "That can no longer be undone.")
+    removals.delete(params.id)
+    facts = [
+      ...facts.slice(0, removal.index),
+      removal.fact,
+      ...facts.slice(removal.index),
+    ]
     return noContent()
   }),
 ]

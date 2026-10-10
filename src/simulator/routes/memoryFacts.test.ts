@@ -23,6 +23,7 @@ import {
   memoryFactsPath,
   removeMemoryFact,
   saveMemoryFact,
+  undoMemoryFactRemoval,
 } from "@/api/memoryFacts"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getErrorCode } from "@/types/errors"
@@ -79,8 +80,23 @@ describe("memory facts simulator routes", () => {
     expect(await values("health")).toEqual(["asthma", "peanut allergy"])
 
     const asthma = (await list()).facts.find((f) => f.value === "asthma")!
-    expect((await removeMemoryFact(uid, asthma.id)).err).toBeUndefined()
+    const removed = await removeMemoryFact(uid, asthma.id)
+    expect(removed.ok?.removalId).toBeTruthy()
     expect(await values("health")).toEqual(["peanut allergy"])
+
+    // Undo puts it back exactly as it was, once.
+    const removalId = removed.ok!.removalId
+    expect((await undoMemoryFactRemoval(uid, removalId)).err).toBeUndefined()
+    expect((await list()).facts.find((f) => f.id === asthma.id)).toEqual(asthma)
+    expect((await undoMemoryFactRemoval(uid, removalId)).err).toBeDefined()
+  })
+
+  it("every way of saying me is the person themselves", async () => {
+    await saveMemoryFact(uid, { topic: "name", entity: "myself", value: "May" })
+    const names = (await list()).facts.filter(
+      (f) => f.topic === "name" && f.entity === "self"
+    )
+    expect(names.map((f) => f.value)).toEqual(["May"])
   })
 
   it("rejects an unknown topic, an empty value and an unknown id", async () => {
@@ -110,5 +126,7 @@ describe("memory facts simulator routes", () => {
     expect(getErrorCode(saved.err)).toBe(MEMORY_FACTS_UNAVAILABLE_CODE)
     const removed = await removeMemoryFact(uid, "sim-fact-home")
     expect(getErrorCode(removed.err)).toBe(MEMORY_FACTS_UNAVAILABLE_CODE)
+    const undone = await undoMemoryFactRemoval(uid, "sim-removal-1")
+    expect(getErrorCode(undone.err)).toBe(MEMORY_FACTS_UNAVAILABLE_CODE)
   })
 })

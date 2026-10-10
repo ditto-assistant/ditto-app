@@ -9,6 +9,7 @@ import {
   removeMemoryFact,
   saveMemoryFact,
   type SaveMemoryFactInput,
+  undoMemoryFactRemoval,
 } from "@/api/memoryFacts"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
@@ -28,8 +29,13 @@ export interface MemoryFactsController {
   refetch: () => void
   /** Add a fact or replace a one-value topic's value. Throws on failure. */
   save: (input: SaveMemoryFactInput) => Promise<MemoryFact>
-  /** Stop Ditto using a fact. Throws on failure. */
-  remove: (id: string) => Promise<void>
+  /**
+   * Stop Ditto using a fact. Resolves to the id that undoes it; throws on
+   * failure.
+   */
+  remove: (id: string) => Promise<string>
+  /** Take a removal back, exactly as it was. Throws on failure. */
+  undoRemove: (removalId: string) => Promise<void>
 }
 
 /**
@@ -60,11 +66,17 @@ export function useMemoryFacts(): MemoryFactsController {
   const refresh = () =>
     client.invalidateQueries({ queryKey: [QUERY_KEY, user()?.uid] })
 
+  // Status "error" can still hold the last good answer, so read the data
+  // whenever the query is not pending.
+  const cached = () => (query.isPending ? undefined : query.data)
+
   return {
     enabled,
     loading: () => enabled() && query.isPending,
-    failed: () => query.isError && !query.isSuccess,
-    list: () => (query.isPending || !query.isSuccess ? undefined : query.data),
+    // A failed background refresh keeps the facts already on screen: only a
+    // failure with nothing to show is the error state.
+    failed: () => query.isError && cached() === undefined,
+    list: cached,
     refetch: () => void query.refetch(),
     save: async (input) => {
       const result = await saveMemoryFact(uid(), input)
@@ -74,6 +86,12 @@ export function useMemoryFacts(): MemoryFactsController {
     },
     remove: async (id) => {
       const result = await removeMemoryFact(uid(), id)
+      if (result.err) throw result.err
+      await refresh()
+      return result.ok?.removalId ?? ""
+    },
+    undoRemove: async (removalId) => {
+      const result = await undoMemoryFactRemoval(uid(), removalId)
       if (result.err) throw result.err
       await refresh()
     },

@@ -94,13 +94,9 @@ const AboutYouView: Component = () => {
   const topics = () => facts.list()?.topics ?? []
   const topicFor = (key: string) => topics().find((topic) => topic.key === key)
 
-  const restore = async (fact: MemoryFact) => {
+  const undoRemove = async (removalId: string) => {
     try {
-      await facts.save({
-        topic: fact.topic,
-        entity: fact.entity,
-        value: fact.value,
-      })
+      await facts.undoRemove(removalId)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't put that back")) })
     }
@@ -109,10 +105,15 @@ const AboutYouView: Component = () => {
   const remove = async (fact: MemoryFact) => {
     setBusyId(fact.id)
     try {
-      await facts.remove(fact.id)
+      const removalId = await facts.remove(fact.id)
       track("memories", { action: "fact_remove", topic: fact.topic })
       toast(t(msg("Removed. Ditto won't use this any more.")), {
-        action: { label: t(msg("Undo")), onClick: () => void restore(fact) },
+        action: removalId
+          ? {
+              label: t(msg("Undo")),
+              onClick: () => void undoRemove(removalId),
+            }
+          : undefined,
       })
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't remove that")) })
@@ -129,10 +130,11 @@ const AboutYouView: Component = () => {
     }
     setBusyId(fact.id)
     try {
-      // A topic that holds several values adds the new one beside the old, so
-      // correcting one of them means taking the old one away first.
-      if (topicFor(fact.topic)?.multiple) await facts.remove(fact.id)
       await facts.save({ topic: fact.topic, entity: fact.entity, value: next })
+      // A topic that holds several values added the new one beside the old,
+      // so the old one is taken away, and only after the new one is safely
+      // saved: a failed save must leave the fact as it was.
+      if (topicFor(fact.topic)?.multiple) await facts.remove(fact.id)
       track("memories", { action: "fact_correct", topic: fact.topic })
       setEditingId(null)
     } catch (error) {

@@ -64,14 +64,34 @@ export function saveMemoryFact(
   })
 }
 
-/** Stop Ditto using a fact. Its memories are left alone. */
+const RemoveMemoryFactSchema = z.object({ removalId: z.string() })
+
+/**
+ * Stop Ditto using a fact. Its memories are left alone. The answer carries the
+ * id that takes the removal back.
+ */
 export function removeMemoryFact(
   userId: string,
   id: string
-): Promise<Result<unknown>> {
+): Promise<Result<z.infer<typeof RemoveMemoryFactSchema>>> {
   return fetchDittoAPI(
     `${memoryFactsPath(userId)}/${encodeURIComponent(id)}`,
-    z.unknown(),
+    RemoveMemoryFactSchema,
     { method: "DELETE" }
+  )
+}
+
+/**
+ * Take a removal back: the fact returns exactly as it was, still linked to the
+ * memory it came from.
+ */
+export function undoMemoryFactRemoval(
+  userId: string,
+  removalId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${memoryFactsPath(userId)}/removals/${encodeURIComponent(removalId)}/undo`,
+    z.unknown(),
+    { method: "POST" }
   )
 }

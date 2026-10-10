@@ -15,6 +15,7 @@ import AboutYouView from "./AboutYouView"
 const state = vi.hoisted(() => ({
   save: vi.fn(),
   remove: vi.fn(),
+  undoRemove: vi.fn(),
   refetch: vi.fn(),
   viewSource: vi.fn(),
   notifyError: vi.fn(),
@@ -73,6 +74,7 @@ function mount(
     refetch: state.refetch,
     save: state.save,
     remove: state.remove,
+    undoRemove: state.undoRemove,
   }
   return render(() => <AboutYouView />)
 }
@@ -81,6 +83,7 @@ beforeEach(() => {
   for (const mock of [
     state.save,
     state.remove,
+    state.undoRemove,
     state.refetch,
     state.viewSource,
     state.notifyError,
@@ -89,7 +92,8 @@ beforeEach(() => {
   ])
     mock.mockReset()
   state.save.mockResolvedValue(fact({}))
-  state.remove.mockResolvedValue(undefined)
+  state.remove.mockResolvedValue("removal-1")
+  state.undoRemove.mockResolvedValue(undefined)
 })
 afterEach(cleanup)
 
@@ -141,17 +145,27 @@ describe("AboutYouView", () => {
     expect(state.remove).not.toHaveBeenCalled()
   })
 
-  it("correcting one of several values takes the old one away first", async () => {
+  it("correcting one of several values saves the new one before removing the old", async () => {
     mount([fact({ id: "h1", topic: "health", value: "astma" })])
     fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
     const input = screen.getByLabelText("Corrected value")
     fireEvent.input(input, { target: { value: "asthma" } })
     fireEvent.submit(input.closest("form")!)
-    await waitFor(() => expect(state.save).toHaveBeenCalled())
-    expect(state.remove).toHaveBeenCalledWith("h1")
-    expect(state.remove.mock.invocationCallOrder[0]).toBeLessThan(
-      state.save.mock.invocationCallOrder[0]
+    await waitFor(() => expect(state.remove).toHaveBeenCalledWith("h1"))
+    expect(state.save.mock.invocationCallOrder[0]).toBeLessThan(
+      state.remove.mock.invocationCallOrder[0]
     )
+  })
+
+  it("a failed correction leaves the old value in place", async () => {
+    state.save.mockRejectedValue(new Error("boom"))
+    mount([fact({ id: "h1", topic: "health", value: "astma" })])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
+    const input = screen.getByLabelText("Corrected value")
+    fireEvent.input(input, { target: { value: "asthma" } })
+    fireEvent.submit(input.closest("form")!)
+    await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
+    expect(state.remove).not.toHaveBeenCalled()
   })
 
   it("removes a fact and offers to undo it", async () => {
@@ -166,12 +180,10 @@ describe("AboutYouView", () => {
     expect(options.action.label).toBe("Undo")
     options.action.onClick()
     await waitFor(() =>
-      expect(state.save).toHaveBeenCalledWith({
-        topic: "name",
-        entity: "baby",
-        value: "Theo",
-      })
+      expect(state.undoRemove).toHaveBeenCalledWith("removal-1")
     )
+    // Undo takes the removal back; it does not write a new fact.
+    expect(state.save).not.toHaveBeenCalled()
   })
 
   it("adds a fact from the form", async () => {
