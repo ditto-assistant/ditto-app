@@ -1,0 +1,81 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
+import { FLAG_MEMORY_FACTS } from "@/api/features"
+import {
+  type MemoryFact,
+  type MemoryFactList,
+  MemoryFactListSchema,
+  memoryFactsPath,
+  removeMemoryFact,
+  saveMemoryFact,
+  type SaveMemoryFactInput,
+} from "@/api/memoryFacts"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const QUERY_KEY = "memory-facts"
+
+export interface MemoryFactsController {
+  /** The memory_facts flag: closed until it is known to be on. */
+  enabled: Accessor<boolean>
+  /** Nothing to show yet: the first answer has not arrived. */
+  loading: Accessor<boolean>
+  /** The first load failed and there is nothing to show. */
+  failed: Accessor<boolean>
+  /** The topics and current facts; undefined until loaded. */
+  list: Accessor<MemoryFactList | undefined>
+  refetch: () => void
+  /** Add a fact or replace a one-value topic's value. Throws on failure. */
+  save: (input: SaveMemoryFactInput) => Promise<MemoryFact>
+  /** Stop Ditto using a fact. Throws on failure. */
+  remove: (id: string) => Promise<void>
+}
+
+/**
+ * What Ditto knows about the signed-in person, for the About you view.
+ *
+ * Only that view reads this, under its own Suspense boundary, so plain
+ * isPending guards are enough. No `fallback`: a failed first load must show
+ * its error state, not an empty list that reads as "Ditto knows nothing".
+ */
+export function useMemoryFacts(): MemoryFactsController {
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const enabled = useFeature(FLAG_MEMORY_FACTS)
+  const query = useDittoQuery({
+    queryKey: [QUERY_KEY],
+    url: (uid) => memoryFactsPath(uid),
+    schema: MemoryFactListSchema,
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  })
+
+  const uid = (): string => {
+    const id = user()?.uid
+    if (!id) throw new Error("Not signed in")
+    return id
+  }
+  const refresh = () =>
+    client.invalidateQueries({ queryKey: [QUERY_KEY, user()?.uid] })
+
+  return {
+    enabled,
+    loading: () => enabled() && query.isPending,
+    failed: () => query.isError && !query.isSuccess,
+    list: () => (query.isPending || !query.isSuccess ? undefined : query.data),
+    refetch: () => void query.refetch(),
+    save: async (input) => {
+      const result = await saveMemoryFact(uid(), input)
+      if (result.err) throw result.err
+      await refresh()
+      return result.ok as MemoryFact
+    },
+    remove: async (id) => {
+      const result = await removeMemoryFact(uid(), id)
+      if (result.err) throw result.err
+      await refresh()
+    },
+  }
+}

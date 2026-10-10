@@ -1,0 +1,220 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal, type JSX } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { MemoryFact, MemoryFactList } from "@/api/memoryFacts"
+import AboutYouView from "./AboutYouView"
+
+const state = vi.hoisted(() => ({
+  save: vi.fn(),
+  remove: vi.fn(),
+  refetch: vi.fn(),
+  viewSource: vi.fn(),
+  notifyError: vi.fn(),
+  toast: vi.fn(),
+  track: vi.fn(),
+  controller: undefined as unknown,
+}))
+
+vi.mock("@/hooks/useMemoryFacts", () => ({
+  useMemoryFacts: () => state.controller,
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    viewMemoryBySourcePairID: state.viewSource,
+    isSourcePairLoading: () => false,
+  }),
+}))
+vi.mock("@/lib/analytics", () => ({ track: state.track }))
+vi.mock("@/lib/errors", () => ({ notifyError: state.notifyError }))
+vi.mock("sonner-solid", () => ({ toast: state.toast }))
+vi.mock("@/components/ui/button", () => ({
+  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button {...props} />
+  ),
+}))
+
+const TOPICS = [
+  { key: "name", label: "Names", multiple: false },
+  { key: "home", label: "Home", multiple: false },
+  { key: "health", label: "Health", multiple: true },
+]
+
+const fact = (extra: Partial<MemoryFact>): MemoryFact => ({
+  id: "f1",
+  topic: "home",
+  entity: "self",
+  value: "Denver",
+  since: "2026-03-05T12:00:00Z",
+  origin: "extracted",
+  sourceMemoryId: "pair-1",
+  ...extra,
+})
+
+function mount(
+  facts: MemoryFact[],
+  mode: "ready" | "loading" | "failed" | "off" = "ready"
+) {
+  const [list] = createSignal<MemoryFactList | undefined>(
+    mode === "ready" ? { topics: TOPICS, facts } : undefined
+  )
+  state.controller = {
+    enabled: () => mode !== "off",
+    loading: () => mode === "loading",
+    failed: () => mode === "failed",
+    list,
+    refetch: state.refetch,
+    save: state.save,
+    remove: state.remove,
+  }
+  return render(() => <AboutYouView />)
+}
+
+beforeEach(() => {
+  for (const mock of [
+    state.save,
+    state.remove,
+    state.refetch,
+    state.viewSource,
+    state.notifyError,
+    state.toast,
+    state.track,
+  ])
+    mock.mockReset()
+  state.save.mockResolvedValue(fact({}))
+  state.remove.mockResolvedValue(undefined)
+})
+afterEach(cleanup)
+
+describe("AboutYouView", () => {
+  it("groups facts by topic, labels who they are about and links the memory", () => {
+    mount([
+      fact({ id: "f1" }),
+      fact({ id: "f2", topic: "name", entity: "baby", value: "Theo" }),
+      fact({
+        id: "f3",
+        topic: "health",
+        value: "asthma",
+        origin: "user",
+        sourceMemoryId: undefined,
+      }),
+    ])
+    const names = screen.getByRole("region", { name: "Names" })
+    expect(within(names).getByText("Baby")).toBeTruthy()
+    expect(within(names).getByText("Theo")).toBeTruthy()
+
+    const home = screen.getByRole("region", { name: "Home" })
+    expect(within(home).getByText(/You said this on/)).toBeTruthy()
+    fireEvent.click(
+      within(home).getByRole("button", { name: "See the memory" })
+    )
+    expect(state.viewSource).toHaveBeenCalledWith("pair-1")
+
+    const health = screen.getByRole("region", { name: "Health" })
+    expect(within(health).getByText(/You added this on/)).toBeTruthy()
+    expect(
+      within(health).queryByRole("button", { name: "See the memory" })
+    ).toBeNull()
+  })
+
+  it("corrects a fact in place", async () => {
+    mount([fact({})])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+    const input = screen.getByLabelText("Corrected value") as HTMLInputElement
+    expect(input.value).toBe("Denver")
+    fireEvent.input(input, { target: { value: " Boulder " } })
+    fireEvent.submit(input.closest("form")!)
+    await waitFor(() =>
+      expect(state.save).toHaveBeenCalledWith({
+        topic: "home",
+        entity: "self",
+        value: "Boulder",
+      })
+    )
+    expect(state.remove).not.toHaveBeenCalled()
+  })
+
+  it("correcting one of several values takes the old one away first", async () => {
+    mount([fact({ id: "h1", topic: "health", value: "astma" })])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
+    const input = screen.getByLabelText("Corrected value")
+    fireEvent.input(input, { target: { value: "asthma" } })
+    fireEvent.submit(input.closest("form")!)
+    await waitFor(() => expect(state.save).toHaveBeenCalled())
+    expect(state.remove).toHaveBeenCalledWith("h1")
+    expect(state.remove.mock.invocationCallOrder[0]).toBeLessThan(
+      state.save.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("removes a fact and offers to undo it", async () => {
+    mount([fact({ id: "f2", topic: "name", entity: "baby", value: "Theo" })])
+    fireEvent.click(screen.getByRole("button", { name: "Remove: Baby: Theo" }))
+    await waitFor(() => expect(state.remove).toHaveBeenCalledWith("f2"))
+    await waitFor(() => expect(state.toast).toHaveBeenCalled())
+    const [, options] = state.toast.mock.calls[0] as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ]
+    expect(options.action.label).toBe("Undo")
+    options.action.onClick()
+    await waitFor(() =>
+      expect(state.save).toHaveBeenCalledWith({
+        topic: "name",
+        entity: "baby",
+        value: "Theo",
+      })
+    )
+  })
+
+  it("adds a fact from the form", async () => {
+    mount([])
+    expect(screen.getByText(/Nothing here yet/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    const form = screen.getByRole("form", { name: "Add something about you" })
+    fireEvent.change(within(form).getByLabelText("Topic"), {
+      target: { value: "home" },
+    })
+    fireEvent.input(within(form).getByLabelText("What Ditto should know"), {
+      target: { value: "Denver" },
+    })
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(state.save).toHaveBeenCalledWith({
+        topic: "home",
+        entity: "",
+        value: "Denver",
+      })
+    )
+  })
+
+  it("reports a failed change and keeps the fact", async () => {
+    state.remove.mockRejectedValue(new Error("boom"))
+    mount([fact({})])
+    fireEvent.click(screen.getByRole("button", { name: "Remove: Denver" }))
+    await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
+    expect(state.toast).not.toHaveBeenCalled()
+    expect(screen.getByText("Denver")).toBeTruthy()
+  })
+
+  it("shows loading, an error with retry, and nothing when the flag is off", () => {
+    mount([], "loading")
+    expect(screen.getByRole("status")).toBeTruthy()
+    cleanup()
+
+    mount([], "failed")
+    fireEvent.click(screen.getByRole("button", { name: /try again|retry/i }))
+    expect(state.refetch).toHaveBeenCalled()
+    cleanup()
+
+    mount([], "off")
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+  })
+})
