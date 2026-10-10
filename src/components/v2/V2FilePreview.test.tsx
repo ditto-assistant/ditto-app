@@ -2,12 +2,13 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderWithDOM,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
   afterAll,
@@ -165,13 +166,24 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRevokeShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
+const render = (ui: () => import("solid-js").JSX.Element) =>
+  renderWithDOM(() => (
+    <QueryClientProvider client={new QueryClient()}>{ui()}</QueryClientProvider>
+  ))
+
 function renderPreview(onBack = vi.fn()) {
   render(() => (
-    <V2FilePreview
-      target={{ artifactId: artifact.id, agentId: artifact.agentId, artifact }}
-      onBack={onBack}
-      focusDocument
-    />
+    <QueryClientProvider client={new QueryClient()}>
+      <V2FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        focusDocument
+      />
+    </QueryClientProvider>
   ))
   return onBack
 }
@@ -804,6 +816,23 @@ describe("V2FilePreview", () => {
       editor
     )
     expect(editor).toHaveTextContent("Revised brief")
+  })
+
+  it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
+    renderPreview()
+    const toggle = screen.getByRole("button", { name: "Show document outline" })
+    toggle.focus()
+    await fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(
+      document.querySelector(".v2-document-outline")
+    )
+    await fireEvent.keyDown(toggle, { key: "Escape" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.activeElement).toBe(toggle)
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toBeVisible()
   })
 
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
@@ -1907,6 +1936,148 @@ describe("V2FilePreview", () => {
   }
   const advanceAutosave = () =>
     vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+
+  it.each(["before debounce", "while saving"] as const)(
+    "preserves document mode intent through cache acknowledgement and refetch when Reading is selected %s",
+    async (selectionTime) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const [read, setRead] = createSignal(mocks.read)
+      mocks.readAccessor.mockImplementation(read)
+      let acknowledge!: (value: unknown) => void
+      let saveSettled = false
+      mocks.update.mockReturnValueOnce(
+        new Promise((resolve) => {
+          acknowledge = (value) => {
+            saveSettled = true
+            resolve(value)
+          }
+        })
+      )
+      renderPreview()
+      const source = await openSource()
+      await fireEvent.input(source, { target: { value: "Edited brief" } })
+      const selectReading = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Switch to reading mode" })
+        )
+      if (selectionTime === "before debounce") await selectReading()
+      await advanceAutosave()
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ content: "Edited brief", baseRevision: 3 })
+      )
+      expect(saveSettled).toBe(false)
+      if (selectionTime === "while saving") await selectReading()
+      const expectReading = () => {
+        expect(
+          screen.getByRole("button", { name: "Switch to editing mode" })
+        ).toHaveTextContent("Reading")
+        expect(
+          screen.getByRole("textbox", { name: "Read Project brief" })
+        ).toHaveAttribute("readonly")
+        expect(
+          screen.getByRole("textbox", { name: "Read Project brief" })
+        ).toHaveValue("Edited brief")
+        expect(
+          screen.queryByRole("textbox", { name: "Edit Project brief" })
+        ).not.toBeInTheDocument()
+      }
+      expectReading()
+      // Real mutation onSuccess replaces the artifact object in the query cache
+      // before mutateAsync settles. Preserve that ordering and object identity.
+      const acknowledgedArtifact = {
+        ...artifact,
+        content: "Edited brief",
+        updatedAt: "2026-07-26T12:01:00Z",
+        revision: 4,
+      }
+      setRead({
+        ...read(),
+        data: {
+          artifact: acknowledgedArtifact,
+          content: "Edited brief",
+          revision: 4,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(saveSettled).toBe(false)
+      expectReading()
+      acknowledge(acknowledgedArtifact)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(readV2FileDraft(scope)).toBeNull()
+      expectReading()
+      setRead({
+        ...read(),
+        data: {
+          artifact: { ...acknowledgedArtifact },
+          content: "Edited brief",
+          revision: 4,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expectReading()
+      expect(mocks.update).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each(["document", "account"] as const)(
+    "resets document mode intent to Editing on an actual %s transition",
+    async (transition) => {
+      const [read, setRead] = createSignal(mocks.read)
+      const [user, setUser] = createSignal({ uid: "user-1" })
+      const [targetArtifact, setTargetArtifact] = createSignal(artifact)
+      mocks.readAccessor.mockImplementation(read)
+      mocks.userAccessor.mockImplementation(user)
+      render(() => (
+        <V2FilePreview
+          target={{
+            get artifactId() {
+              return targetArtifact().id
+            },
+            get agentId() {
+              return targetArtifact().agentId
+            },
+            get artifact() {
+              return targetArtifact()
+            },
+          }}
+          onBack={vi.fn()}
+          focusDocument
+        />
+      ))
+      await openSource()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      )
+      expect(
+        screen.getByRole("textbox", { name: "Read Project brief" })
+      ).toHaveAttribute("readonly")
+      const nextArtifact = {
+        ...artifact,
+        id: transition === "document" ? "artifact-2" : artifact.id,
+        userId: transition === "account" ? "user-2" : artifact.userId,
+        content: "# New context",
+      }
+      batch(() => {
+        if (transition === "account") setUser({ uid: "user-2" })
+        setTargetArtifact(nextArtifact)
+        setRead({
+          ...read(),
+          data: {
+            artifact: nextArtifact,
+            content: "# New context",
+            revision: 3,
+          },
+        })
+      })
+      expect(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      ).toHaveTextContent("Editing")
+      expect(
+        screen.getByRole("textbox", { name: "Document content" })
+      ).toHaveTextContent("New context")
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
 
   it("debounces document edits and only reports Saved after acknowledgement", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })

@@ -1,0 +1,148 @@
+[
+  {
+    "family": "Inter",
+    "package": "@fontsource-variable/inter",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/inter/-/inter-5.3.0.tgz",
+    "files": {
+      "inter-cyrillic-ext-wght-normal.woff2": "ca157063339ac4ad418f214f3abfed119b0798ab4d377386ce5c9e5a7a435ebd",
+      "inter-cyrillic-wght-normal.woff2": "71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075",
+      "inter-greek-ext-wght-normal.woff2": "6e9e020a25f9b56d418f2c085b1d3c09725a4da23fe693a5b463064606732190",
+      "inter-greek-wght-normal.woff2": "1be3448e292fbf05ffe176fe1e43f135013d50b1e7d324ad1a558f623d3bb6f6",
+      "inter-vietnamese-wght-normal.woff2": "5c66f9e07e90c6d4ac4922cc68d60de26c17b1858e677fb5e603fce3952b3ff2",
+      "inter-latin-ext-wght-normal.woff2": "34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956",
+      "inter-latin-wght-normal.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+      "inter-cyrillic-ext-wght-italic.woff2": "39689184132e9fba8fb1066f429125d14445352a566f47f4edcae7c3c90e486d",
+      "inter-cyrillic-wght-italic.woff2": "47d42151dff6d13f1c2b9a1f278290f625593c1f01c89612ee4ae7f063167f7a",
+      "inter-greek-ext-wght-italic.woff2": "787fc783f35c913334445a7c4502bb272f94a8328426578776eac5e4ebd03ba1",
+      "inter-greek-wght-italic.woff2": "29e273a42cac8240f37fbdd94c684f8a255e61c8076942d9b8f18a0e2c014991",
+      "inter-vietnamese-wght-italic.woff2": "1991ed5832eb07f7523f22a843ca9a8aa83c51c8e87062ce77794855d2f5dee8",
+      "inter-latin-ext-wght-italic.woff2": "71254244ccb1ec21e14db3480fef6f6826d1136dc4aca1c7d3ca7ce31294fcce",
+      "inter-latin-wght-italic.woff2": "7291b5970da2237441273c03b424a504b70b18f09791473fab99687dcc314720"
+    }
+  },
+  {
+    "family": "Open Sans",
+    "package": "@fontsource-variable/open-sans",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/open-sans/-/open-sans-5.3.0.tgz",
+    "files": {
+      "open-sans-cyrillic-ext-wght-normal.woff2": "95dd03b930aca04ab393f625101f7367e3abc83b3b09e6074de1fc081ba6fd1c",
+      "open-sans-cyrillic-wght-normal.woff2": "2809606237a64bd9c1461e727f369ddfd77a350e4900fffe64e8bfe16a2b3454",
+      "open-sans-greek-ext-wght-normal.woff2": "197ef1e4874d6f8f59bcb8f303029b7fd40aebd7a23aa96c1b649b3faea5d57c",
+      "open-sans-greek-wght-normal.woff2": "08ea4cf0a7c61077656395aa7dc728a6d184ee4bdae03a1bc34c17ee97e8f31c",
+      "open-sans-hebrew-wght-normal.woff2": "7abb700b280437b795e68b3a85a1dcbfdf04bb815555762033ade4f7894f2554",
+      "open-sans-math-wght-normal.woff2": "a093b888254afd7deb8e37cccfd434e7d06ed47d22cfed9621631d80e1e81554",
+      "open-sans-symbols-wght-normal.woff2": "8f80f993e523f2e6c2d097552740fd26331658da23ffad31d26edcdd3aeec370",
+      "open-sans-vietnamese-wght-normal.woff2": "cc762462ea67b7815649ea3cc005699e3b95b3244b59eb2ce2d22e3ad33497c2",
+      "open-sans-latin-ext-wght-normal.woff2": "d5bab8e28732fe3d10dcef4f77b9c248605bbb2a87d289a2539251ceafab536a",
+      "open-sans-latin-wght-normal.woff2": "d8e4fe0452aa2076429a9bb5d8757d00a994dd95986cf950e9a1a371b9a072a0",
+      "open-sans-cyrillic-ext-wght-italic.woff2": "f2d92a95ae369af994faeba39e2f987974e7cb1f3f3a984e6538d535f1ff9e9b",
+      "open-sans-cyrillic-wght-italic.woff2": "9dbf8ed5c11ef7e7e80a08cb18d7f7e0e93eea2f77345ee8a73d6e08e122c36e",
+      "open-sans-greek-ext-wght-italic.woff2": "23db8c30fcaf25e39a14a799e776804c7fd541ff0663189db7bb652d15129a73",
+      "open-sans-greek-wght-italic.woff2": "90e5211e2fa04327726f93c19dc01dffebc18d8def23931848be1213dc826ac3",
+      "open-sans-hebrew-wght-italic.woff2": "0d3c34da39df0aa6b82347b45364e9e95fcece8029b5d9e7325bcef4e56234f1",
+      "open-sans-math-wght-italic.woff2": "b011091d0c5f7c3c5139a40f3120b157f6c4b587164ff66e66a2bccd58a5a91f",
+      "open-sans-symbols-wght-italic.woff2": "be7296389be234abc22997275b6b7d056a0e6ff9d6e7dd63cfe7d3232aac9dac",
+      "open-sans-vietnamese-wght-italic.woff2": "7a79d808ca680f3d672a68aa28098ad9ca9d4a93ae24a04b4b00c07f4ab67d40",
+      "open-sans-latin-ext-wght-italic.woff2": "a6fa0e8ac2a665c121a19c2e2434fb286e3afdef7b9288739a73c7cb6849108c",
+      "open-sans-latin-wght-italic.woff2": "186836b74ceac07b2764c07c0379420e3014efb30fe918461c235e0ef6cbc4a2"
+    }
+  },
+  {
+    "family": "Nunito",
+    "package": "@fontsource-variable/nunito",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/nunito/-/nunito-5.3.0.tgz",
+    "files": {
+      "nunito-cyrillic-ext-wght-normal.woff2": "88985ca614d50fbe06bf527b0d67703d01cab729d744e41c1b5b6bf67c3a08e5",
+      "nunito-cyrillic-wght-normal.woff2": "63b14e3ef0966785438b8947380dfbcad178cbd3c6a5ed2172672ca0d8b839ac",
+      "nunito-vietnamese-wght-normal.woff2": "61e5958cf3c731423456b31739aa454317ea3bdcb205dd87090e94f632c3642b",
+      "nunito-latin-ext-wght-normal.woff2": "2c8d792869818ecb253a46bc3c63c7013df7aac2f69291c3c85e5cdc94160960",
+      "nunito-latin-wght-normal.woff2": "ba344451eab25b217a165363b1982048a5e5830a0daf36577973955a04cac793",
+      "nunito-cyrillic-ext-wght-italic.woff2": "7bb33d04b499eb6d160193f0f0785efe87242622dea82da94ecb22884fc86a74",
+      "nunito-cyrillic-wght-italic.woff2": "2c394b5d3bc6aa00dd6917458909e85191dcd675026459fdddde520bf5ee3bf7",
+      "nunito-vietnamese-wght-italic.woff2": "fb4c0da3e125b17df2084372aada7b53b56d86116e0080183688261c7fb4ea5b",
+      "nunito-latin-ext-wght-italic.woff2": "1bb48a49c837d76a727223515b78eb2a14eaab783563be84b0718f338c56c846",
+      "nunito-latin-wght-italic.woff2": "6cfcc3786d5ba3b5c3a41797f95272e57f4290ccbd283a4bfd0033a3d857e64c"
+    }
+  },
+  {
+    "family": "Lora",
+    "package": "@fontsource-variable/lora",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/lora/-/lora-5.3.0.tgz",
+    "files": {
+      "lora-cyrillic-ext-wght-normal.woff2": "0e523e4bc3c6308f002a3208ea2990cb4f64282d4fbb67c12f5726d13b66eef6",
+      "lora-cyrillic-wght-normal.woff2": "c57d9ca3bd42e6bc093badc7744dd2059a78f66a3a4dc6ca40574480c870f553",
+      "lora-math-wght-normal.woff2": "a8c4cb778ab6202d22bdea2ccc8d7e7caf802cfe0a7ce37df7b212f82341468f",
+      "lora-symbols-wght-normal.woff2": "2df52199eac56e2ec7a735e609bb151bdab79422c3e73948f4b6580c66bb5a50",
+      "lora-vietnamese-wght-normal.woff2": "98c22de85f6e83bcd6ae1a443e12e256fbc8de7142bec4f76b059f8ff9c2797e",
+      "lora-latin-ext-wght-normal.woff2": "2a2d9c22c9863086a23f5013fede1428585321812b25f2662542c39d02967c5e",
+      "lora-latin-wght-normal.woff2": "ddb8c66035104e233fc024669183aad3738b6daa16deee2ebb1241bd0f98ace1",
+      "lora-cyrillic-ext-wght-italic.woff2": "b67b0f50d1d03fc36a1b3ded113de24a0ab71b838cc27e493d4f62cea00be99b",
+      "lora-cyrillic-wght-italic.woff2": "405b30a5bea8b70446e08e40e5d70b7bf5262ef3c4a9e4f3e4672e079a01a4cd",
+      "lora-math-wght-italic.woff2": "49e796554ee2343f0d7a7f111d5dbc64fc5da47ad7168734e9a2d1f302ef3245",
+      "lora-symbols-wght-italic.woff2": "db2a8b067f0fd836ae1e5155575a1afdb93e7ebc07b4680c4c2438e69e37515f",
+      "lora-vietnamese-wght-italic.woff2": "3acfc1db6992c092405884cf12763e512e21229cc040a1eea94549869006736a",
+      "lora-latin-ext-wght-italic.woff2": "45f989df83f3a9f40007d2ecdea98bff248c8767a1a0bbe60e94fb37b605ecee",
+      "lora-latin-wght-italic.woff2": "d824d807d4d832d12c87932d0b8ec1314dcfd502157a56dee6bb04cf8a3768ae"
+    }
+  },
+  {
+    "family": "Playfair Display",
+    "package": "@fontsource-variable/playfair-display",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/playfair-display/-/playfair-display-5.3.0.tgz",
+    "files": {
+      "playfair-display-cyrillic-wght-normal.woff2": "c108681cba6a9820bff52f4a1a4a1d9edf356b347bd79b7c61e916028e8a8b54",
+      "playfair-display-vietnamese-wght-normal.woff2": "ef6446229b59773e671021650ef3882cf35806dae723ce047de87c0a6633039a",
+      "playfair-display-latin-ext-wght-normal.woff2": "42898ad49a6b23f32b109243e1df596edf831015ed685f429e4dafbb181d599d",
+      "playfair-display-latin-wght-normal.woff2": "e0c764a8e9e1cce92163c55bac4b2ad6cd4cf8c696ce2289ab5c41565e65b7e2",
+      "playfair-display-cyrillic-wght-italic.woff2": "51b2dac698333379dc3a3486393fba787d17f1dcbcb50f46582ca759d53c25fc",
+      "playfair-display-vietnamese-wght-italic.woff2": "6b8bfd228577635a5f45bee13c8dd4a900eba6aeb36af1680838aea3cbd7e412",
+      "playfair-display-latin-ext-wght-italic.woff2": "b9dff4aec6d8ef27af595330c808c455fcc3ff46881642aa6028ed4e27a96f89",
+      "playfair-display-latin-wght-italic.woff2": "54af24bd0f911f0fd7399d5445ea2023ff501d6a69f2d728f1213072f977ab14"
+    }
+  },
+  {
+    "family": "Source Serif 4",
+    "package": "@fontsource-variable/source-serif-4",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/source-serif-4/-/source-serif-4-5.3.0.tgz",
+    "files": {
+      "source-serif-4-cyrillic-ext-wght-normal.woff2": "f423aab1098e5b0dae59d200aadbb9433e687f505425c7e73d1f65ae2b59016e",
+      "source-serif-4-cyrillic-wght-normal.woff2": "25e85aef8acff54f91ea7e85c9c2c260caf97101fdef194ed6b8b58bc34ce3eb",
+      "source-serif-4-greek-wght-normal.woff2": "d84b0c5fda036126b6bb9205b144500fe08fec6d54d8bdd60645bc3e6577490b",
+      "source-serif-4-vietnamese-wght-normal.woff2": "63b54e70d3bfb018162640bfb0015be46a2ec96f3c00d4170c8a02d0ff9d5abd",
+      "source-serif-4-latin-ext-wght-normal.woff2": "41529a5b38008d9ea01e28ec18693a714a3216669ee477d83a5b9db999369625",
+      "source-serif-4-latin-wght-normal.woff2": "c1df4596be5029233ed2afbb8b2f6ea20784b3fb1aa5d6b5c6519ccd85eb3dfb",
+      "source-serif-4-cyrillic-ext-wght-italic.woff2": "a7b0970988134a51e86c6c4a0bfb10ef95a705bba5e5a143881539429f664e91",
+      "source-serif-4-cyrillic-wght-italic.woff2": "264fdd043a30e2f21a636f62d966b20fc7133b70002526763e8edb9852c51bb6",
+      "source-serif-4-greek-wght-italic.woff2": "86596ea15a6d48ec748a31c626910622bd1524e6e18a82682a8ed9c7bb3d26d5",
+      "source-serif-4-vietnamese-wght-italic.woff2": "7fe6ce7982612bca2290399a7b881950926592cdbe7dda0d5e6911451f3561c5",
+      "source-serif-4-latin-ext-wght-italic.woff2": "515639854d3566c43860d2005770645c590df8b43a0144c70fe2566c33015ede",
+      "source-serif-4-latin-wght-italic.woff2": "663e7ef3037a56dce81dfc33f68c1e6445995ffd8887991b3c0b68a7689c9da5"
+    }
+  },
+  {
+    "family": "JetBrains Mono",
+    "package": "@fontsource-variable/jetbrains-mono",
+    "version": "5.3.0",
+    "source": "https://registry.npmjs.org/@fontsource-variable/jetbrains-mono/-/jetbrains-mono-5.3.0.tgz",
+    "files": {
+      "jetbrains-mono-cyrillic-ext-wght-normal.woff2": "593ccd6fe36e299e151aeae4521be9bfe83ac487d96d7cdb44f50be4a04041c7",
+      "jetbrains-mono-cyrillic-wght-normal.woff2": "d274604c40757f98f07df623a8b8fb5194508a6fa4f5413a7a107f09e3b7452a",
+      "jetbrains-mono-greek-wght-normal.woff2": "ee863198077f3093ffa81c072581cc4bd608a04e60a8a9c0b846396ce4f14109",
+      "jetbrains-mono-vietnamese-wght-normal.woff2": "2288795da89dd97e648954b96e22b4501bd85dfc453264460b252f888b582ca2",
+      "jetbrains-mono-latin-ext-wght-normal.woff2": "79bfdab9ba467e26eea4122e6f2567e188dd8a09a8c730d501fc487c4ab99c6e",
+      "jetbrains-mono-latin-wght-normal.woff2": "18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e",
+      "jetbrains-mono-cyrillic-ext-wght-italic.woff2": "1b53536573e8f2e886848fee9a53c278a8f92b02ac794a83437ad9277120df47",
+      "jetbrains-mono-cyrillic-wght-italic.woff2": "8df3ca627bd8e1cb0e5414f7429fe7a2cf82732b0fc43f2d05bc2c471b64fcfc",
+      "jetbrains-mono-greek-wght-italic.woff2": "9e1c1dd086c8aac0cdaee04d370711ad062750250fbf249b8b4b83ede5bb839a",
+      "jetbrains-mono-vietnamese-wght-italic.woff2": "b156cfa6a1ae7f2a55d324d859f6e6054fcf4655282f0478fcca56cc404324e5",
+      "jetbrains-mono-latin-ext-wght-italic.woff2": "60652c78382d7e5021ce4c3ed8985fc41d8f3d1b1a3bedcec2a44ed8979fe5eb",
+      "jetbrains-mono-latin-wght-italic.woff2": "a8afa085e9ca5e53434e2ee918ba6b65c7dd4dda56509976b36591478c99d62e"
+    }
+  }
+]
