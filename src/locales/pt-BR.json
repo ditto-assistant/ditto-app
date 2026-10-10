@@ -7531,5 +7531,19 @@
   "Fusion requires Pro": "O Fusion exige o Pro",
   "Unable to verify org funding": "Não foi possível verificar o financiamento da organização",
   "Checking model access…": "Verificando o acesso ao modelo…",
-  "Saved, but couldn't refresh org spending limits": "Salvo, mas não foi possível atualizar os limites de gastos da organização"
+  "Saved, but couldn't refresh org spending limits": "Salvo, mas não foi possível atualizar os limites de gastos da organização",
+  "Checking plan access…": "Verificando o acesso do plano…",
+  "Couldn't load organization billing status": "Não foi possível carregar o status de cobrança da organização",
+  "Ditto doesn't have a bot for this app yet.": "O Ditto ainda não tem um bot para este app.",
+  "Enter a valid default member limit at this account's credit precision.": "Insira um limite padrão por membro válido na precisão de créditos desta conta.",
+  "Enter a valid org limit at this account's credit precision.": "Insira um limite da organização válido na precisão de créditos desta conta.",
+  "Loading organization billing status": "Carregando o status de cobrança da organização",
+  "Price unavailable": "Preço indisponível",
+  "Reload current limits": "Recarregar limites atuais",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "As configurações de gastos foram alteradas em outro lugar. Recarregue os limites atuais antes de salvar.",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Modo de teste do Stripe. Use cartões de teste para pagamentos de assinatura. Parte do uso de recursos fica indisponível durante os testes.",
+  "The selected plan changed. Preview the plan change again before confirming.": "O plano selecionado mudou. Visualize a mudança de plano novamente antes de confirmar.",
+  "This quote expired. Preview the plan change again before confirming.": "Esta cotação expirou. Visualize a mudança de plano novamente antes de confirmar.",
+  "Try again before changing billing settings.": "Tente novamente antes de alterar as configurações de cobrança.",
+  "Unable to load billing status. Try again.": "Não foi possível carregar o status de cobrança. Tente novamente."
 }
