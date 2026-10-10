@@ -7531,5 +7531,19 @@
   "Fusion requires Pro": "FusionにはProが必要です",
   "Unable to verify org funding": "組織の資金状況を確認できませんでした",
   "Checking model access…": "モデルへのアクセスを確認中…",
-  "Saved, but couldn't refresh org spending limits": "保存しましたが、組織の支出上限を更新できませんでした"
+  "Saved, but couldn't refresh org spending limits": "保存しましたが、組織の支出上限を更新できませんでした",
+  "Checking plan access…": "プランのアクセスを確認中…",
+  "Couldn't load organization billing status": "組織の請求状況を読み込めませんでした",
+  "Ditto doesn't have a bot for this app yet.": "Ditto にはまだこのアプリ用のボットがありません。",
+  "Enter a valid default member limit at this account's credit precision.": "このアカウントのクレジット精度に合わせて、有効なメンバーの既定上限を入力してください。",
+  "Enter a valid org limit at this account's credit precision.": "このアカウントのクレジット精度に合わせて、有効な組織の上限を入力してください。",
+  "Loading organization billing status": "組織の請求状況を読み込み中",
+  "Price unavailable": "価格を表示できません",
+  "Reload current limits": "現在の上限を再読み込み",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "支出設定が別の場所で変更されました。保存する前に現在の上限を再読み込みしてください。",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Stripe テストモードです。サブスクリプションの支払いにはテストカードを使用してください。テスト中は一部のリソース使用を利用できません。",
+  "The selected plan changed. Preview the plan change again before confirming.": "選択したプランが変更されました。確定する前にプラン変更をもう一度プレビューしてください。",
+  "This quote expired. Preview the plan change again before confirming.": "この見積もりは期限切れです。確定する前にプラン変更をもう一度プレビューしてください。",
+  "Try again before changing billing settings.": "請求設定を変更する前に、もう一度お試しください。",
+  "Unable to load billing status. Try again.": "請求状況を読み込めませんでした。もう一度お試しください。"
 }
