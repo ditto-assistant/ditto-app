@@ -7530,5 +7530,6 @@
   "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Seu depósito Flex foi confirmado. Os créditos existentes permanecem na sua carteira quando você escolhe uma assinatura.",
   "Fusion requires Pro": "O Fusion exige o Pro",
   "Unable to verify org funding": "Não foi possível verificar o financiamento da organização",
-  "Checking model access…": "Verificando o acesso ao modelo…"
+  "Checking model access…": "Verificando o acesso ao modelo…",
+  "Saved, but couldn't refresh org spending limits": "Salvo, mas não foi possível atualizar os limites de gastos da organização"
 }

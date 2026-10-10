@@ -80,11 +80,14 @@ const ResourceUsageCard: Component<{
   }
   const spendingConflict = () => dirty() && draftSettings() !== settingsKey()
   let payer = ""
+  // Bumped on every payer change, so a save started before A->B->A is stale.
+  let payerGeneration = 0
   createEffect(() => {
     const current = billing.snapshot()
     const nextPayer = current ? `${current.payerScope}:${current.payerId}` : ""
     if (nextPayer !== payer) {
       payer = nextPayer
+      payerGeneration++
       setDirty(false)
       setBudget("")
       setOverage(false)
@@ -121,28 +124,29 @@ const ResourceUsageCard: Component<{
   }
   const reloadLimits = async () => {
     if (busy() || !spendingConflict()) return
-    const owner = payer
+    const owner = payerGeneration
+    const ownerPayer = payer
     setBusy(true)
     try {
       const result = await billing.query.refetch()
       const fresh = result?.data
       if (
-        owner !== payer ||
+        owner !== payerGeneration ||
         !result?.isSuccess ||
         !fresh ||
-        `${fresh.payerScope}:${fresh.payerId}` !== owner ||
+        `${fresh.payerScope}:${fresh.payerId}` !== ownerPayer ||
         settingsKey(fresh) !== settingsKey()
       )
         return
       setDirty(false)
     } catch (error) {
-      if (owner === payer)
+      if (owner === payerGeneration)
         notifyError(error, t, {
           operation: t(msg("Unable to reload current limits")),
           where: "Settings › Usage",
         })
     } finally {
-      if (owner === payer) setBusy(false)
+      if (owner === payerGeneration) setBusy(false)
     }
   }
   const saveBudget = async () => {
@@ -157,7 +161,7 @@ const ResourceUsageCard: Component<{
       spendingConflict()
     )
       return
-    const owner = payer
+    const owner = payerGeneration
     const savedBudget = budget()
     const savedOverage = overage()
     setBusy(true)
@@ -169,9 +173,9 @@ const ResourceUsageCard: Component<{
         },
         props.companyId
       )
-      if (owner !== payer) return
+      if (owner !== payerGeneration) return
       const result = await billing.query.refetch()
-      if (owner !== payer) return
+      if (owner !== payerGeneration) return
       const refreshed = result?.data
       const savedAsSent =
         !!refreshed &&
@@ -217,13 +221,13 @@ const ResourceUsageCard: Component<{
         )
       }
     } catch (error) {
-      if (owner === payer)
+      if (owner === payerGeneration)
         notifyError(error, t, {
           operation: t(msg("Unable to save the usage budget")),
           where: "Settings › Usage",
         })
     } finally {
-      if (owner === payer) setBusy(false)
+      if (owner === payerGeneration) setBusy(false)
     }
   }
   const money = (current: BillingResources, value: number) =>

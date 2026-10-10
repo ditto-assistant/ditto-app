@@ -71,5 +71,9 @@ export function setupCreditFunding(companyId?: string) {
   return fetchDittoAPIOrThrow(url, z.object({ url: z.string().url() }), {
     method: "POST",
     body: { returnUrl: `${window.location.origin}/settings/usage` },
+  }).then((result) => {
+    if (new URL(result.url).protocol !== "https:")
+      throw new Error("The funding setup URL is unavailable")
+    return result
   })
 }
