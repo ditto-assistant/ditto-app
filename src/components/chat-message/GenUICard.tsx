@@ -644,7 +644,9 @@ export const GenUICard: Component<{
             {(section) => (
               <GenUISectionView
                 section={section}
-                onItemActivate={props.onItemActivate}
+                onItemActivate={
+                  props.value.billingControl ? undefined : props.onItemActivate
+                }
                 selectable={
                   !props.value.billingControl &&
                   isChoiceSection(section) &&

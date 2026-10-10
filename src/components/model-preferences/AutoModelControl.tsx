@@ -253,12 +253,14 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     cost and the time.
                   </T>
                 </li>
-                <li>
-                  <T>
-                    Auto only uses models your plan and region allow. Pick a
-                    model from the list to turn Auto off.
-                  </T>
-                </li>
+                <Show when={!props.lockedToAuto}>
+                  <li>
+                    <T>
+                      Auto only uses models your plan and region allow. Pick a
+                      model from the list to turn Auto off.
+                    </T>
+                  </li>
+                </Show>
               </ul>
             </details>
           </div>
