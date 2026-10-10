@@ -968,6 +968,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             ? [
                 {
                   url,
+                  thumbnailURL: safeBrowserURL(file.previewURL) || url,
                   filename: v2PreviewDownloadName(file),
                   contentType: file.contentType,
                   sizeBytes: file.sizeBytes,

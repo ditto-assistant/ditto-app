@@ -1,10 +1,21 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
 import ImageViewer from "./ImageViewer"
 
 const authenticatedFetch = vi.hoisted(() => vi.fn())
+const contentFetch = vi.hoisted(() => vi.fn())
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactContent: contentFetch,
+}))
 const closeViewer = vi.hoisted(() => vi.fn())
 const retryGallery = vi.fn()
 vi.mock("@/firebaseConfig", () => ({
@@ -70,6 +81,27 @@ function Controls() {
         onClick={() => viewer.setMediaUrl("https://storage.example/photo.png")}
       >
         Open image
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl("https://storage.example/expired.png", {
+            filename: "Artifact image",
+            artifact: { id: "image-1", agentId: "main", kg: "" },
+          })
+        }
+      >
+        Open artifact image
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl("https://storage.example/expired.png", {
+            contentType: "image/png",
+            filename: "Other artifact",
+            artifact: { agentId: "main", id: "image-2", kg: "" },
+          })
+        }
+      >
+        Open same URL artifact
       </button>
       <button
         onClick={() => viewer.setMediaUrl("https://storage.example/next.png")}
@@ -138,6 +170,211 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   vi.restoreAllMocks()
+})
+
+describe("Authenticated image recovery", () => {
+  it.each([
+    ["text/html", "", true],
+    ["application/json", "", true],
+    ["image/png", "", true],
+    [" IMAGE/PNG; charset=binary ", "", true],
+    [undefined, "", true],
+    ["application/octet-stream", "", true],
+    ["text/html", "image/png", true],
+    ["image/png", "text/html", false],
+  ])(
+    "validates metadata MIME %s when response MIME is %s (accepted=%s)",
+    async (contentType, responseType, accepted) => {
+      const createURL = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:validated")
+      contentFetch.mockResolvedValue(
+        new Response("content", {
+          headers: { "Content-Type": responseType },
+        })
+      )
+      const Open = () => {
+        useImageViewer().setMediaUrl("https://storage.test/expired.png", {
+          contentType,
+          filename: "MIME recovery",
+          artifact: { agentId: "main", id: "mime-image", kg: "" },
+        })
+        return <ImageViewer />
+      }
+      render(() => (
+        <ImageViewerProvider>
+          <Open />
+        </ImageViewerProvider>
+      ))
+      fireEvent.error(screen.getByAltText("MIME recovery"))
+      if (accepted) {
+        await waitFor(() =>
+          expect(screen.getByAltText("MIME recovery")).toHaveAttribute(
+            "src",
+            "blob:validated"
+          )
+        )
+        expect(createURL).toHaveBeenCalledOnce()
+      } else {
+        const alert = await screen.findByRole("alert")
+        expect(createURL).not.toHaveBeenCalled()
+        // The raw parser detail stays technical; copy still comes through
+        // toUserFacingError instead of leaking the exception or blaming network.
+        expect(alert).toHaveTextContent("It's been logged. Try again")
+        expect(alert).not.toHaveTextContent("Artifact content was not")
+        expect(alert).not.toHaveTextContent("Check your connection")
+      }
+    }
+  )
+
+  it("recovers an expired artifact URL using its scoped authenticated content", async () => {
+    const createURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:recovered")
+    const revokeURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    contentFetch.mockResolvedValue(
+      new Response("image", { headers: { "Content-Type": "image/png" } })
+    )
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    await waitFor(() =>
+      expect(screen.getByAltText("Artifact image")).toHaveAttribute(
+        "src",
+        "blob:recovered"
+      )
+    )
+    expect(contentFetch).toHaveBeenCalledWith("main", "image-1", {
+      kg: "",
+      download: true,
+      signal: expect.any(AbortSignal),
+    })
+    expect(createURL).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText("Open next image"))
+    expect(revokeURL).toHaveBeenCalledWith("blob:recovered")
+  })
+
+  it("reports a recovered image decode failure without blaming the connection", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:decode-error")
+    contentFetch.mockResolvedValue(
+      new Response("image", { headers: { "Content-Type": "image/png" } })
+    )
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    await waitFor(() =>
+      expect(screen.getByAltText("Artifact image")).toHaveAttribute(
+        "src",
+        "blob:decode-error"
+      )
+    )
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Try downloading the original."
+    )
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "Check your connection"
+    )
+  })
+
+  it("does not discard an initially mounted image before its identity changes", () => {
+    const observer = new MutationObserver(() => {})
+    observer.observe(document.body, { childList: true, subtree: true })
+    const OpenInitialImage = () => {
+      useImageViewer().setMediaUrl("https://storage.example/initial.png", {
+        filename: "Initial image",
+      })
+      return <ImageViewer />
+    }
+    render(() => (
+      <ImageViewerProvider>
+        <OpenInitialImage />
+      </ImageViewerProvider>
+    ))
+    expect(screen.getByAltText("Initial image")).toHaveAttribute(
+      "src",
+      "https://storage.example/initial.png"
+    )
+    const removedImages = observer
+      .takeRecords()
+      .flatMap((record) => Array.from(record.removedNodes))
+      .filter((node) => node instanceof HTMLImageElement)
+    observer.disconnect()
+    expect(removedImages).toHaveLength(0)
+  })
+
+  it("does not replace the next image when a previous recovery finishes late", async () => {
+    let resolve!: (response: Response) => void
+    contentFetch.mockReturnValue(
+      new Promise<Response>((done) => {
+        resolve = done
+      })
+    )
+    const createURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:stale")
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    fireEvent.error(screen.getByAltText("Artifact image"))
+    const signal = contentFetch.mock.calls[0][2].signal as AbortSignal
+    fireEvent.click(screen.getByText("Open next image"))
+    expect(signal.aborted).toBe(true)
+    resolve(new Response("image", { headers: { "Content-Type": "image/png" } }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(screen.getByAltText("next.png")).toHaveAttribute(
+      "src",
+      "https://storage.example/next.png"
+    )
+    expect(createURL).not.toHaveBeenCalled()
+  })
+  it("remounts an already loaded image when only the artifact identity changes", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    const original = screen.getByAltText("Artifact image")
+    Object.defineProperties(original, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(original)
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled()
+    fireEvent.click(screen.getByText("Open same URL artifact"))
+    const next = screen.getByAltText("Other artifact")
+    expect(next).not.toBe(original)
+    Object.defineProperties(next, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(next)
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled()
+  })
+  it("ignores load and error events from a superseded image render", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open artifact image"))
+    const previous = screen.getByAltText("Artifact image")
+    Object.defineProperties(previous, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.click(screen.getByText("Open same URL artifact"))
+    fireEvent.load(previous)
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeDisabled()
+    fireEvent.error(previous)
+    expect(contentFetch).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("keeps keyboard focus in the canvas while retry replaces the error controls", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    fireEvent.error(screen.getByAltText("photo.png"))
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(document.activeElement).toBe(screen.getByLabelText("Image canvas"))
+  })
 })
 
 describe("URL-only document preview", () => {
@@ -246,6 +483,7 @@ describe("image and media viewing", () => {
       {
         url: "https://storage.test/shared.png?signature=secret",
         filename: "First.png",
+        thumbnailURL: "https://storage.test/first-thumbnail.png",
         contentType: "image/png",
         sizeBytes: 1234,
         artifact: { id: "first", agentId: "main", kg: "" },
@@ -275,6 +513,9 @@ describe("image and media viewing", () => {
         <Open />
       </ImageViewerProvider>
     ))
+    expect(
+      screen.getByRole("button", { name: "First.png" }).querySelector("img")
+    ).toHaveAttribute("src", "https://storage.test/first-thumbnail.png")
     expect(screen.getByRole("status", { name: "" })).toHaveTextContent(
       "Loading image"
     )
@@ -284,7 +525,7 @@ describe("image and media viewing", () => {
       naturalHeight: { value: 900 },
     })
     fireEvent.load(image)
-    expect(screen.queryByRole("status", { name: "" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Loading image…")).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Previous image" })
     ).toBeDisabled()
@@ -305,6 +546,7 @@ describe("image and media viewing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actual size" }))
     fireEvent.click(screen.getByRole("button", { name: "Next image" }))
     expect(viewer.mediaMetadata().artifact?.id).toBe("second")
+    fireEvent.load(screen.getByAltText("Second.png"))
     fireEvent.click(information)
     expect(screen.queryByText("Size")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Close information" }))
@@ -315,7 +557,7 @@ describe("image and media viewing", () => {
       "aria-current",
       "true"
     )
-    expect(screen.queryByRole("status", { name: "" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Loading image…")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Fit image" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -426,6 +668,7 @@ describe("image and media viewing", () => {
     expect(screen.getByLabelText("Zoom level")).toHaveTextContent("25%")
     fireEvent.keyDown(canvas, { key: "1" })
     fireEvent.click(screen.getByText("Open next image"))
+    fireEvent.load(screen.getByAltText("next.png"))
     expect(screen.getByRole("button", { name: "Fit image" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -434,4 +677,26 @@ describe("image and media viewing", () => {
       "translate(0px, 0px)"
     )
   })
+})
+
+it("refuses authenticated recovery for an incomplete artifact namespace", () => {
+  let viewer!: ReturnType<typeof useImageViewer>
+  const Harness = () => {
+    viewer = useImageViewer()
+    return <ImageViewer />
+  }
+  render(() => (
+    <ImageViewerProvider>
+      <Harness />
+    </ImageViewerProvider>
+  ))
+  viewer.setMediaUrl("https://images.example/expired.png", {
+    filename: "Incomplete artifact",
+    artifact: { id: "collision", agentId: "", kg: "" },
+  })
+  fireEvent.error(screen.getByAltText("Incomplete artifact"))
+  expect(contentFetch).not.toHaveBeenCalled()
+  expect(
+    screen.getByText("Wait for the workspace to load, then try again.")
+  ).toBeInTheDocument()
 })
