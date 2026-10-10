@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const AutoTopUpSchema = z.object({
@@ -53,7 +54,7 @@ export function setupAutoTopUp(companyId?: string) {
     typeof url === "string"
       ? `${url}/setup`
       : (userId) => `${url(userId)}/setup`,
-    z.object({ url: z.string().url() }),
+    z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
       body: { returnUrl: `${window.location.origin}/settings/usage` },
