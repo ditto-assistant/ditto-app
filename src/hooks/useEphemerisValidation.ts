@@ -12,7 +12,13 @@ export function useEphemerisValidation(
     const current = server()
     const uid = user()?.uid
     return {
-      queryKey: ["ephemerisValidation", uid, current?.id, current?.updated_at],
+      queryKey: [
+        "ephemerisValidation",
+        uid,
+        current?.id,
+        current?.updated_at,
+        current?.enabled,
+      ],
       enabled: !!uid && current?.enabled === true,
       retry: false,
       staleTime: 60_000,

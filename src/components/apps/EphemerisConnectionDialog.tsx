@@ -1,6 +1,17 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { ChartNoAxesColumnIncreasing } from "lucide-solid"
-import { type Component, createEffect, createSignal, on, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   createMCPServer,
   deleteMCPServer,
@@ -38,10 +49,17 @@ export const EphemerisConnectionDialog: Component<{
   const refresh = useRefreshConnections()
   const [key, setKey] = createSignal("")
   const [validated, setValidated] = createSignal(false)
+  let generation = 0
+  onCleanup(() => generation++)
+  const mutations = useIsMutating(() => ({
+    mutationKey: ["ephemerisConnection", user()?.uid],
+  }))
+  const pending = () => mutations() > 0
   createEffect(
     on(
       () => [props.open, user()?.uid],
       () => {
+        generation++
         setKey("")
         setValidated(false)
       }
@@ -49,7 +67,9 @@ export const EphemerisConnectionDialog: Component<{
   )
 
   const change = useMutation(() => ({
+    mutationKey: ["ephemerisConnection", user()?.uid],
     mutationFn: async (operation: "save" | "validate" | "disconnect") => {
+      const started = generation
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect Ephemeris")
       const existing = server()
@@ -66,7 +86,8 @@ export const EphemerisConnectionDialog: Component<{
         const check = await validateEphemerisKey(candidate)
         if (check.err || !check.ok)
           throw check.err ?? new Error("Validation failed")
-        if (user()?.uid !== uid) return false
+        if (user()?.uid !== uid || started !== generation || !props.open)
+          return false
         const request = ephemerisRequest(candidate)
         const result = existing
           ? await updateMCPServer(existing.id, request)
@@ -103,7 +124,13 @@ export const EphemerisConnectionDialog: Component<{
   return (
     <SettingsAppDialog
       open={props.open}
-      onOpenChange={props.onOpenChange}
+      onOpenChange={(open) => {
+        if (!open) {
+          generation++
+          setKey("")
+        }
+        props.onOpenChange(open)
+      }}
       icon={<ChartNoAxesColumnIncreasing size={22} />}
       name={EPHEMERIS_NAME}
       status={
@@ -157,8 +184,7 @@ export const EphemerisConnectionDialog: Component<{
           class="space-y-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (key().trim() && available() && !change.isPending)
-              change.mutate("save")
+            if (key().trim() && available() && !pending()) change.mutate("save")
           }}
         >
           <label for="ephemeris-api-key" class="block text-sm font-medium">
@@ -173,12 +199,12 @@ export const EphemerisConnectionDialog: Component<{
             onInput={(e) => setKey(e.currentTarget.value)}
             placeholder="pc_live_…"
             required
-            disabled={change.isPending}
+            disabled={pending()}
           />
           <Button
             type="submit"
             class="min-h-11"
-            disabled={!available() || !key().trim() || change.isPending}
+            disabled={!available() || !key().trim() || pending()}
           >
             <T>Save and validate</T>
           </Button>
@@ -200,7 +226,7 @@ export const EphemerisConnectionDialog: Component<{
             <Button
               variant="outline"
               class="min-h-11"
-              disabled={change.isPending || !server()?.enabled}
+              disabled={pending() || !server()?.enabled}
               onClick={() => change.mutate("validate")}
             >
               <T>Validate saved key</T>
@@ -208,7 +234,7 @@ export const EphemerisConnectionDialog: Component<{
             <Button
               variant="destructive"
               class="min-h-11"
-              disabled={change.isPending}
+              disabled={pending()}
               onClick={() => change.mutate("disconnect")}
             >
               <T>Disconnect Ephemeris</T>

@@ -476,13 +476,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       connected:
         ephemeris()?.enabled === true &&
         ephemerisAccess.isSuccess &&
-        !ephemerisAccess.isFetching &&
         !mcpServers.isError &&
         !ephemerisAccess.isError,
       status:
         ephemeris()?.enabled &&
         ephemerisAccess.isSuccess &&
-        !ephemerisAccess.isFetching &&
         !mcpServers.isError &&
         !ephemerisAccess.isError
           ? "connected"
@@ -511,7 +509,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           githubStatus.isError ||
           googleStatus.isError ||
           mcpServers.isError ||
-          ephemerisAccess.isError ||
+          (ephemeris()?.enabled === true && ephemerisAccess.isError) ||
           workspace.isError()
         }
       >
@@ -557,7 +555,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           githubStatus.isError ||
           googleStatus.isError ||
           mcpServers.isError ||
-          ephemerisAccess.isError ||
+          (ephemeris()?.enabled === true && ephemerisAccess.isError) ||
           workspace.isError()
         }
         onDirectoryViewChange={setDirectoryView}

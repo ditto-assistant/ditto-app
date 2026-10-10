@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import { EphemerisConnectionDialog } from "./EphemerisConnectionDialog"
@@ -163,6 +164,67 @@ describe("Ephemeris key setup", () => {
     await waitFor(() => expect(state.validateKey).toHaveBeenCalled())
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     expect(close).toHaveBeenCalledWith(false)
+  })
+  it("does not save a candidate after the dialog is dismissed", async () => {
+    let resolve!: (value: unknown) => void
+    state.validateKey.mockReturnValue(new Promise((done) => (resolve = done)))
+    mount()
+    fireEvent.input(screen.getByLabelText("Ephemeris API key"), {
+      target: { value: "pending-candidate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
+    await waitFor(() => expect(state.validateKey).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    resolve({ ok: { connected: true } })
+    await waitFor(() => expect(state.refresh).toHaveBeenCalled())
+    expect(state.create).not.toHaveBeenCalled()
+    expect(state.update).not.toHaveBeenCalled()
+  })
+  it("keeps a pending save guarded after closing and remounting", async () => {
+    let resolve!: (value: unknown) => void
+    state.create.mockReturnValue(new Promise((done) => (resolve = done)))
+    const client = new QueryClient({
+      defaultOptions: {
+        mutations: { retry: false },
+        queries: { retry: false },
+      },
+    })
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Show when={open()}>
+          <EphemerisConnectionDialog open={true} onOpenChange={setOpen} />
+        </Show>
+      </QueryClientProvider>
+    ))
+    fireEvent.input(screen.getByLabelText("Ephemeris API key"), {
+      target: { value: "first-candidate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
+    await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Ephemeris API key")).toBeNull()
+    )
+    setOpen(true)
+    const save = await screen.findByRole("button", {
+      name: "Save and validate",
+    })
+    fireEvent.input(screen.getByLabelText("Ephemeris API key"), {
+      target: { value: "second-candidate" },
+    })
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(state.create).toHaveBeenCalledTimes(1)
+    expect(state.validateKey).toHaveBeenCalledTimes(1)
+    resolve({ ok: { id: "new" } })
+    await waitFor(() =>
+      expect(screen.getByLabelText("Ephemeris API key")).not.toBeDisabled()
+    )
+    fireEvent.input(screen.getByLabelText("Ephemeris API key"), {
+      target: { value: "second-candidate" },
+    })
+    expect(save).not.toBeDisabled()
   })
   it("checks a saved key on open and shows revoked access as needing attention", async () => {
     state.servers = [fixture()]
