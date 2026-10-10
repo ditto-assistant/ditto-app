@@ -143,6 +143,35 @@ const objectSchema = (
 
 const TOOLSETS: Array<{ match: RegExp; tools: McpTool[] }> = [
   {
+    match: /ephemeris/,
+    tools: [
+      {
+        name: "forecast",
+        description: "Simulator fixture: probabilistic time-series forecast.",
+        inputSchema: objectSchema(
+          {
+            mode: {
+              type: "string",
+              description: "explicit, route or ensemble",
+            },
+            series: { type: "array", description: "Time-series observations" },
+            horizon: { type: "integer", description: "Forecast steps" },
+            idempotency_key: {
+              type: "string",
+              description: "Retained request key",
+            },
+          },
+          ["mode", "series"]
+        ),
+      },
+      ...["list_models", "get_balance", "get_usage"].map((name) => ({
+        name,
+        description: `Simulator fixture: ${name}.`,
+        inputSchema: objectSchema({}, []),
+      })),
+    ],
+  },
+  {
     match: /figma/,
     tools: [
       {
