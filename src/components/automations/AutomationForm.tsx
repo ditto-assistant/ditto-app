@@ -376,13 +376,16 @@ export const AutomationForm: Component<{
     const found = accessibleGraphs.data?.knowledgeGraphs.find(
       (g) => g.kgID === kgId
     )
-    if (found)
-      setSavedCompanyScope({
-        kgId,
-        companyID: found.companyID,
-        mode: found.mode,
-      })
-    else setSavedCompanyScope(undefined)
+    const next = found
+      ? { kgId, companyID: found.companyID, mode: found.mode }
+      : undefined
+    setSavedCompanyScope((prev) =>
+      prev?.kgId === next?.kgId &&
+      prev?.companyID === next?.companyID &&
+      prev?.mode === next?.mode
+        ? prev
+        : next
+    )
   })
   const modelScope = createMemo(() =>
     automationModelScope(boundKgId(), graph(), savedCompanyScope())
