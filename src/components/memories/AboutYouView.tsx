@@ -37,7 +37,6 @@ const TOPIC_LABELS: Record<string, string> = {
   preference: msg("Preferences"),
   health: msg("Health"),
   hobby: msg("Hobbies"),
-  goal: msg("Goals"),
 }
 
 const topicLabel = (t: TranslateFn, topic: MemoryFactTopic): string => {

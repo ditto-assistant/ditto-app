@@ -21,7 +21,6 @@ const TOPICS: MemoryFactTopic[] = [
   { key: "preference", label: "Preferences", multiple: false },
   { key: "health", label: "Health", multiple: true },
   { key: "hobby", label: "Hobbies", multiple: true },
-  { key: "goal", label: "Goals", multiple: true },
 ]
 
 const seed = (): MemoryFact[] => [
@@ -74,11 +73,11 @@ const seed = (): MemoryFact[] => [
     sourceMemoryId: "sim-pair-launch-plan",
   },
   {
-    id: "sim-fact-goal",
-    topic: "goal",
+    id: "sim-fact-hobby",
+    topic: "hobby",
     entity: "self",
-    value: "run the Berlin marathon next September",
-    statement: "The user is training for the Berlin marathon.",
+    value: "trail running",
+    statement: "The user goes trail running most weekends.",
     since: "2026-10-01T07:20:00Z",
     origin: "extracted",
     sourceMemoryId: "sim-pair-launch-plan",
