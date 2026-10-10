@@ -8,6 +8,7 @@ import {
   Show,
 } from "solid-js"
 import DOMPurify from "dompurify"
+import { marked, Renderer } from "marked"
 import { msg, useT } from "@/i18n"
 import {
   decodeEscapedSafeMarkdownHtml,
@@ -202,7 +203,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   const escapedMarkdown = preprocessed
 
   function protectEscapedMarkdown(markdown: string) {
-    const escapable = new Set("\\`*_[]{}()#+.!|>~-".split(""))
+    const escapable = new Set("\\`*_[]{}()#+.!|<>~=-".split(""))
     let result = ""
 
     for (let index = 0; index < markdown.length; index += 1) {
@@ -552,9 +553,9 @@ const editableCodeBlockHtml = (
 }
 
 const safeStyledHtmlTagPattern =
-  /<(\/)?(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b[^>]*>/gi
+  /(?<!\\)(?:\\\\)*<(\/)?(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b[^>]*>/gi
 const safeStyledHtmlCandidatePattern =
-  /(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b/i
+  /(?<!\\)(?:\\\\)*(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b/i
 
 const safeStyledHtmlMultilineEnds = (lines: string[]) => {
   const openTagLines = new Map<string, number[]>()
@@ -620,6 +621,54 @@ export const markdownToEditableHtml = (
   messages: MarkdownWysiwygEditorMessages = defaultEditorMessages
 ) => {
   if (markdown.trim() === "") return emptyEditableParagraphHtml
+
+  // Use the token parser for compound Markdown blocks that the legacy line
+  // codec cannot represent. Keep its source metadata for ordinary documents.
+  const compoundMarkdown =
+    /(^[ \t]{2,}\S|^~{3,}|^> ?#|^>\S|^\+ |^\d+\)|^``[^`]|^.* {2}\n|^.*\\\n|&(?:#\d+|[A-Za-z]+);|\\[!"#$%&'()+,./:;<=>?@^{}])/m.test(
+      markdown
+    ) ||
+    /^[^#>\n]+\n[^#>\n]+\n[=-]{2,}/m.test(markdown) ||
+    /^#{7,}|^(?:\*{3,}|_{3,})\s*$|\* [^*]+\*|\\(?:\\|[A-Za-z\t])/m.test(
+      markdown
+    )
+  if (
+    compoundMarkdown &&
+    !/(?<!\\)(?:\\\\)*<[A-Za-z/!]|&lt;[A-Za-z/!]|^\s*\||ditto:\/\/|!\[|^\s*[-*+] \[([ xX])\]/m.test(
+      markdown
+    )
+  ) {
+    const renderer = new Renderer()
+    renderer.code = (token) => {
+      const fence = token.raw.match(/^\s*(`{3,}|~{3,})/)
+      return editableCodeBlockHtml(
+        token.text,
+        token.lang,
+        Math.max(3, fence?.[1].length ?? 3)
+      )
+    }
+    const root = document.createElement("div")
+    root.innerHTML = DOMPurify.sanitize(
+      marked
+        .parse(markdown, { renderer, async: false, breaks: false })
+        .replace(
+          /(<\/?(?:p|h[1-6]|blockquote|ul|ol|li|pre|hr)\b[^>]*>)\n+(?=<|$)/g,
+          "$1"
+        ),
+      { USE_PROFILES: { html: true } }
+    )
+    // CommonMark soft line endings render as spaces; explicit breaks and code
+    // remain structural. Preserve other whitespace used by rich editing.
+    const textNodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    while (textNodes.nextNode()) {
+      const node = textNodes.currentNode as Text
+      if (!node.parentElement?.closest("pre"))
+        node.data = node.data.replace(/\r\n?|\n/g, " ")
+    }
+    for (const block of root.children)
+      block.setAttribute("data-markdown-standard", "")
+    return root.innerHTML
+  }
 
   const lines = markdown.replace(/\r\n/g, "\n").split("\n")
   const styledHtmlMultilineEnds = safeStyledHtmlMultilineEnds(lines)
@@ -759,9 +808,15 @@ export const markdownToEditableHtml = (
 
 const markdownTextFromNode = (node: Node): string => {
   if (node.nodeType === Node.TEXT_NODE) {
-    return (node.textContent ?? "")
+    const text = (node.textContent ?? "")
       .replace(/\u00a0/g, " ")
       .replaceAll(inlineCaretBoundaryText, "")
+    if (
+      !node.parentElement?.closest("[data-markdown-standard]") ||
+      node.parentElement?.closest("code,pre,[data-markdown-escaped]")
+    )
+      return text
+    return text.replace(/([\\`*_#[\]<>+()~=.-])/g, "\\$1")
   }
   if (!(node instanceof Element)) return ""
 
@@ -781,7 +836,10 @@ const markdownTextFromNode = (node: Node): string => {
   if (tagName === "a") {
     const href = node.getAttribute("href") ?? ""
     if (!href || !isSafeLinkHref(href)) return childText
-    const label = childText.replace(/([\\[\]])/g, "\\$1")
+    // Standard Markdown descendants already escape their literal text.
+    const label = node.closest("[data-markdown-standard]")
+      ? childText
+      : childText.replace(/([\\[\]])/g, "\\$1")
     const title = node.getAttribute("title")
     const titleMarkdown = title ? ` "${title.replace(/([\\"])/g, "\\$1")}"` : ""
     return `[${label}](${href}${titleMarkdown})`
@@ -815,7 +873,8 @@ const markdownTextFromNode = (node: Node): string => {
     return `${delimiter}${childText}${delimiter}`
   }
   if (tagName === "input") return ""
-  if (tagName === "br") return "\n"
+  if (tagName === "br")
+    return node.closest("[data-markdown-standard]") ? "  \n" : "\n"
   return childText
 }
 
@@ -1293,6 +1352,12 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
     }
 
     if (/^h[1-6]$/.test(blockTagName)) {
+      // ATX headings cannot represent a physical hard break. Persist the safe
+      // HTML heading through the existing rich-content serializer instead.
+      if (markdownBlock.querySelector("br")) {
+        blocks.push(markdownStyledHtmlElementSource(markdownBlock))
+        continue
+      }
       const level = Math.min(Number(blockTagName.slice(1)), 6)
       const setextUnderline =
         markdownBlock instanceof HTMLElement
@@ -1305,7 +1370,7 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
         continue
       }
       blocks.push(
-        `${"#".repeat(level)} ${markdownTextFromElement(markdownBlock)}`.trimEnd()
+        `${"#".repeat(level)} ${markdownTextFromElement(markdownBlock).replace(/\s*\n\s*/g, " ")}`.trimEnd()
       )
       continue
     }
@@ -1318,12 +1383,19 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       const safeOrderedStart = Number.isSafeInteger(orderedStart)
         ? orderedStart
         : 1
+      const listItemMarkdown = (item: Element) =>
+        item.closest("[data-markdown-standard]") &&
+        item.querySelector(
+          ":scope > p,:scope > ul,:scope > ol,:scope > blockquote,:scope > pre"
+        )
+          ? editableElementToMarkdown(item as HTMLElement)
+          : markdownTextFromElement(item)
       const items = Array.from(markdownBlock.children)
         .filter((item) => item.tagName.toLowerCase() === "li")
         .map((item, index) => {
           if (blockTagName === "ol") {
-            const prefix = `${safeOrderedStart + index}. `
-            return `${prefix}${markdownTextFromElement(item).replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`
+            const prefix = `${safeOrderedStart + index}${child.previousElementSibling?.matches("ol") && child.hasAttribute("data-markdown-standard") ? ")" : "."} `
+            return `${prefix}${listItemMarkdown(item).replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`
           }
 
           const taskInput = item.querySelector<HTMLInputElement>(
@@ -1337,15 +1409,17 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
               .replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`.trimEnd()
           }
 
-          return `- ${markdownTextFromElement(item).replace(/\n/g, "\n  ")}`
+          return `${child.previousElementSibling?.matches("ul") && child.hasAttribute("data-markdown-standard") ? "+" : "-"} ${listItemMarkdown(item).replace(/\n/g, "\n  ")}`
         })
-      blocks.push(items.join("\n"))
+      blocks.push(
+        `${child.previousElementSibling?.matches("ul,ol") && !child.hasAttribute("data-markdown-standard") ? "\n" : ""}${items.join("\n")}`
+      )
       continue
     }
 
     if (blockTagName === "blockquote") {
       blocks.push(
-        `> ${markdownTextFromElement(markdownBlock).replace(/\n/g, "\n> ")}`.trimEnd()
+        `> ${(markdownBlock.hasAttribute("data-markdown-standard") ? editableElementToMarkdown(markdownBlock as HTMLElement) : markdownTextFromElement(markdownBlock)).replace(/\n/g, "\n> ")}`.trimEnd()
       )
       continue
     }
@@ -1395,7 +1469,14 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
     .filter(
       (block, index) => block !== "" || index === 0 || blocks[index - 1] !== ""
     )
-    .join("\n")
+    .join(
+      root.closest("[data-markdown-standard]") ||
+        Array.from(root.children).some((child) =>
+          child.hasAttribute("data-markdown-standard")
+        )
+        ? "\n\n"
+        : "\n"
+    )
 }
 
 export const orderedListStartFromMarker = (marker: string) => {

@@ -1,7 +1,13 @@
 /* Document chrome is separate from document typography. Stored inline styles
    remain authoritative inside the page, regardless of the selected app theme. */
 /* Portals live outside the V2 shell, so use the active global theme tokens. */
-html :is(.v2-doc-menu, .v2-doc-link-popover, .v2-document-outline-popover) {
+html
+  :is(
+    .v2-doc-menu,
+    .v2-doc-link-popover,
+    .v2-doc-shortcuts-popover,
+    .v2-document-outline-popover
+  ) {
   --v2-surface: var(--background);
   --v2-ink: var(--foreground);
   --v2-muted: var(--muted-foreground);
@@ -461,6 +467,54 @@ html .v2-file-preview .v2-doc-page th {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
   z-index: 60;
 }
+.v2-doc-shortcuts-popover {
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(520px, calc(100dvh - 32px));
+  overflow: auto;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.v2-doc-shortcuts-popover h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.v2-doc-shortcuts-popover dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.v2-doc-shortcuts-popover dl > div {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.v2-doc-shortcuts-popover dt {
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+.v2-doc-shortcuts-popover dd {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-doc-shortcuts-popover kbd {
+  border: 1px solid var(--v2-line);
+  border-radius: 5px;
+  padding: 2px 5px;
+  background: var(--v2-raised);
+  font: inherit;
+  white-space: nowrap;
+}
 .v2-doc-link-popover form {
   display: flex;
   flex-direction: column;
@@ -543,7 +597,6 @@ html .v2-file-preview .v2-doc-page th {
     padding: 0;
     scrollbar-gutter: auto;
     background: var(--doc-paper);
-    background-image: none;
   }
   html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
     width: 100%;

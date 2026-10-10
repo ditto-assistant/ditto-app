@@ -9,6 +9,7 @@
   "arrowParens": "always",
   "ignorePatterns": [
     ".agents/**",
+    "scripts/tests/fixtures/documents/commonmark-0.31.2.json",
     "public/assets/brand-kit/fonts/verification.json",
     "**/*.generated.json",
     "**/functions/**",

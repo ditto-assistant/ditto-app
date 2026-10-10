@@ -347,14 +347,16 @@ const parseParagraph = (
       })
     }
   }
-  for (const element of Array.from(paragraph.children)) {
-    if (localName(element) === "hyperlink") {
+  const appendInline = (element: Element) => {
+    const tag = localName(element)
+    if (tag === "hyperlink") {
       const rel = relationships.get(attr(element, "id") ?? "")
       appendRuns(element, rel?.external ? safeHref(rel.target) : undefined)
-    } else if (localName(element) === "r") {
-      appendRuns(element)
-    }
+    } else if (tag === "r") appendRuns(element)
+    else if (tag !== "pPr")
+      for (const nested of Array.from(element.children)) appendInline(nested)
   }
+  for (const element of Array.from(paragraph.children)) appendInline(element)
 
   let image: DocxParagraph["image"]
   const blip = elements(paragraph, "blip")[0]
@@ -386,6 +388,7 @@ const parseParagraph = (
       runs.every((run) => !run.href) &&
       !elements(paragraph, "br").length &&
       !elements(paragraph, "tab").length &&
+      !elements(paragraph, "sdt").length &&
       !elements(paragraph, "fldSimple").length &&
       !elements(paragraph, "instrText").length,
     ...(headingMatch ? { headingLevel: Number(headingMatch[1]) } : {}),
@@ -493,6 +496,24 @@ const parseModel = (
     )
   }
 
+  const settings = entries["word/settings.xml"]
+  let invalidSettings = false
+  const protectedDocument = settings
+    ? (() => {
+        try {
+          return elements(
+            decodeXml(settings, "word/settings.xml"),
+            "documentProtection"
+          ).some((protection) =>
+            /^(1|true|on)$/i.test(attr(protection, "enforcement") ?? "")
+          )
+        } catch {
+          // Unreadable protection metadata must never grant edit permission.
+          invalidSettings = true
+          return true
+        }
+      })()
+    : false
   const documentXml = new XMLSerializer().serializeToString(document)
   const unsupported = [
     [/<w:(?:ins|del)\b/i, "tracked changes"],
@@ -501,6 +522,10 @@ const parseModel = (
     [/<w:sdt\b/i, "content controls"],
   ].find(([pattern]) => (pattern as RegExp).test(documentXml))
   const warnings: string[] = []
+  if (invalidSettings)
+    warnings.push(
+      "The Word settings could not be read. This document remains view-only."
+    )
   const externalNonHyperlink = [...relationships.values()].some(
     (relationship) =>
       relationship.external &&
@@ -541,12 +566,18 @@ const parseModel = (
     blocks,
     headers,
     footers,
-    editable: !unsupported,
-    ...(unsupported
+    editable: !unsupported && !protectedDocument,
+    ...(protectedDocument
       ? {
-          editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          editLimitation: invalidSettings
+            ? "This Word document has unreadable editing protection settings. It remains view-only; download the original file to inspect it."
+            : "This Word document enforces editing protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file.",
         }
-      : {}),
+      : unsupported
+        ? {
+            editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          }
+        : {}),
     warnings,
     plainText,
     expandedBytes: 0,
@@ -646,7 +677,10 @@ const parseUnzippedDocx = (
 ): DocxPackage => {
   const { entries, expandedBytes } = validateDocxArchive(bytes, rawEntries)
   for (const [path, value] of Object.entries(entries)) {
-    if (/\.xml$|\.rels$/i.test(path)) decodeXml(value, path)
+    // Optional settings are parsed conservatively by parseModel: malformed
+    // protection metadata permits viewing, never editing. Other parts stay strict.
+    if (path !== "word/settings.xml" && /\.xml$|\.rels$/i.test(path))
+      decodeXml(value, path)
   }
   const documentBytes = entries["word/document.xml"]
   const document = decodeXml(documentBytes, "word/document.xml")

@@ -103,6 +103,44 @@ describe("document formatting toolbar", () => {
     mount("A document", 0)
     expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
   })
+
+  it("shows the document's supported keyboard shortcuts", async () => {
+    const { editor } = mount("A document")
+    select(editor, "document")
+
+    fireEvent.keyDown(editor.view.dom, { key: "b", ctrlKey: true })
+    expect(editor.isActive("bold")).toBe(true)
+
+    press(screen.getByRole("button", { name: "Keyboard shortcuts" }))
+    const help = await screen.findByRole("dialog", {
+      name: "Keyboard shortcuts",
+    })
+    for (const shortcut of [
+      "Save document",
+      "Find in document",
+      "Insert or edit link",
+      "Bold",
+      "Italic",
+      "Underline",
+      "Undo",
+      "Redo",
+      "Heading 1–6",
+      "Numbered list",
+      "Bulleted list",
+    ])
+      expect(within(help).getByText(shortcut)).toBeInTheDocument()
+  })
+
+  it("hides the keyboard shortcuts control from the compact phone toolbar", async () => {
+    mount("A document", true)
+    await waitFor(() =>
+      expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
+    )
+    expect(
+      screen.queryByRole("button", { name: "Keyboard shortcuts" })
+    ).not.toBeInTheDocument()
+  })
+
   it("labels H4–H6 accurately and exposes the selected menu style to assistive technology", async () => {
     const { editor } = mount("##### Fifth heading")
     select(editor, "Fifth")
@@ -262,6 +300,9 @@ describe("document formatting toolbar", () => {
       left: 0,
       right: 200,
     } as DOMRect)
+    expect(
+      screen.queryByRole("button", { name: "Keyboard shortcuts" })
+    ).not.toBeInTheDocument()
     const lastTool = screen.getByRole("button", { name: "Page appearance" })
     vi.spyOn(lastTool, "getBoundingClientRect").mockReturnValue({
       left: 550,
