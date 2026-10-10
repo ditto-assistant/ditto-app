@@ -572,6 +572,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           <Show when={proVariantLayout()}>
             <button
               type="button"
+              disabled={props.disabled}
               role="switch"
               aria-checked={isProSelected()}
               aria-label={t(msg("Use {{name}} Pro variants"), {
@@ -579,7 +580,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               })}
               onClick={(event) => {
                 event.stopPropagation()
-                toggleProMode()
+                if (!props.disabled) toggleProMode()
               }}
               class={cn(
                 "model-family-option inline-flex items-center gap-1.5 text-xs font-medium",

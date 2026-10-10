@@ -53,7 +53,10 @@ export async function startTokenCheckout(
       },
     }
   )
-  window.location.assign(result.url)
+  const checkoutUrl = new URL(result.url)
+  if (checkoutUrl.protocol !== "https:")
+    throw new Error("The checkout URL is unavailable")
+  window.location.assign(checkoutUrl.href)
   return true
 }
 

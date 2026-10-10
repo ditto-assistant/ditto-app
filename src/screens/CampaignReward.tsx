@@ -95,6 +95,8 @@ export default function CampaignReward() {
       const refreshed = await refetch()
       if (
         refreshed?.ok &&
+        (refreshed.ok.reward.status === "pending" ||
+          refreshed.ok.reward.status === "redeemed") &&
         user()?.uid === accountUID &&
         token() === claimToken &&
         generation === claimGeneration
