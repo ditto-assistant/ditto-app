@@ -40,36 +40,42 @@
     <meta name="theme-color" content="#f7f7f8" />
     <meta
       name="description"
-      content="Ditto is your long-term memory across every agent and app you use."
+      content="Persistent AI memory for every app and agent you use. Ditto keeps your context and gets the follow-up done."
     />
     <!-- OpenGraph / Twitter card defaults — STATIC fallback for every route.
          Dynamic per-company OG for /companies/join/:token ("Join {Company} on
          Ditto") is future work (needs a Firebase Hosting rewrite → function
-         before the SPA fallback); tracked in ditto-app#1868. -->
+         before the SPA fallback); tracked in ditto-app#1868.
+         Omit og:url here: a fixed URL would give all SPA deep links the same
+         Open Graph identity. Add it with route-specific metadata. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Ditto" />
-    <meta property="og:title" content="Ditto" />
+    <meta
+      property="og:title"
+      content="Ditto: Persistent AI Memory For Every App &amp; Agent"
+    />
     <meta
       property="og:description"
-      content="Ditto is your long-term memory across every agent and app you use."
+      content="Persistent AI memory for every app and agent you use. Ditto keeps your context and gets the follow-up done."
     />
-    <meta
-      property="og:image"
-      content="https://assistant.heyditto.ai/icons/square/ditto-og-1200x630.png"
-    />
+    <meta property="og:image" content="https://heyditto.ai/og/home-v3.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:alt" content="The Ditto mark" />
-    <meta name="twitter:card" content="summary_large_image" />
     <meta
-      name="twitter:image"
-      content="https://assistant.heyditto.ai/icons/square/ditto-og-1200x630.png"
+      property="og:image:alt"
+      content="Ditto mark and the message: Ditto is the intelligent operating system your agents run on."
     />
-    <meta name="twitter:title" content="Ditto" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@heydittoai" />
+    <meta name="twitter:image" content="https://heyditto.ai/og/home-v3.png" />
+    <meta
+      name="twitter:title"
+      content="Ditto: Persistent AI Memory For Every App &amp; Agent"
+    />
     <meta
       name="twitter:description"
-      content="Ditto is your long-term memory across every agent and app you use."
+      content="Persistent AI memory for every app and agent you use. Ditto keeps your context and gets the follow-up done."
     />
     <link
       rel="apple-touch-icon"
@@ -429,7 +435,7 @@
     />
     <!-- APPLE-SPLASH:END -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Ditto</title>
+    <title>Ditto: Persistent AI Memory For Every App &amp; Agent</title>
     <script>
       // Pre-hydration appearance bootstrap. Mirrors the core of
       // src/lib/appearance.ts applyAppearance() so a saved theme/density
