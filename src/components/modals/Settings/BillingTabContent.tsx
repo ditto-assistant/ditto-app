@@ -12,6 +12,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onMount,
   Show,
@@ -184,6 +185,7 @@ const WebBillingTabContent: Component<{
   const [billingEnvironment, setBillingEnvironment] = createSignal(
     getInitialBillingStoreEnvironment()
   )
+  const portalDescriptionID = createUniqueId()
 
   const user = () => {
     if (userQuery.isError) return undefined

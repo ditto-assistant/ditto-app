@@ -207,11 +207,12 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     const initialHydration = lastAppliedHydration === null
     lastAppliedHydration = identity
     untrack(() => {
-      const starter = initialHydration
-        ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
-        : null
       if (userHasTyped()) return
       if (editingMessage()) return
+      const starter =
+        initialHydration && !resolved.prompt && !localMessage()
+          ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
+          : null
       if (!resolved.prompt && !localMessage() && starter) {
         setLocalMessage(starter)
         promptStorage.savePrompt(starter)

@@ -61,6 +61,8 @@ import {
 import type { Company } from "@/api/companies"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useFeatureAccess } from "@/hooks/useFeatures"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   useApps,
   useCreateApp,
@@ -76,6 +78,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import { atLimit, RESOURCE_APP, usageLabel } from "@/api/entitlements"
+import { FLAG_COMPANIES } from "@/api/features"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -1711,9 +1714,43 @@ export const MyAppsSection: Component<{ companyId: string }> = (props) => {
 const AdminTabContent: Component = () => {
   const t = useT()
   const companies = useCompanies()
+  const companyFlags = useFeatureAccess()
+  const companiesEnabled = () => {
+    void user()?.uid
+    return (
+      !companyFlags.isPending &&
+      !companyFlags.isLoading &&
+      !companyFlags.isError &&
+      untrackedQueryData(companyFlags)?.features[FLAG_COMPANIES] === true
+    )
+  }
+  const companyAccessPending = () =>
+    companyFlags.isPending || companyFlags.isLoading
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
+  const CompanyAccessState = (props: { unavailable: string }) => (
+    <Show
+      when={companyFlags.isError}
+      fallback={
+        <Show when={companyAccessPending()} fallback={props.unavailable}>
+          <T>Checking company access…</T>
+        </Show>
+      }
+    >
+      <span>
+        <T>Company access couldn't be checked.</T>
+      </span>{" "}
+      <button
+        type="button"
+        disabled={companyFlags.isFetching}
+        onClick={() => void companyFlags.refetch()}
+        class="underline"
+      >
+        <T>Retry company access</T>
+      </button>
+    </Show>
+  )
 
   // A focus refetch can briefly report this query as pending even after it
   // already resolved. Keep the last authoritative company list so the parent
@@ -1802,19 +1839,45 @@ const AdminTabContent: Component = () => {
             <div class="space-y-3 rounded-lg border border-border/60 p-4">
               <div>
                 <h3 class="text-sm font-medium">
-                  <T>Choose a company first</T>
+                  <T>App development needs an eligible company</T>
                 </h3>
                 <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-                  <T>
-                    Developer apps and API keys belong to an existing personal
-                    or team company. Developer never creates one automatically.
-                  </T>
+                  <Show
+                    when={resolvedCompanies().length > 0}
+                    fallback={
+                      <T>
+                        Developer apps and API keys require a personal company
+                        or a team company where your role is Owner or Admin.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Your company membership is available, but developer apps
+                      and API keys require a personal company or the Owner or
+                      Admin role in a team company.
+                    </T>
+                  </Show>
                 </p>
               </div>
-              <Button onClick={openCompanies}>
-                <Building2 class="mr-1.5 h-4 w-4" />
-                <T>Create a company</T>
-              </Button>
+              <Show
+                when={companiesEnabled()}
+                fallback={
+                  <p class="text-xs text-muted-foreground">
+                    <CompanyAccessState
+                      unavailable={t(
+                        msg(
+                          "Company settings are not available for this account."
+                        )
+                      )}
+                    />
+                  </p>
+                }
+              >
+                <Button onClick={openCompanies}>
+                  <Building2 class="mr-1.5 h-4 w-4" />
+                  <T>Open Companies</T>
+                </Button>
+              </Show>
             </div>
           }
         >
@@ -1844,10 +1907,12 @@ const AdminTabContent: Component = () => {
                       )}
                     </For>
                   </select>
-                  <Button variant="outline" onClick={openCompanies}>
-                    <Building2 class="mr-1.5 h-4 w-4" />
-                    <T>Create an org</T>
-                  </Button>
+                  <Show when={companiesEnabled()}>
+                    <Button variant="outline" onClick={openCompanies}>
+                      <Building2 class="mr-1.5 h-4 w-4" />
+                      <T>Create an org</T>
+                    </Button>
+                  </Show>
                 </div>
                 <p class="text-xs text-muted-foreground">
                   <Show
