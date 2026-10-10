@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isNativePlatform } from "@/lib/platform"
 
@@ -97,7 +98,7 @@ export function startResourceCheckout(
 ) {
   return fetchDittoAPIOrThrow(
     subscriptionActionURL("checkout", companyId),
-    z.object({ url: z.string().url() }),
+    z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
       body: {
@@ -161,7 +162,7 @@ export function confirmSubscriptionChange(
     subscriptionActionURL("change", companyId),
     z.object({
       subscription: ResourceSubscriptionSchema,
-      invoiceUrl: z.string().url().optional(),
+      invoiceUrl: HttpsUrlSchema.optional(),
     }),
     { method: "POST", body: { ...change, quoteId, explicitConsent: true } }
   )

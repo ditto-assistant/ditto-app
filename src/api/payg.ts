@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { checkoutReturnUrl } from "./resourceSubscriptions"
 
@@ -39,7 +40,7 @@ export function previewPaygDeposit() {
 export function startPaygCheckout(quoteId: string) {
   return fetchDittoAPIOrThrow(
     (uid) => `/api/v5/users/${encodeURIComponent(uid)}/billing/payg/checkout`,
-    z.object({ url: z.string().url() }),
+    z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
       body: { returnUrl: checkoutReturnUrl(), quoteId },
