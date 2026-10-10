@@ -23,6 +23,12 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn(),
   settingsTab: "storage",
   settingsTabRead: undefined as (() => string) | undefined,
+  profileRevisionRead: undefined as (() => number) | undefined,
+  cacheRevisionRead: undefined as (() => number) | undefined,
+  profilePending: false,
+  profileError: false,
+  profileMissing: false,
+  authUIDRead: undefined as (() => string) | undefined,
   preferencesPending: undefined as Promise<string> | undefined,
   openSidebar: vi.fn(),
   returnFromSettings: vi.fn(),
@@ -87,6 +93,10 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
     getQueryData: () => ({ features: mocks.featureFlags }),
   }),
 }))
+vi.mock("@/lib/untrackedQueryData", async (original) => ({
+  ...(await original<typeof import("@/lib/untrackedQueryData")>()),
+  useQueryCacheRevision: () => () => mocks.cacheRevisionRead?.() ?? 0,
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))
@@ -134,7 +144,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({
-      uid: "user-1",
+      uid: mocks.authUIDRead?.() ?? "user-1",
       email: "person@example.com",
       displayName: "Person",
       photoURL: null,
@@ -152,12 +162,25 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
+  userQueryKey: (uid: string | undefined) => ["user", uid],
   useUser: () => ({
     get data() {
-      return mocks.profileData
+      mocks.profileRevisionRead?.()
+      if (mocks.profilePending) throw new Error("Pending profile data read")
+      return mocks.profileMissing ? undefined : mocks.profileData
+    },
+    get dataUpdatedAt() {
+      return mocks.profileRevisionRead?.() ?? 1
     },
     isLoading: false,
-    isPending: false,
+    get isError() {
+      mocks.profileRevisionRead?.()
+      return mocks.profileError
+    },
+    get isPending() {
+      mocks.profileRevisionRead?.()
+      return mocks.profilePending
+    },
   }),
 }))
 
@@ -343,6 +366,12 @@ describe("V2AccountSurface", () => {
   )
 
   beforeEach(() => {
+    mocks.profileRevisionRead = undefined
+    mocks.cacheRevisionRead = undefined
+    mocks.profilePending = false
+    mocks.profileError = false
+    mocks.profileMissing = false
+    mocks.authUIDRead = undefined
     mocks.settingsTabRead = undefined
     mocks.preferencesPending = undefined
     mocks.setSettingsSurfaceTab.mockReset()
@@ -407,6 +436,131 @@ describe("V2AccountSurface", () => {
       screen.queryByRole("heading", { name: "Private Storage" })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
+  })
+
+  it("shows an unavailable plan after an initial profile request settles without data", () => {
+    mocks.profileMissing = true
+    mocks.settingsTab = "general"
+    renderAccountLanding()
+    expect(screen.getByText("Plan unavailable")).toBeInTheDocument()
+    expect(screen.queryByText("Loading plan…")).not.toBeInTheDocument()
+    expect(screen.queryByText("Free plan")).not.toBeInTheDocument()
+  })
+
+  it("adopts successive profile cache revisions with an unchanged query timestamp", async () => {
+    const [revision, setRevision] = createSignal(0)
+    mocks.cacheRevisionRead = revision
+    renderAccountLanding()
+    expect(screen.getByText("Rowan Ellis")).toBeInTheDocument()
+    mocks.profileData = { ...mocks.profileData, firstName: "Newer" }
+    setRevision(1)
+    await screen.findByText("Newer Ellis")
+    mocks.profileData = { ...mocks.profileData, firstName: "Newest" }
+    setRevision(2)
+    await screen.findByText("Newest Ellis")
+  })
+
+  it("retains the identity above an open profile draft during an idle-pending query reset", async () => {
+    mocks.settingsTab = "general"
+    mocks.profileData.planTier = 2
+    mocks.profileData.subscriptionStatus = "active"
+    const [revision, setRevision] = createSignal(1)
+    mocks.profileRevisionRead = revision
+    const { container } = render(() => (
+      <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+    ))
+    const input = screen.getByRole("textbox", { name: "First name" })
+    await fireEvent.input(input, { target: { value: "Unsaved draft" } })
+    input.focus()
+    const identity = container.querySelector(".v2-profile-identity")!
+    const identityText = identity.textContent
+    const link = within(identity as HTMLElement).getByRole("link", {
+      name: "Website",
+    })
+    const plan = screen.getByRole("button", { name: /Manage plan/ })
+    const planText = plan.textContent
+
+    mocks.profilePending = true
+    setRevision(2)
+    await waitFor(() => {
+      expect(identity.textContent).toBe(identityText)
+      expect(link).toBeInTheDocument()
+      expect(plan.textContent).toBe(planText)
+      expect(input).toHaveFocus()
+      expect(input).toHaveValue("Unsaved draft")
+    })
+
+    mocks.profilePending = false
+    mocks.profileData = {
+      ...mocks.profileData,
+      profileDescription: "A refreshed profile.",
+    }
+    setRevision(3)
+    await waitFor(() => {
+      expect(
+        within(identity as HTMLElement).getByText("A refreshed profile.")
+      ).toBeVisible()
+      expect(input).toHaveFocus()
+      expect(input).toHaveValue("Unsaved draft")
+    })
+  })
+
+  it("retains same-account identity after reset fails and adopts subsequent recovery", async () => {
+    mocks.settingsTab = "general"
+    const [revision, setRevision] = createSignal(1)
+    const [uid, setUID] = createSignal("user-1")
+    mocks.authUIDRead = uid
+    mocks.profileRevisionRead = revision
+    const { container } = render(() => (
+      <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+    ))
+    const identity = container.querySelector(".v2-profile-identity")!
+    const before = identity.textContent
+    mocks.profilePending = true
+    mocks.profileMissing = true
+    setRevision(2)
+    await waitFor(() => expect(identity.textContent).toBe(before))
+    mocks.profilePending = false
+    mocks.profileError = true
+    setRevision(3)
+    await waitFor(() => expect(identity.textContent).toBe(before))
+    mocks.profileError = false
+    mocks.profileMissing = false
+    mocks.profileData = { ...mocks.profileData, firstName: "Recovered" }
+    setRevision(4)
+    await waitFor(() =>
+      expect(identity.textContent).toContain("Recovered Ellis")
+    )
+    mocks.profileMissing = true
+    mocks.profileError = true
+    setUID("different-user")
+    setRevision(5)
+    await waitFor(() =>
+      expect(identity.textContent).not.toContain("Recovered Ellis")
+    )
+  })
+
+  it("does not retain the previous account's identity when another user's profile is pending", async () => {
+    mocks.settingsTab = "general"
+    const [revision, setRevision] = createSignal(1)
+    const [uid, setUID] = createSignal("user-1")
+    mocks.profileRevisionRead = revision
+    mocks.authUIDRead = uid
+    const { container } = render(() => (
+      <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+    ))
+    const identity = container.querySelector(".v2-profile-identity")!
+    expect(identity).toHaveTextContent("Rowan Ellis")
+    mocks.profilePending = true
+    setRevision(2)
+    setUID("user-2")
+    await waitFor(() => {
+      expect(identity).not.toHaveTextContent("Rowan Ellis")
+      expect(identity).not.toHaveTextContent("Building useful tools.")
+      expect(
+        within(identity as HTMLElement).queryByRole("link", { name: "Website" })
+      ).toBeNull()
+    })
   })
 
   it.each(["pointer", "keyboard"])(
