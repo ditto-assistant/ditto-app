@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { checkoutReturnUrl } from "./resourceSubscriptions"
 
 export const PaygSchema = z.object({
   purchaseType: z.literal("deposit"),
@@ -41,7 +42,7 @@ export function startPaygCheckout(quoteId: string) {
     z.object({ url: z.string().url() }),
     {
       method: "POST",
-      body: { returnUrl: `${window.location.origin}/settings/usage`, quoteId },
+      body: { returnUrl: checkoutReturnUrl(), quoteId },
     }
   )
 }

@@ -69,11 +69,12 @@ export function resourceSubscriptionURL(companyId?: string) {
       : `/api/v5/users/${encodeURIComponent(userId)}/billing/subscription`
 }
 /**
- * Stripe returns the browser here. Native builds hand subscription management
- * to the external browser and never open web checkout, so their bundle origin
- * (capacitor://localhost) is never sent as an unreachable return URL.
+ * Stripe returns the browser here. Native builds hand billing (subscriptions
+ * and Flex deposits) to the external browser and never open web checkout, so
+ * their bundle origin (capacitor://localhost) is never sent as an unreachable
+ * return URL.
  */
-function checkoutReturnUrl(): string {
+export function checkoutReturnUrl(): string {
   if (isNativePlatform())
     throw new Error("Manage subscriptions on the web on this platform.")
   return `${window.location.origin}/settings/usage`
