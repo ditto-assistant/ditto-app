@@ -102,7 +102,7 @@ const EMPTY_ARTIFACT_OWNER_AGENTS: ChatAgent[] = []
  */
 export function useArtifactOwnerAgents(
   agentIds: Accessor<readonly string[]>,
-  options: { enabled?: Accessor<boolean>; throwOnError?: boolean } = {}
+  options: { enabled?: Accessor<boolean>; rejectLookupErrors?: boolean } = {}
 ) {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -117,7 +117,7 @@ export function useArtifactOwnerAgents(
         kgID ?? "",
         uid,
         ids.join("|"),
-        !!options.throwOnError,
+        !!options.rejectLookupErrors,
       ],
       queryFn: async () => {
         const resolved = await Promise.all(
@@ -152,7 +152,7 @@ export function useArtifactOwnerAgents(
                 connections: [],
               }
             } catch (error) {
-              if (options.throwOnError) throw error
+              if (options.rejectLookupErrors) throw error
               return null
             }
           })
@@ -168,6 +168,8 @@ export function useArtifactOwnerAgents(
       initialDataUpdatedAt: 0,
       staleTime: 5 * 60 * 1000,
       retry: false,
+      // Lookup rejection becomes isError for the caller's retry UI.
+      throwOnError: false,
     }
   })
 }

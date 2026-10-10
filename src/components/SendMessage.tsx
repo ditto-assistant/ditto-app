@@ -1831,18 +1831,18 @@ export default function SendMessage(props: SendMessageProps) {
     () => (pendingAgentThread() ? [pendingAgentThread()!.agentId] : []),
     {
       enabled: () => mentionActive() && skillPickerActive(),
-      throwOnError: true,
+      rejectLookupErrors: true,
     }
   )
   const policyThreadId = () => {
     const pending = pendingAgentThread()
     if (!pending || !skillPickerActive()) return activeThreadId() ?? null
     void pendingSkillAgent.dataUpdatedAt
-    return (
-      untrackedQueryData(pendingSkillAgent)?.find(
-        (agent) => agent.id === pending.agentId
-      )?.mainThreadId || null
-    )
+    const agents = untrackedQueryData(pendingSkillAgent)
+    return Array.isArray(agents)
+      ? agents.find((agent) => agent.id === pending.agentId)?.mainThreadId ||
+          null
+      : null
   }
   const threadToolPolicy = useThreadToolPolicy(
     policyThreadId,
@@ -1864,8 +1864,9 @@ export default function SendMessage(props: SendMessageProps) {
       ? !policyThreadId() || threadToolPolicy().status !== "known"
       : !!activeThreadId() && threadToolPolicy().status === "pending")
   const skillPolicyError = () =>
-    !!(pendingAgentThread() && skillPickerActive()) &&
-    (pendingSkillAgent.isError || threadToolPolicy().status === "failed")
+    skillPickerActive() &&
+    ((!!pendingAgentThread() && pendingSkillAgent.isError) ||
+      (!!policyThreadId() && threadToolPolicy().status === "failed"))
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
@@ -8451,8 +8452,8 @@ export default function SendMessage(props: SendMessageProps) {
                         void skillCatalog.refetch()
                         if (pendingAgentThread()) {
                           void pendingSkillAgent.refetch()
-                          if (policyThreadId()) void threadToolPolicy.refetch()
                         }
+                        if (policyThreadId()) void threadToolPolicy.refetch()
                       } else void mentionFiles.refetch()
                     }}
                     visible={mentionActive()}

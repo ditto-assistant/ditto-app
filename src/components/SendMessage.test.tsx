@@ -1795,6 +1795,48 @@ afterEach(() => {
 // ============================================================================
 
 describe("SendMessage", () => {
+  it("hides skills and retries a failed policy in an existing chat", async () => {
+    const [failed, setFailed] = createSignal(true)
+    const retry = vi.fn(async () => {
+      setFailed(false)
+    })
+    mockActiveThreadId[1]("existing-thread")
+    realComposerQueries.set("thread-tool-policy", () => ({
+      get status() {
+        return failed() ? "error" : "success"
+      },
+      get dataUpdatedAt() {
+        return failed() ? 1 : 2
+      },
+      data: ["get_skill"],
+      refetch: retry,
+    }))
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isPending: false,
+      dataUpdatedAt: 1,
+      data: {
+        scope: { kgId: "" },
+        skills: [{ name: "review", description: "Review", enabled: true }],
+      },
+      refetch: vi.fn(async () => {}),
+    }))
+    renderSendMessage()
+    fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+      target: { value: "/" },
+    })
+    const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+    await waitFor(() => {
+      expect(picker().filesError).toBe(true)
+      expect(picker().isLoading).toBe(false)
+      expect(picker().items).toHaveLength(0)
+    })
+    picker().onRetryFiles?.()
+    await waitFor(() =>
+      expect(picker().items.some((item) => item.label === "/review")).toBe(true)
+    )
+    expect(retry).toHaveBeenCalled()
+  })
   it.each(["owner", "policy"])(
     "reports and retries pending-agent %s failures without offering skills",
     async (source) => {
