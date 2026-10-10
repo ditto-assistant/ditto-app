@@ -7531,5 +7531,19 @@
   "Fusion requires Pro": "Fusion nécessite Pro",
   "Unable to verify org funding": "Impossible de vérifier le financement de l’organisation",
   "Checking model access…": "Vérification de l’accès aux modèles…",
-  "Saved, but couldn't refresh org spending limits": "Enregistré, mais impossible d’actualiser les limites de dépenses de l’organisation"
+  "Saved, but couldn't refresh org spending limits": "Enregistré, mais impossible d’actualiser les limites de dépenses de l’organisation",
+  "Checking plan access…": "Vérification de l’accès au forfait…",
+  "Couldn't load organization billing status": "Impossible de charger l’état de facturation de l’organisation",
+  "Ditto doesn't have a bot for this app yet.": "Ditto n’a pas encore de bot pour cette application.",
+  "Enter a valid default member limit at this account's credit precision.": "Saisissez une limite par défaut par membre valide selon la précision des crédits de ce compte.",
+  "Enter a valid org limit at this account's credit precision.": "Saisissez une limite d’organisation valide selon la précision des crédits de ce compte.",
+  "Loading organization billing status": "Chargement de l’état de facturation de l’organisation",
+  "Price unavailable": "Prix indisponible",
+  "Reload current limits": "Recharger les limites actuelles",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "Les paramètres de dépenses ont été modifiés ailleurs. Rechargez les limites actuelles avant d’enregistrer.",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Mode test de Stripe. Utilisez des cartes de test pour les paiements d’abonnement. Une partie de l’utilisation des ressources reste indisponible pendant les tests.",
+  "The selected plan changed. Preview the plan change again before confirming.": "Le forfait sélectionné a changé. Prévisualisez à nouveau le changement de forfait avant de confirmer.",
+  "This quote expired. Preview the plan change again before confirming.": "Ce devis a expiré. Prévisualisez à nouveau le changement de forfait avant de confirmer.",
+  "Try again before changing billing settings.": "Réessayez avant de modifier les paramètres de facturation.",
+  "Unable to load billing status. Try again.": "Impossible de charger l’état de facturation. Réessayez."
 }

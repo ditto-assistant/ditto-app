@@ -2,7 +2,8 @@ import { type Component, Show } from "solid-js"
 import { type BillingPlan } from "@/api/billingResources"
 import { T, Var } from "@/i18n"
 
-const money = (value: number) => `$${value.toFixed(2)}`
+const money = (value: number) =>
+  Number.isFinite(value) ? `$${value.toFixed(2)}` : "—"
 
 /** A review of the selected contract, before Stripe quotes tax or proration. */
 const BillingPriceSummary: Component<{

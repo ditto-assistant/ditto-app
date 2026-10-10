@@ -7531,5 +7531,19 @@
   "Retry preview": "Reintentar vista previa",
   "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "Primero, guarda tu dirección de facturación y tarjeta con Stripe. Revisarás el importe del depósito y los créditos netos antes de pagar. La recarga automática permanece desactivada.",
   "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Tu depósito Flex está confirmado. Los créditos existentes permanecen en tu saldo cuando eliges una suscripción.",
-  "Saved, but couldn't refresh org spending limits": "Guardado, pero no se pudieron actualizar los límites de gasto de la organización"
+  "Saved, but couldn't refresh org spending limits": "Guardado, pero no se pudieron actualizar los límites de gasto de la organización",
+  "Checking plan access…": "Comprobando el acceso del plan…",
+  "Couldn't load organization billing status": "No se pudo cargar el estado de facturación de la organización",
+  "Ditto doesn't have a bot for this app yet.": "Ditto aún no tiene un bot para esta aplicación.",
+  "Enter a valid default member limit at this account's credit precision.": "Introduce un límite predeterminado por miembro válido con la precisión de créditos de esta cuenta.",
+  "Enter a valid org limit at this account's credit precision.": "Introduce un límite de organización válido con la precisión de créditos de esta cuenta.",
+  "Loading organization billing status": "Cargando el estado de facturación de la organización",
+  "Price unavailable": "Precio no disponible",
+  "Reload current limits": "Recargar límites actuales",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "La configuración de gasto cambió en otro lugar. Recarga los límites actuales antes de guardar.",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Modo de prueba de Stripe. Usa tarjetas de prueba para los pagos de suscripción. Parte del uso de recursos no está disponible durante las pruebas.",
+  "The selected plan changed. Preview the plan change again before confirming.": "El plan seleccionado cambió. Vuelve a previsualizar el cambio de plan antes de confirmar.",
+  "This quote expired. Preview the plan change again before confirming.": "Esta cotización caducó. Vuelve a previsualizar el cambio de plan antes de confirmar.",
+  "Try again before changing billing settings.": "Inténtalo de nuevo antes de cambiar la configuración de facturación.",
+  "Unable to load billing status. Try again.": "No se pudo cargar el estado de facturación. Inténtalo de nuevo."
 }

@@ -118,9 +118,9 @@ const ResourceUsageCard: Component<{
         (canonical !== null && canonical === canonicalBudgetInput(displayed)))
     )
       return current.wallet.spendingBudgetCreditUnits
-    return current
-      ? dollarsToCreditUnits(budget(), current.creditUnitsPerUSD)
-      : null
+    if (!current) return null
+    const units = dollarsToCreditUnits(budget(), current.creditUnitsPerUSD)
+    return units !== null && Number.isSafeInteger(units) ? units : null
   }
   const reloadLimits = async () => {
     if (busy() || !spendingConflict()) return

@@ -7531,5 +7531,19 @@
   "Fusion requires Pro": "Fusion erfordert Pro",
   "Unable to verify org funding": "Org-Finanzierung konnte nicht überprüft werden",
   "Checking model access…": "Modellzugriff wird geprüft…",
-  "Saved, but couldn't refresh org spending limits": "Gespeichert, aber die Ausgabenlimits der Organisation konnten nicht aktualisiert werden"
+  "Saved, but couldn't refresh org spending limits": "Gespeichert, aber die Ausgabenlimits der Organisation konnten nicht aktualisiert werden",
+  "Checking plan access…": "Planzugriff wird geprüft…",
+  "Couldn't load organization billing status": "Abrechnungsstatus der Organisation konnte nicht geladen werden",
+  "Ditto doesn't have a bot for this app yet.": "Ditto hat für diese App noch keinen Bot.",
+  "Enter a valid default member limit at this account's credit precision.": "Gib ein gültiges Standardlimit pro Mitglied in der Credit-Genauigkeit dieses Kontos ein.",
+  "Enter a valid org limit at this account's credit precision.": "Gib ein gültiges Organisationslimit in der Credit-Genauigkeit dieses Kontos ein.",
+  "Loading organization billing status": "Abrechnungsstatus der Organisation wird geladen",
+  "Price unavailable": "Preis nicht verfügbar",
+  "Reload current limits": "Aktuelle Limits neu laden",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "Die Ausgabeneinstellungen wurden an anderer Stelle geändert. Lade die aktuellen Limits neu, bevor du speicherst.",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Stripe-Testmodus. Verwende Testkarten für Abonnementzahlungen. Einige Ressourcennutzungen bleiben während des Tests nicht verfügbar.",
+  "The selected plan changed. Preview the plan change again before confirming.": "Der ausgewählte Plan hat sich geändert. Zeige die Planänderung vor dem Bestätigen erneut an.",
+  "This quote expired. Preview the plan change again before confirming.": "Dieses Angebot ist abgelaufen. Zeige die Planänderung vor dem Bestätigen erneut an.",
+  "Try again before changing billing settings.": "Versuche es erneut, bevor du die Abrechnungseinstellungen änderst.",
+  "Unable to load billing status. Try again.": "Abrechnungsstatus konnte nicht geladen werden. Versuche es erneut."
 }
