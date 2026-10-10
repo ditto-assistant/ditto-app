@@ -7,6 +7,7 @@ import {
   Bold,
   ChevronDown,
   Italic,
+  Keyboard,
   Link as LinkIcon,
   List,
   ListOrdered,
@@ -773,6 +774,52 @@ export default function DocumentEditorToolbar(
         </button>
       </Show>
       <div class="v2-doc-group v2-doc-view-slot">{props.viewSlot}</div>
+      <Show when={!narrow()}>
+        <Popover>
+          <PopoverTrigger
+            class="v2-doc-tool v2-doc-shortcuts-trigger"
+            aria-label={t(msg("Keyboard shortcuts"))}
+            title={t(msg("Keyboard shortcuts"))}
+          >
+            <Keyboard size={18} aria-hidden="true" />
+          </PopoverTrigger>
+          <PopoverPortal mount={getInteractiveOverlayRoot()}>
+            <PopoverContent
+              class="v2-doc-shortcuts-popover"
+              aria-label={t(msg("Keyboard shortcuts"))}
+            >
+              <h2>{t(msg("Keyboard shortcuts"))}</h2>
+              <dl>
+                <For
+                  each={[
+                    [msg("Save document"), "⌘ / Ctrl", "S"],
+                    [msg("Find in document"), "⌘ / Ctrl", "F"],
+                    [msg("Insert or edit link"), "⌘ / Ctrl", "K"],
+                    [msg("Bold"), "⌘ / Ctrl", "B"],
+                    [msg("Italic"), "⌘ / Ctrl", "I"],
+                    [msg("Underline"), "⌘ / Ctrl", "U"],
+                    [msg("Undo"), "⌘ / Ctrl", "Z"],
+                    [msg("Redo"), "⇧⌘ / Ctrl", "Z / Y"],
+                    [msg("Heading 1–6"), "⌘ / Ctrl + ⌥ / Alt", "1–6"],
+                    [msg("Numbered list"), "⌘ / Ctrl + ⇧", "7"],
+                    [msg("Bulleted list"), "⌘ / Ctrl + ⇧", "8"],
+                  ]}
+                >
+                  {(shortcut) => (
+                    <div>
+                      <dt>{t(shortcut[0])}</dt>
+                      <dd>
+                        <kbd>{shortcut[1]}</kbd>
+                        <kbd>{shortcut[2]}</kbd>
+                      </dd>
+                    </div>
+                  )}
+                </For>
+              </dl>
+            </PopoverContent>
+          </PopoverPortal>
+        </Popover>
+      </Show>
     </>
   )
 
