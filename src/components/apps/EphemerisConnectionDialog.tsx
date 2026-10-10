@@ -52,7 +52,7 @@ export const EphemerisConnectionDialog: Component<{
   let generation = 0
   onCleanup(() => generation++)
   const mutations = useIsMutating(() => ({
-    mutationKey: ["ephemerisConnection", user()?.uid],
+    mutationKey: ["ephemerisConnection"],
   }))
   const pending = () => mutations() > 0
   createEffect(
@@ -95,7 +95,7 @@ export const EphemerisConnectionDialog: Component<{
         if (result.err || !result.ok)
           throw result.err ?? new Error("Connection could not be saved")
         // Never leave an entered key in the form after saving it.
-        setKey("")
+        if (user()?.uid === uid && started === generation) setKey("")
         await client.invalidateQueries({ queryKey: ["mcpServers"] })
         return user()?.uid === uid
       }

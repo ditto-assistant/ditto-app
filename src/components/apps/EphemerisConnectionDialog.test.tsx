@@ -14,6 +14,7 @@ import { ephemerisRequest } from "./ephemeris"
 
 const state = vi.hoisted(() => ({
   servers: [] as MCPServer[],
+  user: () => ({ uid: "fixture-user" }),
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -23,7 +24,7 @@ const state = vi.hoisted(() => ({
   error: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "fixture-user" }) }),
+  useAuth: () => ({ user: () => state.user() }),
 }))
 vi.mock("@/hooks/useMCPServers", () => ({
   useMCPServersList: () => ({
@@ -72,6 +73,7 @@ function mount(onOpenChange: (open: boolean) => void = () => {}) {
 afterEach(cleanup)
 beforeEach(() => {
   vi.clearAllMocks()
+  state.user = () => ({ uid: "fixture-user" })
   state.servers = []
   state.create.mockResolvedValue({ ok: { id: "new" } })
   state.update.mockResolvedValue({ ok: { id: "saved" } })
@@ -225,6 +227,31 @@ describe("Ephemeris key setup", () => {
       target: { value: "second-candidate" },
     })
     expect(save).not.toBeDisabled()
+  })
+  it("keeps an earlier account's pending save guarded after switching accounts", async () => {
+    const [user, setUser] = createSignal({ uid: "fixture-user" })
+    state.user = user
+    let resolve!: (value: unknown) => void
+    state.create.mockReturnValue(new Promise((done) => (resolve = done)))
+    mount()
+    fireEvent.input(screen.getByLabelText("Ephemeris API key"), {
+      target: { value: "first-account-candidate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save and validate" }))
+    await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1))
+    setUser({ uid: "second-account" })
+    await waitFor(() =>
+      expect(screen.getByLabelText("Ephemeris API key")).toHaveValue("")
+    )
+    expect(screen.getByLabelText("Ephemeris API key")).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Save and validate" })
+    ).toBeDisabled()
+    resolve({ ok: { id: "first-account-server" } })
+    await waitFor(() =>
+      expect(screen.getByLabelText("Ephemeris API key")).not.toBeDisabled()
+    )
+    expect(state.create).toHaveBeenCalledTimes(1)
   })
   it("checks a saved key on open and shows revoked access as needing attention", async () => {
     state.servers = [fixture()]
