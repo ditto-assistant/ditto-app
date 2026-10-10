@@ -1829,7 +1829,10 @@ export default function SendMessage(props: SendMessageProps) {
   // keeps every authorized tool).
   const pendingSkillAgent = useArtifactOwnerAgents(
     () => (pendingAgentThread() ? [pendingAgentThread()!.agentId] : []),
-    { enabled: () => mentionActive() && skillPickerActive() }
+    {
+      enabled: () => mentionActive() && skillPickerActive(),
+      throwOnError: true,
+    }
   )
   const policyThreadId = () => {
     const pending = pendingAgentThread()
@@ -1860,6 +1863,9 @@ export default function SendMessage(props: SendMessageProps) {
     (pendingAgentThread() && skillPickerActive()
       ? !policyThreadId() || threadToolPolicy().status !== "known"
       : !!activeThreadId() && threadToolPolicy().status === "pending")
+  const skillPolicyError = () =>
+    !!(pendingAgentThread() && skillPickerActive()) &&
+    (pendingSkillAgent.isError || threadToolPolicy().status === "failed")
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
@@ -2101,7 +2107,12 @@ export default function SendMessage(props: SendMessageProps) {
 
   const mentionFiltered = createMemo(() => {
     if (skillPickerActive()) {
-      if (skillCatalog.status !== "success" || threadPolicyPending()) return []
+      if (
+        skillCatalog.status !== "success" ||
+        threadPolicyPending() ||
+        skillPolicyError()
+      )
+        return []
       const allowed = activeAllowedTools()
       if (allowed?.length && !allowed.includes("get_skill")) return []
       const view = untrackedQueryData(skillCatalog)
@@ -6561,7 +6572,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleKeyDown = (e: KeyboardEvent) => {
     // Escape also dismisses an empty or loading skill picker.
-    if (mentionActive() && e.key === "Escape" && !editingMessage()) {
+    if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
       closeMobileMentionMenu()
       return
@@ -8423,20 +8434,26 @@ export default function SendMessage(props: SendMessageProps) {
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()
-                        ? skillCatalog.isError
+                        ? skillCatalog.isError || skillPolicyError()
                         : mentionFiles.isError
                     }
                     isLoading={
                       skillPickerActive()
-                        ? skillCatalog.isPending || threadPolicyPending()
+                        ? !skillPolicyError() &&
+                          (skillCatalog.isPending || threadPolicyPending())
                         : githubRepos.isPending ||
                           mcpServers.isPending ||
                           composioApps.isPending ||
                           mentionFiles.isFetching
                     }
                     onRetryFiles={() => {
-                      if (skillPickerActive()) void skillCatalog.refetch()
-                      else void mentionFiles.refetch()
+                      if (skillPickerActive()) {
+                        void skillCatalog.refetch()
+                        if (pendingAgentThread()) {
+                          void pendingSkillAgent.refetch()
+                          if (policyThreadId()) void threadToolPolicy.refetch()
+                        }
+                      } else void mentionFiles.refetch()
                     }}
                     visible={mentionActive()}
                     selectedIndex={mentionIndex()}

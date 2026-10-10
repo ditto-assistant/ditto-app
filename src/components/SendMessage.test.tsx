@@ -931,6 +931,8 @@ type MockUseGitHubReposResult = {
 type MockRepoMentionPopoverProps = {
   items: MentionOption[]
   isLoading: boolean
+  filesError?: boolean
+  onRetryFiles?: () => void
   visible: boolean
   selectedIndex: number
   onSelect: (item: MentionOption) => void
@@ -1793,7 +1795,76 @@ afterEach(() => {
 // ============================================================================
 
 describe("SendMessage", () => {
-  it("Escape cancels message editing when the skill picker is empty", () => {
+  it.each(["owner", "policy"])(
+    "reports and retries pending-agent %s failures without offering skills",
+    async (source) => {
+      const [failed, setFailed] = createSignal(true)
+      const ownerRetry = vi.fn(async () => {
+        setFailed(false)
+      })
+      const policyRetry = vi.fn(async () => {
+        setFailed(false)
+      })
+      realComposerQueries.set("artifact-owner-agents", () => ({
+        get status() {
+          return source === "owner" && failed() ? "error" : "success"
+        },
+        get isError() {
+          return source === "owner" && failed()
+        },
+        get dataUpdatedAt() {
+          return failed() ? 1 : 2
+        },
+        get data() {
+          return source === "owner" && failed()
+            ? []
+            : [{ id: "pending-agent", mainThreadId: "pending-main" }]
+        },
+        refetch: ownerRetry,
+      }))
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return source === "policy" && failed() ? "error" : "success"
+        },
+        get dataUpdatedAt() {
+          return failed() ? 1 : 2
+        },
+        data: ["get_skill"],
+        refetch: policyRetry,
+      }))
+      realComposerQueries.set("agentSkills", () => ({
+        status: "success",
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      startNewAgentThread({ agentId: "pending-agent", agentName: "Pending" })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/" },
+      })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+      await waitFor(() => {
+        expect(picker().filesError).toBe(true)
+        expect(picker().isLoading).toBe(false)
+        expect(picker().items).toHaveLength(0)
+      })
+      picker().onRetryFiles?.()
+      await waitFor(() =>
+        expect(picker().items.some((item) => item.label === "/review")).toBe(
+          true
+        )
+      )
+      expect(ownerRetry).toHaveBeenCalled()
+      if (source === "policy") expect(policyRetry).toHaveBeenCalled()
+      expect(picker().filesError).toBe(false)
+    }
+  )
+  it("Escape dismisses an empty skill picker before cancelling message editing", () => {
     realComposerQueries.set("threadSkills", () => ({
       status: "success",
       isPending: false,
@@ -1807,6 +1878,10 @@ describe("SendMessage", () => {
     renderSendMessage()
     const textarea = screen.getByTestId("chat-composer-textarea")
     fireEvent.input(textarea, { target: { value: "/missing" } })
+    fireEvent.keyDown(textarea, { key: "Escape" })
+    expect(mockCancelMessageEdit).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue("/missing")
+    expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0].visible).toBe(false)
     fireEvent.keyDown(textarea, { key: "Escape" })
     expect(mockCancelMessageEdit).toHaveBeenCalled()
   })

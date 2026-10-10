@@ -13,6 +13,11 @@ describe("simulator agent skills", () => {
       )?.body
     ).toEqual(plain?.body)
     expect(
+      handleMockAgentSkills(
+        "/api/v5/chat-threads/main%3Auser_memories_simulator/skills?kg=user_memories_simulator"
+      )?.body
+    ).toEqual(plain?.body)
+    expect(
       handleMockAgentSkills("/api/v5/chat-agents/main/skills/import", {
         method: "POST",
         body: { text: "# Weekly Review!\nReview." },

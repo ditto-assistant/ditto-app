@@ -87,8 +87,8 @@ try {
     "/release-review Review version 1.0. Do not post anything."
   )
     throw new Error("Composer dropped the user's constraint text")
-  if (errors.length) throw new Error(errors.join("\n"))
   await page.screenshot({ path: resolve(output, "mobile_skill_selected.png") })
+  if (errors.length) throw new Error(errors.join("\n"))
   passed = true
 } finally {
   const video = page.video()

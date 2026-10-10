@@ -115,6 +115,41 @@ describe("AgentSkillsDialog", () => {
     )
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it("retains comma separators while typing and saves both required apps", async () => {
+    mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
+    show()
+    const input = await screen.findByLabelText(
+      "Required apps (comma separated)"
+    )
+    fireEvent.input(input, { target: { value: "jira," } })
+    expect(input).toHaveValue("jira,")
+    fireEvent.input(input, { target: { value: "jira, gmail" } })
+    expect(input).toHaveValue("jira, gmail")
+    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        "main",
+        "",
+        expect.objectContaining({
+          skills: [
+            expect.objectContaining({ requiredApps: ["jira", "gmail"] }),
+          ],
+        }),
+        { uid: "user-a" }
+      )
+    )
+  })
+  it("reports reload failures and preserves the loaded draft", async () => {
+    mocks.refetch.mockResolvedValue({ data: initial, isError: true })
+    show()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload saved skills" })
+    )
+    await screen.findByText("Couldn't load the saved skills. Try again.")
+    expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
+      "Read notes"
+    )
+  })
   it("saves edited Markdown with the loaded revision and immutable principal", async () => {
     mocks.save.mockImplementation((_agent, _kg, view) =>
       Promise.resolve({ ...view, revision: 8 })

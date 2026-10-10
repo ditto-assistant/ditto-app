@@ -33,6 +33,8 @@ export function handleMockAgentSkills(
   }
   const rawKg = url.searchParams.get("kg") ?? ""
   const kg = rawKg === "user_memories_simulator" ? "" : rawKg
+  if (rawKg === "user_memories_simulator" && requested === `main:${rawKg}`)
+    requested = "main"
   const thread = threadMatch
     ? simulatorSessionsForGraph(kg).find((s) => s.id === requested)
     : undefined

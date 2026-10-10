@@ -69,9 +69,16 @@ try {
   const body =
     "# Release review\nSummarize release changes and blockers. Ask which release if none is supplied. Use connected apps only when requested. Ask before publishing anything."
   await page.getByLabel("Markdown instructions", { exact: true }).fill(body)
-  await page
-    .getByLabel("Required apps (comma separated)", { exact: true })
-    .fill("jira")
+  const appsInput = page.getByLabel("Required apps (comma separated)", {
+    exact: true,
+  })
+  await appsInput.fill("")
+  await appsInput.pressSequentially("jira,")
+  check(
+    (await appsInput.inputValue()) === "jira,",
+    "Required-app separators remain editable"
+  )
+  await appsInput.pressSequentially(" gmail")
   page.once("dialog", (dialog) => dialog.dismiss())
   await button("Close").click()
   check(
@@ -99,7 +106,7 @@ try {
     "release-review.SKILL.md"
   )
   check(
-    native.endsWith(body) && native.includes('requiredApps: ["jira"]'),
+    native.endsWith(body) && native.includes('requiredApps: ["jira","gmail"]'),
     "Native export preserves Markdown and app hints"
   )
   await page.waitForTimeout(1200) // Keep recorded QA checkpoints readable.

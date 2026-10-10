@@ -52,6 +52,7 @@ export function AgentSkillsDialog(props: {
   const [message, setMessage] = createSignal("")
   const [source, setSource] = createSignal("")
   const [reloading, setReloading] = createSignal(false)
+  const [requiredAppsText, setRequiredAppsText] = createSignal("")
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -144,6 +145,10 @@ export function AgentSkillsDialog(props: {
   }))
   const busy = () => save.isPending || imported.isPending || reloading()
   const current = () => draft.view?.skills[selected()]
+  createEffect(() => {
+    void selected()
+    setRequiredAppsText(untrack(() => current()?.requiredApps.join(", ") ?? ""))
+  })
   function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
     if (!current()) return
     setDraft("view", "skills", selected(), key, value as never)
@@ -189,10 +194,15 @@ export function AgentSkillsDialog(props: {
     setReloading(true)
     try {
       const result = await query.refetch()
-      if (!sameScope() || !result.data || result.isError) return
+      if (!sameScope()) return
+      if (!result.data || result.isError) {
+        setMessage("Couldn't load the saved skills. Try again.")
+        return
+      }
       setDraft("view", structuredClone(unwrap(result.data)))
       setDirty(false)
       setSelected(result.data.skills.length ? 0 : -1)
+      setRequiredAppsText(result.data.skills[0]?.requiredApps.join(", ") ?? "")
       setMessage("Loaded the latest saved skills.")
     } finally {
       setReloading(false)
@@ -285,16 +295,18 @@ export function AgentSkillsDialog(props: {
                   <T>Required apps (comma separated)</T>
                   <input
                     class="rounded-md border bg-background p-2"
-                    value={current()?.requiredApps.join(", ") ?? ""}
-                    onInput={(e) =>
+                    value={requiredAppsText()}
+                    onInput={(e) => {
+                      const raw = e.currentTarget.value
                       change(
                         "requiredApps",
-                        e.currentTarget.value
+                        raw
                           .split(",")
                           .map((s) => s.trim())
                           .filter(Boolean)
                       )
-                    }
+                      setRequiredAppsText(raw)
+                    }}
                   />
                 </label>
                 <label class="flex min-h-11 items-center gap-2 text-sm">
