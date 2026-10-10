@@ -59,6 +59,8 @@ export async function startTokenCheckout(
 
 /** Saving billing details does not opt the customer into automatic payments. */
 export function setupCreditFunding(companyId?: string) {
+  if (isNativePlatform())
+    throw new Error("Use native credit funding on this platform.")
   const url = companyId
     ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/funding/setup`
     : (userId: string) =>
