@@ -56,6 +56,7 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
       : undefined
   const permissionPending = () =>
     !!props.control.companyId &&
+    billing.snapshot()?.enabled !== false &&
     !billing.snapshot()?.ownerFunded &&
     !companies.isError &&
     !companies.isSuccess
