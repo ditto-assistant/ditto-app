@@ -12,7 +12,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mockPutTryoutLink = vi.fn()
 const mockSubmitPublish = vi.fn()
 const mockUploadIcon = vi.fn()
-const authState = vi.hoisted(() => ({ uid: "test-uid" }))
+const authState = vi.hoisted(() => ({
+  uid: "test-uid",
+  companiesEnabled: true,
+  companyFlagsPending: false,
+  companyFlagsError: false,
+  featureRefetch: vi.fn(),
+}))
 // Routes the strict queryFns (fetchTryoutLinkOrNone / fetchPublishRequestOrNone)
 // per URL so each test controls pending / 404 / 500 / success independently.
 const fetchMock = vi.fn<(url: string) => Promise<unknown>>()
@@ -90,6 +96,25 @@ vi.mock("@/hooks/useAdminKeys", () => ({
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({ useCompanies: vi.fn() }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatureAccess: () => ({
+    get isPending() {
+      return authState.companyFlagsPending
+    },
+    get isError() {
+      return authState.companyFlagsError
+    },
+    isLoading: false,
+    isFetching: false,
+    dataUpdatedAt: 1,
+    status: "success",
+    fetchStatus: "idle",
+    get data() {
+      return { features: { companies: authState.companiesEnabled } }
+    },
+    refetch: authState.featureRefetch,
+  }),
+}))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: vi.fn(),
@@ -137,6 +162,7 @@ import {
 import type { JSX as SolidJSX } from "solid-js"
 import { createSignal } from "solid-js"
 import { useCompanies } from "@/hooks/useCompanies"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useEntitlements } from "@/hooks/useEntitlements"
 import {
   useApps,
@@ -215,6 +241,10 @@ beforeEach(() => {
   mockSubmitPublish.mockClear()
   mockUploadIcon.mockClear()
   authState.uid = "test-uid"
+  authState.companiesEnabled = true
+  authState.companyFlagsPending = false
+  authState.companyFlagsError = false
+  authState.featureRefetch.mockClear()
   const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
   vi.mocked(useCreateAdminKey).mockReturnValue(mutation as never)
   vi.mocked(useUpdateAdminKey).mockReturnValue(mutation as never)
@@ -646,7 +676,7 @@ describe("AdminTabContent refresh retention", () => {
       </QueryClientProvider>
     ))
     const editor = await screen.findByRole("button", {
-      name: /Create a company/,
+      name: "Open Companies",
     })
     editor.focus()
 
@@ -659,17 +689,13 @@ describe("AdminTabContent refresh retention", () => {
         client.getQueryState(["companies", authState.uid])?.fetchStatus
       ).toBe("fetching")
     )
-    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
-      editor
-    )
+    expect(screen.getByRole("button", { name: "Open Companies" })).toBe(editor)
     expect(document.activeElement).toBe(editor)
     expect(screen.queryByText("Loading…")).toBeNull()
 
     resolveCompanies({ companies: [] })
     await reset
-    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
-      editor
-    )
+    expect(screen.getByRole("button", { name: "Open Companies" })).toBe(editor)
   })
 
   it("adopts only the exact warm cache for a new UID", async () => {
@@ -707,11 +733,97 @@ describe("AdminTabContent refresh retention", () => {
         <AdminTabContent />
       </QueryClientProvider>
     ))
-    await screen.findByRole("button", { name: /Create a company/ })
+    await screen.findByRole("button", { name: "Open Companies" })
 
     authState.uid = "other-user"
     invalidate()
     await screen.findByRole("option", { name: /Company B/ })
     expect(screen.queryByText("Loading…")).toBeNull()
+  })
+})
+
+describe("AdminTabContent company destination gating", () => {
+  const renderWithMembership = () => {
+    vi.mocked(useCompanies).mockImplementation(
+      () =>
+        useQuery(() => ({
+          queryKey: ["companies", authState.uid],
+          queryFn: async () => ({
+            companies: [
+              {
+                id: "team-editor",
+                name: "Design team",
+                slug: "design-team",
+                kind: "company",
+                role: "editor",
+              },
+            ],
+          }),
+        })) as never
+    )
+    return renderWithClient(() => <AdminTabContent />)
+  }
+
+  it("explains eligible company roles and opens Companies when enabled", async () => {
+    renderWithMembership()
+
+    await screen.findByRole("heading", {
+      name: "App development needs an eligible company",
+    })
+    expect(
+      screen.getByText(/Your company membership is available, but/)
+    ).toBeInTheDocument()
+    const openCompanies = await screen.findByRole("button", {
+      name: "Open Companies",
+    })
+
+    fireEvent.click(openCompanies)
+
+    expect(requestSettings).toHaveBeenCalledOnce()
+    expect(setSettingsSurfaceTab).toHaveBeenCalledWith("companies")
+  })
+
+  it("distinguishes pending company access from a disabled feature", async () => {
+    authState.companiesEnabled = false
+    authState.companyFlagsPending = true
+    renderWithMembership()
+    await screen.findByText("Checking company access…")
+    expect(
+      screen.queryByText("Company settings are not available for this account.")
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open Companies" })).toBeNull()
+  })
+
+  it("distinguishes a company flag fetch failure from an authoritative disabled flag", async () => {
+    authState.companiesEnabled = false
+    authState.companyFlagsError = true
+    renderWithMembership()
+    const retry = await screen.findByRole("button", {
+      name: "Retry company access",
+    })
+    expect(
+      screen.queryByText("Company settings are not available for this account.")
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open Companies" })).toBeNull()
+    fireEvent.click(retry)
+    expect(authState.featureRefetch).toHaveBeenCalledOnce()
+  })
+
+  it("does not offer the Companies destination when its feature is disabled", async () => {
+    authState.companiesEnabled = false
+    renderWithMembership()
+
+    await screen.findByRole("heading", {
+      name: "App development needs an eligible company",
+    })
+
+    expect(
+      screen.queryByRole("button", { name: "Open Companies" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText("Company settings are not available for this account.")
+    ).toBeInTheDocument()
+    expect(requestSettings).not.toHaveBeenCalled()
+    expect(setSettingsSurfaceTab).not.toHaveBeenCalled()
   })
 })
