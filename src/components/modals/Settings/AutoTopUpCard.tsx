@@ -94,7 +94,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       !current ||
         next.amountCents !== current.amountCents ||
         next.thresholdCents !== current.thresholdCents ||
-        next.monthlyBudgetCents !== current.monthlyBudgetCents
+        (next.monthlyBudgetCents ?? 0) !== (current.monthlyBudgetCents ?? 0)
     )
   }
   const valid = () => {

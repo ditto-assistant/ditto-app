@@ -67,6 +67,27 @@ const OrgSpendControlsCard: Component<{
       return original
     return dollarsToCreditUnits(value, props.creditUnitsPerUSD)
   }
+  const errorID = (field: string) =>
+    `org-spend-${props.companyId}-${field}-error`
+  const orgLimitInvalid = () =>
+    orgDirty() &&
+    !orgAutomatic() &&
+    parseUnits(orgLimit(), snapshot()?.orgLimitCreditUnits) === null
+  const defaultLimitInvalid = () =>
+    defaultDirty() &&
+    !defaultAutomatic() &&
+    parseUnits(defaultLimit(), snapshot()?.defaultMemberLimitCreditUnits) ===
+      null
+  const memberLimitInvalid = (member: {
+    userUID: string
+    limitCreditUnits?: number
+  }) =>
+    editedMembers().includes(member.userUID) &&
+    !resetMembers().includes(member.userUID) &&
+    parseUnits(
+      memberLimits()[member.userUID] ?? "",
+      member.limitCreditUnits
+    ) === null
   const { user } = useAuth()
   const membersQuery = useCompanyMembers(() => props.companyId)
   const [memberNames, setMemberNames] = createSignal<Record<string, string>>({})
@@ -198,21 +219,33 @@ const OrgSpendControlsCard: Component<{
     const currentEditedMembers = editedMembers().filter((uid) =>
       snapshot()?.members.some((member) => member.userUID === uid)
     )
+    let invalidMemberLimit = false
     const limits = currentEditedMembers.flatMap<{
       userUID: string
       limitCreditUnits: number | null
     }>((userUID) => {
       if (resetMembers().includes(userUID))
         return [{ userUID, limitCreditUnits: null }]
-      const value = memberLimits()[userUID] ?? ""
-      const limitCreditUnits = parseUnits(
-        value,
-        snapshot()?.members.find((member) => member.userUID === userUID)
-          ?.limitCreditUnits
+      const member = snapshot()?.members.find(
+        (member) => member.userUID === userUID
       )
-      return limitCreditUnits === null ? [] : [{ userUID, limitCreditUnits }]
+      const limitCreditUnits = parseUnits(
+        memberLimits()[userUID] ?? "",
+        member?.limitCreditUnits
+      )
+      if (limitCreditUnits === null) {
+        invalidMemberLimit = true
+        return []
+      }
+      if (
+        member &&
+        !member.override &&
+        limitCreditUnits === member.limitCreditUnits
+      )
+        return []
+      return [{ userUID, limitCreditUnits }]
     })
-    if (limits.length !== currentEditedMembers.length) return undefined
+    if (invalidMemberLimit) return undefined
     return {
       ...(orgDirty()
         ? orgAutomatic()
@@ -423,6 +456,10 @@ const OrgSpendControlsCard: Component<{
                     <T>Monthly org spending limit (USD)</T>
                     <Input
                       inputmode="decimal"
+                      aria-invalid={orgLimitInvalid()}
+                      aria-describedby={
+                        orgLimitInvalid() ? errorID("org") : undefined
+                      }
                       value={orgLimit()}
                       disabled={!props.canManage || pending()}
                       onInput={(event) => {
@@ -433,17 +470,12 @@ const OrgSpendControlsCard: Component<{
                       }}
                     />
                   </label>
-                  <Show
-                    when={
-                      orgDirty() &&
-                      !orgAutomatic() &&
-                      parseUnits(
-                        orgLimit(),
-                        snapshot()?.orgLimitCreditUnits
-                      ) === null
-                    }
-                  >
-                    <p role="alert" class="text-xs text-destructive">
+                  <Show when={orgLimitInvalid()}>
+                    <p
+                      id={errorID("org")}
+                      role="alert"
+                      class="text-xs text-destructive"
+                    >
                       <T>
                         Enter a valid org limit at this account's credit
                         precision.
@@ -469,6 +501,10 @@ const OrgSpendControlsCard: Component<{
                     <T>Default monthly member limit (USD)</T>
                     <Input
                       inputmode="decimal"
+                      aria-invalid={defaultLimitInvalid()}
+                      aria-describedby={
+                        defaultLimitInvalid() ? errorID("default") : undefined
+                      }
                       value={defaultLimit()}
                       disabled={!props.canManage || pending()}
                       onInput={(event) => {
@@ -479,17 +515,12 @@ const OrgSpendControlsCard: Component<{
                       }}
                     />
                   </label>
-                  <Show
-                    when={
-                      defaultDirty() &&
-                      !defaultAutomatic() &&
-                      parseUnits(
-                        defaultLimit(),
-                        snapshot()?.defaultMemberLimitCreditUnits
-                      ) === null
-                    }
-                  >
-                    <p role="alert" class="text-xs text-destructive">
+                  <Show when={defaultLimitInvalid()}>
+                    <p
+                      id={errorID("default")}
+                      role="alert"
+                      class="text-xs text-destructive"
+                    >
                       <T>
                         Enter a valid default member limit at this account's
                         credit precision.
@@ -537,6 +568,12 @@ const OrgSpendControlsCard: Component<{
                           </T>
                           <Input
                             inputmode="decimal"
+                            aria-invalid={memberLimitInvalid(member)}
+                            aria-describedby={
+                              memberLimitInvalid(member)
+                                ? errorID(`member-${member.userUID}`)
+                                : undefined
+                            }
                             value={
                               resetMembers().includes(member.userUID)
                                 ? defaultLimit()
@@ -558,17 +595,12 @@ const OrgSpendControlsCard: Component<{
                             }}
                           />
                         </label>
-                        <Show
-                          when={
-                            editedMembers().includes(member.userUID) &&
-                            !resetMembers().includes(member.userUID) &&
-                            parseUnits(
-                              memberLimits()[member.userUID] ?? "",
-                              member.limitCreditUnits
-                            ) === null
-                          }
-                        >
-                          <p role="alert" class="text-xs text-destructive">
+                        <Show when={memberLimitInvalid(member)}>
+                          <p
+                            id={errorID(`member-${member.userUID}`)}
+                            role="alert"
+                            class="text-xs text-destructive"
+                          >
                             <T>
                               Enter a valid member limit at this account's
                               credit precision.
