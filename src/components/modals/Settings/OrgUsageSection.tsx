@@ -83,7 +83,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   })
   const isOwner = () => props.company.role === "owner"
   const canManageFunding = () =>
-    resourceBilling.query.isSuccess &&
+    !!resourceBilling.snapshot() &&
     isOwner() &&
     (!ownerFunded() ||
       resourceBilling.snapshot()?.fundingOwnerUID === user()?.uid)

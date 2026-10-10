@@ -15,7 +15,10 @@ export const SelectedModel: Component<{
   manualModelsAllowed?: boolean
 }> = (props) => {
   const t = useT()
-  const modelPrefs = useModelPreferences()
+  const modelPrefs = useModelPreferences(
+    undefined,
+    () => props.manualModelsAllowed === false
+  )
   const fusion = useFusionModels(undefined, () => false)
   const [detailsOpen, setDetailsOpen] = createSignal(false)
   let detailsTrigger: HTMLButtonElement | undefined

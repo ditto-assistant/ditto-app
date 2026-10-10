@@ -80,6 +80,9 @@ function WebNewsletterOfferCard() {
         const redirect = new URL(result.url)
         if (redirect.protocol !== "https:")
           throw new Error("The offer checkout URL is unavailable")
+        await client.invalidateQueries({
+          queryKey: ["newsletterOffer", uid],
+        })
         window.location.assign(redirect.href)
         return
       }
