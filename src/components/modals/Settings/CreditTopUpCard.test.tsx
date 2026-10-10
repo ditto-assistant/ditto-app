@@ -572,6 +572,19 @@ describe("CreditTopUpCard", () => {
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
   })
 
+  it("tells Android org admins to use the web billing controls", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = false
+    render(() => <CreditTopUpCard companyId="org-1" />)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Org credit purchases are available in the web billing controls."
+    )
+    expect(
+      screen.queryByRole("link", { name: /Buy credits on web/i })
+    ).toBeNull()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+  })
+
   it("keeps other native platforms on the web handoff", () => {
     mocks.isNative = true
     mocks.isNativeIOS = false
