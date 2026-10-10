@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 const offerURL = (userID: string) =>
@@ -14,7 +15,7 @@ export function getNewsletterOffer() {
 export function claimNewsletterOffer(planKey: "solo" | "pro") {
   return fetchDittoAPIOrThrow(
     offerURL,
-    z.object({ applied: z.boolean(), url: z.string().url().optional() }),
+    z.object({ applied: z.boolean(), url: HttpsUrlSchema.optional() }),
     {
       method: "POST",
       body: {

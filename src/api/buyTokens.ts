@@ -1,5 +1,6 @@
 import { isNativePlatform } from "@/lib/platform"
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -44,7 +45,7 @@ export async function startTokenCheckout(
       ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/credit-checkout`
       : (userId: string) =>
           `/api/v5/users/${encodeURIComponent(userId)}/billing/credit-checkout`,
-    z.object({ url: z.string().url() }),
+    z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
       body: {
@@ -68,7 +69,7 @@ export function setupCreditFunding(companyId?: string) {
     ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/funding/setup`
     : (userId: string) =>
         `/api/v5/users/${encodeURIComponent(userId)}/billing/funding/setup`
-  return fetchDittoAPIOrThrow(url, z.object({ url: z.string().url() }), {
+  return fetchDittoAPIOrThrow(url, z.object({ url: HttpsUrlSchema }), {
     method: "POST",
     body: { returnUrl: `${window.location.origin}/settings/usage` },
   }).then((result) => {
