@@ -467,16 +467,6 @@ jobs:
           export FIREBASE_ACCESS_TOKEN="$TOKEN"
           ./scripts/sync-firebase-auth-domains.sh --remove-pr "$PR_NUMBER"
 
-      - name: Checkout trusted preview transport for cleanup
-        if: always()
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: .preview-control
-          persist-credentials: false
-      - name: Install job-local preview SSH route and host pin for cleanup
-        if: always()
-        run: python3 .preview-control/scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
       - name: Remove the closed PR backend and database
         if: always()
         env:

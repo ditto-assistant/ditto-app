@@ -90,13 +90,11 @@ import {
   loadRoster,
   missingGrantedFeatures,
   missingRequiredFeatures,
-  observePreviewFixture,
   type ProvisionOutcome,
   prScope,
   publicProvisionFailure,
   renderComment,
   requiredPreviewFeatures,
-  reusablePreviewFixture,
   reusablePreviewOutcomes,
   rosterCleanupUIDs,
   type RosterLookup,
@@ -560,7 +558,7 @@ async function signIn(
 }
 
 interface ProvisionResponse {
-  fixtureState?: "ready" | "fresh" | "mixed"
+  fixtureState?: "ready" | "fresh"
   termsVersion?: string
   aiConsentVersion?: string
   uid: string
@@ -569,8 +567,6 @@ interface ProvisionResponse {
   balance: number
   memoriesInserted: number
   memoriesSkipped: number
-  memoriesUnavailable?: boolean
-  memoriesUnavailableReason?: string
   backroomRole?: string
   orgRole?: string
   orgSlug?: string
@@ -965,9 +961,8 @@ async function seed() {
         const state = (await fixture.json()) as ProvisionResponse
         const prior = priorOutcomes.get(account.handle)
         if (
-          !reusablePreviewFixture(state, account.fixtureState ?? "ready") ||
-          ((account.fixtureState ?? "ready") !== "fresh" &&
-            state.termsVersion !== prior?.termsVersion)
+          !confirmedPreviewFixture(state, account.fixtureState ?? "ready") ||
+          state.termsVersion !== prior?.termsVersion
         ) {
           throw new Error("preview consent state changed")
         }
@@ -980,8 +975,6 @@ async function seed() {
           [...requiredFeatures, ...(account.features ?? [])],
           signal
         )
-        if (!prior) throw new Error("preview outcome unavailable")
-        Object.assign(prior, observePreviewFixture(prior, state))
       }
     )
     priorOutcomes = validated.reusable
@@ -992,7 +985,7 @@ async function seed() {
   }
   for (const account of accounts) {
     if (priorOutcomes.has(account.handle))
-      log(account.handle + ": reusing live-validated preview account")
+      log(account.handle + ": reusing ready result from this backend revision")
   }
   const activeSteps = new Map<string, string>()
   const attempts = await provisionConcurrently(
@@ -1039,23 +1032,12 @@ async function seed() {
           "backend did not confirm the consent fixture; rebase the backend branch onto main"
         )
       }
-      outcome.fixtureState = account.fixtureState ?? "ready"
-      outcome.observedFixtureState = result.fixtureState
+      outcome.fixtureState = result.fixtureState
       outcome.termsVersion = result.termsVersion
       outcome.aiConsentVersion = result.aiConsentVersion
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
-        if (result.memoriesUnavailable) {
-          outcome.memoriesUnavailable = true
-          outcome.memoriesUnavailableReason = result.memoriesUnavailableReason
-          log(
-            account.handle +
-              ": memory QA unavailable: " +
-              (result.memoriesUnavailableReason ??
-                "reviewed cost profile unavailable")
-          )
-        }
       }
       if (account.backroomRole) {
         // A staff account that cannot open Backroom is the one thing a Backroom
