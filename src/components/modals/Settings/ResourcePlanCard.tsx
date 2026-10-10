@@ -576,6 +576,11 @@ const WebResourcePlanCard: Component<{
       } catch {
         /* Storage restrictions must not prevent billing setup. */
       }
+      if (import.meta.env.VITE_SIMULATOR) {
+        const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+        if (owner === identity) showDemoHandoff()
+        return
+      }
       const result = await setupCreditFunding(props.companyId)
       if (owner === identity) window.location.assign(result.url)
     } catch (error) {

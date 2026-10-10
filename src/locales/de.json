@@ -7545,5 +7545,6 @@
   "The selected plan changed. Preview the plan change again before confirming.": "Der ausgewählte Plan hat sich geändert. Zeige die Planänderung vor dem Bestätigen erneut an.",
   "This quote expired. Preview the plan change again before confirming.": "Dieses Angebot ist abgelaufen. Zeige die Planänderung vor dem Bestätigen erneut an.",
   "Try again before changing billing settings.": "Versuche es erneut, bevor du die Abrechnungseinstellungen änderst.",
-  "Unable to load billing status. Try again.": "Abrechnungsstatus konnte nicht geladen werden. Versuche es erneut."
+  "Unable to load billing status. Try again.": "Abrechnungsstatus konnte nicht geladen werden. Versuche es erneut.",
+  "Monthly total": "Monatlich gesamt"
 }
