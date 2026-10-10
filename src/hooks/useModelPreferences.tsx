@@ -137,14 +137,14 @@ export function useModelPreferences(
             ...old.preferences,
             preferredModels: newPreferences.mainModel
               ? {
-                  ...old.preferences.preferredModels,
+                  ...(old.preferences?.preferredModels ?? {}),
                   mainModel: newPreferences.mainModel,
                 }
               : old.preferences?.preferredModels,
             reasoningEffort:
               newPreferences.reasoningEffort !== undefined
                 ? newPreferences.reasoningEffort
-                : old.preferences.reasoningEffort,
+                : old.preferences?.reasoningEffort,
           },
         }
       })

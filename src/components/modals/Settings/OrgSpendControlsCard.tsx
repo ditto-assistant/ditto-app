@@ -292,8 +292,10 @@ const OrgSpendControlsCard: Component<{
     const isCurrent = () =>
       !disposed && currentOperation === operation && props.canManage
     setPending(true)
+    let saved = false
     try {
       await mutation.mutateAsync({ companyId: props.companyId, settings })
+      saved = true
       if (!isCurrent()) return
       // A successful PATCH is not proof that this form has refreshed. Keep the
       // draft and controls locked until the authoritative scoped read succeeds.
@@ -324,7 +326,9 @@ const OrgSpendControlsCard: Component<{
           revokedSaveOperation === currentOperation)
       )
         notifyError(error, t, {
-          operation: t(msg("Unable to save org spending limits")),
+          operation: saved
+            ? t(msg("Saved, but couldn't refresh org spending limits"))
+            : t(msg("Unable to save org spending limits")),
           where: "Settings › Org usage",
         })
     } finally {

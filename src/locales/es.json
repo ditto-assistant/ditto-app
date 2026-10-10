@@ -7530,5 +7530,6 @@
   "This reward is no longer available.": "Esta recompensa ya no está disponible.",
   "Retry preview": "Reintentar vista previa",
   "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": "Primero, guarda tu dirección de facturación y tarjeta con Stripe. Revisarás el importe del depósito y los créditos netos antes de pagar. La recarga automática permanece desactivada.",
-  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Tu depósito Flex está confirmado. Los créditos existentes permanecen en tu saldo cuando eliges una suscripción."
+  "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": "Tu depósito Flex está confirmado. Los créditos existentes permanecen en tu saldo cuando eliges una suscripción.",
+  "Saved, but couldn't refresh org spending limits": "Guardado, pero no se pudieron actualizar los límites de gasto de la organización"
 }
