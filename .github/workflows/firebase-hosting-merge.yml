@@ -9,6 +9,9 @@ on:
       - main
     paths:
       - "src/**"
+      # Static social metadata lives in the Vite HTML entry point.
+      - "index.html"
+      - ".github/workflows/firebase-hosting-merge.yml"
 
 # Only `contents: read`, for the checkout. The deploy action gates both its
 # check-run creation and its PR comment on `token && isPullRequest`, and this
