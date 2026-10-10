@@ -802,6 +802,14 @@ const CreditTopUpCard: Component<{
             </div>
           </Match>
 
+          <Match when={isNativePlatform() && !!props.companyId}>
+            <p role="status">
+              <T>
+                Org credit purchases are available in the web billing controls.
+              </T>
+            </p>
+          </Match>
+
           <Match when={isOtherNative}>
             <Button
               as="a"
@@ -814,14 +822,6 @@ const CreditTopUpCard: Component<{
               <ExternalLink class="h-4 w-4" />
               <T>Buy credits on web</T>
             </Button>
-          </Match>
-
-          <Match when={isNativeIOS && !!props.companyId}>
-            <p role="status">
-              <T>
-                Org credit purchases are available in the web billing controls.
-              </T>
-            </p>
           </Match>
           <Match when={isNativeIOS}>
             <NativeCreditTopUpSection />
