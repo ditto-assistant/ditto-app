@@ -9,6 +9,22 @@ on:
       - main
     paths:
       - "src/**"
+      - "public/**"
+      # Static social metadata lives in the Vite HTML entry point.
+      - "index.html"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.*"
+      - "tsconfig*.json"
+      - "firebase.json"
+      - ".firebaserc"
+      - "scripts/**"
+      - ".github/workflows/firebase-hosting-merge.yml"
+
+# Keep live releases in order; let an in-flight publish finish before the next.
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
 
 # Only `contents: read`, for the checkout. The deploy action gates both its
 # check-run creation and its PR comment on `token && isPullRequest`, and this
