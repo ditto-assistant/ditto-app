@@ -611,6 +611,12 @@ const CreditTopUpCard: Component<{
     }
     setIsStartingWebCheckout(true)
     try {
+      if (import.meta.env.VITE_SIMULATOR) {
+        const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+        showDemoHandoff()
+        setIsStartingWebCheckout(false)
+        return
+      }
       const result = await (props.companyId
         ? setupCreditFunding(props.companyId)
         : setupCreditFunding())
