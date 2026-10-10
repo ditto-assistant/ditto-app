@@ -1266,7 +1266,7 @@ export const AutomationForm: Component<{
                   )}
                 />
                 <Show
-                  when={!autoOnly()}
+                  when={!autoOnly() && !!modelBilling.snapshot()}
                   fallback={
                     <p class="text-xs text-muted-foreground">
                       <Show

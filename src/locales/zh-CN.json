@@ -7545,5 +7545,6 @@
   "The selected plan changed. Preview the plan change again before confirming.": "所选套餐已更改。确认前请重新预览套餐变更。",
   "This quote expired. Preview the plan change again before confirming.": "此报价已过期。确认前请重新预览套餐变更。",
   "Try again before changing billing settings.": "更改账单设置前请重试。",
-  "Unable to load billing status. Try again.": "无法加载账单状态。请重试。"
+  "Unable to load billing status. Try again.": "无法加载账单状态。请重试。",
+  "Monthly total": "每月总计"
 }
