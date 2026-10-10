@@ -7506,7 +7506,6 @@
   "Refresh billing": "Actualiser la facturation",
   "Review the payment fee reserve, net credits and tax in the deposit quote before paying.": "Avant de payer, vérifiez la réserve pour frais de paiement, les crédits nets et les taxes dans le devis du dépôt.",
   "Sign in to view current billing and authorize payments.": "Connectez-vous pour consulter la facturation actuelle et autoriser les paiements.",
-  "Storage above included retention: {0} of credits per GB-month, based on storage size and time.": "Stockage au-delà de la capacité incluse : {0} de crédits par Go-mois, selon la taille et la durée de stockage.",
   "Stripe shows tax and any proration before payment. Taxes do not add credits.": "Stripe affiche les taxes et tout prorata avant le paiement. Les taxes n’ajoutent pas de crédits.",
   "These apps belong to your personal account and use your plan allowance. An org is optional.": "Ces apps appartiennent à votre compte personnel et utilisent l’allocation de votre offre. Une organisation est facultative.",
   "Total licensed seats": "Nombre total de licences utilisateurs",
