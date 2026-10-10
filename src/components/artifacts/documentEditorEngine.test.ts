@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
 import { closeHistory } from "@tiptap/pm/history"
@@ -1038,3 +1041,38 @@ it("validates image candidates without creating live-document image elements", (
     liveCreation.mockRestore()
   }
 })
+it("keeps a long business document editable through serialize and reopen", () => {
+  const markdown = Array.from(
+    { length: 1000 },
+    (_, i) =>
+      `## Section ${i + 1}\n\nSynthetic paragraph ${i + 1}. Preserve **bold text**, *emphasis*, and [a link](https://example.com/qa).\n\n` +
+      (i % 50 === 0
+        ? "| Item | Count |\n| --- | --- |\n| Sample | 12 |\n\n- Parent\n  - Nested\n\n"
+        : "")
+  ).join("")
+  const start = performance.now()
+  const editor = mount(markdown)
+  editor.commands.insertContentAt(1, "QA edit ")
+  const saved = documentEditorMarkdown(editor)
+  const reopened = mount(saved)
+  let headings = 0,
+    tables = 0
+  reopened.state.doc.descendants((node) => {
+    if (node.type.name === "heading") headings++
+    if (node.type.name === "table") tables++
+  })
+  expect(headings).toBe(1000)
+  expect(tables).toBe(20)
+  expect(reopened.state.doc.textContent).toContain("QA edit Section 1")
+  expect(reopened.state.doc.textContent).toContain("Synthetic paragraph 1000")
+  expect(reopened.isEditable).toBe(true)
+  writeFileSync(
+    join(mkdtempSync(join(tmpdir(), "ditto-document-stress-")), "metrics.json"),
+    JSON.stringify({
+      headings,
+      tables,
+      markdownBytes: markdown.length,
+      editorRoundTripMs: Math.round(performance.now() - start),
+    })
+  )
+}, 60000)

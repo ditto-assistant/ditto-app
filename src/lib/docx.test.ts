@@ -160,6 +160,30 @@ describe("parseDocx", () => {
     ).toThrow(/Macro-enabled/)
   })
 
+  it.each(["1", "true", "on"])(
+    "respects enforced document protection (%s) with alternate XML prefixes",
+    (enforcement) => {
+      const bytes = fixture({
+        "word/settings.xml": strToU8(
+          `<x:settings xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:documentProtection x:edit="readOnly" x:enforcement="${enforcement}"/></x:settings>`
+        ),
+      })
+      expect(parseDocx(bytes).editable).toBe(false)
+      expect(() => editDocxParagraphs(bytes, [])).toThrow(/protection/)
+    }
+  )
+  it.each(["0", "false", "off"])(
+    "allows editing when document protection is disabled (%s)",
+    (enforcement) => {
+      const bytes = fixture({
+        "word/settings.xml": strToU8(
+          `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:documentProtection w:edit="readOnly" w:enforcement="${enforcement}"/></w:settings>`
+        ),
+      })
+      expect(parseDocx(bytes).editable).toBe(true)
+    }
+  )
+
   it("makes unsupported complex content explicitly view-only", () => {
     const tracked = documentXml
       .replace("<w:body>", "<w:body><w:ins>")
@@ -224,4 +248,49 @@ describe("validateDocxFilename", () => {
     )
     expect(validateDocxFilename({ name: "safe.docx", type: "" })).toBe("")
   })
+})
+
+it("opens malformed optional Word settings conservatively as view-only", () => {
+  const result = parseDocx(
+    fixture({ "word/settings.xml": strToU8("<w:settings><broken>") })
+  )
+  expect(result.plainText).toContain("Quarterly Report")
+  expect(result.editable).toBe(false)
+  expect(result.editLimitation).toContain("unreadable editing protection")
+  expect(result.warnings.join(" ")).toContain("settings could not be read")
+})
+
+it.each([
+  ["external", "https://example.com/guide"],
+  ["unsafe", undefined],
+  ["internal", undefined],
+])("preserves nested wrapper hyperlink metadata safely: %s", (kind, href) => {
+  const rels =
+    kind === "unsafe"
+      ? relationships.replace(
+          "https://example.com/guide",
+          "javascript:alert(1)"
+        )
+      : kind === "internal"
+        ? relationships.replace('TargetMode="External"', "")
+        : relationships
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p><w:r><w:t>Before </w:t></w:r><w:sdt><w:sdtContent><w:hyperlink r:id="rLink"><w:r><w:t>guide</w:t></w:r></w:hyperlink></w:sdtContent></w:sdt><w:r><w:t> after</w:t></w:r></w:p></w:body>`
+  )
+  const model = parseDocx(
+    fixture({ "word/_rels/document.xml.rels": strToU8(rels) }, xml)
+  )
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("Before guide after")
+  expect(block.paragraph.runs).toHaveLength(3)
+  expect(block.paragraph.runs[1]).toEqual({
+    text: "guide",
+    bold: false,
+    italic: false,
+    underline: false,
+    ...(href ? { href } : {}),
+  })
+  expect(model.editable).toBe(false)
 })
