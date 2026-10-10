@@ -7531,5 +7531,19 @@
   "Fusion requires Pro": "Fusion richiede Pro",
   "Unable to verify org funding": "Impossibile verificare il finanziamento dell’organizzazione",
   "Checking model access…": "Verifica dell’accesso ai modelli…",
-  "Saved, but couldn't refresh org spending limits": "Salvato, ma impossibile aggiornare i limiti di spesa dell’organizzazione"
+  "Saved, but couldn't refresh org spending limits": "Salvato, ma impossibile aggiornare i limiti di spesa dell’organizzazione",
+  "Checking plan access…": "Verifica dell’accesso al piano…",
+  "Couldn't load organization billing status": "Impossibile caricare lo stato di fatturazione dell’organizzazione",
+  "Ditto doesn't have a bot for this app yet.": "Ditto non ha ancora un bot per questa app.",
+  "Enter a valid default member limit at this account's credit precision.": "Inserisci un limite predefinito per membro valido con la precisione dei crediti di questo account.",
+  "Enter a valid org limit at this account's credit precision.": "Inserisci un limite valido per l’organizzazione con la precisione dei crediti di questo account.",
+  "Loading organization billing status": "Caricamento dello stato di fatturazione dell’organizzazione",
+  "Price unavailable": "Prezzo non disponibile",
+  "Reload current limits": "Ricarica i limiti attuali",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "Le impostazioni di spesa sono state modificate altrove. Ricarica i limiti attuali prima di salvare.",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Modalità di test di Stripe. Usa carte di test per i pagamenti dell’abbonamento. Parte dell’utilizzo delle risorse resta non disponibile durante i test.",
+  "The selected plan changed. Preview the plan change again before confirming.": "Il piano selezionato è cambiato. Visualizza di nuovo l’anteprima della modifica del piano prima di confermare.",
+  "This quote expired. Preview the plan change again before confirming.": "Questo preventivo è scaduto. Visualizza di nuovo l’anteprima della modifica del piano prima di confermare.",
+  "Try again before changing billing settings.": "Riprova prima di modificare le impostazioni di fatturazione.",
+  "Unable to load billing status. Try again.": "Impossibile caricare lo stato di fatturazione. Riprova."
 }

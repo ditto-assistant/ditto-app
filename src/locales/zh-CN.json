@@ -7531,5 +7531,19 @@
   "Fusion requires Pro": "Fusion 需要 Pro",
   "Unable to verify org funding": "无法验证组织资金",
   "Checking model access…": "正在检查模型访问权限…",
-  "Saved, but couldn't refresh org spending limits": "已保存，但无法刷新组织支出限额"
+  "Saved, but couldn't refresh org spending limits": "已保存，但无法刷新组织支出限额",
+  "Checking plan access…": "正在检查套餐权限…",
+  "Couldn't load organization billing status": "无法加载组织账单状态",
+  "Ditto doesn't have a bot for this app yet.": "Ditto 还没有适用于此应用的机器人。",
+  "Enter a valid default member limit at this account's credit precision.": "请按此账户的额度精度输入有效的默认成员限额。",
+  "Enter a valid org limit at this account's credit precision.": "请按此账户的额度精度输入有效的组织限额。",
+  "Loading organization billing status": "正在加载组织账单状态",
+  "Price unavailable": "价格不可用",
+  "Reload current limits": "重新加载当前限额",
+  "Spending settings changed elsewhere. Reload current limits before saving.": "支出设置已在其他地方更改。保存前请重新加载当前限额。",
+  "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": "Stripe 测试模式。订阅付款请使用测试卡。测试期间部分资源用量不可用。",
+  "The selected plan changed. Preview the plan change again before confirming.": "所选套餐已更改。确认前请重新预览套餐变更。",
+  "This quote expired. Preview the plan change again before confirming.": "此报价已过期。确认前请重新预览套餐变更。",
+  "Try again before changing billing settings.": "更改账单设置前请重试。",
+  "Unable to load billing status. Try again.": "无法加载账单状态。请重试。"
 }
