@@ -204,6 +204,16 @@ title to retrigger the preview and they are provisioned again — minting is
 idempotent. The sticky comment names the lane and the backend commit it was
 serving, so you can tell what you actually tested against.
 
+An app PR whose title links Backroom (`[backroom:<branch>]`, branch previews
+only) also gets `staff-admin` and `staff-viewer` from
+`scripts/preview-test-accounts.backroom.json` (`backroomRole` admin / viewer)
+on top of whichever roster won, e.g. `pr<N>-staff-admin@preview-test.heyditto.ai`,
+so `https://pr-N-backroom.heyditto.ai` has accounts that pass the staff gate.
+The mint step reads the link from `PREVIEW_SERVICES_FILE`, the manifest
+`resolve-preview-services.ts` wrote earlier in the same job. A handle the
+roster already defines is kept as is, an empty roster (`none`) stays empty, and
+the 12-account cap still applies.
+
 `PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
 bun run test:login` drives a real browser login against a preview.
 

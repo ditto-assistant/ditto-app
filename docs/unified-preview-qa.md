@@ -32,7 +32,7 @@ Linking sends each frontend's URL and exact SHA. The client rejects manifests th
 
 ## Browser QA
 
-After the backend is healthy and the complete canonical manifest is verified, the workflow mints preview accounts and runs `scripts/tests/unified-preview-smoke.ts`. It signs in through the real email/password form and normal visible synthetic-account onboarding. It verifies app session mirroring; platform/admin identity on navigation and reload; linked landing's signed-in app link; linked Backroom's membership denial for the ordinary test identity; and share's server-rendered account roster and canonical app backlink. Linked pages must return successful HTTP responses. The report distinguishes unlinked optional services from tested services.
+After the backend is healthy and the complete canonical manifest is verified, the workflow mints preview accounts and runs `scripts/tests/unified-preview-smoke.ts`. It signs in through the real email/password form and normal visible synthetic-account onboarding. It verifies app session mirroring; platform/admin identity on navigation and reload; linked landing's signed-in app link; linked Backroom's membership denial for the ordinary test identity (a lane that links Backroom also mints `staff-admin` and `staff-viewer`, which pass its staff gate for manual Backroom QA); and share's server-rendered account roster and canonical app backlink. Linked pages must return successful HTTP responses. The report distinguishes unlinked optional services from tested services.
 
 For a manual run, use the same repository harness with `PR_NUMBER`, `PREVIEW_TEST_ACCOUNT_SECRET`, and `PREVIEW_SERVICES_FILE` in a private subprocess environment, plus `PR_BODY` if the account roster was overridden:
 
