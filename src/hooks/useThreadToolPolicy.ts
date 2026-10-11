@@ -20,7 +20,7 @@ export function useThreadToolPolicy(
 ): Accessor<
   | { status: "pending" | "failed" }
   | { status: "known"; tools: readonly string[] | null }
-> {
+> & { refetch: () => Promise<unknown> } {
   const { user } = useAuth()
   const kgID = useActiveGraphKgID()
   const query = useQuery(() => ({
@@ -44,7 +44,12 @@ export function useThreadToolPolicy(
     staleTime: 30_000,
     retry: false,
   }))
-  return () => {
+  const policy = (): ReturnType<
+    Accessor<
+      | { status: "pending" | "failed" }
+      | { status: "known"; tools: readonly string[] | null }
+    >
+  > => {
     void threadId()
     void query.dataUpdatedAt
     if (query.status === "error") return { status: "failed" }
@@ -52,4 +57,5 @@ export function useThreadToolPolicy(
     const tools = untrack(() => query.data)
     return { status: "known", tools: Array.isArray(tools) ? tools : null }
   }
+  return Object.assign(policy, { refetch: () => query.refetch() })
 }

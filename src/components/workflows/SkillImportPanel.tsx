@@ -154,8 +154,9 @@ export const SkillImportPanel: Component<{
           </h4>
           <p class={cn("mt-1", helperText)}>
             <T>
-              Have a skill written for Claude or another AI agent? Ditto turns
-              it into a workflow that does the same job.
+              Turn a Markdown skill into saved steps, or a guide followed in
+              chat. To keep it as reusable agent instructions, open that Ditto’s
+              Skills menu instead.
             </T>
           </p>
         </div>

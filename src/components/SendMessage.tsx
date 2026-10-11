@@ -1,3 +1,5 @@
+import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
@@ -308,6 +310,7 @@ import {
 } from "@/components/RepoMentionPopover"
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
+import { useArtifactOwnerAgents } from "@/hooks/useChatAgents"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
@@ -1751,6 +1754,30 @@ export default function SendMessage(props: SendMessageProps) {
   // user starts a mention, so the always-mounted composer never pays for app,
   // MCP, or GitHub discovery during ordinary typing.
   const [mentionActive, setMentionActive] = createSignal(false)
+  const [skillPickerActive, setSkillPickerActive] = createSignal(false)
+  const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const skillTarget = () =>
+    pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
+  const skillCatalog = useDittoQuery({
+    queryKey: () => [
+      pendingAgentThread() ? "agentSkills" : "threadSkills",
+      skillTarget(),
+      activeKgID(),
+    ],
+    url: () =>
+      pendingAgentThread()
+        ? agentSkillsUrl(skillTarget(), activeKgID() ?? "")
+        : `/api/v5/chat-threads/${encodeURIComponent(skillTarget())}/skills?kg=${encodeURIComponent(activeKgID() ?? "")}`,
+    schema: AgentSkillsSchema,
+    enabled: () =>
+      mentionActive() &&
+      skillPickerActive() &&
+      activeGraph().ready &&
+      !codeChromeActive() &&
+      !temporaryComposerActive(),
+    staleTime: 0,
+    retry: false,
+  })
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
@@ -1759,12 +1786,23 @@ export default function SendMessage(props: SendMessageProps) {
     ComposerContextMention[]
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
+  createEffect(
+    on(
+      () =>
+        `${authUser()?.uid ?? ""}\0${accountScopedStateVersion()}\0${activeKgID()}\0${skillTarget()}`,
+      () => {
+        setMentionActive(false)
+        setSkillPickerActive(false)
+      },
+      { defer: true }
+    )
+  )
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
     {
-      enabled: () => mentionActive() && !pendingAgentThread(),
+      enabled: () => contextPickerActive() && !pendingAgentThread(),
       // The typed term goes to the server, so a file older than the newest
       // page is still findable. The client-side fuzzy rank still runs over
       // whatever comes back, which is what keeps typing responsive.
@@ -1773,13 +1811,13 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
-  const savedWorkflows = useRecipesList({ enabled: mentionActive })
-  const githubRepos = useGitHubRepos({ enabled: mentionActive })
-  const githubStatus = useGitHubStatus({ enabled: mentionActive })
-  const googleStatus = useGoogleStatus({ enabled: mentionActive })
-  const mcpServers = useMCPServersList(mentionActive)
+  const savedWorkflows = useRecipesList({ enabled: contextPickerActive })
+  const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
+  const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
+  const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
+  const mcpServers = useMCPServersList(contextPickerActive)
   const composioApps = useComposioApps(() => ({
-    enabled: mentionActive(),
+    enabled: contextPickerActive(),
     status: "connected",
     limit: 100,
   }))
@@ -1789,14 +1827,32 @@ export default function SendMessage(props: SendMessageProps) {
   // The sidebar's copy of a thread carries no allow-list, so a thread's own
   // policy is read from the thread while a mention is open (the main agent
   // keeps every authorized tool).
+  const pendingSkillAgent = useArtifactOwnerAgents(
+    () => (pendingAgentThread() ? [pendingAgentThread()!.agentId] : []),
+    {
+      enabled: () => mentionActive() && skillPickerActive(),
+      rejectLookupErrors: true,
+    }
+  )
+  const policyThreadId = () => {
+    const pending = pendingAgentThread()
+    if (!pending || !skillPickerActive()) return activeThreadId() ?? null
+    void pendingSkillAgent.dataUpdatedAt
+    const agents = untrackedQueryData(pendingSkillAgent)
+    return Array.isArray(agents)
+      ? agents.find((agent) => agent.id === pending.agentId)?.mainThreadId ||
+          null
+      : null
+  }
   const threadToolPolicy = useThreadToolPolicy(
-    () => activeThreadId() ?? null,
-    () => mentionActive() && !!activeThreadId()
+    policyThreadId,
+    () => mentionActive() && !!policyThreadId()
   )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
     const fromThread = threadToolPolicy()
     if (fromThread.status === "known") return fromThread.tools ?? undefined
+    if (pendingAgentThread() && skillPickerActive()) return undefined
     return threadSessions().find((session) => session.id === id)?.metadata
       ?.allowed_tools
   })
@@ -1804,8 +1860,13 @@ export default function SendMessage(props: SendMessageProps) {
   // targets yet: failing closed is the only answer that cannot be wrong.
   const threadPolicyPending = () =>
     mentionActive() &&
-    !!activeThreadId() &&
-    threadToolPolicy().status === "pending"
+    (pendingAgentThread() && skillPickerActive()
+      ? !policyThreadId() || threadToolPolicy().status !== "known"
+      : !!activeThreadId() && threadToolPolicy().status === "pending")
+  const skillPolicyError = () =>
+    skillPickerActive() &&
+    ((!!pendingAgentThread() && pendingSkillAgent.isError) ||
+      (!!policyThreadId() && threadToolPolicy().status === "failed"))
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
@@ -2046,6 +2107,40 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
+    if (skillPickerActive()) {
+      if (
+        skillCatalog.status !== "success" ||
+        threadPolicyPending() ||
+        skillPolicyError()
+      )
+        return []
+      const allowed = activeAllowedTools()
+      if (allowed?.length && !allowed.includes("get_skill")) return []
+      const view = untrackedQueryData(skillCatalog)
+      // Personal Main uses an empty request alias; the server returns its
+      // concrete graph ID. Query keys already bind results to the account,
+      // requested graph and owning target. Compare concrete IDs only.
+      const requestedKg = activeKgID() ?? ""
+      if (!view || (requestedKg && view.scope.kgId !== requestedKg)) return []
+      const q = mentionQuery().toLowerCase()
+      return view.skills
+        .filter(
+          (skill) =>
+            skill.enabled &&
+            (!q ||
+              skill.name.toLowerCase().includes(q) ||
+              skill.description.toLowerCase().includes(q))
+        )
+        .map(
+          (skill): MentionOption => ({
+            key: `skill:${skill.name}`,
+            kind: "artifact",
+            label: `/${skill.name}`,
+            detail: skill.description,
+            token: `/${skill.name} `,
+          })
+        )
+    }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
       !q ||
@@ -2126,7 +2221,9 @@ export default function SendMessage(props: SendMessageProps) {
     const before = msg.slice(0, start)
     const replacementLength = mentionOpenedFromMenu()
       ? 0
-      : mentionQuery().length + 1 // +1 for @
+      : skillPickerActive()
+        ? (msg.slice(start).match(/^\/[a-z0-9-]*/)?.[0].length ?? 1)
+        : mentionQuery().length + 1 // +1 for @
     const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
       ? composerMentionDisplayToken(item.displayLabel ?? item.label)
@@ -2163,6 +2260,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const openMobileMentionMenu = () => {
+    setSkillPickerActive(false)
     const caretPosition = textAreaRef?.selectionStart ?? composerText().length
     clearComposerFocusLease()
     setMentionStartPos(caretPosition)
@@ -6474,7 +6572,13 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    // Intercept keys when @ mention popover is active
+    // Escape also dismisses an empty or loading skill picker.
+    if (mentionActive() && e.key === "Escape") {
+      e.preventDefault()
+      closeMobileMentionMenu()
+      return
+    }
+    // Intercept keys when the composer picker is active
     if (mentionActive() && mentionFiltered().length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault()
@@ -6617,6 +6721,19 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // A skill command starts the message. Arguments remain plain user text.
+    const cursor = e.currentTarget.selectionStart ?? val.length
+    const command = val.slice(0, cursor).match(/^\s*\/([a-z0-9-]*)$/)
+    if (command && !codeChromeActive()) {
+      setSkillPickerActive(true)
+      setMentionActive(true)
+      setMentionQuery(command[1])
+      setMentionStartPos(val.indexOf("/"))
+      setMentionIndex(0)
+      setMentionOpenedFromMenu(false)
+      return
+    }
+    setSkillPickerActive(false)
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
     const textBeforeCursor = val.slice(0, cursorPos)
@@ -8315,15 +8432,29 @@ export default function SendMessage(props: SendMessageProps) {
                 <Suspense fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
-                    isLoading={
-                      githubRepos.isPending ||
-                      mcpServers.isPending ||
-                      composioApps.isPending ||
-                      mentionFiles.isFetching
+                    skillMode={skillPickerActive()}
+                    filesError={
+                      skillPickerActive()
+                        ? skillCatalog.isError || skillPolicyError()
+                        : mentionFiles.isError
                     }
-                    filesError={mentionFiles.isError}
+                    isLoading={
+                      skillPickerActive()
+                        ? !skillPolicyError() &&
+                          (skillCatalog.isPending || threadPolicyPending())
+                        : githubRepos.isPending ||
+                          mcpServers.isPending ||
+                          composioApps.isPending ||
+                          mentionFiles.isFetching
+                    }
                     onRetryFiles={() => {
-                      void mentionFiles.refetch()
+                      if (skillPickerActive()) {
+                        void skillCatalog.refetch()
+                        if (pendingAgentThread()) {
+                          void pendingSkillAgent.refetch()
+                        }
+                        if (policyThreadId()) void threadToolPolicy.refetch()
+                      } else void mentionFiles.refetch()
                     }}
                     visible={mentionActive()}
                     selectedIndex={mentionIndex()}
