@@ -430,8 +430,7 @@ try {
       )
         throw new Error("Landing signed-in app link is incorrect")
     } else {
-      // 403 (rather than 401) proves the shared cookie authenticated this
-      // synthetic identity, which deliberately has no staff membership.
+      // This synthetic account is signed in but has no staff membership.
       const access = await context.request.get(
         api + "/api/v5/admin/backroom-access"
       )
