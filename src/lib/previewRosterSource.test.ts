@@ -323,6 +323,27 @@ describe("Backroom staff accounts on app lanes", () => {
       )
   })
 
+  it("cleans up the onboarding fixture an unlinked app lane minted", async () => {
+    const eleven = {
+      accounts: Array.from({ length: 11 }, (_, i) => ({
+        handle: `persona-${i}`,
+        planTier: 1,
+        memories: [],
+      })),
+    }
+    const fetchImpl = async () => new Response(JSON.stringify(eleven))
+    // Mint on a lane with no Backroom link: the fixture takes the free slot.
+    const minted = await loadRoster(lookup({ fetchImpl }))
+    expect(handles(minted.roster)).toContain("onboarding-fresh")
+    // Teardown always passes the staff roster for app lanes.
+    const cleanup = await rosterCleanupUIDs(
+      lookup({ fetchImpl, backroomStaffRoster: () => backroomRoster }),
+      secret
+    )
+    expect(cleanup.uids).toContain("preview-pr3260-onboarding-fresh")
+    expect(cleanup.uids).toContain("preview-pr3260-staff-admin")
+  })
+
   it("keeps a staff slot ahead of the onboarding fixture on a full roster", async () => {
     const eleven = {
       accounts: Array.from({ length: 11 }, (_, i) => ({

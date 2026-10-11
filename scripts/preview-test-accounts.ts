@@ -646,8 +646,25 @@ export async function rosterCleanupUIDs(
 ): Promise<RosterCleanup> {
   try {
     const { roster, source } = await loadRoster(lookup)
-    const accounts = deriveAccounts(roster, lookup.scope, secret)
-    return { uids: accounts.map((account) => account.uid), source }
+    const uids = new Set(
+      deriveAccounts(roster, lookup.scope, secret).map((account) => account.uid)
+    )
+    // Teardown cannot tell whether minting linked Backroom, and that changes
+    // the roster (staff accounts, and the onboarding fixture they displace),
+    // so sweep the roster resolved both ways.
+    if (lookup.backroomStaffRoster) {
+      const unlinked = await loadRoster({
+        ...lookup,
+        backroomStaffRoster: undefined,
+      })
+      for (const account of deriveAccounts(
+        unlinked.roster,
+        lookup.scope,
+        secret
+      ))
+        uids.add(account.uid)
+    }
+    return { uids: [...uids], source }
   } catch (error) {
     return {
       uids: [],
