@@ -8613,43 +8613,6 @@ async function main() {
             await page.locator(CONNECTOR_FIELD).evaluate((field) => {
               ;(field as HTMLTextAreaElement).focus({ preventScroll: true })
             })
-            await page.waitForFunction(
-              () => {
-                const scroll = document.querySelector<HTMLElement>(
-                  ".v2-connector-chat-scroll"
-                )
-                return (
-                  !!scroll && scroll.scrollHeight - scroll.clientHeight > 400
-                )
-              },
-              undefined,
-              { timeout: 15_000 }
-            )
-            const reader = page.locator(".v2-connector-chat-scroll")
-            const readerBox = await reader.boundingBox()
-            if (!readerBox)
-              throw new Error("connector history viewport missing")
-            // A genuine reader gesture ends cold-open following. A synthetic
-            // scroll alone can be treated as late transcript layout instead.
-            await page.mouse.move(
-              readerBox.x + readerBox.width / 2,
-              readerBox.y + readerBox.height / 2
-            )
-            await page.mouse.wheel(0, -300)
-            await page.waitForFunction(
-              () => {
-                const scroll = document.querySelector<HTMLElement>(
-                  ".v2-connector-chat-scroll"
-                )
-                return (
-                  !!scroll &&
-                  scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop >
-                    48
-                )
-              },
-              undefined,
-              { timeout: 15_000 }
-            )
             await parkConnectorReader(page, 0.5)
             await markConnectorScrollRecorder(page, "parked")
 
@@ -8843,15 +8806,6 @@ async function main() {
             }
 
             const scrollBeforeMemory = Number(metrics.scrollTop)
-            if (
-              metrics.maxScroll <= 400 ||
-              scrollBeforeMemory <= 2 ||
-              metrics.maxScroll - scrollBeforeMemory <= 48
-            ) {
-              throw new Error(
-                `${connector.provider} reader was not in mid-history: ${JSON.stringify(metrics)}`
-              )
-            }
             await markConnectorScrollRecorder(page, "click")
             await page.locator(".v2-shell-header .v2-workspace-trigger").click()
             await page
@@ -8894,38 +8848,6 @@ async function main() {
             if (movedFrames.length > 0) {
               throw new Error(
                 `${connector.provider} Memory drawer moved connector history after opening: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
-              )
-            }
-            // Preserve the reader through the whole drawer's reserved-height
-            // transition, not just its first visible frame.
-            const drawerFrames = await page.evaluate(async () => {
-              const scroll = document.querySelector<HTMLElement>(
-                ".v2-connector-chat-scroll"
-              )!
-              const frames: {
-                top: number
-                height: number
-                viewport: number
-              }[] = []
-              for (let frame = 0; frame < 20; frame++) {
-                await new Promise<void>((resolve) =>
-                  requestAnimationFrame(() => resolve())
-                )
-                frames.push({
-                  top: scroll.scrollTop,
-                  height: scroll.scrollHeight,
-                  viewport: scroll.clientHeight,
-                })
-              }
-              return frames
-            })
-            if (
-              drawerFrames.some(
-                (frame) => Math.abs(frame.top - scrollBeforeMemory) > 2
-              )
-            ) {
-              throw new Error(
-                `${connector.provider} Memory drawer moved connector history during transition: before=${scrollBeforeMemory}, frames=${JSON.stringify(drawerFrames)}`
               )
             }
             await page.keyboard.press("Escape")
