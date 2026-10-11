@@ -84,9 +84,6 @@ const WebResourcePlanCard: Component<{
   const [members, setMembers] = createSignal<CompanyMember[]>([])
   const [planKey, setPlanKey] = createSignal(planChoices(props.companyId)[0]!)
   const [seats, setSeats] = createSignal("1")
-  const [effective, setEffective] = createSignal<"renewal" | "immediate">(
-    "renewal"
-  )
   const [quote, setQuote] = createSignal<SubscriptionChangeQuote>()
   const [consent, setConsent] = createSignal(false)
   const [paygConsent, setPaygConsent] = createSignal(false)
@@ -129,7 +126,6 @@ const WebResourcePlanCard: Component<{
       selectionRestored = false
       setPlanKey(planChoices(props.companyId)[0]!)
       setSeats("1")
-      setEffective("renewal")
       setFlexSelected(false)
       setReviewingPlan(false)
       setHasReviewedPlan(false)
@@ -149,9 +145,6 @@ const WebResourcePlanCard: Component<{
         ) {
           setPlanKey(saved.planKey)
           setSeats(saved.seats)
-          setEffective(
-            saved.effective === "immediate" ? "immediate" : "renewal"
-          )
           setPendingRestoredFlex(saved.flex === true)
           selectionRestored = true
           sessionStorage.removeItem(`ditto.billingSelection:${next}`)
@@ -418,7 +411,8 @@ const WebResourcePlanCard: Component<{
           planKey: next.planKey,
           paidSeats: count,
           interval: "month",
-          effective: effective(),
+          // Plan changes always take effect at the next renewal.
+          effective: "renewal",
         }
       : undefined
   }
@@ -442,10 +436,7 @@ const WebResourcePlanCard: Component<{
     resetQuote()
     try {
       const result = await previewSubscriptionChange(next, props.companyId)
-      if (owner === identity) {
-        setEffective(result.effective)
-        setQuote(result)
-      }
+      if (owner === identity) setQuote(result)
     } catch (error) {
       if (owner !== identity) return
       const code = getErrorCode(error)
@@ -568,7 +559,6 @@ const WebResourcePlanCard: Component<{
           JSON.stringify({
             planKey: planKey(),
             seats: seats(),
-            effective: effective(),
             flex: flexSelected(),
             savedAt: Date.now(),
           })
@@ -642,11 +632,9 @@ const WebResourcePlanCard: Component<{
           result.interval !== next.interval ||
           selected?.planKey !== next.planKey ||
           selected.paidSeats !== next.paidSeats ||
-          selected.interval !== next.interval ||
-          selected.effective !== next.effective
+          selected.interval !== next.interval
         )
           return
-        setEffective(result.effective)
         setQuote(result)
       } else if (depositRecovery) {
         const result = await previewPaygDeposit()
@@ -1408,28 +1396,6 @@ const WebResourcePlanCard: Component<{
                           still buy credits.
                         </T>
                       </p>
-                    </Show>
-                    <Show when={paid()}>
-                      <label class="block text-sm">
-                        <T>When to change</T>
-                        <select
-                          class="mt-1 w-full rounded-md border bg-background p-2"
-                          value={effective()}
-                          onChange={(e) => {
-                            setEffective(
-                              e.currentTarget.value as "renewal" | "immediate"
-                            )
-                            resetQuote()
-                          }}
-                        >
-                          <option value="renewal">
-                            {t(msg("At the next renewal (recommended)"))}
-                          </option>
-                          <option value="immediate">
-                            {t(msg("Immediately, with an upgrade quote"))}
-                          </option>
-                        </select>
-                      </label>
                     </Show>
                     <Show when={overCapacity().length > 0}>
                       <p role="status" class="text-sm">
