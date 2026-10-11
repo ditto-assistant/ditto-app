@@ -2,7 +2,7 @@
  * Shared checks for Sign in with Ditto on Backroom previews (DITTO-703).
  *
  * Each `pr-N` / `br-N` lane backend mints its own public PKCE client
- * `preview_backroom_<kind>_<N>` whose only redirect is
+ * `preview-backroom-<kind>-<N>` whose only redirect is
  * `https://<kind>-<N>-backroom.heyditto.ai/auth/callback`, and publishes it at
  * `GET <lane api>/.well-known/ditto-preview-backroom`. Backroom reads that
  * document, sends the person through the lane's consent screen, and calls the
@@ -45,7 +45,7 @@ export function backroomLane(
     number,
     api: `https://${kind}-${number}-api.heyditto.ai`,
     backroom,
-    clientId: `preview_backroom_${kind}_${number}`,
+    clientId: `preview-backroom-${kind}-${number}`,
     callback: `${backroom}/auth/callback`,
   }
 }
