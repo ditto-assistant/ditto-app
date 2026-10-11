@@ -7,6 +7,7 @@ import {
 } from "node:fs"
 import { chromium, type Page } from "playwright"
 import {
+  assertConsentOrigin,
   assertLaneDiscovery,
   assertNoBackroomSession,
   assertReadOnlyAccess,
@@ -18,6 +19,7 @@ import {
   checkProductionDiscoveryAbsent,
   continueWithDitto,
   type LaneTraffic,
+  refusalAccount,
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
 import { passOnboardingIfShown } from "./onboardingFlow"
@@ -124,15 +126,15 @@ async function backroomOAuthChecks(): Promise<void> {
   const lane = backroomLane("pr", pr)
   const password = derivePassword(secret!, scope)
   const redact = (text: string) => text.split(password).join("[password]")
-  const handles = new Set(roster.accounts.map((spec) => spec.handle))
   const staffAdmin = roster.accounts.find(
     (spec) => spec.backroomRole === "admin"
   )
   const staffViewer = roster.accounts.find(
     (spec) => spec.backroomRole === "viewer"
   )
-  // `member` when the roster has one; otherwise the primary ordinary account.
-  const refusedHandle = handles.has("member") ? "member" : account
+  // An account with no Backroom role: `member`, else the primary account,
+  // else any other ordinary account. None → the refusal check is skipped.
+  const refused = refusalAccount(roster.accounts, account)
   const traffic: LaneTraffic[] = []
   let current = "backroom oauth: production discovery"
   let lastPage: Page | undefined
@@ -152,10 +154,7 @@ async function backroomOAuthChecks(): Promise<void> {
       password,
     })
     await oauthPage.screenshot({ path: `${output}/backroom-${handle}.png` })
-    if (outcome.consentOrigin && outcome.consentOrigin !== origin("app"))
-      throw new Error(
-        `Consent was served by ${outcome.consentOrigin}, expected ${origin("app")}`
-      )
+    assertConsentOrigin(lane, outcome.consentOrigin)
     return { page: oauthPage, outcome }
   }
   try {
@@ -184,7 +183,7 @@ async function backroomOAuthChecks(): Promise<void> {
       checks.push({
         service: current,
         status: "pass",
-        detail: `Continue with Ditto → consent on ${origin("app")} → Feature access with write controls`,
+        detail: `Continue with Ditto → ${assertConsentOrigin(lane, outcome.consentOrigin)} → Feature access with write controls`,
       })
       await adminPage.context().close()
     } else {
@@ -213,17 +212,25 @@ async function backroomOAuthChecks(): Promise<void> {
         detail: "roster has no backroomRole viewer",
       })
     }
-    current = `backroom oauth: ${refusedHandle} refused`
-    const { page: refusedPage, outcome } = await flow(refusedHandle)
-    if (outcome.kind !== "refused")
-      throw new Error(`${refusedHandle} was admitted to Backroom`)
-    await assertNoBackroomSession(refusedPage, lane)
-    checks.push({
-      service: current,
-      status: "pass",
-      detail: `refused at ${outcome.at}; /feature-flags still requires sign-in`,
-    })
-    await refusedPage.context().close()
+    if (refused) {
+      current = `backroom oauth: ${refused.handle} refused`
+      const { page: refusedPage, outcome } = await flow(refused.handle)
+      if (outcome.kind !== "refused")
+        throw new Error(`${refused.handle} was admitted to Backroom`)
+      await assertNoBackroomSession(refusedPage, lane)
+      checks.push({
+        service: current,
+        status: "pass",
+        detail: `refused at ${outcome.at}; /feature-flags still requires sign-in`,
+      })
+      await refusedPage.context().close()
+    } else {
+      checks.push({
+        service: "backroom oauth: refusal",
+        status: "skipped",
+        detail: "roster has no account without a backroomRole",
+      })
+    }
     current = "backroom oauth: no app key on lane requests"
     const withAppKey = traffic.flatMap((row) => row.withAppKey)
     const backroomAPICalls = traffic.flatMap((row) => row.backroomAPICalls)
@@ -242,6 +249,11 @@ async function backroomOAuthChecks(): Promise<void> {
         status: "skipped",
         detail: error.message,
       })
+      // The skipped flow's context (and its traffic listeners) ends here.
+      await lastPage
+        ?.context()
+        .close()
+        .catch(() => {})
       return
     }
     checks.push({
@@ -260,6 +272,10 @@ async function backroomOAuthChecks(): Promise<void> {
         path: `${output}/backroom-oauth-failure.png`,
         mask: [lastPage.locator('input[type="password"]')],
       })
+      .catch(() => {})
+    await lastPage
+      ?.context()
+      .close()
       .catch(() => {})
     process.exitCode = 1
   }

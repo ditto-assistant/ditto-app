@@ -20,6 +20,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { type BrowserContext, chromium, type Page } from "playwright"
 import {
+  assertConsentOrigin,
   assertLaneDiscovery,
   assertNoBackroomSession,
   assertReadOnlyAccess,
@@ -31,6 +32,7 @@ import {
   checkProductionDiscoveryAbsent,
   continueWithDitto,
   type LaneTraffic,
+  refusalAccount,
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
 import {
@@ -55,7 +57,7 @@ const roster = resolveRoster(
 const accounts = deriveAccounts(roster, scope, secret)
 const admin = accounts.find((account) => account.backroomRole === "admin")
 const viewer = accounts.find((account) => account.backroomRole === "viewer")
-const member = accounts.find((account) => !account.backroomRole)
+const member = refusalAccount(accounts)
 const lane = backroomLane("br", pr)
 const output = "test-results/backroom-preview"
 mkdirSync(output, { recursive: true })
@@ -123,12 +125,9 @@ async function flow(
   return { page, outcome }
 }
 
-/** Consent must come from this lane's frontend, never production's app. */
+/** Consent must come from exactly this lane's consent frontend. */
 function consentDetail(outcome: BackroomOAuthOutcome): string {
-  if (!outcome.consentOrigin) return "no consent screen observed"
-  if (outcome.consentOrigin === "https://app.heyditto.ai")
-    throw new Error("Consent was served by production app.heyditto.ai")
-  return "consent on " + outcome.consentOrigin
+  return assertConsentOrigin(lane, outcome.consentOrigin)
 }
 
 try {

@@ -50,6 +50,54 @@ export function backroomLane(
   }
 }
 
+/**
+ * Where the lane's backend sends consent (backend `previewConsentURL`): a
+ * `pr-N` lane uses its own `pr-N-app`; a `br-N` lane has no app and uses its
+ * `APP_BASE_URL`, which previewctl fixes to the shared staging app.
+ */
+export const BACKROOM_LANE_STAGING_APP = "https://staging-app.heyditto.ai"
+
+export function expectedConsentOrigin(lane: BackroomLane): string {
+  return lane.kind === "pr"
+    ? `https://pr-${lane.number}-app.heyditto.ai`
+    : BACKROOM_LANE_STAGING_APP
+}
+
+/**
+ * Consent must be served by exactly this lane's consent frontend — not
+ * production, not another lane. An unobserved consent screen is reported, not
+ * failed, so the caller's own outcome checks decide.
+ */
+export function assertConsentOrigin(
+  lane: BackroomLane,
+  consentOrigin: string
+): string {
+  if (!consentOrigin) return "no consent screen observed"
+  const expected = expectedConsentOrigin(lane)
+  if (consentOrigin !== expected)
+    throw new Error(
+      `Consent was served by ${consentOrigin}, expected ${expected}`
+    )
+  return "consent on " + consentOrigin
+}
+
+/**
+ * The account that must be refused: one with no Backroom role, preferring the
+ * `member` handle, then the smoke's primary account. Undefined when every
+ * roster account is staff — the refusal check is then skipped, never run
+ * against an account Backroom is right to admit.
+ */
+export function refusalAccount<
+  T extends { handle: string; backroomRole?: string },
+>(accounts: readonly T[], primaryHandle?: string): T | undefined {
+  const ordinary = accounts.filter((account) => !account.backroomRole)
+  return (
+    ordinary.find((account) => account.handle === "member") ??
+    ordinary.find((account) => account.handle === primaryHandle) ??
+    ordinary[0]
+  )
+}
+
 /** A prerequisite that has not shipped yet; reported as skipped, not failed. */
 export class BackroomOAuthSkip extends Error {
   constructor(message: string) {

@@ -1,11 +1,14 @@
 import { strict as assert } from "node:assert"
 import { afterEach, test } from "node:test"
 import {
+  assertConsentOrigin,
   assertLaneDiscovery,
   assertWrongRedirectsRefused,
   backroomLane,
   BackroomOAuthSkip,
   checkProductionDiscoveryAbsent,
+  expectedConsentOrigin,
+  refusalAccount,
 } from "./backroomPreviewOAuth"
 
 // The smoke gates decide between pass, skip and fail without a browser, so
@@ -127,5 +130,74 @@ test("redirect allowlist: wrong redirects must 400 and the exact one must redire
   await assert.rejects(
     assertWrongRedirectsRefused(lane),
     /exact callback answered 400/
+  )
+})
+
+test("consent must come from exactly this lane's consent frontend", () => {
+  const pr = backroomLane("pr", 3260)
+  assert.equal(expectedConsentOrigin(pr), "https://pr-3260-app.heyditto.ai")
+  assert.equal(expectedConsentOrigin(lane), "https://staging-app.heyditto.ai")
+  assert.match(
+    assertConsentOrigin(pr, "https://pr-3260-app.heyditto.ai"),
+    /consent on/
+  )
+  assert.match(
+    assertConsentOrigin(lane, "https://staging-app.heyditto.ai"),
+    /consent on/
+  )
+  assert.equal(assertConsentOrigin(pr, ""), "no consent screen observed")
+  for (const [target, origin] of [
+    [pr, "https://app.heyditto.ai"],
+    [pr, "https://pr-3261-app.heyditto.ai"],
+    [pr, "https://staging-app.heyditto.ai"],
+    [lane, "https://app.heyditto.ai"],
+    [lane, "https://pr-158-app.heyditto.ai"],
+    [lane, "https://br-158-app.heyditto.ai"],
+  ] as const)
+    assert.throws(() => assertConsentOrigin(target, origin), /expected/)
+})
+
+test("the refusal account never has a Backroom role", () => {
+  const roster = (
+    ...accounts: Array<{ handle: string; backroomRole?: string }>
+  ) => accounts
+  // `member` preferred when it is ordinary.
+  assert.equal(
+    refusalAccount(
+      roster(
+        { handle: "hero" },
+        { handle: "member" },
+        { handle: "staff-admin", backroomRole: "admin" }
+      ),
+      "hero"
+    )?.handle,
+    "member"
+  )
+  // A `member` given a role is skipped in favour of the ordinary primary.
+  assert.equal(
+    refusalAccount(
+      roster({ handle: "hero" }, { handle: "member", backroomRole: "viewer" }),
+      "hero"
+    )?.handle,
+    "hero"
+  )
+  // A staff primary is never chosen; any other ordinary account is.
+  assert.equal(
+    refusalAccount(
+      roster({ handle: "hero", backroomRole: "admin" }, { handle: "friend" }),
+      "hero"
+    )?.handle,
+    "friend"
+  )
+  // An all-staff roster has no refusal account: the check is skipped.
+  assert.equal(
+    refusalAccount(
+      roster(
+        { handle: "member", backroomRole: "viewer" },
+        { handle: "hero", backroomRole: "admin" }
+      ),
+      "hero"
+    ),
+    undefined
   )
 })
