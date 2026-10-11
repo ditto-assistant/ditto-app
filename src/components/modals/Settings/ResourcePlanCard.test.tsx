@@ -640,22 +640,31 @@ describe("resource plans and voluntary migrations", () => {
     await screen.findByRole("heading", { name: "Choose a plan" })
     expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
   })
-  it.each([
-    ["immediate", "immediate"],
-    ["invalid", "renewal"],
-    [undefined, "renewal"],
-  ])("restores validated change timing %s", async (effective, expected) => {
+  it("previews a restored selection at renewal even if it saved immediate timing", async () => {
     sessionStorage.setItem(
       "ditto.billingSelection:me:personal",
       JSON.stringify({
         savedAt: Date.now(),
         planKey: "solo",
         seats: "1",
-        effective,
+        effective: "immediate",
       })
     )
     renderCard()
-    expect(await screen.findByLabelText("When to change")).toHaveValue(expected)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        {
+          planKey: "solo",
+          paidSeats: 1,
+          interval: "month",
+          effective: "renewal",
+        },
+        undefined
+      )
+    )
   })
   it.each(["0", "NaN", "9007199254740992", "", "-1"])(
     "ignores an invalid saved seat count %s",
@@ -1011,7 +1020,6 @@ describe("resource plans and voluntary migrations", () => {
     expect(
       screen.queryByRole("button", { name: "Continue to Flex Checkout" })
     ).toBeNull()
-    expect(screen.queryByLabelText("When to change")).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("requires a fresh preview after a Flex quote expires instead of executing stale consent", async () => {
@@ -1502,7 +1510,7 @@ describe("resource plans and voluntary migrations", () => {
       screen.queryByRole("button", { name: "Confirm and continue" })
     ).toBeNull()
   })
-  it("requires a fresh quote after changing the target or timing", async () => {
+  it("requires a fresh quote after changing the target", async () => {
     renderCard()
     await choosePlan("Plus")
     fireEvent.click(
@@ -1512,9 +1520,6 @@ describe("resource plans and voluntary migrations", () => {
     await choosePlan("Pro")
     expect(screen.queryByText(/Quoted amount due/)).toBeNull()
     expect(screen.queryByRole("checkbox")).toBeNull()
-    fireEvent.change(screen.getByLabelText("When to change"), {
-      target: { value: "immediate" },
-    })
     fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
     await waitFor(() =>
       expect(mocks.preview).toHaveBeenLastCalledWith(
@@ -1522,50 +1527,44 @@ describe("resource plans and voluntary migrations", () => {
           planKey: "pro",
           paidSeats: 4,
           interval: "month",
-          effective: "immediate",
+          effective: "renewal",
         },
         undefined
       )
     )
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
-  it("confirms the server's renewal fallback after requesting an immediate change", async () => {
+  it("always previews and confirms paid plan changes at renewal without a timing control", async () => {
+    mocks.preview.mockResolvedValue({ ...quote, planKey: "pro", paidSeats: 4 })
     renderCard()
-    await choosePlan("Plus")
-    await screen.findByRole("button", { name: "Preview plan change" })
-    fireEvent.change(screen.getByLabelText("When to change"), {
-      target: { value: "immediate" },
+    await choosePlan("Pro")
+    const previewButton = await screen.findByRole("button", {
+      name: "Preview plan change",
     })
-    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    const form = previewButton.closest("form")!
+    expect(within(form).queryByText("When to change")).toBeNull()
+    expect(within(form).queryByText(/Immediately/)).toBeNull()
+    expect(within(form).queryByRole("combobox")).toBeNull()
+    fireEvent.click(previewButton)
     await screen.findByText(/Quoted amount due/)
-    expect(mocks.preview).toHaveBeenCalledWith(
-      {
-        planKey: "solo",
-        paidSeats: 1,
-        interval: "month",
-        effective: "immediate",
-      },
-      undefined
-    )
-    expect(
-      (screen.getByLabelText("When to change") as HTMLSelectElement).value
-    ).toBe("renewal")
     fireEvent.click(screen.getByRole("checkbox"))
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm and continue" })
     )
+    const renewal = {
+      planKey: "pro",
+      paidSeats: 4,
+      interval: "month",
+      effective: "renewal",
+    }
     await waitFor(() =>
       expect(mocks.confirm).toHaveBeenCalledWith(
-        {
-          planKey: "solo",
-          paidSeats: 1,
-          interval: "month",
-          effective: "renewal",
-        },
+        renewal,
         "bound-quote",
         undefined
       )
     )
+    expect(mocks.preview.mock.calls).toEqual([[renewal, undefined]])
   })
   it("blocks plan purchases while a refunded payment needs reconciliation", async () => {
     const current = resourcesFixture()
