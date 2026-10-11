@@ -529,10 +529,14 @@ async function loadBaseRoster(
     const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
     if (served) {
       // Staff's routine personas remain intact; reserve an explicit fresh
-      // onboarding fixture when the maintained roster has room for one.
+      // onboarding fixture when the maintained roster has room for one. Staff
+      // accounts for a linked Backroom take precedence over that fixture.
+      const reserved = lookup.backroomStaffRoster
+        ? BACKROOM_STAFF_HANDLES.length
+        : 0
       if (
         served.accounts.length &&
-        served.accounts.length < PREVIEW_ACCOUNTS_MAX &&
+        served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
         !served.accounts.some((account) => account.fixtureState === "fresh") &&
         !served.accounts.some(
           (account) => account.handle === "onboarding-fresh"

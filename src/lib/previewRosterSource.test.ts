@@ -323,6 +323,30 @@ describe("Backroom staff accounts on app lanes", () => {
       )
   })
 
+  it("keeps a staff slot ahead of the onboarding fixture on a full roster", async () => {
+    const eleven = {
+      accounts: Array.from({ length: 11 }, (_, i) => ({
+        handle: `persona-${i}`,
+        planTier: 1,
+        memories: [],
+      })),
+    }
+    const full = (over: Record<string, unknown>) =>
+      lookup({
+        fetchImpl: async () => new Response(JSON.stringify(eleven)),
+        ...over,
+      })
+    const withStaff = await loadRoster(
+      full({ backroomStaffRoster: () => backroomRoster })
+    )
+    expect(handles(withStaff.roster)).toContain("staff-admin")
+    expect(handles(withStaff.roster)).not.toContain("onboarding-fresh")
+    expect(withStaff.roster.accounts.length).toBeLessThanOrEqual(12)
+    // Without a linked Backroom the fixture still takes the free slot.
+    const plain = await loadRoster(full({}))
+    expect(handles(plain.roster)).toContain("onboarding-fresh")
+  })
+
   it("adds staff-admin and staff-viewer to an app lane with Backroom", async () => {
     const minted = await loadRoster(
       lookup({ backroomStaffRoster: () => backroomRoster })
