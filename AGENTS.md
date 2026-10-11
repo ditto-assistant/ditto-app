@@ -283,18 +283,27 @@ A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
 its own first-party hostname without any ditto-app PR: the coordinator builds
 the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
 restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
-Worker version at `https://br-N-backroom.heyditto.ai` (cookie `__session_br_N`,
-API `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
+Worker version at `https://br-N-backroom.heyditto.ai` (API
+`https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
 staging app, exactly as for `be-N`.
 
-Sign-in happens on the Backroom login page itself with `br<N>-*` test accounts.
-The default roster is `scripts/preview-test-accounts.backroom.json`: accounts
+Backroom previews (`br-N`, and `pr-N` with `[backroom:<branch>]`) sign in with
+Sign in with Ditto through the lane's own public PKCE client
+`preview_backroom_<kind>_<N>` (DITTO-703): the lane backend mints it at boot
+and publishes it at `<lane api>/.well-known/ditto-preview-backroom`, its only
+redirect is `https://<kind>-<N>-backroom.heyditto.ai/auth/callback`, and
+Backroom calls the lane's admin API with the person's bearer and no app key.
+There is no email/password form on Backroom; the `br<N>-*` test accounts sign in
+on the Ditto sign-in and consent screens the lane sends them to. The default
+roster is `scripts/preview-test-accounts.backroom.json`: accounts
 may carry `backroomRole: "viewer" | "admin"`, which the preview backend turns
 into an active `@omniaura` company membership (read-only / write Backroom). A
 requested role the backend does not echo back fails the mint — a Backroom
 preview nobody can sign in to is worse than a red step. The `member` account
-proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then signs
-in as `staff-admin` through the real form and expects the Feature access page.
+proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then checks
+discovery, the redirect allowlist and the three accounts through Continue with
+Ditto and consent (shared helpers in `scripts/tests/backroomPreviewOAuth.ts`;
+a missing prerequisite is reported as skipped).
 
 The backroom repository's preview workflow dispatches
 `.github/workflows/backroom-preview.yml` here (needs its own
