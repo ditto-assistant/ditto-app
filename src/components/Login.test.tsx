@@ -447,6 +447,116 @@ describe("Login", () => {
     expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
   })
 
+  describe("pr-N preview Backroom hand-off", () => {
+    const assign = vi.fn()
+    const stubHost = (host: string) =>
+      vi.stubGlobal("location", {
+        ...window.location,
+        host,
+        hostname: host.split(":")[0],
+        origin: `https://${host}`,
+        href: `https://${host}/login`,
+        assign,
+      })
+    const signInWithGooglePopup = () => {
+      mocks.signInWithPopup.mockImplementation(() => {
+        mocks.authUser = {
+          uid: "staff-1",
+          email: "pr3260-staff-admin@preview-test.heyditto.ai",
+          emailVerified: true,
+          providerData: [],
+        }
+        return Promise.resolve({ user: mocks.authUser })
+      })
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+    }
+
+    beforeEach(() => assign.mockReset())
+    afterEach(() => vi.unstubAllGlobals())
+
+    it("returns to this lane's Backroom with a full navigation after sign-in", async () => {
+      stubHost("pr-3260-app.heyditto.ai")
+      mocks.searchParams = {
+        redirect: "https://pr-3260-backroom.heyditto.ai/feature-flags",
+      }
+
+      signInWithGooglePopup()
+
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith(
+          "https://pr-3260-backroom.heyditto.ai/feature-flags"
+        )
+      )
+      expect(mocks.navigate).not.toHaveBeenCalled()
+    })
+
+    it("returns an already signed-in account to this lane's Backroom", () => {
+      stubHost("pr-3260-app.heyditto.ai")
+      mocks.searchParams = {
+        redirect: "https://pr-3260-backroom.heyditto.ai/feedback?status=open",
+      }
+      mocks.authUser = {
+        uid: "staff-1",
+        email: "pr3260-staff-admin@preview-test.heyditto.ai",
+        emailVerified: true,
+        providerData: [],
+      }
+
+      render(() => <Login />)
+
+      expect(assign).toHaveBeenCalledWith(
+        "https://pr-3260-backroom.heyditto.ai/feedback?status=open"
+      )
+      expect(mocks.navigate).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        "another lane",
+        "pr-3260-app.heyditto.ai",
+        "https://pr-1-backroom.heyditto.ai/x",
+      ],
+      [
+        "a lookalike host",
+        "pr-3260-app.heyditto.ai",
+        "https://pr-3260-backroom.heyditto.ai.evil.com/x",
+      ],
+      [
+        "an arbitrary site",
+        "pr-3260-app.heyditto.ai",
+        "https://evil.example/x",
+      ],
+      [
+        "production",
+        "app.heyditto.ai",
+        "https://pr-3260-backroom.heyditto.ai/x",
+      ],
+    ])("refuses %s and stays on the app", async (_label, host, redirect) => {
+      stubHost(host)
+      mocks.searchParams = { redirect }
+
+      signInWithGooglePopup()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(assign).not.toHaveBeenCalled()
+    })
+
+    it("keeps same-origin redirects on the in-app router on a preview", async () => {
+      stubHost("pr-3260-app.heyditto.ai")
+      mocks.searchParams = { redirect: "/mcp/newkey" }
+
+      signInWithGooglePopup()
+
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith("/mcp/newkey")
+      )
+      expect(assign).not.toHaveBeenCalled()
+    })
+  })
+
   it("preserves password value and exposes visibility state accessibly", () => {
     render(() => <Login />)
 

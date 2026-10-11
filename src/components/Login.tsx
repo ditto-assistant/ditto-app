@@ -75,6 +75,10 @@ import {
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
 import {
+  previewBackroomReturn,
+  sameOriginPostLoginPath,
+} from "@/lib/previewBackroomReturn"
+import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
@@ -197,7 +201,7 @@ const Login = () => {
   }>()
   // Snapshot the post-login destination ONCE at mount. searchParams is reactive
   // and is cleared the instant we navigate away from /login. Two call sites
-  // navigate(redirectTo()) after sign-in — the auth createEffect and the social
+  // leave for redirectTo() after sign-in — the auth createEffect and the social
   // handler (which navigates only AFTER an awaited getUser()). Whichever runs
   // second would re-read the now-empty `redirect` as "/" and bounce the user
   // home, silently dropping an in-progress OAuth / cursor-mcp flow. Capturing it
@@ -221,6 +225,20 @@ const Login = () => {
   let freshAccountDestination = ""
   const redirectTo = (): string =>
     freshAccountDestination || postLoginDestination
+  // Leave /login for the post-login destination. The one absolute URL honoured
+  // is this pr-N preview's own Backroom (its "Continue with Ditto" hand-off
+  // sends ?redirect=https://pr-N-backroom.heyditto.ai/...), which is a
+  // different origin and so needs a full navigation. Any other absolute or
+  // protocol-relative target is refused and lands on the app root.
+  const leaveLogin = () => {
+    const destination = redirectTo()
+    const backroom = previewBackroomReturn(destination, window.location.host)
+    if (backroom) {
+      window.location.assign(backroom)
+      return
+    }
+    navigate(sameOriginPostLoginPath(destination))
+  }
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -368,7 +386,7 @@ const Login = () => {
       // Intent is being honored now — drop the stashed copy so it can't hijack a
       // later unrelated sign-in.
       clearPendingRedirect()
-      navigate(redirectTo())
+      leaveLogin()
     }
   })
 
@@ -493,12 +511,12 @@ const Login = () => {
       // Terms, the handle and first-run setup are steps of /onboarding now;
       // no Terms pop-up here before the account reaches it.
       if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
-      navigate(redirectTo())
+      leaveLogin()
       return
     }
 
     track("login", { method })
-    navigate(redirectTo())
+    leaveLogin()
   }
 
   const copyAuthDebugText = async (text: string, label: string) => {
