@@ -289,7 +289,7 @@ staging app, exactly as for `be-N`.
 
 Backroom previews (`br-N`, and `pr-N` with `[backroom:<branch>]`) sign in with
 Sign in with Ditto through the lane's own public PKCE client
-`preview_backroom_<kind>_<N>` (DITTO-703): the lane backend mints it at boot
+`preview-backroom-<kind>-<N>` (DITTO-703): the lane backend mints it at boot
 and publishes it at `<lane api>/.well-known/ditto-preview-backroom`, its only
 redirect is `https://<kind>-<N>-backroom.heyditto.ai/auth/callback`, and
 Backroom calls the lane's admin API with the person's bearer and no app key.

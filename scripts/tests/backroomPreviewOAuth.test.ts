@@ -37,7 +37,7 @@ test("lane naming matches the backend contract", () => {
     number: 158,
     api: "https://br-158-api.heyditto.ai",
     backroom: "https://br-158-backroom.heyditto.ai",
-    clientId: "preview_backroom_br_158",
+    clientId: "preview-backroom-br-158",
     callback: "https://br-158-backroom.heyditto.ai/auth/callback",
   })
 })
@@ -57,7 +57,7 @@ test("production discovery: 404 passes, HTML catch-all skips, a client fails", a
   stubFetch(() =>
     Response.json({
       issuer: "https://api.heyditto.ai",
-      client_id: "preview_backroom_pr_1",
+      client_id: "preview-backroom-pr-1",
       redirect_uri: "x",
     })
   )
@@ -85,11 +85,11 @@ test("lane discovery skips an older lane and fails a foreign document", async ()
     redirect_uri: lane.callback,
   }
   stubFetch(() => Response.json(good))
-  assert.match(await assertLaneDiscovery(lane), /preview_backroom_br_158/)
+  assert.match(await assertLaneDiscovery(lane), /preview-backroom-br-158/)
 
   for (const change of [
     { issuer: "https://br-159-api.heyditto.ai" },
-    { client_id: "preview_backroom_pr_158" },
+    { client_id: "preview-backroom-pr-158" },
     { redirect_uri: lane.callback + "/" },
   ]) {
     stubFetch(() => Response.json({ ...good, ...change }))
