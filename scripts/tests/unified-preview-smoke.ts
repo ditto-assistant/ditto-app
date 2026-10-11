@@ -5,7 +5,21 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs"
-import { chromium } from "playwright"
+import { chromium, type Page } from "playwright"
+import {
+  assertLaneDiscovery,
+  assertNoBackroomSession,
+  assertReadOnlyAccess,
+  assertWriteAccess,
+  assertWrongRedirectsRefused,
+  backroomLane,
+  type BackroomOAuthOutcome,
+  BackroomOAuthSkip,
+  checkProductionDiscoveryAbsent,
+  continueWithDitto,
+  type LaneTraffic,
+  watchLaneTraffic,
+} from "./backroomPreviewOAuth"
 import { passOnboardingIfShown } from "./onboardingFlow"
 import {
   defaultOrgSlug,
@@ -101,6 +115,156 @@ await context.route("**/*", async (route) => {
   }
   return route.continue()
 })
+/**
+ * Sign in with Ditto on the linked Backroom through this lane's own OAuth
+ * client (DITTO-703). Runs in fresh browser contexts, records its own rows,
+ * and never throws: a missing prerequisite is "skipped", anything else "fail".
+ */
+async function backroomOAuthChecks(): Promise<void> {
+  const lane = backroomLane("pr", pr)
+  const password = derivePassword(secret!, scope)
+  const redact = (text: string) => text.split(password).join("[password]")
+  const handles = new Set(roster.accounts.map((spec) => spec.handle))
+  const staffAdmin = roster.accounts.find(
+    (spec) => spec.backroomRole === "admin"
+  )
+  const staffViewer = roster.accounts.find(
+    (spec) => spec.backroomRole === "viewer"
+  )
+  // `member` when the roster has one; otherwise the primary ordinary account.
+  const refusedHandle = handles.has("member") ? "member" : account
+  const traffic: LaneTraffic[] = []
+  let current = "backroom oauth: production discovery"
+  let lastPage: Page | undefined
+  const flow = async (
+    handle: string
+  ): Promise<{ page: Page; outcome: BackroomOAuthOutcome }> => {
+    const oauthContext = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      locale: "en-US",
+      serviceWorkers: "block",
+    })
+    traffic.push(watchLaneTraffic(oauthContext, lane))
+    const oauthPage = await oauthContext.newPage()
+    lastPage = oauthPage
+    const outcome = await continueWithDitto(oauthPage, lane, {
+      email: previewTestEmail(scope, handle),
+      password,
+    })
+    await oauthPage.screenshot({ path: `${output}/backroom-${handle}.png` })
+    if (outcome.consentOrigin && outcome.consentOrigin !== origin("app"))
+      throw new Error(
+        `Consent was served by ${outcome.consentOrigin}, expected ${origin("app")}`
+      )
+    return { page: oauthPage, outcome }
+  }
+  try {
+    checks.push({
+      service: current,
+      ...(await checkProductionDiscoveryAbsent()),
+    })
+    current = "backroom oauth: lane discovery"
+    checks.push({
+      service: current,
+      status: "pass",
+      detail: await assertLaneDiscovery(lane),
+    })
+    current = "backroom oauth: authorize redirect allowlist"
+    checks.push({
+      service: current,
+      status: "pass",
+      detail: await assertWrongRedirectsRefused(lane),
+    })
+    if (staffAdmin) {
+      current = "backroom oauth: staff-admin"
+      const { page: adminPage, outcome } = await flow(staffAdmin.handle)
+      if (outcome.kind !== "signed-in" || outcome.path !== "/feature-flags")
+        throw new Error("staff-admin did not reach /feature-flags")
+      await assertWriteAccess(adminPage)
+      checks.push({
+        service: current,
+        status: "pass",
+        detail: `Continue with Ditto → consent on ${origin("app")} → Feature access with write controls`,
+      })
+      await adminPage.context().close()
+    } else {
+      checks.push({
+        service: "backroom oauth: staff-admin",
+        status: "skipped",
+        detail: "roster has no backroomRole admin",
+      })
+    }
+    if (staffViewer) {
+      current = "backroom oauth: staff-viewer"
+      const { page: viewerPage, outcome } = await flow(staffViewer.handle)
+      if (outcome.kind !== "signed-in" || outcome.path !== "/feature-flags")
+        throw new Error("staff-viewer did not reach /feature-flags")
+      await assertReadOnlyAccess(viewerPage)
+      checks.push({
+        service: current,
+        status: "pass",
+        detail: "Feature access, read-only",
+      })
+      await viewerPage.context().close()
+    } else {
+      checks.push({
+        service: "backroom oauth: staff-viewer",
+        status: "skipped",
+        detail: "roster has no backroomRole viewer",
+      })
+    }
+    current = `backroom oauth: ${refusedHandle} refused`
+    const { page: refusedPage, outcome } = await flow(refusedHandle)
+    if (outcome.kind !== "refused")
+      throw new Error(`${refusedHandle} was admitted to Backroom`)
+    await assertNoBackroomSession(refusedPage, lane)
+    checks.push({
+      service: current,
+      status: "pass",
+      detail: `refused at ${outcome.at}; /feature-flags still requires sign-in`,
+    })
+    await refusedPage.context().close()
+    current = "backroom oauth: no app key on lane requests"
+    const withAppKey = traffic.flatMap((row) => row.withAppKey)
+    const backroomAPICalls = traffic.flatMap((row) => row.backroomAPICalls)
+    if (withAppKey.length) throw new Error("X-Ditto-App-Key sent to the lane")
+    if (backroomAPICalls.length)
+      throw new Error("Backroom pages called an API from the browser")
+    checks.push({
+      service: current,
+      status: "pass",
+      detail: `${traffic.reduce((sum, row) => sum + row.requests, 0)} browser requests to ${lane.api}, none with X-Ditto-App-Key (Backroom's server-side calls are not observable from the browser)`,
+    })
+  } catch (error) {
+    if (error instanceof BackroomOAuthSkip) {
+      checks.push({
+        service: current,
+        status: "skipped",
+        detail: error.message,
+      })
+      return
+    }
+    checks.push({
+      service: current,
+      status: "fail",
+      detail: redact(
+        (error instanceof Error ? error.message : String(error)).split(
+          "\n"
+        )[0] +
+          "; page " +
+          (lastPage?.url() ?? "n/a")
+      ),
+    })
+    await lastPage
+      ?.screenshot({
+        path: `${output}/backroom-oauth-failure.png`,
+        mask: [lastPage.locator('input[type="password"]')],
+      })
+      .catch(() => {})
+    process.exitCode = 1
+  }
+}
+
 try {
   stage = "firebase preview redirect"
   if (!firebasePreviewURL)
@@ -260,29 +424,19 @@ try {
         origin(service) + "/feature-flags"
       )
       if (!document?.ok()) throw new Error("Backroom document unavailable")
-      stage = "backroom membership page"
+      // An app session is not a Backroom session: Backroom asks the person to
+      // Sign in with Ditto through the lane's own OAuth client (checked below).
+      stage = "backroom sign-in page"
+      await servicePage.waitForURL(
+        (url) => url.origin === origin(service) && url.pathname === "/login"
+      )
       await servicePage
         .getByRole("heading", { name: "Sign in to Backroom", exact: true })
-        .waitFor()
-      stage = "backroom membership copy"
-      await servicePage
-        .getByText("Team membership is required.", { exact: false })
-        .waitFor()
-      stage = "backroom session label"
-      await servicePage
-        .getByText("Shared Ditto session", { exact: true })
         .waitFor()
       stage = "backroom continue button"
       await servicePage
         .getByRole("button", { name: /Continue with Ditto$/ })
         .waitFor()
-      if (
-        (await servicePage
-          .getByRole("link", { name: "Switch accounts in Ditto", exact: true })
-          .getAttribute("href")) !==
-        origin("app") + "/login"
-      )
-        throw new Error("Backroom account-switch link escaped preview")
     }
     await servicePage.screenshot({ path: `${output}/${service}.png` })
     checks.push({
@@ -291,7 +445,7 @@ try {
       detail:
         service === "landing"
           ? "Shared cookie identity and signed-in canonical app link"
-          : "Signed-in synthetic account denied staff access; visible membership requirement and canonical account switch",
+          : "Signed-in synthetic account denied staff access by the lane; Backroom asks for Sign in with Ditto",
     })
     await servicePage.close()
   }
@@ -340,6 +494,7 @@ try {
   })
   await sharePage.close()
   if (wrongBackend) throw new Error("Cross-environment API request blocked")
+  if (services.backroom) await backroomOAuthChecks()
 } catch {
   checks.push({
     service: stage,
