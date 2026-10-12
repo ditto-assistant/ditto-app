@@ -469,6 +469,9 @@ export default function OAuthConsent() {
     retry: false,
   })
   const autoRoutingEnabled = () =>
+    consentContext()?.isApp !== true &&
+    consentScopes(scope()).includes("memory:read") &&
+    consentScopes(scope()).includes("memory:write") &&
     routingFeatures.isSuccess &&
     routingFeatures.data?.features?.mcp_auto_routing === true
   const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)

@@ -158,6 +158,7 @@ const consentAgents = {
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {
     mocks.autoRouting = false
+    mocks.context = null
     mocks.featureFetch.mockReset()
     mocks.authorize.mockReset()
     mocks.authorize.mockResolvedValue({
@@ -215,6 +216,29 @@ describe("OAuth multi-agent consent UI", () => {
     expect(mocks.featureFetch.mock.calls[0][0]).toBe(
       "https://staging-api.heyditto.ai/api/v5/features"
     )
+  })
+
+  it("organization app consent keeps its explicit agent grants even with automatic routing enabled", async () => {
+    mocks.autoRouting = true
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: "Research" })
+    await clickContinue()
+    expect(
+      screen.queryByRole("checkbox", {
+        name: /Organize MCP memories automatically/,
+      })
+    ).toBeNull()
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      agent_id: "main",
+      agent_ids: ["main"],
+    })
   })
 
   it("turning automatic consent off preserves the manual destination", async () => {
