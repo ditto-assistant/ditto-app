@@ -425,6 +425,25 @@ describe("GraphEncryptionPanel — one-way controls", () => {
 })
 
 describe("GraphEncryptionPanel — status", () => {
+  it("summarizes standard search privacy without implying search data is encrypted", () => {
+    setServerState(
+      graph({
+        privateSearchIndexAvailable: true,
+        notYetProtected: ["connector history"],
+      })
+    )
+    renderPanel()
+    expect(rowValue("Search privacy")).toBe("Standard")
+    expect(screen.getByText(/Search data can still/)).toBeVisible()
+    expect(screen.queryByText(/Search data is encrypted too/)).toBeNull()
+    expect(screen.getByText(/this isn't end-to-end encryption/)).toBeVisible()
+    const details = screen.getByText("Technical details").closest("details")
+    expect(details).not.toHaveAttribute("open")
+    const exclusions = screen.getByText("Not covered yet").closest("details")
+    expect(exclusions).not.toHaveAttribute("open")
+    expect(screen.getByText(/Not every copy is covered/)).toBeVisible()
+  })
+
   it("says not encrypted for a graph that is not", () => {
     setServerState(enrollable())
     renderPanel()

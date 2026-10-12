@@ -108,7 +108,9 @@ const OptIn: Component<{
     <section class="rounded-lg border border-border p-4">
       <h4 class="text-sm font-semibold text-foreground">{props.title}</h4>
       <p class="mt-1 text-sm text-muted-foreground">{props.protects}</p>
-      <Cost id={costId}>{props.costs}</Cost>
+      <Show when={!props.enabled}>
+        <Cost id={costId}>{props.costs}</Cost>
+      </Show>
       <Show
         when={!props.enabled}
         fallback={
@@ -192,7 +194,10 @@ const EncryptionStatus: Component<{
   )
 
   return (
-    <div class="rounded-lg border border-border p-4">
+    <div
+      class="rounded-xl border border-border bg-muted/20 p-4"
+      data-testid="memory-encryption-summary"
+    >
       <dl>
         <StateRow label={<T>Memories</T>} muted={!s().enrolled}>
           <Switch fallback={<T>Encrypted</T>}>
@@ -221,17 +226,36 @@ const EncryptionStatus: Component<{
           </Switch>
         </StateRow>
         <Show when={s().enrolled}>
-          <StateRow
-            label={<T>Keyword search</T>}
-            muted={s().lexicalSearchDisabled}
-          >
-            {s().lexicalSearchDisabled ? <T>Off</T> : <T>On</T>}
+          <StateRow label={<T>Search privacy</T>}>
+            <Switch fallback={<T>Standard</T>}>
+              <Match
+                when={
+                  s().subjectTextMode === "encrypted" &&
+                  s().embeddingMode === "encrypted"
+                }
+              >
+                <EncryptionModeStatus
+                  state={s()}
+                  mode={s().embeddingMode}
+                  doneLabel={<T>Extra privacy</T>}
+                />
+              </Match>
+              <Match when={s().subjectTextMode !== s().embeddingMode}>
+                <T>Partly enabled</T>
+              </Match>
+            </Switch>
           </StateRow>
           <details class="mt-2 text-sm">
             <summary class="cursor-pointer py-2 text-muted-foreground">
               <T>Technical details</T>
             </summary>
             <dl>
+              <StateRow
+                label={<T>Keyword search</T>}
+                muted={s().lexicalSearchDisabled}
+              >
+                {s().lexicalSearchDisabled ? <T>Off</T> : <T>On</T>}
+              </StateRow>
               <StateRow
                 label={<T>Concept names</T>}
                 muted={s().subjectTextMode !== "encrypted"}
@@ -287,19 +311,16 @@ const EncryptionStatus: Component<{
 
       {/* Keep exclusions visible even after conversion finishes. */}
       <Show when={notYetProtected().length > 0}>
-        <div class="mt-3 rounded-md bg-amber-50 p-3 dark:bg-amber-950/40">
-          <p class="text-sm font-medium text-amber-900 dark:text-amber-200">
-            <T>Not covered yet</T>
-          </p>
-          <p class="mt-1 text-sm text-amber-800 dark:text-amber-300">
+        <div class="mt-3 border-t border-border pt-3">
+          <p class="text-xs text-muted-foreground">
             <T>
-              This does not encrypt every copy of your data, and Ditto and its
-              AI providers still process your messages in readable form.
+              Not every copy is covered. Ditto and its AI providers still read
+              your messages to respond.
             </T>
           </p>
-          <details class="mt-2 text-sm text-amber-800 dark:text-amber-300">
-            <summary class="cursor-pointer py-1">
-              <T>See what's not covered</T>
+          <details class="mt-1 text-xs text-muted-foreground">
+            <summary class="cursor-pointer py-2">
+              <T>Not covered yet</T>
             </summary>
             <ul class="mt-1 list-inside list-disc">
               <For each={notYetProtected()}>{(x) => <li>{x}</li>}</For>
@@ -464,7 +485,11 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   }
 
   return (
-    <section aria-labelledby={headingId} class="space-y-4">
+    <section
+      aria-labelledby={headingId}
+      class="space-y-3"
+      data-testid="memory-encryption-settings"
+    >
       <div>
         <h3
           id={headingId}
@@ -475,10 +500,8 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           <T>
-            Encrypt this graph's memories so a copy of Ditto's database doesn't
-            contain them in readable form. Ditto's servers still decrypt them to
-            answer you, so this protects against a leaked copy, not against
-            Ditto itself.
+            Protect stored memories from a database leak. Ditto can still read
+            them to help you; this isn't end-to-end encryption.
           </T>
         </p>
       </div>
@@ -626,9 +649,8 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   <Switch
                     fallback={
                       <T>
-                        Keep fast search: your memories are encrypted, but
-                        search data can still reveal topics and meaning. For
-                        extra privacy, encrypt that data too.
+                        Your memories are encrypted. Search data can still
+                        reveal topics and meaning; encrypt it for extra privacy.
                       </T>
                     }
                   >
@@ -655,12 +677,10 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                 costs={
                   s().privateSearchIndexAvailable ? (
                     <T>
-                      Search data is encrypted too. Search by meaning stays
-                      available without a memory-count cutoff. Searches may take
-                      longer as your memory grows, especially the first search
-                      or after updates while the private index is prepared.
-                      Ditto still decrypts the index on its servers to search
-                      it. This can't be turned off from the app once it's on.
+                      Search stays available at any memory count, but may take
+                      longer as your memory grows. Ditto decrypts search data on
+                      its servers. This can't be turned off from the app once
+                      it's on.
                     </T>
                   ) : (
                     <T>

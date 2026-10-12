@@ -138,7 +138,7 @@ const initialTools = {
   ],
 }
 
-function renderCard(client: QueryClient) {
+function renderCard(client: QueryClient, compact = false) {
   return render(() => (
     <QueryClientProvider client={client}>
       <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
@@ -148,6 +148,7 @@ function renderCard(client: QueryClient) {
           kind="graph"
           canPromote
           canCreateChildGraph
+          compact={compact}
         />
       </Suspense>
     </QueryClientProvider>
@@ -197,6 +198,27 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("GraphManagementCard query resets", () => {
+  it("keeps advanced actions behind Manage without losing an open form", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    renderCard(client, true)
+    const manage = screen.getByRole("button", { name: "Manage {{name}}" })
+    expect(manage).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Generate key" })).toBeNull()
+    fireEvent.click(manage)
+    expect(manage).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Generate key" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "New Space" }))
+    const input = screen.getByRole("textbox", { name: "New Space name" })
+    fireEvent.input(input, { target: { value: "Research draft" } })
+    fireEvent.click(manage)
+    expect(manage).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("textbox", { name: "New Space name" })).toBe(input)
+    expect(input).toHaveValue("Research draft")
+    expect(state.createGraph).not.toHaveBeenCalled()
+  })
+
   it("creates a nested Space without renaming the user's parent or child", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

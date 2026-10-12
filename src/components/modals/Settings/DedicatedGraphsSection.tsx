@@ -116,32 +116,31 @@ const DedicatedGraphsSection: Component = () => {
   }
 
   return (
-    <section class="space-y-3">
+    <section class="space-y-4" data-testid="your-memories-settings">
       <div class="space-y-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
           <Database class="h-4 w-4" /> <T>Your Memories</T>
         </h3>
         <p class="text-xs text-muted-foreground">
-          <T>
-            Memories keep context for a team or project. Each Memory has its own
-            access controls and can contain nested Memories with separate keys.
-          </T>
+          <T>Separate context for each team or project.</T>
         </p>
       </div>
 
       {/* Graphs other accounts are transferring TO you — approve/deny here. */}
       <IncomingGraphTransfers />
 
-      <form class="flex gap-2" onSubmit={onCreate}>
+      <form class="flex flex-col gap-2 sm:flex-row" onSubmit={onCreate}>
         <Input
           placeholder={t(msg("Memory name (e.g. engineering)"))}
           aria-label={t(msg("New Memory name"))}
+          class="h-11 min-w-0"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}
         />
         <Button
           type="submit"
+          class="h-11 shrink-0"
           disabled={createGraph.isPending || !name().trim() || graphsAtLimit()}
           title={
             graphsAtLimit()
@@ -182,6 +181,7 @@ const DedicatedGraphsSection: Component = () => {
               <For each={sortedGraphs()}>
                 {(g) => (
                   <GraphManagementCard
+                    compact
                     appID={g.appID}
                     name={g.name}
                     kind={g.kind}
