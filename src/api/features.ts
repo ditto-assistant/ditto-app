@@ -34,6 +34,8 @@ export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // apps instead, and the suggested agents come last. Needs conversational
 // onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
 export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
+/** Agent phone numbers: calls, texts and capture into memory (DITTO-742). */
+export const FLAG_AGENT_TELEPHONY = "agent_telephony"
 // Gates the referral programme for the inviter: Settings → Referrals and the
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
