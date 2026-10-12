@@ -14,6 +14,7 @@ vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({
   monthlyAmount: 10,
+  resourceSubscription: undefined as Record<string, unknown> | undefined,
   resourceCatalogEnabled: undefined as boolean | undefined,
   userPending: false,
   readPending: undefined as (() => boolean) | undefined,
@@ -115,31 +116,44 @@ vi.mock("@/hooks/useUser", () => ({
   }),
 }))
 
+vi.mock("@/api/resourceSubscriptions", () => ({
+  getResourceSubscription: vi.fn(),
+}))
+
 vi.mock("@tanstack/solid-query", () => ({
-  useQuery: () => ({
-    data: {
-      tiers: [
-        {
-          description: "Monthly Ditto access",
-          mostPopular: true,
-          name: "Spark",
-          planTier: 1,
-          prices: [
-            {
-              amount: mocks.monthlyAmount,
-              currency: "usd",
-              interval: "month",
-              lookupKey: "pro_monthly",
-            },
-          ],
+  useQuery: (options: () => { queryKey: unknown[] }) =>
+    options().queryKey[0] === "resourceSubscription"
+      ? {
+          data: mocks.resourceSubscription,
+          isSuccess: true,
+          isLoading: false,
+          isPending: false,
+          status: "success",
+        }
+      : {
+          data: {
+            tiers: [
+              {
+                description: "Monthly Ditto access",
+                mostPopular: true,
+                name: "Spark",
+                planTier: 1,
+                prices: [
+                  {
+                    amount: mocks.monthlyAmount,
+                    currency: "usd",
+                    interval: "month",
+                    lookupKey: "pro_monthly",
+                  },
+                ],
+              },
+              ...mocks.additionalTiers,
+            ],
+          },
+          isLoading: false,
+          isPending: false,
+          status: "success",
         },
-        ...mocks.additionalTiers,
-      ],
-    },
-    isLoading: false,
-    isPending: false,
-    status: "success",
-  }),
 }))
 
 describe("BillingTabContent", () => {
@@ -149,6 +163,7 @@ describe("BillingTabContent", () => {
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
     mocks.resourceCatalogEnabled = false
+    mocks.resourceSubscription = undefined
     mocks.readPending = undefined
     mocks.userPending = false
     mocks.additionalTiers = []
@@ -431,6 +446,50 @@ describe("BillingTabContent", () => {
       await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
     }
   )
+
+  // pr-3260 QA (F7): a minted legacy tier with no recorded provider and no
+  // profile Stripe customer bought Pro through Stripe. Billing said "Managed
+  // through Apple" and offered no Stripe management.
+  it("manages a Stripe Pro plan bought on top of a provider-less legacy tier", async () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData = {
+      balance: 1_000_000_000,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 2,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "active",
+    }
+    mocks.resourceSubscription = {
+      available: true,
+      legacy: false,
+      planKey: "pro",
+      status: "active",
+      paidSeats: 5,
+      price: { amountCents: 12200, currency: "usd", interval: "month" },
+    }
+    render(() => <BillingTabContent />)
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    const portal = screen.getByRole("button", { name: /manage subscription/i })
+    fireEvent.click(portal)
+    await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
+  })
+  it("never guesses Apple for a paid legacy tier with no recorded provider", () => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 2,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "active",
+    }
+    render(() => <BillingTabContent />)
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /manage subscription/i })
+    ).toBeNull()
+  })
 
   it("does not open Stripe management for RevenueCat subscriptions on web", () => {
     mocks.userData = {

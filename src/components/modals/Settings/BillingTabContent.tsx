@@ -25,6 +25,7 @@ import {
   type SubscriptionTier,
 } from "@/api/subscriptions"
 import type { User } from "@/api/getUser"
+import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -105,6 +106,16 @@ const WebBillingTabContent: Component<{
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
     staleTime: 5 * 60 * 1000,
+  }))
+  // Shares ResourcePlanCard's cache entry: a Flex/Plus/Pro plan bought through
+  // Stripe is managed in the Stripe portal even when the legacy profile has
+  // no Stripe customer of its own.
+  const resourceSubscriptionQuery = useQuery(() => ({
+    queryKey: ["resourceSubscription", authUser()?.uid, "personal"],
+    queryFn: () => getResourceSubscription(),
+    retry: false,
+    staleTime: 15_000,
+    enabled: !!authUser()?.uid,
   }))
   const [selectedPlanTier, setSelectedPlanTier] = createSignal<number | null>(
     null
@@ -191,13 +202,28 @@ const WebBillingTabContent: Component<{
       testFlightTier()?.name,
       testFlightTierNumber()
     )
+  // Apple management needs positive evidence: the server reports
+  // "revenuecat" for every App Store subscription. A paid legacy tier with no
+  // recorded provider is not an Apple subscription.
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
-    (hasPaidSubscription() &&
-      (user()?.billingProvider === "revenuecat" || !user()?.stripeCustomerID))
+    (hasPaidSubscription() && user()?.billingProvider === "revenuecat")
+  const hasStripeResourceSubscription = () => {
+    const subscription = resourceSubscriptionQuery.isSuccess
+      ? resourceSubscriptionQuery.data
+      : undefined
+    return (
+      !!subscription &&
+      subscription.available &&
+      !subscription.legacy &&
+      subscription.planKey !== "free" &&
+      subscription.planKey !== "payg" &&
+      ["active", "trialing", "past_due"].includes(subscription.status)
+    )
+  }
   const canManageStripeSubscription = () => {
     if (isRevenueCatManagedSubscription()) return false
-    return !!user()?.stripeCustomerID
+    return !!user()?.stripeCustomerID || hasStripeResourceSubscription()
   }
 
   const handleSubscribe = async () => {
