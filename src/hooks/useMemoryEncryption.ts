@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  enableGraphEncryption,
   encryptionPollInterval,
   enrolGraphEncryption,
   type GraphEncryption,
@@ -82,6 +83,15 @@ export function useEnrolGraphEncryption() {
     (vars: { kgID: string; passphrase: string }) =>
       enrolGraphEncryption(vars.kgID, vars.passphrase),
     () => t(msg("Encryption is on for this graph"))
+  )
+}
+
+export function useEnableGraphEncryption() {
+  const t = useT()
+  return useEncryptionMutation(
+    (vars: { kgID: string; passphrase: string }) =>
+      enableGraphEncryption(vars.kgID, vars.passphrase),
+    () => t(msg("Encryption started. You can keep using this Memory."))
   )
 }
 

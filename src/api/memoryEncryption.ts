@@ -94,6 +94,9 @@ export const GraphEncryptionSchema = z.object({
   vaultConfigured: z.boolean(),
   /** Whether the caller could enrol this graph right now. */
   canEnrol: z.boolean(),
+  unifiedEncryptionAvailable: z.boolean().optional(),
+  canEnableEncryption: z.boolean().optional(),
+  enableBlockedReason: z.string().optional(),
   /** "" when `canEnrol`; otherwise one of ENROL_BLOCKED_REASONS. */
   enrolBlockedReason: z.string(),
   /** Whether the caller may change this graph's settings (owner, enrolled). */
@@ -141,6 +144,21 @@ export function enrolGraphEncryption(
     method: "POST",
     body: { passphrase },
   })
+}
+
+/** One atomic content + search policy. Never falls back to sequential writes. */
+export function enableGraphEncryption(
+  kgID: string,
+  passphrase: string
+): Promise<Result<GraphEncryption>> {
+  return fetchDittoAPI(
+    `${encryptionPath(kgID)}/enable`,
+    GraphEncryptionSchema,
+    {
+      method: "POST",
+      body: { passphrase },
+    }
+  )
 }
 
 export function setGraphSubjectTextEncryption(

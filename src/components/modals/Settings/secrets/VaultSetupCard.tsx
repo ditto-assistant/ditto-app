@@ -12,6 +12,10 @@ const MIN_PASSPHRASE_LENGTH = 12
 
 interface VaultSetupCardProps {
   onCreated: () => void
+  /** Optional one-time continuation; kept only in this mounted card until the kit is saved. */
+  onCreatedWithPassphrase?: (passphrase: string) => void
+  onSetupStarted?: () => void
+  onSetupFailed?: () => void
   /**
    * Fired the moment the recovery code is on screen. A parent that decides
    * whether to render this card from server state (e.g. "is a vault
@@ -52,15 +56,17 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const [saved, setSaved] = createSignal(false)
   const [understoodLoss, setUnderstoodLoss] = createSignal(false)
   let disposed = false
+  let continuationPassphrase = ""
   onCleanup(() => {
     disposed = true
+    continuationPassphrase = ""
   })
 
   // The code on screen is the only copy that will ever exist. A reload, a
   // closed tab or an accidental back-swipe before "Continue" throws it away
   // with no way to show it again, so ask the browser to confirm first.
   createEffect(() => {
-    if (!recoveryCode()) return
+    if (!recoveryCode() && !setup.isPending) return
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = ""
@@ -80,14 +86,20 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const create = (e: Event) => {
     e.preventDefault()
     if (!canSubmit()) return
+    props.onSetupStarted?.()
     setup.mutate(passphrase(), {
-      onSuccess: (res) => {
+      onSuccess: (res, submittedPassphrase) => {
         if (disposed) return
+        if (props.onCreatedWithPassphrase)
+          continuationPassphrase = submittedPassphrase
         // Clear the passphrase from memory the moment it is no longer needed.
         setPassphrase("")
         setConfirm("")
         setRecoveryCode(res.recoveryCode)
         props.onRecoveryCodeShown?.()
+      },
+      onError: () => {
+        if (!disposed) props.onSetupFailed?.()
       },
     })
   }
@@ -242,7 +254,10 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             class="mt-4 w-full"
             disabled={!saved() || !understoodLoss()}
             onClick={() => {
+              const pass = continuationPassphrase
+              continuationPassphrase = ""
               setRecoveryCode(null)
+              props.onCreatedWithPassphrase?.(pass)
               props.onCreated()
             }}
           >

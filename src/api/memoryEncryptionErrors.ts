@@ -25,6 +25,9 @@ type TranslateFn = (
 
 /** Every code the contract names. Keys are the wire values. */
 const CODE_COPY: Record<string, string> = {
+  private_search_unavailable: msg(
+    "Memory encryption with private search isn't available on your account yet."
+  ),
   vault_not_configured: msg(
     "Set up your secrets vault first. Its passphrase is what unlocks this graph's key."
   ),

@@ -273,6 +273,13 @@ export function resetSimulatorVault(): void {
   recoveryCounter = 0
 }
 
+/** Encryption and Secrets must share one vault, including recovery/rotation. */
+export const simulatorVaultConfigured = () => vault.configured
+export const simulatorVaultPassphraseMatches = (passphrase: string) =>
+  vault.configured &&
+  passphrase.length > 0 &&
+  checkPassphrase(passphrase) === null
+
 const nowIso = () => new Date().toISOString()
 
 const keyringView = () => ({
