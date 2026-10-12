@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   setEditingSession: vi.fn(),
   openEditor: vi.fn(),
   openNewChat: vi.fn(),
+  telephony: false,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -38,6 +39,14 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.fetchSession(...args),
 }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () =>
+    key === "agent_telephony" && mocks.telephony,
+}))
+// The dialog is covered by its own tests; here only the gate matters.
+vi.mock("@/components/agents/AgentPhoneDialog", () => ({
+  AgentPhoneDialog: () => <div data-testid="agent-phone-dialog" />,
+}))
 vi.mock("sonner-solid", () => ({
   toast: { error: vi.fn() },
 }))
@@ -59,6 +68,7 @@ const session = SessionSchema.parse({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mocks.telephony = false
 })
 
 describe("V2AgentRowMenu", () => {
@@ -91,6 +101,33 @@ describe("V2AgentRowMenu", () => {
       expect(onNavigate).toHaveBeenCalledOnce()
       expect(mocks.openEditor).not.toHaveBeenCalled()
       expect(mocks.fetchSession).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])(
+    "offers Phone… only with the agent_telephony flag (%s)",
+    async (enabled, count) => {
+      mocks.telephony = enabled
+      render(() => <V2AgentRowMenu agentId="research" agentName="Research" />)
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Ditto actions for Research" }),
+        { button: 0, pointerType: "mouse" }
+      )
+      await screen.findByRole("menuitem", { name: "New Thread" })
+      expect(screen.queryAllByTestId("agent-phone-menu-item")).toHaveLength(
+        count
+      )
+      if (!enabled) return
+      const item = screen.getByTestId("agent-phone-menu-item")
+      await fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+      await fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+      await fireEvent.click(item)
+      expect(
+        await screen.findByTestId("agent-phone-dialog")
+      ).toBeInTheDocument()
     }
   )
 
