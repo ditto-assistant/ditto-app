@@ -8,6 +8,7 @@
  * returns a value; only the masked `valueHint`, and the fixtures hold nothing
  * that resembles a working credential.
  */
+import { isNewUserScenario } from "../simulatorScenario"
 import { failure, route, type SimulatorRoute } from "./router"
 
 type VaultEntry = {
@@ -253,13 +254,13 @@ type Vault = {
 }
 
 const initialVault = (): Vault => ({
-  configured: true,
+  configured: !isNewUserScenario(),
   passphrase: null,
   recoveryCode: null,
-  rotatedAt: "2026-08-12T17:38:00.000Z",
-  entries: seedEntries(),
-  grants: seedGrants(),
-  accessLog: seedAccessLog(),
+  rotatedAt: isNewUserScenario() ? null : "2026-08-12T17:38:00.000Z",
+  entries: isNewUserScenario() ? [] : seedEntries(),
+  grants: isNewUserScenario() ? [] : seedGrants(),
+  accessLog: isNewUserScenario() ? [] : seedAccessLog(),
 })
 
 let vault = initialVault()

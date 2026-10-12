@@ -27,11 +27,23 @@ try {
       viewport: { width, height: 1000 },
       acceptDownloads: true,
     })
-    await page.goto(simulatorURL)
+    const firstTimeURL = new URL(simulatorURL)
+    firstTimeURL.pathname = "/"
+    firstTimeURL.searchParams.set("scenario", "new-user")
+    await page.goto(firstTimeURL.toString())
+    // This fixture has already accepted Terms/AI consent. Skip only its
+    // optional onboarding questions, not any legal or vault acknowledgement.
+    await page.getByTestId("onboarding-skip-setup").click()
     await page.waitForFunction(() => Boolean(window.__dittoSimulator))
     await page.evaluate(() =>
       window.__dittoSimulator!.openSettingsTab("groups")
     )
+    // A fresh account creates its vault only after choosing Encrypt. Exercise
+    // the actual first-time journey rather than the old automatic setup panel.
+    await page
+      .getByTestId("memory-encryption-settings")
+      .getByRole("button", { name: "Encrypt", exact: true })
+      .click()
     await page
       .getByLabel("Choose a passphrase", { exact: true })
       .fill("Synthetic recovery smoke only")

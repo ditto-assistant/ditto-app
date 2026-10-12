@@ -3,12 +3,36 @@ import { z } from "zod"
 import { GraphEncryptionSchema } from "@/api/memoryEncryption"
 import { KeyringSchema, SetupKeyringResponseSchema } from "@/api/secrets"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
+import { resetSimulatorScenarioCache } from "../simulatorScenario"
 import { resetSimulatorVault } from "./connectionsSecrets"
 afterEach(() => {
+  window.history.replaceState(null, "", "/")
+  window.sessionStorage.clear()
+  resetSimulatorScenarioCache()
   resetSimulatorVault()
   vi.unstubAllGlobals()
 })
 describe("encryption shares the canonical simulator vault", () => {
+  it.each(["new-user", "empty"])(
+    "starts the %s scenario with no vault to unlock",
+    async (scenario) => {
+      window.history.replaceState(null, "", `/?scenario=${scenario}`)
+      window.sessionStorage.clear()
+      resetSimulatorScenarioCache()
+      resetSimulatorVault()
+      const keyring = await fetchDittoAPI(
+        "/api/v5/secrets/keyring",
+        KeyringSchema
+      )
+      const graph = await fetchDittoAPI(
+        `/api/v5/graphs/${scenario}-memory/encryption`,
+        GraphEncryptionSchema
+      )
+      expect(keyring.ok?.configured).toBe(false)
+      expect(graph.ok?.vaultConfigured).toBe(false)
+      expect(graph.ok?.enableBlockedReason).toBe("vault_not_configured")
+    }
+  )
   it("uses setup, passphrase proof and recovery from the same state store", async () => {
     const network = vi.fn().mockRejectedValue(new Error("escaped simulator"))
     vi.stubGlobal("fetch", network)
