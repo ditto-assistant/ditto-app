@@ -7,6 +7,8 @@ const PROVIDER_NAMES: Record<string, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  whatsapp: "WhatsApp",
+  googlemessages: "Google Messages",
 }
 
 /** Shared destination control for both the provider and private composers. */

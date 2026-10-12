@@ -1524,6 +1524,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     let privateHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
+      // Private context drawers can grow while focused. Returning to the
+      // provider must reclaim that space rather than leave an empty shelf.
+      if (!connectorDittoSession()) privateHeight = 0
       const bottom = root.getBoundingClientRect().bottom
       const destination = root.querySelector<HTMLElement>(
         ".connector-destination-shelf"

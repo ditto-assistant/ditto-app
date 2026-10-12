@@ -32,6 +32,11 @@ describe("connected-chat destination toggle", () => {
     { metadata: { provider: "slack" }, label: "Reply in Slack" },
     { metadata: { provider: "telegram" }, label: "Reply in Telegram" },
     { metadata: { provider: "discord" }, label: "Reply in Discord" },
+    { metadata: { provider: "whatsapp" }, label: "Reply in WhatsApp" },
+    {
+      metadata: { provider: "googlemessages", connector: "My phone" },
+      label: "Reply in Google Messages",
+    },
     {
       metadata: { provider: " SLACK ", connector: "Workspace label" },
       label: "Reply in Slack",
