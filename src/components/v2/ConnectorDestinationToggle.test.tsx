@@ -9,7 +9,7 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 }))
 
 vi.mock("@/components/v2/V2Brand", () => ({
-  V2Glyph: () => <span aria-hidden="true" />,
+  V2AppMark: () => <span aria-hidden="true" />,
 }))
 
 afterEach(cleanup)
