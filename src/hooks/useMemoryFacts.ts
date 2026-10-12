@@ -12,7 +12,7 @@ import {
   undoMemoryFactRemoval,
 } from "@/api/memoryFacts"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { featuresLoaded, useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const QUERY_KEY = "memory-facts"
@@ -73,18 +73,27 @@ export function useMemoryFacts(): MemoryFactsController {
   // whenever the query is not pending.
   const cached = () => (query.isPending ? undefined : query.data)
 
+  // The flags request settled without flags: it failed (see featuresLoaded).
+  // isSuccess is a plain store property: reading it cannot suspend.
+  const flagKnown = () => featuresLoaded(features)
+  const flagsFailed = () => features.isSuccess && !flagKnown()
+
   return {
     enabled,
-    // isSuccess is a plain store property: reading it cannot suspend.
-    flagKnown: () => features.isSuccess,
+    flagKnown,
     // Until the flags answer, "off" is not known yet: keep loading rather
     // than telling someone with the flag that this isn't available.
-    loading: () => !features.isSuccess || (enabled() && query.isPending),
+    loading: () =>
+      !flagsFailed() && (!flagKnown() || (enabled() && query.isPending)),
     // A failed background refresh keeps the facts already on screen: only a
-    // failure with nothing to show is the error state.
-    failed: () => query.isError && cached() === undefined,
+    // failure with nothing to show is the error state. Flags that did not
+    // load are one too: it is not known whether this is available.
+    failed: () => flagsFailed() || (query.isError && cached() === undefined),
     list: cached,
-    refetch: () => void query.refetch(),
+    refetch: () => {
+      if (flagsFailed()) void features.refetch()
+      else void query.refetch()
+    },
     save: async (input) => {
       const result = await saveMemoryFact(uid(), input)
       if (result.err) throw result.err

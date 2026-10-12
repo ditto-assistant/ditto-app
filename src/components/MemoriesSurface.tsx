@@ -19,7 +19,7 @@ import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { featuresLoaded, useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ErrorState from "@/components/ui/ErrorState"
@@ -43,11 +43,16 @@ const MemoriesSurface: Component = () => {
   const factsEnabled = useFeature(FLAG_MEMORY_FACTS)
   // The last tab is remembered per device, so someone who lost the flag (or a
   // link to /files/about-you without it) lands on the memories list instead.
-  // Only once the flags have answered: useFeature is closed while they load,
-  // and redirecting then would bounce every reload of /files/about-you.
+  // Only once the flags have really answered: useFeature is closed while they
+  // load and when the request fails, and redirecting then would bounce every
+  // reload of /files/about-you.
   const features = useFeatures()
   createEffect(() => {
-    if (memoriesTab() === "facts" && features.isSuccess && !factsEnabled())
+    if (
+      memoriesTab() === "facts" &&
+      featuresLoaded(features) &&
+      !factsEnabled()
+    )
       surfaces.openMemories("subjects")
   })
   let subjectsHeading: HTMLHeadingElement | undefined
