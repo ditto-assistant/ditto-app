@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { FLAG_AGENT_TELEPHONY } from "@/api/features"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -40,7 +41,7 @@ export default function V2AgentRowMenu(props: {
   const [projectsOpen, setProjectsOpen] = createSignal(false)
   const [skillsOpen, setSkillsOpen] = createSignal(false)
   const [phoneOpen, setPhoneOpen] = createSignal(false)
-  const telephony = useFeature("agent_telephony")
+  const telephony = useFeature(FLAG_AGENT_TELEPHONY)
   let request: AbortController | undefined
 
   const cancel = () => {

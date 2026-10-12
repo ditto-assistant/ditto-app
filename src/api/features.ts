@@ -32,6 +32,8 @@ export const FLAG_NOTIFICATIONS = "notifications"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
+/** Agent phone numbers: calls, texts and capture into memory (DITTO-742). */
+export const FLAG_AGENT_TELEPHONY = "agent_telephony"
 // Gates the referral programme for the inviter: Settings → Referrals and the
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
