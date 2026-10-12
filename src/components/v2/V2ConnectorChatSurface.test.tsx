@@ -267,6 +267,7 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 }))
 
 vi.mock("@/components/v2/V2Brand", () => ({
+  V2AppMark: () => <svg data-testid="ditto-app-mark" />,
   V2Glyph: () => <svg data-testid="ditto-glyph" />,
   V2Icon: (props: { name: string }) => (
     <svg aria-hidden="true" data-v2-icon={props.name} />
