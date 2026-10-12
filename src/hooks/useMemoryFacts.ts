@@ -53,6 +53,8 @@ export function useMemoryFacts(): MemoryFactsController {
   const enabled = useFeature(FLAG_MEMORY_FACTS)
   const features = useFeatures()
   const query = useDittoQuery({
+    // useDittoQuery appends the signed-in user's id, so the cached key is
+    // [QUERY_KEY, uid]: the key refresh() invalidates below.
     queryKey: [QUERY_KEY],
     url: (uid) => memoryFactsPath(uid),
     schema: MemoryFactListSchema,
