@@ -208,23 +208,40 @@ const WebBillingTabContent: Component<{
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
     (hasPaidSubscription() && user()?.billingProvider === "revenuecat")
-  const hasStripeResourceSubscription = () => {
+  // Retained like the profile above: a query reset or refetch must not hide
+  // and re-show the billing group (it moved the Usage scroll position).
+  let retainedPlanUserID = authUser()?.uid
+  const [retainedStripePlan, setRetainedStripePlan] = createSignal(false)
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
     const subscription = resourceSubscriptionQuery.isSuccess
       ? resourceSubscriptionQuery.data
       : undefined
-    return (
-      !!subscription &&
+    if (retainedPlanUserID !== nextUserID) {
+      retainedPlanUserID = nextUserID
+      setRetainedStripePlan(false)
+    }
+    if (!subscription) return
+    setRetainedStripePlan(
       subscription.available &&
-      !subscription.legacy &&
-      subscription.planKey !== "free" &&
-      subscription.planKey !== "payg" &&
-      ["active", "trialing", "past_due"].includes(subscription.status)
+        !subscription.legacy &&
+        subscription.planKey !== "free" &&
+        subscription.planKey !== "payg" &&
+        ["active", "trialing", "past_due"].includes(subscription.status)
     )
-  }
+  })
+  const hasStripeResourceSubscription = () =>
+    retainedPlanUserID === authUser()?.uid && retainedStripePlan()
   const canManageStripeSubscription = () => {
     if (isRevenueCatManagedSubscription()) return false
     return !!user()?.stripeCustomerID || hasStripeResourceSubscription()
   }
+  // A paid legacy plan with no recorded provider (granted, comped or minted)
+  // has nothing to manage here and must not be offered a second checkout.
+  const hasUnmanagedPaidPlan = () =>
+    hasPaidSubscription() &&
+    !isRevenueCatManagedSubscription() &&
+    !canManageStripeSubscription()
 
   const handleSubscribe = async () => {
     if (hasResourceCatalog()) return
@@ -418,7 +435,7 @@ const WebBillingTabContent: Component<{
             when={isRevenueCatManagedSubscription()}
             fallback={
               <>
-                <Show when={!hasResourceCatalog()}>
+                <Show when={!hasResourceCatalog() && !hasUnmanagedPaidPlan()}>
                   <Show
                     when={!tiersQuery.isPending}
                     fallback={
@@ -568,40 +585,42 @@ const WebBillingTabContent: Component<{
                 <Show
                   when={canManageStripeSubscription()}
                   fallback={
-                    <V2SettingsRow
-                      class="[&>.v2-settings-row-action]:w-full"
-                      action={
-                        <Button
-                          class="w-full"
-                          disabled={
-                            hasResourceCatalog() ||
-                            billingAction() !== null ||
-                            tiersQuery.isPending ||
-                            !selectedTier() ||
-                            !isUserReady()
-                          }
-                          onClick={handleSubscribe}
-                        >
-                          <Show
-                            when={billingAction() === "checkout"}
-                            fallback={
-                              <>
-                                <CreditCard class="h-4 w-4" />
-                                <T>
-                                  Set up Ditto billing for{" "}
-                                  <Var>
-                                    {formatMonthlyPrice(selectedTier())}
-                                  </Var>
-                                </T>
-                              </>
+                    <Show when={!hasUnmanagedPaidPlan()}>
+                      <V2SettingsRow
+                        class="[&>.v2-settings-row-action]:w-full"
+                        action={
+                          <Button
+                            class="w-full"
+                            disabled={
+                              hasResourceCatalog() ||
+                              billingAction() !== null ||
+                              tiersQuery.isPending ||
+                              !selectedTier() ||
+                              !isUserReady()
                             }
+                            onClick={handleSubscribe}
                           >
-                            <Loader2 class="h-4 w-4 animate-spin" />
-                            <T>Opening checkout</T>
-                          </Show>
-                        </Button>
-                      }
-                    />
+                            <Show
+                              when={billingAction() === "checkout"}
+                              fallback={
+                                <>
+                                  <CreditCard class="h-4 w-4" />
+                                  <T>
+                                    Set up Ditto billing for{" "}
+                                    <Var>
+                                      {formatMonthlyPrice(selectedTier())}
+                                    </Var>
+                                  </T>
+                                </>
+                              }
+                            >
+                              <Loader2 class="h-4 w-4 animate-spin" />
+                              <T>Opening checkout</T>
+                            </Show>
+                          </Button>
+                        }
+                      />
+                    </Show>
                   }
                 >
                   <V2SettingsRow

@@ -474,22 +474,28 @@ describe("BillingTabContent", () => {
     fireEvent.click(portal)
     await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
   })
-  it("never guesses Apple for a paid legacy tier with no recorded provider", () => {
-    mocks.resourceCatalogEnabled = true
-    mocks.userData = {
-      balance: 0,
-      billingProvider: "none",
-      cancelAtPeriodEnd: false,
-      planTier: 2,
-      stripeCustomerID: undefined,
-      subscriptionStatus: "active",
+  it.each([true, false])(
+    "never guesses Apple or offers checkout for a provider-less paid tier (catalog %s)",
+    (catalog) => {
+      mocks.resourceCatalogEnabled = catalog
+      mocks.userData = {
+        balance: 0,
+        billingProvider: "none",
+        cancelAtPeriodEnd: false,
+        planTier: 2,
+        stripeCustomerID: undefined,
+        subscriptionStatus: "active",
+      }
+      render(() => <BillingTabContent />)
+      expect(screen.queryByText("Managed through Apple")).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: /manage subscription/i })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: /Set up Ditto billing/ })
+      ).toBeNull()
     }
-    render(() => <BillingTabContent />)
-    expect(screen.queryByText("Managed through Apple")).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: /manage subscription/i })
-    ).toBeNull()
-  })
+  )
 
   it("does not open Stripe management for RevenueCat subscriptions on web", () => {
     mocks.userData = {
