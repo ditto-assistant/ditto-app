@@ -8,6 +8,7 @@ import { handleMockLibrary } from "./mockLibrary"
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleMockChatAgents } from "./mockChatAgents"
+import { handleMockMeetingBots } from "./mockMeetingBots"
 import { handleMockAgentSkills } from "./mockAgentSkills"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
@@ -2344,6 +2345,8 @@ const handleSimulatorRequest = (
   const skills = handleMockAgentSkills(path, options)
   if (skills) return skills
   const chatAgents = handleMockChatAgents(path, options)
+  const meetingBots = handleMockMeetingBots(path, options)
+  if (meetingBots) return meetingBots
   if (chatAgents) {
     if (
       method === "GET" &&
