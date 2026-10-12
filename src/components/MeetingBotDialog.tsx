@@ -131,11 +131,14 @@ function MeetingBotWorkspace(props: { kg: string; onClose: () => void }) {
             <T>Meeting link</T>
           </span>
           <Input
-            type="url"
+            type="text"
+            inputmode="url"
+            autocapitalize="none"
+            spellcheck={false}
             required
             value={meetingUrl()}
             onInput={(event) => setMeetingUrl(event.currentTarget.value)}
-            placeholder="https://meet.google.com/abc-defg-hij"
+            placeholder="meet.google.com/abc-defg-hij"
           />
         </label>
         <label class="block space-y-1 text-sm">
