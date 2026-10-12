@@ -152,6 +152,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  whatsapp: "WhatsApp",
   unknown: "Chat",
 }
 

@@ -23,6 +23,10 @@ describe("parseConnectorSource", () => {
       platform: "discord",
       scope: undefined,
     })
+    expect(parseConnectorSource("chat:whatsapp:dm")).toEqual({
+      platform: "whatsapp",
+      scope: "dm",
+    })
   })
 
   it("returns null for non-connector sources so they fall back to markdown", () => {
