@@ -33,6 +33,8 @@ const withQuery = (
 }
 
 const mocks = vi.hoisted(() => ({
+  autoRouting: false,
+  featureFetch: vi.fn(),
   authorize: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
@@ -118,7 +120,15 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.agentsFetch(...args),
+  fetchDittoAPIOrThrow: (...args: unknown[]) => {
+    if (String(args[0]).endsWith("/api/v5/features")) {
+      mocks.featureFetch(...args)
+      return Promise.resolve({
+        features: { mcp_auto_routing: mocks.autoRouting },
+      })
+    }
+    return mocks.agentsFetch(...args)
+  },
 }))
 vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
@@ -147,6 +157,8 @@ const consentAgents = {
 
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {
+    mocks.autoRouting = false
+    mocks.featureFetch.mockReset()
     mocks.authorize.mockReset()
     mocks.authorize.mockResolvedValue({
       err: new Error("Stop before redirect"),
@@ -184,6 +196,41 @@ describe("OAuth multi-agent consent UI", () => {
       })
     }
   )
+
+  it("automatic consent omits fixed agent selections and reads flags from the selected backend", async () => {
+    mocks.autoRouting = true
+    mocks.params._api_base = "https://staging-api.heyditto.ai"
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", {
+      name: /Organize MCP memories automatically/,
+    })
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: "Research" })).toBeNull()
+    )
+    await clickContinue()
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.agent_id).toBeUndefined()
+    expect(body.agent_ids).toBeUndefined()
+    expect(body.new_agent_name).toBeUndefined()
+    expect(mocks.featureFetch.mock.calls[0][0]).toBe(
+      "https://staging-api.heyditto.ai/api/v5/features"
+    )
+  })
+
+  it("turning automatic consent off preserves the manual destination", async () => {
+    mocks.autoRouting = true
+    render(withQuery(() => <OAuthConsent />))
+    const auto = await screen.findByRole("checkbox", {
+      name: /Organize MCP memories automatically/,
+    })
+    fireEvent.click(auto)
+    await screen.findByRole("checkbox", { name: "Research" })
+    await clickContinue()
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      agent_id: "main",
+      agent_ids: ["main"],
+    })
+  })
 
   it("defaults to Main and submits selected agents with one explicit write destination", async () => {
     render(withQuery(() => <OAuthConsent />))

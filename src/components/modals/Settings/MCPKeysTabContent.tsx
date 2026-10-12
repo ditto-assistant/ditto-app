@@ -27,6 +27,7 @@ import {
   defaultAgentConnectionValue,
   NEW_AGENT_ID,
 } from "@/components/agents/AgentConnectionForm"
+import MCPCleanupCard from "@/components/agents/MCPCleanupCard"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -38,6 +39,7 @@ import {
   V2SettingsGroup,
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
+import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
@@ -1294,6 +1296,9 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const revokeKeyMutation = useRevokeMCPKey()
   const { showConfirmationDialog } = useConfirmationDialog()
 
+  const autoRoutingEnabled = useFeature("mcp_auto_routing")
+  const [preferAutomatic, setPreferAutomatic] = createSignal(true)
+  const autoRouting = () => autoRoutingEnabled() && preferAutomatic()
   const [newKeyName, setNewKeyName] = createSignal("")
   // Where the key writes (agent), how long it lives and its session cooldown —
   // the same connection fields the OAuth consent screen offers.
@@ -1425,11 +1430,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
     const conn = connection()
-    if (!agentConnectionValueValid(conn)) return
+    if (!autoRouting() && !agentConnectionValueValid(conn)) return
     try {
       track("mcp_keys", { action: "create" })
-      let agentId: string | undefined = conn.agentId
-      if (conn.agentId === NEW_AGENT_ID) {
+      let agentId: string | undefined = autoRouting() ? undefined : conn.agentId
+      if (!autoRouting() && conn.agentId === NEW_AGENT_ID) {
         const created = await createChatAgent({
           name: conn.newAgentName.trim(),
         })
@@ -1442,7 +1447,9 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         name,
         expiresIn: conn.duration,
         agentId,
-        sessionCooldownSeconds: conn.cooldownSeconds,
+        sessionCooldownSeconds: autoRouting()
+          ? undefined
+          : conn.cooldownSeconds,
       })
       if (result.key) {
         setKeyCreationSource("manual")
@@ -1511,6 +1518,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       </Match>
       <Match when={auth.user()}>
         <div class="min-w-0 max-w-full space-y-6">
+          <MCPCleanupCard />
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
@@ -1580,7 +1588,8 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     size="sm"
                     disabled={
                       createKeyMutation.isPending ||
-                      !agentConnectionValueValid(connection())
+                      (!autoRouting() &&
+                        !agentConnectionValueValid(connection()))
                     }
                   >
                     <Show
@@ -1591,7 +1600,27 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     </Show>
                   </Button>
                 </div>
+                <Show when={autoRoutingEnabled()}>
+                  <label class="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={preferAutomatic()}
+                      onChange={(e) =>
+                        setPreferAutomatic(e.currentTarget.checked)
+                      }
+                    />
+                    <T>Automatically organize saved memories</T>
+                  </label>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Related work stays together in MCP sessions. A new agent
+                      is created when needed.
+                    </T>
+                  </p>
+                </Show>
                 <AgentConnectionForm
+                  showAgent={!autoRouting()}
+                  showCooldown={!autoRouting()}
                   idPrefix="mcp-key"
                   value={connection()}
                   onChange={setConnection}

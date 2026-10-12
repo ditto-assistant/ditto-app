@@ -9,6 +9,7 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { FeaturesResponseSchema } from "@/api/features"
 import {
   ChatAgentsResponseSchema,
   type ConnectionDuration,
@@ -293,10 +294,11 @@ export function buildConsentRequest(
   connection: AgentConnectionValue,
   spendingEnabled = false,
   dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
-  selectedAgentIds?: readonly string[]
+  selectedAgentIds?: readonly string[],
+  automaticRouting = false
 ): OAuthAuthorizeRequest | null {
   const seconds = connectionDurationSeconds(connection.duration)
-  const withAgent = usesAgentConnection(params.scope)
+  const withAgent = usesAgentConnection(params.scope) && !automaticRouting
   if (seconds === null || (withAgent && !agentConnectionValueValid(connection)))
     return null
   const spending = spendingConsentFields(
@@ -459,6 +461,21 @@ export default function OAuthConsent() {
       ),
     })
   )
+  const routingFeatures = useDittoQuery({
+    queryKey: () => ["oauth-consent-features", apiBase() ?? ""],
+    url: () => consentAPIURL("/api/v5/features", apiBase()),
+    schema: FeaturesResponseSchema,
+    enabled: () => usesAgentConnection(scope()),
+    retry: false,
+  })
+  const autoRoutingEnabled = () =>
+    routingFeatures.isSuccess &&
+    routingFeatures.data?.features?.mcp_auto_routing === true
+  const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)
+  const automaticRouting = () =>
+    autoRoutingEnabled() &&
+    preferAutomaticRouting() &&
+    usesAgentConnection(scope())
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -484,6 +501,7 @@ export default function OAuthConsent() {
   }
   const selectionReady = () =>
     !usesAgentConnection(scope()) ||
+    automaticRouting() ||
     creatingAgent() ||
     (agents() !== undefined && !hasUnavailableSelection())
   const request = createMemo(() =>
@@ -505,7 +523,8 @@ export default function OAuthConsent() {
       signInOnly() ? { ...connection(), duration: "1mo" } : connection(),
       spendingEnabled(),
       dailySpendTokens(),
-      creatingAgent() ? undefined : selectedAgentIds()
+      creatingAgent() ? undefined : selectedAgentIds(),
+      automaticRouting()
     )
   )
 
@@ -985,7 +1004,40 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={usesAgentConnection(scope())}>
+                    <Show
+                      when={
+                        usesAgentConnection(scope()) && autoRoutingEnabled()
+                      }
+                    >
+                      <label class="flex items-start gap-3 rounded-lg border border-border p-3">
+                        <input
+                          type="checkbox"
+                          class="mt-1"
+                          checked={preferAutomaticRouting()}
+                          onChange={(event) =>
+                            setPreferAutomaticRouting(
+                              event.currentTarget.checked
+                            )
+                          }
+                          disabled={busy()}
+                        />
+                        <span class="space-y-1 text-sm">
+                          <span class="block font-medium">
+                            <T>Organize MCP memories automatically</T>
+                          </span>
+                          <span class="block text-xs text-muted-foreground">
+                            <T>
+                              Ditto chooses the right agent and session within
+                              the permissions listed above. Turn this off to
+                              select a fixed destination.
+                            </T>
+                          </span>
+                        </span>
+                      </label>
+                    </Show>
+                    <Show
+                      when={usesAgentConnection(scope()) && !automaticRouting()}
+                    >
                       <fieldset
                         class="space-y-3 rounded-lg border border-border p-3"
                         disabled={busy()}
@@ -1218,7 +1270,9 @@ export default function OAuthConsent() {
                           onChange={setConnection}
                           agents={agents()}
                           showAgent={false}
-                          showCooldown={usesAgentConnection(scope())}
+                          showCooldown={
+                            usesAgentConnection(scope()) && !automaticRouting()
+                          }
                           durations={CONSENT_DURATIONS}
                           namePlaceholder={appName()}
                           disabled={busy()}
