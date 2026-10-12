@@ -1,3 +1,4 @@
+import MeetingBotDialog from "@/components/MeetingBotDialog"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -754,6 +755,7 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [meetingBotOpen, setMeetingBotOpen] = createSignal(false)
   const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
   const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
   const [isV2ContextFocused, setIsV2ContextFocused] = createSignal(false)
@@ -7678,6 +7680,11 @@ export default function SendMessage(props: SendMessageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <MeetingBotDialog
+        open={meetingBotOpen()}
+        onOpenChange={setMeetingBotOpen}
+        kg={activeKgID() ?? ""}
+      />
       <UsageLimitDialog
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
@@ -9058,6 +9065,13 @@ export default function SendMessage(props: SendMessageProps) {
                             }}
                             onFiles={(picked) => void attachPickedFiles(picked)}
                           >
+                            <DropdownMenuItem
+                              onClick={() => setMeetingBotOpen(true)}
+                              class="v2-composer-menu-item"
+                            >
+                              <PhoneCall class="v2-icon" />
+                              <span>Send Ditto to meeting</span>
+                            </DropdownMenuItem>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
                                 onClick={startLiveMode}
@@ -9360,6 +9374,13 @@ export default function SendMessage(props: SendMessageProps) {
                               </TooltipContent>
                             </Tooltip>
                             <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={() => setMeetingBotOpen(true)}
+                                class="h-12"
+                              >
+                                <PhoneCall class="mr-2 h-4 w-4" />
+                                <span>Send Ditto to meeting</span>
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={startLiveMode}
                                 disabled={
