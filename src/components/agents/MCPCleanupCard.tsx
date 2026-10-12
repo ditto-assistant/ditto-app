@@ -17,6 +17,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { hasErrorStatus } from "@/types/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export function cleanupActionLabel(action: MCPCleanupProposal["action"]) {
@@ -160,6 +161,24 @@ function CleanupReview() {
       >
         <p class="text-sm text-muted-foreground">
           <T>No cleanup suggestions are waiting for approval.</T>
+        </p>
+      </Show>
+      <Show when={decide.isError && hasErrorStatus(decide.error, 409)}>
+        <p role="alert" class="text-sm">
+          <Show
+            when={decide.variables?.decision === "undo"}
+            fallback={
+              <T>
+                A session changed or is busy. Dismiss this suggestion and review
+                MCP history again.
+              </T>
+            }
+          >
+            <T>
+              Undo is available only while the affected sessions are idle and
+              unchanged.
+            </T>
+          </Show>
         </p>
       </Show>
       <For each={pending()}>
