@@ -61,11 +61,16 @@ function MeetingBotWorkspace(props: { kg: string; onClose: () => void }) {
     refetchInterval: 3000,
     retry: false,
   })
-  const agentItems = createMemo(() =>
-    agents.isSuccess
-      ? (agents.data?.agents.filter((a) => a.status === "active") ?? [])
-      : []
-  )
+  const agentItems = createMemo(() => {
+    if (!agents.isSuccess) return []
+    const active =
+      agents.data?.agents.filter((a) => a.status === "active") ?? []
+    const choices = active.map((a) => ({ id: a.id, name: a.name }))
+    if (props.kg === "" && !active.some((a) => a.kind === "main")) {
+      choices.unshift({ id: "main", name: "Main Ditto" })
+    }
+    return choices
+  })
   const meetingItems = createMemo(() =>
     meetings.isSuccess ? (meetings.data?.items ?? []) : []
   )
