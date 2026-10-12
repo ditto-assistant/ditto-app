@@ -249,4 +249,56 @@ describe("AboutYouView", () => {
     mount([], "off")
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
   })
+
+  it("offers topic shortcuts once the list is long, and not before", () => {
+    const short = mount([fact({})])
+    expect(
+      screen.queryByRole("navigation", { name: "Jump to a topic" })
+    ).toBeNull()
+    short.unmount()
+
+    const many: MemoryFact[] = []
+    for (let i = 0; i < 6; i++) {
+      many.push(
+        fact({
+          id: `n${i}`,
+          topic: "name",
+          entity: `friend ${i}`,
+          value: `Name ${i}`,
+        })
+      )
+      many.push(
+        fact({
+          id: `h${i}`,
+          topic: "health",
+          entity: "self",
+          value: `Condition ${i}`,
+        })
+      )
+    }
+    for (let i = 0; i < 3; i++) {
+      many.push(
+        fact({
+          id: `c${i}`,
+          topic: "home",
+          entity: `cousin ${i}`,
+          value: `City ${i}`,
+        })
+      )
+    }
+    mount(many)
+    const nav = screen.getByRole("navigation", { name: "Jump to a topic" })
+    expect(
+      within(nav)
+        .getAllByRole("button")
+        .map((b) => b.textContent)
+    ).toEqual(["Names6", "Home3", "Health6"])
+
+    const health = document.getElementById("about-you-topic-health")
+    expect(health).not.toBeNull()
+    const scrollIntoView = vi.fn()
+    health!.scrollIntoView = scrollIntoView
+    fireEvent.click(within(nav).getByRole("button", { name: /Health/ }))
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+  })
 })

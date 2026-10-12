@@ -61,6 +61,14 @@ const formatDay = (iso: string): string => {
       })
 }
 
+/**
+ * Past this many facts the page is long enough that finding "Health" means
+ * scrolling past everything above it, so the topics get shortcuts.
+ */
+const TOPIC_SHORTCUTS_FROM = 15
+
+const topicSectionId = (key: string) => `about-you-topic-${key}`
+
 interface FactGroup {
   topic: MemoryFactTopic
   facts: MemoryFact[]
@@ -90,6 +98,9 @@ const AboutYouView: Component = () => {
       }))
       .filter((group) => group.facts.length > 0)
   })
+  const showShortcuts = () =>
+    groups().length > 2 &&
+    (facts.list()?.facts.length ?? 0) >= TOPIC_SHORTCUTS_FROM
   const topics = () => facts.list()?.topics ?? []
   const topicFor = (key: string) => topics().find((topic) => topic.key === key)
 
@@ -243,9 +254,41 @@ const AboutYouView: Component = () => {
                 </Show>
               }
             >
+              <Show when={showShortcuts()}>
+                <nav
+                  aria-label={t(msg("Jump to a topic"))}
+                  class="flex flex-wrap gap-1.5"
+                >
+                  <For each={groups()}>
+                    {(group) => (
+                      <button
+                        type="button"
+                        class="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        onClick={() =>
+                          document
+                            .getElementById(topicSectionId(group.topic.key))
+                            ?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "start",
+                            })
+                        }
+                      >
+                        {topicLabel(t, group.topic)}
+                        <span class="text-muted-foreground">
+                          {group.facts.length}
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                </nav>
+              </Show>
               <For each={groups()}>
                 {(group) => (
-                  <section aria-label={topicLabel(t, group.topic)}>
+                  <section
+                    id={topicSectionId(group.topic.key)}
+                    class="scroll-mt-4"
+                    aria-label={topicLabel(t, group.topic)}
+                  >
                     <h2 class="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {topicLabel(t, group.topic)}
                     </h2>
