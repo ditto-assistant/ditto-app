@@ -151,10 +151,32 @@ export function normalizeInboxRow(row: InboxRow): FileNotification {
   }
 }
 
-/** `GET /api/v5/notifications` — the durable feed, newest first. */
-export function listNotifications(limit = 50) {
+export type InboxList = z.infer<typeof InboxListSchema>
+
+export interface ListNotificationsOptions {
+  /**
+   * Only rows created strictly before this cursor. Pass the previous page's
+   * `nextBefore` verbatim: it carries sub-second precision that a row's own
+   * `createdAt` does not, so rebuilding it from a row skips same-second rows.
+   */
+  before?: string
+  /** Only rows the person has not read yet (the center's Unread filter). */
+  unreadOnly?: boolean
+}
+
+/**
+ * `GET /api/v5/notifications` — the durable feed, newest first. The server
+ * caps `limit` at 100 and sets `nextBefore` only when the page came back full.
+ */
+export function listNotifications(
+  limit = 50,
+  options: ListNotificationsOptions = {}
+) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (options.before) params.set("before", options.before)
+  if (options.unreadOnly) params.set("unreadOnly", "true")
   return fetchDittoAPIOrThrow(
-    () => `/api/v5/notifications?limit=${limit}`,
+    () => `/api/v5/notifications?${params.toString()}`,
     InboxListSchema
   )
 }

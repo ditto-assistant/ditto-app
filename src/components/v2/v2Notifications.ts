@@ -369,17 +369,30 @@ export const v2UnreadNotificationCount = createMemo(
 )
 
 export function markAllV2NotificationsSeen(): void {
-  const entries = v2Notifications()
+  markV2NotificationsSeen(v2Notifications().map((entry) => entry.id))
+}
+
+/**
+ * Mark exactly these entries seen: the filtered center's "Mark these read",
+ * which must leave everything outside the filter alone. Ids not in the feed
+ * are ignored.
+ */
+export function markV2NotificationsSeen(ids: readonly string[]): void {
+  const current = entries()
+  const marked = ids
+    .map((id) => current.get(id))
+    .filter((entry): entry is V2Notification => !!entry)
+  if (marked.length === 0) return
   setSeenIds((seen) => {
     const next = new Set<string>(seen)
-    for (const entry of entries) next.add(entry.id)
+    for (const entry of marked) next.add(entry.id)
     return next
   })
   persistSeen()
   // Server-backed entries also get a durable read: the localStorage set alone
   // is per-browser, so without this the badge would come back on every other
-  // device the user owns.
-  const serverIds = entries
+  // device the user owns. A `done` row is already read on the server.
+  const serverIds = marked
     .filter((entry) => entry.serverId && !entry.done)
     .map((entry) => entry.serverId as string)
   if (serverIds.length > 0) readSync?.(serverIds)

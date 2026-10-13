@@ -5,10 +5,14 @@ import {
 } from "@/components/workflows/workflowNavigation"
 import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
 import {
+  children,
   type Component,
   createEffect,
+  createMemo,
   createSignal,
   For,
+  type JSX,
+  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -31,6 +35,7 @@ import {
   isV2NotificationUnread,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
+  markV2NotificationsSeen,
   removeV2Notification,
   toggleV2NotificationsPopover,
   type V2Notification,
@@ -40,6 +45,11 @@ import {
 } from "@/components/v2/v2Notifications"
 import { applyUpdate } from "@/lib/updateService"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
+import {
+  type NotificationHistory,
+  useNotificationHistory,
+} from "@/hooks/useNotificationHistory"
+import { useAuth } from "@/hooks/useAuth"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import {
   requestAgentTasks,
@@ -66,6 +76,14 @@ import {
   formatErrorDetails,
   userFacingErrorFromEntry,
 } from "@/lib/errors"
+import {
+  emptyHintForFilter,
+  matchesNotificationFilter,
+  NOTIFICATION_FILTERS,
+  type NotificationFilter,
+  readNotificationFilter,
+  writeNotificationFilter,
+} from "@/lib/notificationFilters"
 
 const kindIcon = (entry: V2Notification) => {
   // A failure reads as a failure regardless of which family it came from —
@@ -220,7 +238,15 @@ const V2ErrorNotificationDetail: Component<{
 export const V2NotificationList: Component<{
   emptyHint?: string
   onDismiss?: (entry: V2Notification) => void
+  /** The rows to show; the whole feed when omitted (the popover). */
+  entries?: V2Notification[]
+  /** Rendered after the last row, and under the empty state. */
+  footer?: JSX.Element
 }> = (props) => {
+  const rows = () => props.entries ?? v2Notifications()
+  // Resolved once: only one of the two branches below is mounted at a time,
+  // and the footer moves between them rather than being built twice.
+  const footer = children(() => props.footer)
   const workspaceDirectory = useWorkspaceDirectory()
   const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<V2Notification | null>(null)
@@ -380,7 +406,7 @@ export const V2NotificationList: Component<{
 
   return (
     <Show
-      when={v2Notifications().length > 0}
+      when={rows().length > 0}
       fallback={
         <div class="v2-notifications-empty">
           <span class="v2-notifications-empty-symbol">
@@ -393,11 +419,12 @@ export const V2NotificationList: Component<{
                 "Agent updates, approvals, and connection changes appear here."}
             </p>
           </div>
+          {footer()}
         </div>
       }
     >
       <ul class="v2-notifications-list">
-        <For each={v2Notifications()}>
+        <For each={rows()}>
           {(entry) => {
             const Icon = kindIcon(entry)
             const detailId = `v2-notification-detail-${entry.id.replace(/[^\w-]/g, "_")}`
@@ -515,6 +542,9 @@ export const V2NotificationList: Component<{
             )
           }}
         </For>
+        <Show when={footer()}>
+          <li class="v2-notifications-footer-row">{footer()}</li>
+        </Show>
       </ul>
     </Show>
   )
@@ -623,41 +653,153 @@ export const V2NotificationsPopover: Component = () => {
   )
 }
 
+/**
+ * The end of the center's list: load older rows, say when there are no more,
+ * and offer a retry when a page failed. Older rows are only fetched on
+ * request, so a person who never scrolls this far never pays for them.
+ */
+const V2NotificationHistoryFooter: Component<{
+  history: NotificationHistory
+}> = (props) => (
+  <div class="v2-notifications-history">
+    <Show when={props.history.canLoadOlder()}>
+      <button
+        type="button"
+        class="v2-notifications-view-all"
+        onClick={() => props.history.loadOlder()}
+      >
+        Show older
+      </button>
+    </Show>
+    <Show when={props.history.loadingOlder()}>
+      <span class="v2-notifications-history-status">Loading older…</span>
+    </Show>
+    <Show when={props.history.failed() && !props.history.loadingOlder()}>
+      <span class="v2-notifications-history-status">
+        Couldn't load older notifications.
+      </span>
+      <button
+        type="button"
+        class="v2-notifications-view-all"
+        onClick={() => props.history.retry()}
+      >
+        Try again
+      </button>
+    </Show>
+    <Show when={props.history.reachedEnd()}>
+      <span class="v2-notifications-history-status">That's everything.</span>
+    </Show>
+    {/* Announced, not shown: the rows themselves are the visible result. */}
+    <span class="sr-only" role="status" aria-live="polite">
+      {props.history.olderCount() > 0
+        ? `${props.history.olderCount()} older notifications loaded`
+        : ""}
+    </span>
+  </div>
+)
+
 /** Full-screen notifications — the surface that used to be the card deck. */
 export const V2NotificationsSurface: Component<{ onDone?: () => void }> = (
   props
-) => (
-  <section
-    id="v2-attention-card-surface"
-    class="v2-notifications-surface"
-    aria-label="Notifications"
-  >
-    <header class="v2-notifications-header is-surface">
-      <h2>Notifications</h2>
-      <div class="v2-notifications-header-actions">
-        <button
-          type="button"
-          class="v2-notifications-view-all"
-          onClick={() => markAllV2NotificationsSeen()}
-        >
-          Mark all read
-        </button>
-        <Show when={v2CardSurfaceView() === "cards" && props.onDone}>
-          <button
-            type="button"
-            class="v2-notifications-view-all"
-            onClick={() => props.onDone?.()}
+) => {
+  const { user: authUser } = useAuth()
+  const uid = () => authUser()?.uid ?? ""
+  const [filter, setFilter] = createSignal<NotificationFilter>(
+    readNotificationFilter(uid())
+  )
+  // Another account has its own remembered filter.
+  createEffect(
+    on(uid, (next) => setFilter(readNotificationFilter(next)), { defer: true })
+  )
+  const chooseFilter = (next: NotificationFilter): void => {
+    setFilter(next)
+    writeNotificationFilter(uid(), next)
+  }
+
+  const history = useNotificationHistory(filter)
+
+  const visible = createMemo(() =>
+    v2Notifications().filter((entry) =>
+      matchesNotificationFilter(entry, filter(), isV2NotificationUnread)
+    )
+  )
+  const visibleUnread = () =>
+    visible().filter((entry) => isV2NotificationUnread(entry.id))
+
+  return (
+    <section
+      id="v2-attention-card-surface"
+      class="v2-notifications-surface"
+      aria-label="Notifications"
+    >
+      <header class="v2-notifications-header is-surface">
+        <h2>Notifications</h2>
+        <div class="v2-notifications-header-actions">
+          <Show
+            when={filter() !== "all"}
+            fallback={
+              <button
+                type="button"
+                class="v2-notifications-view-all"
+                onClick={() => markAllV2NotificationsSeen()}
+              >
+                Mark all read
+              </button>
+            }
           >
-            Done
-          </button>
-        </Show>
+            {/* Filtered, the button reads only what is on screen: "mark all"
+                from inside Problems must not clear a pending approval. */}
+            <Show when={visibleUnread().length > 0}>
+              <button
+                type="button"
+                class="v2-notifications-view-all"
+                onClick={() =>
+                  markV2NotificationsSeen(
+                    visibleUnread().map((entry) => entry.id)
+                  )
+                }
+              >
+                Mark these read
+              </button>
+            </Show>
+          </Show>
+          <Show when={v2CardSurfaceView() === "cards" && props.onDone}>
+            <button
+              type="button"
+              class="v2-notifications-view-all"
+              onClick={() => props.onDone?.()}
+            >
+              Done
+            </button>
+          </Show>
+        </div>
+      </header>
+      <div
+        class="v2-notifications-filters"
+        role="toolbar"
+        aria-label="Filter notifications"
+      >
+        <For each={NOTIFICATION_FILTERS}>
+          {(option) => (
+            <button
+              type="button"
+              class="v2-notifications-filter"
+              aria-pressed={filter() === option.id}
+              onClick={() => chooseFilter(option.id)}
+            >
+              {option.label}
+            </button>
+          )}
+        </For>
       </div>
-    </header>
-    <V2NotificationList
-      emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here."
-      onDismiss={(entry) =>
-        entry.serverId && dismissV2Notification(entry.serverId)
-      }
-    />
-  </section>
-)
+      <V2NotificationList
+        entries={visible()}
+        emptyHint={emptyHintForFilter(filter())}
+        onDismiss={(entry) =>
+          entry.serverId && dismissV2Notification(entry.serverId)
+        }
+        footer={<V2NotificationHistoryFooter history={history} />}
+      />
+    </section>
+  )
+}

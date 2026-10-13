@@ -4910,6 +4910,79 @@ button.v2-search-result {
   margin: 0 auto;
 }
 
+/* Filters sit between the header and the list, on the list's own column, and
+   scroll sideways on a phone rather than wrapping into a second row that
+   pushes the first notification below the fold. */
+.v2-notifications-filters {
+  display: flex;
+  gap: 6px;
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 16px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.v2-notifications-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.v2-notifications-filter {
+  flex: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v2-notifications-filter:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-notifications-filter[aria-pressed="true"] {
+  border-color: var(--v2-ink);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
+.v2-notifications-filter:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* The footer is the list's last item so it scrolls with the rows: "Show
+   older" belongs where the person has just finished reading, not pinned. */
+.v2-notifications-footer-row {
+  display: block;
+}
+
+.v2-notifications-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 8px 4px;
+}
+
+.v2-notifications-history:empty {
+  display: none;
+}
+
+.v2-notifications-history-status {
+  color: var(--v2-muted);
+  font-size: 12.5px;
+}
+
 /* The bell reuses the old indicator chrome; lucide renders a raw svg. */
 .v2-card-indicator-toggle > svg {
   width: 18px;

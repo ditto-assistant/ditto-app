@@ -154,7 +154,7 @@ export function isDecidableApproval(
  * state, which is what keeps the badge honest across devices: a row read on
  * another device arrives already `done` and never lights the bell here.
  */
-function toStoreEntry(
+export function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
   userId: string,
   decidable: ReadonlySet<string> | null

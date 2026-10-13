@@ -5,6 +5,7 @@ import {
   ingestV2SocketNotification,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
+  markV2NotificationsSeen,
   removeV2Notification,
   replaceV2ServerNotifications,
   resetV2NotificationsForTest,
@@ -276,6 +277,42 @@ describe("durable server notifications", () => {
 
     markV2NotificationSeen("srv:n1")
     expect(synced).toEqual([["n1"]])
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("marks only the given entries seen and syncs only their rows", () => {
+    setV2NotificationScope("user-1")
+    const synced: string[][] = []
+    setV2NotificationReadSync((ids) => synced.push(ids))
+
+    upsertV2Notification(serverEntry())
+    upsertV2Notification(serverEntry({ id: "srv:n2", serverId: "n2" }))
+    upsertV2Notification(
+      serverEntry({ id: "srv:n3", serverId: "n3", done: true })
+    )
+    upsertV2Notification({
+      id: "local:card",
+      kind: "gen_ui",
+      title: "Card",
+      body: "",
+      timestamp: 11,
+    })
+
+    markV2NotificationsSeen(["srv:n1", "srv:n3", "local:card", "srv:gone"])
+    // n3 is already read on the server and the card has no row: only n1 is
+    // sent. n2 was not asked for and stays unread.
+    expect(synced).toEqual([["n1"]])
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("does nothing for ids that are not in the feed", () => {
+    setV2NotificationScope("user-1")
+    const synced: string[][] = []
+    setV2NotificationReadSync((ids) => synced.push(ids))
+    upsertV2Notification(serverEntry())
+
+    markV2NotificationsSeen(["srv:missing"])
+    expect(synced).toEqual([])
     expect(v2UnreadNotificationCount()).toBe(1)
   })
 

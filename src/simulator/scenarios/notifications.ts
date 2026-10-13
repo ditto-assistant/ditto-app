@@ -274,12 +274,32 @@ export function notificationRoutes(): Route[] {
         ? json({ ok: true })
         : json({ error: "not found" }, { status: 404 })
     ),
+    // Paged like backend ListNotifications: `limit` (default 30, max 100),
+    // `before` as an exclusive createdAt cursor, and `nextBefore` only when the
+    // page came back full.
     route.get("/api/v5/notifications", (ctx) => {
       const unreadOnly = /^true$/i.test(ctx.query.get("unreadOnly") ?? "")
-      const items = unreadOnly
-        ? list(ctx).filter((item) => !item.read)
-        : list(ctx)
-      return json({ items })
+      const rawLimit = ctx.query.get("limit")
+      const limit = rawLimit ? Number.parseInt(rawLimit, 10) : 30
+      if (!Number.isFinite(limit) || limit <= 0) {
+        return json({ error: "invalid limit" }, { status: 400 })
+      }
+      const before = ctx.query.get("before") ?? ""
+      const beforeMs = before ? Date.parse(before) : Number.POSITIVE_INFINITY
+      if (Number.isNaN(beforeMs)) {
+        return json({ error: "invalid before cursor" }, { status: 400 })
+      }
+      const items = list(ctx)
+        .filter((item) => !unreadOnly || !item.read)
+        .filter((item) => Date.parse(item.createdAt) < beforeMs)
+        .slice(0, Math.min(limit, 100))
+      const last = items[items.length - 1]
+      return json({
+        items,
+        ...(items.length === Math.min(limit, 100) && last
+          ? { nextBefore: last.createdAt }
+          : {}),
+      })
     }),
   ]
 }
