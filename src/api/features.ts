@@ -61,6 +61,9 @@ export const FLAG_CHAT_PLACEMENT = "chat_placement"
 export const FLAG_WORKFLOW_FROM_CHAT = "workflow_from_chat"
 export const FLAG_WORKFLOW_INLINE_SUGGESTIONS = "workflow_inline_suggestions"
 export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
+// Gates "About you" in Memories: the facts Ditto keeps about the person and
+// carries into every chat (backend memory_facts). Ships off.
+export const FLAG_MEMORY_FACTS = "memory_facts"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
