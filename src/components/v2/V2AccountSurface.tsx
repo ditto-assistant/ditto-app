@@ -46,6 +46,7 @@ import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { planTierDisplayName } from "@/lib/planTierNames"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
@@ -361,6 +362,7 @@ function V2AccountLanding(props: {
   } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
+  const resourceBilling = useResourceBilling()
   const storage = useHippiusStorage()
   const google = useGoogleStatus()
   const slack = useSlackStatus()
@@ -417,8 +419,28 @@ function V2AccountLanding(props: {
     if (profile.isPending || profile.isLoading) return []
     return profile.data?.profileLinks ?? []
   })
+  // A Flex, Plus or Pro subscription is the account's real plan; the profile's
+  // numeric tier is a legacy field the new plans never rewrite (a Pro bought
+  // on a legacy Strong account still reads tier 2, which names "Plus").
+  const versionedPlan = () => {
+    const snapshot = resourceBilling.snapshot()
+    return snapshot?.billingModel === "flexible_credits" &&
+      snapshot.status !== "legacy"
+      ? snapshot
+      : undefined
+  }
+  const billingResolving = () =>
+    !resourceBilling.snapshot() && !resourceBilling.query.isError
   const plan = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return t(msg("Loading plan…"))
+    if (profile.isPending || profile.isLoading || billingResolving())
+      return t(msg("Loading plan…"))
+    const versioned = versionedPlan()
+    if (versioned) {
+      if (versioned.planKey === "free") return t(msg("Free plan"))
+      return versioned.status === "active"
+        ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
+        : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
+    }
     const planTier = profile.data?.planTier ?? 0
     return profile.data?.subscriptionStatus === "active" || planTier > 0
       ? t(msg("{{tier}} · Active"), {
@@ -445,7 +467,10 @@ function V2AccountLanding(props: {
     return t(msg("Ready"))
   })
   const hasPaidPlan = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return false
+    if (profile.isPending || profile.isLoading || billingResolving())
+      return false
+    const versioned = versionedPlan()
+    if (versioned) return versioned.planKey !== "free"
     return (
       profile.data?.subscriptionStatus === "active" ||
       (profile.data?.planTier ?? 0) > 0
