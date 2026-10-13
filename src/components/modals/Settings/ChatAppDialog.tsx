@@ -823,7 +823,15 @@ const ConnectForm: Component<{
             class="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive"
             aria-hidden="true"
           />
-          {props.connector.setupSummary}
+          <Show
+            when={props.connector.id === "whatsapp"}
+            fallback={props.connector.setupSummary}
+          >
+            <T>
+              This is an unofficial WhatsApp connection. WhatsApp may disconnect
+              or restrict it. If it disconnects, reconnect it here.
+            </T>
+          </Show>
         </p>
       </Show>
 
