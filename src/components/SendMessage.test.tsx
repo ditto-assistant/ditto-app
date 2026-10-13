@@ -56,7 +56,8 @@ const agentThreads = vi.hoisted(() => ({
   ensureSpaceMain: vi.fn(),
   kgID: undefined as string | undefined,
 }))
-vi.mock("@/api/chatAgents", () => ({
+vi.mock("@/api/chatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/chatAgents")>()),
   createChatAgentThread: agentThreads.create,
   ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
@@ -930,6 +931,8 @@ type MockUseGitHubReposResult = {
 type MockRepoMentionPopoverProps = {
   items: MentionOption[]
   isLoading: boolean
+  filesError?: boolean
+  onRetryFiles?: () => void
   visible: boolean
   selectedIndex: number
   onSelect: (item: MentionOption) => void
@@ -1792,6 +1795,185 @@ afterEach(() => {
 // ============================================================================
 
 describe("SendMessage", () => {
+  it("hides skills and retries a failed policy in an existing chat", async () => {
+    const [failed, setFailed] = createSignal(true)
+    const retry = vi.fn(async () => {
+      setFailed(false)
+    })
+    mockActiveThreadId[1]("existing-thread")
+    realComposerQueries.set("thread-tool-policy", () => ({
+      get status() {
+        return failed() ? "error" : "success"
+      },
+      get dataUpdatedAt() {
+        return failed() ? 1 : 2
+      },
+      data: ["get_skill"],
+      refetch: retry,
+    }))
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isPending: false,
+      dataUpdatedAt: 1,
+      data: {
+        scope: { kgId: "" },
+        skills: [{ name: "review", description: "Review", enabled: true }],
+      },
+      refetch: vi.fn(async () => {}),
+    }))
+    renderSendMessage()
+    fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+      target: { value: "/" },
+    })
+    const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+    await waitFor(() => {
+      expect(picker().filesError).toBe(true)
+      expect(picker().isLoading).toBe(false)
+      expect(picker().items).toHaveLength(0)
+    })
+    picker().onRetryFiles?.()
+    await waitFor(() =>
+      expect(picker().items.some((item) => item.label === "/review")).toBe(true)
+    )
+    expect(retry).toHaveBeenCalled()
+  })
+  it.each(["owner", "policy"])(
+    "reports and retries pending-agent %s failures without offering skills",
+    async (source) => {
+      const [failed, setFailed] = createSignal(true)
+      const ownerRetry = vi.fn(async () => {
+        setFailed(false)
+      })
+      const policyRetry = vi.fn(async () => {
+        setFailed(false)
+      })
+      realComposerQueries.set("artifact-owner-agents", () => ({
+        get status() {
+          return source === "owner" && failed() ? "error" : "success"
+        },
+        get isError() {
+          return source === "owner" && failed()
+        },
+        get dataUpdatedAt() {
+          return failed() ? 1 : 2
+        },
+        get data() {
+          return source === "owner" && failed()
+            ? []
+            : [{ id: "pending-agent", mainThreadId: "pending-main" }]
+        },
+        refetch: ownerRetry,
+      }))
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return source === "policy" && failed() ? "error" : "success"
+        },
+        get dataUpdatedAt() {
+          return failed() ? 1 : 2
+        },
+        data: ["get_skill"],
+        refetch: policyRetry,
+      }))
+      realComposerQueries.set("agentSkills", () => ({
+        status: "success",
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      startNewAgentThread({ agentId: "pending-agent", agentName: "Pending" })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/" },
+      })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+      await waitFor(() => {
+        expect(picker().filesError).toBe(true)
+        expect(picker().isLoading).toBe(false)
+        expect(picker().items).toHaveLength(0)
+      })
+      picker().onRetryFiles?.()
+      await waitFor(() =>
+        expect(picker().items.some((item) => item.label === "/review")).toBe(
+          true
+        )
+      )
+      expect(ownerRetry).toHaveBeenCalled()
+      if (source === "policy") expect(policyRetry).toHaveBeenCalled()
+      expect(picker().filesError).toBe(false)
+    }
+  )
+  it("Escape dismisses an empty skill picker before cancelling message editing", () => {
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isPending: false,
+      data: { scope: { kgId: "" }, skills: [] },
+    }))
+    mockEditingMessage[1]({
+      pairID: "pair",
+      originalText: "Original",
+      agentID: "main",
+    })
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    fireEvent.input(textarea, { target: { value: "/missing" } })
+    fireEvent.keyDown(textarea, { key: "Escape" })
+    expect(mockCancelMessageEdit).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue("/missing")
+    expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0].visible).toBe(false)
+    fireEvent.keyDown(textarea, { key: "Escape" })
+    expect(mockCancelMessageEdit).toHaveBeenCalled()
+  })
+  it.each([true, false])(
+    "uses the pending agent's skill policy (allowed=%s)",
+    async (allowed) => {
+      realComposerQueries.set("artifact-owner-agents", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: [{ id: "pending-agent", mainThreadId: "pending-main" }],
+      }))
+      realComposerQueries.set("thread-tool-policy", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: allowed ? ["get_skill"] : ["search_memory"],
+      }))
+      realComposerQueries.set("agentSkills", () => ({
+        status: "success",
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: {
+            userId: "test-user-123",
+            agentId: "pending-agent",
+            kgId: "",
+          },
+          revision: 0,
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+      }))
+      startNewAgentThread({
+        agentId: "pending-agent",
+        agentName: "Pending agent",
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/" },
+      })
+      await waitFor(() => {
+        const options = capturedUseQueryOptions.find(
+          (options) => options().queryKey[0] === "thread-tool-policy"
+        )!()
+        expect(options.queryKey.at(-1)).toBe("pending-main")
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(picker?.items.some((item) => item.label === "/review")).toBe(
+          allowed
+        )
+      })
+    }
+  )
   // --------------------------------------------------------------------------
   // Rendering & Initial State
   // --------------------------------------------------------------------------

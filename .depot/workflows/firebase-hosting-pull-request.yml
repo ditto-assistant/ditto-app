@@ -358,6 +358,10 @@ jobs:
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_ROSTER_OUT: ${{ runner.temp }}/preview-roster.json
+          # Written by "Resolve exact service preview builds" earlier in this
+          # job (branch lanes only). A linked [backroom:<ref>] adds the
+          # Backroom staff accounts to this lane's roster.
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
