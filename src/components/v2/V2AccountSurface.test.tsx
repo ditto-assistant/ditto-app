@@ -19,6 +19,8 @@ async function press(element: HTMLElement) {
 }
 
 const mocks = vi.hoisted(() => ({
+  // Accounts outside the versioned plans report "legacy" billing.
+  billing: { status: "legacy" } as Record<string, unknown> | undefined,
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   settingsTab: "storage",
@@ -149,6 +151,13 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [] }),
+}))
+
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billing,
+    query: { isError: false },
+  }),
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -343,6 +352,7 @@ describe("V2AccountSurface", () => {
   )
 
   beforeEach(() => {
+    mocks.billing = { status: "legacy" }
     mocks.settingsTabRead = undefined
     mocks.preferencesPending = undefined
     mocks.setSettingsSurfaceTab.mockReset()
@@ -713,6 +723,39 @@ describe("V2AccountSurface", () => {
 
     expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
     expect(screen.queryByText(`Plan tier ${planTier} · Active`)).toBeNull()
+  })
+
+  // QA on DITTO-694: Pro bought on a legacy Strong account (tier 2) read
+  // "Plus · Active" here while Plans & usage said Pro.
+  it("names the versioned plan over the legacy profile tier", () => {
+    mocks.settingsTab = "general"
+    mocks.profileData = {
+      ...mocks.profileData,
+      planTier: 2,
+      subscriptionStatus: "active",
+    }
+    mocks.billing = {
+      status: "active",
+      billingModel: "flexible_credits",
+      planKey: "pro",
+      planName: "Pro",
+    }
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(screen.getByText("Pro · Active")).toBeInTheDocument()
+    expect(screen.queryByText("Plus · Active")).toBeNull()
+    expect(screen.getByText("Manage plan")).toBeInTheDocument()
   })
 
   it("switches between saved Ditto accounts from the visible Account page", async () => {
