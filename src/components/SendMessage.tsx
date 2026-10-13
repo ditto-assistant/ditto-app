@@ -183,7 +183,8 @@ import {
 } from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
-import { flexiblePlanRestricts } from "@/api/billingResources"
+import { manualModelAccess } from "@/api/billingResources"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -1101,16 +1102,18 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
   const modelBilling = useResourceBilling(() => activeGraph().companyID)
+  const savedKeys = useSavedKeys()
+  // Plans without manual models still run a model their own key serves.
+  const modelAccess = () =>
+    manualModelAccess(modelBilling.snapshot(), savedKeys())
   const preferences = useModelPreferences(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
-    () => flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+    () => modelAccess() === "auto"
   )
   const storedFusion = useFusionModels(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     // Fail closed until billing resolves: no snapshot means no mutation access.
-    () =>
-      modelBilling.snapshot() !== undefined &&
-      !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+    () => modelBilling.snapshot() !== undefined && modelAccess() === "all"
   )
   const fusion = {
     ...storedFusion,
@@ -1120,8 +1123,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Display the retained selection during a billing refresh. Mutation access
     // remains fail closed in useFusionModels above; execution is server-gated.
     enabled: () =>
-      (modelBilling.snapshot() === undefined ||
-        !flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")) &&
+      (modelBilling.snapshot() === undefined || modelAccess() === "all") &&
       storedFusion.enabled(),
   }
   const { enterKeyBehavior } = useEnterKeyBehavior()

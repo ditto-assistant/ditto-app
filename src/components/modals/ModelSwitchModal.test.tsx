@@ -15,6 +15,14 @@ import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
+  savedKeys: undefined as
+    | {
+        provider: string
+        label: string
+        enabled: boolean
+        configured: boolean
+      }[]
+    | undefined,
   graph: {
     ready: true,
     canWrite: true,
@@ -57,6 +65,9 @@ vi.mock("@/hooks/useResourceBilling", () => ({
       refetch: mocks.billingRefetch,
     },
   }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () => mocks.savedKeys,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph,
@@ -325,6 +336,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     mocks.fusionCanPersist = true
     mocks.fusionToggle.mockReset().mockReturnValue(true)
     mocks.billing = resourcesFixture({ status: "legacy" })
+    mocks.savedKeys = undefined
     mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
@@ -460,6 +472,33 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         })
       }
     )
+
+    it("lets Plus pick the models its own key runs, without Fusion", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "solo",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      mocks.savedKeys = [
+        { provider: "openrouter", label: "", enabled: true, configured: true },
+      ]
+      open()
+      expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
+      expect(screen.getByText(/your own provider keys run/)).toBeTruthy()
+      expect(mocks.autoOnly?.()).toBe(false)
+      expect(screen.getByPlaceholderText("Search models")).toBeTruthy()
+      expect(screen.getByText("Fusion requires Pro")).toBeTruthy()
+      fireEvent.click(
+        screen.getByRole("switch", { name: "Toggle Fusion mode" })
+      )
+      expect(mocks.fusionToggle).not.toHaveBeenCalled()
+    })
 
     it("hides manual models and Fusion while model access is loading", () => {
       mocks.billing = undefined

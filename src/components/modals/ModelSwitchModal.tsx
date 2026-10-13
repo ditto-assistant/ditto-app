@@ -46,7 +46,8 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { flexiblePlanRestricts } from "@/api/billingResources"
+import { manualModelAccess } from "@/api/billingResources"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -137,7 +138,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   )
   const fusion = useFusionModels(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
-    () => canWriteScope() && !autoOnly()
+    () => canWriteScope() && modelAccess() === "all"
   )
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
@@ -149,9 +150,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     activeGraph().ready &&
     activeGraph().canWrite &&
     !!resourceBilling.snapshot()
+  const savedKeys = useSavedKeys()
+  // Pro and legacy pick anything; other plans pick Auto or a model their own
+  // keys run (the backend lists only those).
+  const modelAccess = () =>
+    manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
-    resourceBilling.snapshot() === undefined ||
-    flexiblePlanRestricts(resourceBilling.snapshot(), "manualModels")
+    resourceBilling.snapshot() === undefined || modelAccess() === "auto"
   const modelPrefs = useModelPreferences(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     autoOnly
@@ -694,8 +699,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           <Show when={resourceBilling.snapshot() && autoOnly()}>
             <p class="text-sm">
               <T>
-                Your plan uses Auto to choose the model. Pro unlocks manual
-                model selection and more shared usage.
+                Your plan uses Auto to choose the model. Add your own provider
+                key to pick its models, or upgrade to Pro to pick any model.
               </T>
             </p>
             <Button
@@ -709,6 +714,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             >
               <T>Compare plans</T>
             </Button>
+          </Show>
+          <Show when={modelAccess() === "own_keys"}>
+            <p class="mb-2 text-sm text-muted-foreground">
+              <T>
+                Showing the models your own provider keys run, free of credits.
+                Pro unlocks every model.
+              </T>
+            </p>
           </Show>
           <Show when={!autoOnly()}>
             <div class="relative">
@@ -779,7 +792,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             />
             <Show when={activeProviderFilter() === "openrouter"}>
               <FusionModeControl
-                disabled={!canWriteScope() || autoOnly()}
+                disabled={!canWriteScope() || modelAccess() !== "all"}
                 disabledReason={
                   !resourceBilling.snapshot()
                     ? t(msg("Checking model access…"))
@@ -787,7 +800,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       ? t(msg("Checking workspace access…"))
                       : !activeGraph().canWrite
                         ? t(msg("Read-only workspace"))
-                        : autoOnly()
+                        : modelAccess() !== "all"
                           ? t(msg("Fusion requires Pro"))
                           : undefined
                 }
@@ -795,7 +808,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 enabled={fusion.enabled()}
                 count={fusion.count()}
                 onToggle={() => {
-                  if (canWriteScope() && !autoOnly())
+                  if (canWriteScope() && modelAccess() === "all")
                     fusion.setEnabled(!fusion.enabled())
                 }}
               />

@@ -75,9 +75,11 @@ const UsageTabContent: Component = () => {
         <Show when={!setup()}>
           <p class="mb-3 text-sm text-muted-foreground">
             <T>
-              Operations handled by Ditto, including available fallbacks, use
-              your balance at the listed price with the standard 15% service
-              markup.
+              Anything that runs on your own key is free in Ditto: no credits
+              and no markup. On Free, Flex and Plus, a model key also lets you
+              pick that key's models instead of Auto. Operations Ditto runs for
+              you, including fallbacks, use your balance at the listed price
+              with the standard 15% service markup.
             </T>
           </p>
         </Show>

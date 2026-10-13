@@ -209,6 +209,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({ isPending: false, data: { keys: [] } }),
+  useSavedKeys: () => () => [],
 }))
 
 vi.mock("@/hooks/useRegionStatus", () => ({

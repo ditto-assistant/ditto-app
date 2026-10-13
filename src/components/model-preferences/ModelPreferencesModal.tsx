@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Button } from "@/components/ui/button"
-import { flexiblePlanRestricts } from "@/api/billingResources"
+import { manualModelAccess } from "@/api/billingResources"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -35,7 +35,7 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
-import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelCuration } from "@/hooks/useModelCuration"
 import type { LLMModel } from "@/api/services"
@@ -56,6 +56,7 @@ import {
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
+  providerCatalogHasOwnKey,
   providerCatalogLabel,
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
@@ -86,6 +87,8 @@ export const ModelPreferencesModal: Component = () => {
   const billingKGID = () =>
     activeGraph().companyID ? activeGraph().kgID : undefined
   const billing = useResourceBilling(() => activeGraph().companyID)
+  const savedKeys = useSavedKeys()
+  const modelAccess = () => manualModelAccess(billing.snapshot(), savedKeys())
   const { user, isLoading } = useAuth()
   return (
     <Show
@@ -142,7 +145,7 @@ export const ModelPreferencesModal: Component = () => {
           }
         >
           <Show
-            when={!flexiblePlanRestricts(billing.snapshot(), "manualModels")}
+            when={modelAccess() !== "auto"}
             fallback={
               <AutoOnlyModelPreferences
                 billingKGID={billingKGID()}
@@ -157,8 +160,9 @@ export const ModelPreferencesModal: Component = () => {
                 activeGraph().ready &&
                 activeGraph().canWrite &&
                 billing.snapshot() !== undefined &&
-                !flexiblePlanRestricts(billing.snapshot(), "manualModels")
+                modelAccess() !== "auto"
               }
+              ownKeysOnly={() => modelAccess() === "own_keys"}
             />
           </Show>
         </Show>
@@ -208,8 +212,8 @@ const AutoOnlyModelPreferences: Component<{
       </Show>
       <p class="text-sm text-muted-foreground">
         <T>
-          Auto chooses the model for you. Pro unlocks manual model selection and
-          Fusion.
+          Auto chooses the model for you. Add your own provider key to pick its
+          models, or upgrade to Pro to pick any model and use Fusion.
         </T>
       </p>
       <Button variant="outline" onClick={() => setSettingsSurfaceTab("usage")}>
@@ -223,6 +227,8 @@ const ManualModelPreferences: Component<{
   billingKGID?: string
   readOnly: () => boolean
   canWrite: () => boolean
+  /** Only the models the caller's own keys run; no Fusion. */
+  ownKeysOnly: () => boolean
 }> = (props) => {
   const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
@@ -240,7 +246,10 @@ const ManualModelPreferences: Component<{
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel(() => props.billingKGID)
-  const fusion = useFusionModels(() => props.billingKGID, props.canWrite)
+  const fusion = useFusionModels(
+    () => props.billingKGID,
+    () => props.canWrite() && !props.ownKeysOnly()
+  )
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
@@ -417,7 +426,11 @@ const ManualModelPreferences: Component<{
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )
-    return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
+    return PROVIDER_CATALOG_ORDER.filter(
+      (id) =>
+        enabled.has(id) &&
+        (!props.ownKeysOnly() || providerCatalogHasOwnKey(keys, id))
+    ).map((id) => ({
       id,
       label: providerCatalogLabel(id),
     }))
@@ -426,7 +439,9 @@ const ManualModelPreferences: Component<{
   createEffect(() => {
     const active = filters().catalogProvider || "openrouter"
     if (catalogOptions().some((option) => option.id === active)) return
-    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
+    const fallback = catalogOptions()[0]?.id ?? "openrouter"
+    if (fallback === active) return
+    setFilters({ ...filters(), catalogProvider: fallback, vendor: null })
   })
 
   createEffect(() => {
@@ -487,6 +502,14 @@ const ManualModelPreferences: Component<{
         class="shrink-0 border-b px-4 py-2 md:px-6"
         aria-label={t(msg("Current model setup"))}
       >
+        <Show when={props.ownKeysOnly()}>
+          <p class="pb-1 text-xs text-muted-foreground">
+            <T>
+              Showing the models your own provider keys run, free of credits.
+              Pro unlocks every model and Fusion.
+            </T>
+          </p>
+        </Show>
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
             <SelectedModel compact manualModelsAllowed={props.canWrite()} />
@@ -530,13 +553,15 @@ const ManualModelPreferences: Component<{
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
           >
             <FusionModeControl
-              disabled={!props.canWrite()}
+              disabled={!props.canWrite() || props.ownKeysOnly()}
               disabledReason={
                 props.readOnly()
                   ? t(msg("Read-only workspace"))
                   : !props.canWrite()
                     ? t(msg("Checking model access…"))
-                    : undefined
+                    : props.ownKeysOnly()
+                      ? t(msg("Fusion requires Pro"))
+                      : undefined
               }
               compact
               enabled={fusion.enabled()}

@@ -6,6 +6,10 @@ const state = vi.hoisted(() => ({ pending: true, graphStatus: "main" }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "qa" }), isLoading: () => false }),
 }))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () => undefined,
+  useUserKeyStorage: () => ({ isPending: true }),
+}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     ready: state.graphStatus === "main",

@@ -166,6 +166,51 @@ export function flexiblePlanRestricts(
     !hasBillingFeature(snapshot, feature)
   )
 }
+/** Chat providers whose own key lets any plan pick that key's models. */
+const OWN_MODEL_KEY_PROVIDERS = new Set([
+  "openrouter",
+  "gm",
+  "openai",
+  "claude",
+  "chutes",
+  "engy",
+  "google-ai",
+])
+
+/** Whether the caller holds an enabled original key for a chat provider. */
+export function hasOwnModelKey(
+  keys:
+    | readonly {
+        provider: string
+        label: string
+        enabled: boolean
+        configured: boolean
+      }[]
+    | undefined
+): boolean {
+  return (keys ?? []).some(
+    (key) =>
+      key.enabled &&
+      key.configured &&
+      key.label === "" &&
+      OWN_MODEL_KEY_PROVIDERS.has(key.provider)
+  )
+}
+
+/**
+ * What the caller may pick by hand. Pro and legacy plans pick any model.
+ * Every other plan picks Auto, plus any model its own provider keys run,
+ * because Ditto pays nothing for those; the backend lists only those models.
+ */
+export type ManualModelAccess = "all" | "own_keys" | "auto"
+
+export function manualModelAccess(
+  snapshot: BillingResources | undefined,
+  keys: Parameters<typeof hasOwnModelKey>[0]
+): ManualModelAccess {
+  if (!flexiblePlanRestricts(snapshot, "manualModels")) return "all"
+  return snapshot && hasOwnModelKey(keys) ? "own_keys" : "auto"
+}
 /** Convert budget dollars at credit-unit precision; never round authorized spending up. */
 export function dollarsToCreditUnits(
   value: string,
