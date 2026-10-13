@@ -152,7 +152,13 @@ const AboutYouView: Component = () => {
       // A topic that holds several values added the new one beside the old,
       // so the old one is taken away, and only after the new one is safely
       // saved: a failed save must leave the fact as it was.
-      if (topicFor(fact.topic)?.multiple) await facts.remove(fact.id)
+      // Unless the save already replaced it: a change of case alone matches
+      // the same fact, and the old id is then no longer in the list.
+      if (
+        topicFor(fact.topic)?.multiple &&
+        facts.list()?.facts.some((current) => current.id === fact.id)
+      )
+        await facts.remove(fact.id)
     } catch (error) {
       // The new value is in; say so, and that the old one is still listed.
       notifyError(error, t, {

@@ -89,8 +89,9 @@ export function useMemoryFacts(): MemoryFactsController {
       !flagsFailed() && (!flagKnown() || (enabled() && query.isPending)),
     // A failed background refresh keeps the facts already on screen: only a
     // failure with nothing to show is the error state. Flags that did not
-    // load are one too: it is not known whether this is available.
-    failed: () => flagsFailed() || (query.isError && cached() === undefined),
+    // load are one too, on the same terms: with nothing on screen it is not
+    // known whether this is available, and with facts on screen they stay.
+    failed: () => (flagsFailed() || query.isError) && cached() === undefined,
     list: cached,
     refetch: () => {
       if (flagsFailed()) void features.refetch()
