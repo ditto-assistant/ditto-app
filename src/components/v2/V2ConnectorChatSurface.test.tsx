@@ -971,6 +971,36 @@ describe("V2ConnectorChatSurface WhatsApp history recovery", () => {
     render(() => <V2ConnectorChatSurface session={selected} />)
     await waitFor(() => expect(mocks.threadRefresh).toHaveBeenCalledTimes(1))
   })
+
+  it("requests older WhatsApp history after the local pages are exhausted", async () => {
+    const selected = whatsappSession()
+    mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 2 } })
+    render(() => <V2ConnectorChatSurface session={selected} />)
+    expect(mocks.backfillWhatsAppThread).not.toHaveBeenCalled()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load older messages" })
+    )
+    await waitFor(() =>
+      expect(mocks.backfillWhatsAppThread).toHaveBeenCalledWith(
+        selected.id,
+        "15551234567@s.whatsapp.net"
+      )
+    )
+    await waitFor(() => expect(mocks.threadRefresh).toHaveBeenCalledTimes(1))
+  })
+
+  it("stops offering older history after WhatsApp returns no messages", async () => {
+    const selected = whatsappSession()
+    render(() => <V2ConnectorChatSurface session={selected} />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load older messages" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Load older messages" })
+      ).toBeNull()
+    )
+  })
 })
 
 describe("V2ConnectorChatSurface mode toggle is always visible", () => {
