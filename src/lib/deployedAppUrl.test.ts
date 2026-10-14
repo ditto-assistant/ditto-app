@@ -17,6 +17,8 @@ const {
   deployedAppServiceName,
   openDeployedAppInNewTab,
   resolveDeployedAppUrl,
+  SESSION_REFRESH_LEAD_MS,
+  watchDeployedAppUrl,
 } = await import("./deployedAppUrl")
 
 const RUN_APP = "https://ditto-app-0123456789ab-uc.a.run.app"
@@ -117,5 +119,58 @@ describe("openDeployedAppInNewTab", () => {
     expect(toastError).toHaveBeenCalledWith(
       "Allow pop-ups for Ditto to open the app in a new tab."
     )
+  })
+})
+
+describe("watchDeployedAppUrl", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("renews a space session before it expires, and stops on request", async () => {
+    vi.useFakeTimers()
+    const hour = 3_600_000
+    const second = SESSION.replace("a".repeat(64), "b".repeat(64))
+    openDeployedApp
+      .mockResolvedValueOnce({
+        url: SESSION,
+        access: "space",
+        expiresAt: new Date(Date.now() + hour).toISOString(),
+      })
+      .mockResolvedValueOnce({
+        url: second,
+        access: "space",
+        expiresAt: new Date(Date.now() + 2 * hour).toISOString(),
+      })
+    const urls: (string | null)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(urls).toEqual([SESSION])
+    await vi.advanceTimersByTimeAsync(hour - SESSION_REFRESH_LEAD_MS - 1000)
+    expect(urls).toEqual([SESSION])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(urls).toEqual([SESSION, second])
+    stop()
+    await vi.advanceTimersByTimeAsync(5 * hour)
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not poll for a public app", async () => {
+    vi.useFakeTimers()
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    const urls: (string | null)[] = []
+    watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await vi.advanceTimersByTimeAsync(24 * 3_600_000)
+    expect(urls).toEqual([RUN_APP])
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+  })
+
+  it("delivers nothing after it is stopped", async () => {
+    let release: (v: unknown) => void = () => {}
+    openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
+    const onUrl = vi.fn()
+    const stop = watchDeployedAppUrl(RUN_APP, onUrl)
+    stop()
+    release({ url: SESSION, access: "space" })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onUrl).not.toHaveBeenCalled()
   })
 })

@@ -279,7 +279,7 @@ import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   openDeployedAppInNewTab,
-  resolveDeployedAppUrl,
+  watchDeployedAppUrl,
 } from "@/lib/deployedAppUrl"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
@@ -11940,13 +11940,7 @@ const ArtifactBody: Component<{
             on(serviceUrl, (url) => {
               setLiveSrc(undefined)
               if (!url) return
-              resolveDeployedAppUrl(url)
-                .then((resolved) => {
-                  if (serviceUrl() === url) setLiveSrc(resolved)
-                })
-                .catch(() => {
-                  if (serviceUrl() === url) setLiveSrc(url)
-                })
+              onCleanup(watchDeployedAppUrl(url, setLiveSrc))
             })
           )
           return (
