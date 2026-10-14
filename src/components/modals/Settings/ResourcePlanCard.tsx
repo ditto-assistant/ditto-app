@@ -229,7 +229,7 @@ const WebResourcePlanCard: Component<{
   // Free and Flex are one tier: Free becomes pay-as-you-go after the first
   // top-up (the server moves the payer from free to payg). Plan keys stay
   // separate in the API; this is the label people choose.
-  const freeTierName = () => t(msg("Free → Pay as you go"))
+  const freeTierName = () => t(msg("Pay as you go"))
   const paygQuery = useQuery(() => ({
     queryKey: ["paygBilling", user()?.uid],
     queryFn: getPayg,
