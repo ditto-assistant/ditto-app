@@ -152,6 +152,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  whatsapp: "WhatsApp",
   unknown: "Chat",
 }
 
@@ -2623,8 +2624,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return
     }
     setWhatsAppBackfill("available")
-    void thread.refresh()
+    await thread.refresh()
   }
+  let whatsAppHistoryThread = ""
+  createEffect(() => {
+    const key = `${user()?.uid ?? ""}:${props.session.id}`
+    if (key !== whatsAppHistoryThread) {
+      whatsAppHistoryThread = key
+      setWhatsAppBackfill("idle")
+    }
+  })
+  const canRequestWhatsAppOlder = () =>
+    props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+    thread.messages().length > 0 &&
+    !thread.hasMore() &&
+    whatsAppBackfill() !== "unavailable"
   createEffect(() => {
     const key = `${user()?.uid ?? ""}:${props.session.id}`
     if (
@@ -3194,7 +3208,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const loadOlder = (): void => {
     const el = scrollRef
-    if (!el || thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages)
+    if (
+      !el ||
+      thread.isFetchingOlder() ||
+      props.isLoadingOlderPrivateMessages ||
+      whatsAppBackfill() === "loading"
+    )
       return
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
@@ -3202,7 +3221,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Paging back puts the reader at the top of the newly prepended page.
     declareIntentionalScroll()
     void Promise.all([
-      thread.hasMore() ? thread.fetchOlder() : undefined,
+      thread.hasMore()
+        ? thread.fetchOlder()
+        : canRequestWhatsAppOlder()
+          ? requestWhatsAppHistory().then(() =>
+              thread.hasMore() ? thread.fetchOlder() : undefined
+            )
+          : undefined,
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
@@ -3517,20 +3542,29 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
-        <Show when={thread.hasMore() || props.hasOlderPrivateMessages}>
+        <Show
+          when={
+            thread.hasMore() ||
+            props.hasOlderPrivateMessages ||
+            canRequestWhatsAppOlder()
+          }
+        >
           <div class="v2-connector-load-older">
             <button
               type="button"
               onClick={loadOlder}
               disabled={
-                thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages
+                thread.isFetchingOlder() ||
+                props.isLoadingOlderPrivateMessages ||
+                whatsAppBackfill() === "loading"
               }
               aria-label={t(msg("Load older messages"))}
             >
               <Show
                 when={
                   thread.isFetchingOlder() ||
-                  props.isLoadingOlderPrivateMessages
+                  props.isLoadingOlderPrivateMessages ||
+                  whatsAppBackfill() === "loading"
                 }
                 fallback={<span>{t(msg("Load older messages"))}</span>}
               >

@@ -5,6 +5,7 @@ import {
 import { createResource, Show, Suspense } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags } from "@/test/featureFlags"
 import MemoriesSurface from "./MemoriesSurface"
 import {
   activeSubjectData,
@@ -29,6 +30,15 @@ const mocks = vi.hoisted(() => ({
   setActiveSubject: vi.fn(),
   setMemoriesTab: vi.fn(),
   track: vi.fn(),
+}))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+
+vi.mock("@/components/memories/AboutYouView", () => ({
+  default: () => <div>About you view</div>,
 }))
 
 vi.mock("@/components/memories/AtlasPipeline", () => ({
@@ -158,7 +168,46 @@ describe("MemoriesSurface V2 navigation", () => {
     mocks.memoryCount = 1
     mocks.totalSubjects = 1
     mocks.openMemories.mockReset()
+    setTestFlags({})
     vi.clearAllMocks()
+  })
+
+  it("offers About you from the memories list only with the memory_facts flag", async () => {
+    setMemoriesTab("subjects")
+    const first = render(() => <MemoriesSurface />)
+    expect(screen.queryByRole("button", { name: "About you" })).toBeNull()
+    first.unmount()
+
+    setTestFlags({ memory_facts: true })
+    render(() => <MemoriesSurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "About you" }))
+    expect(mocks.openMemories).toHaveBeenCalledWith("facts")
+  })
+
+  it("shows About you without the subject graph, and Back returns to Memories", async () => {
+    setTestFlags({ memory_facts: true })
+    mocks.totalSubjects = 0
+    mocks.memoryCount = 0
+    setMemoriesTab("facts")
+    render(() => <MemoriesSurface />)
+
+    expect(
+      screen.getByRole("heading", { name: "About you" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("About you view")).toBeInTheDocument()
+    expect(screen.queryByText("Atlas pipeline")).toBeNull()
+    expect(mocks.openMemories).not.toHaveBeenCalled()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to memories" })
+    )
+    expect(mocks.openMemories).toHaveBeenCalledWith("subjects")
+  })
+
+  it("sends a remembered About you tab back to the list when the flag is off", () => {
+    setMemoriesTab("facts")
+    render(() => <MemoriesSurface />)
+    expect(mocks.openMemories).toHaveBeenCalledWith("subjects")
   })
 
   it("renders the subjects browser when the subjects route has no selection", async () => {

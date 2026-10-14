@@ -11858,6 +11858,27 @@ async function main() {
               const threadComposer = await page
                 .locator(".v2-connector-composer-row")
                 .boundingBox()
+              const idleDock = await page
+                .locator(".v2-connector-composer")
+                .evaluate((element) => {
+                  const row = element.querySelector(
+                    ".v2-connector-composer-row"
+                  )!
+                  const meta = element.querySelector(
+                    ".v2-connector-composer-meta"
+                  )!
+                  return {
+                    blankAbove:
+                      row.getBoundingClientRect().top -
+                      element.getBoundingClientRect().top -
+                      meta.getBoundingClientRect().height,
+                  }
+                })
+              // Desktop also includes the command card's outer inset.
+              if (idleDock.blankAbove > (viewport.id === "desktop" ? 32 : 24))
+                throw new Error(
+                  `${provider} leaves ${idleDock.blankAbove}px of empty space above the input`
+                )
               const toggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
@@ -11951,19 +11972,16 @@ async function main() {
                     ) >= 50
                   )
                 })
-              const focusedPrivateTranscript = await transcript.boundingBox()
               const focusedPrivateToggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
               if (
                 viewport.id !== "desktop" &&
-                before &&
-                focusedPrivateTranscript &&
-                Math.abs(focusedPrivateTranscript.height - before.height) > 0.25
+                !(await page
+                  .locator(".v2-composer-context-panel:visible")
+                  .count())
               )
-                throw new Error(
-                  `${provider} focused private context moved transcript: ${before.height} -> ${focusedPrivateTranscript.height}`
-                )
+                throw new Error(`${provider} focused private context is hidden`)
               if (
                 viewport.id !== "desktop" &&
                 toggle &&
