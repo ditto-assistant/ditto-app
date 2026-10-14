@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   cleanup,
   fireEvent,
@@ -11,8 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
-  resolve("src/components/v2/v2-auth.css"),
+  resolve(repoRoot, "src/components/v2/v2-auth.css"),
   "utf8"
 )
 
@@ -599,7 +601,7 @@ describe("Login", () => {
 
   it("loads the portal semantic colors without the full application shell", () => {
     const loadCSS = (filename: string): string => {
-      const absolute = resolve(filename)
+      const absolute = resolve(repoRoot, filename)
       return readFileSync(absolute, "utf8").replace(
         /@import "([^"]+)";/g,
         (_, imported: string) => loadCSS(resolve(dirname(absolute), imported))

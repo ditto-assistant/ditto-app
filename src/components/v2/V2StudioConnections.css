@@ -142,6 +142,8 @@
     align-items: center;
     gap: 6px;
   }
+}
+@media (max-width: 479px) {
   .v2-studio-shell
     .v2-studio-catalog
     .v2-settings-action-row
