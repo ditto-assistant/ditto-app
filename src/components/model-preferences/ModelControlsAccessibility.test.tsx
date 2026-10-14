@@ -449,8 +449,14 @@ describe("Models settings controls", () => {
       name: "What is Fusion?",
     })
     const moreFilters = screen.getByRole("button", {
-      name: "Filter and sort models",
+      name: "Filters: filter and sort models",
     })
+    // WCAG 2.5.3: the accessible name starts with the visible label.
+    expect(moreFilters.getAttribute("aria-label")).toMatch(
+      new RegExp(
+        `^${moreFilters.querySelector(".model-browser-filter-label")!.textContent}`
+      )
+    )
     fireEvent.click(moreFilters)
 
     expect(container.querySelectorAll("button button")).toHaveLength(0)
@@ -486,7 +492,7 @@ describe("Models settings controls", () => {
     ).toBeNull()
     fireEvent.input(search, { target: { value: "Claude" } })
     fireEvent.click(
-      screen.getByRole("button", { name: "Filter and sort models" })
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
     expect(screen.getByRole("heading", { name: "Filter models" })).toBeVisible()
     expect(screen.getByTestId("model-list")).toBe(catalog)
@@ -499,7 +505,7 @@ describe("Models settings controls", () => {
     expect(mocks.filters.pricing).toBeNull()
     expect(mocks.filters.search).toBe("Claude")
     fireEvent.click(
-      screen.getByRole("button", { name: "Filter and sort models" })
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
     expect(screen.getByTestId("model-list")).toBe(catalog)
   })
@@ -510,7 +516,7 @@ describe("Models settings controls", () => {
     const search = screen.getByRole("searchbox", { name: "Search models" })
     fireEvent.input(search, { target: { value: "Claude" } })
     const trigger = screen.getByRole("button", {
-      name: "Filter and sort models",
+      name: "Filters: filter and sort models",
     })
     expect(trigger).not.toHaveAttribute("aria-controls")
     expect(document.getElementById("model-filter-panel")).toBeNull()
@@ -620,7 +626,7 @@ describe("Models settings controls", () => {
     expect(mocks.filters.releaseSort).toBe("release_asc")
     expect(list.getAttribute("data-pagination-key")).not.toBe(initialKey)
     const filters = screen.getByRole("button", {
-      name: "Filter and sort models",
+      name: "Filters: filter and sort models",
     })
     expect(filters.textContent).toBe("Filters")
     expect(screen.queryByRole("button", { name: /Clear filters/ })).toBeNull()
@@ -647,7 +653,7 @@ describe("Models settings controls", () => {
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
     const trigger = screen.getByRole("button", {
-      name: "Filter and sort models",
+      name: "Filters: filter and sort models",
     })
     expect(trigger).not.toHaveAttribute("aria-controls")
     expect(document.getElementById("model-filter-panel")).toBeNull()
@@ -655,7 +661,7 @@ describe("Models settings controls", () => {
       screen.queryByRole("complementary", { name: "Model filters" })
     ).toBeNull()
     fireEvent.click(
-      screen.getByRole("button", { name: "Filter and sort models" })
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
     const panel = screen.getByRole("complementary", { name: "Model filters" })
     expect(trigger).toHaveAttribute("aria-controls", "model-filter-panel")
@@ -676,7 +682,7 @@ describe("Models settings controls", () => {
       inputModality: "image",
     })
     fireEvent.click(
-      screen.getByRole("button", { name: "Filter and sort models" })
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
@@ -735,7 +741,7 @@ describe("Models settings controls", () => {
     expect(screen.getByText("Picked basic")).toBeVisible()
     expect(screen.queryByText("Other reasoning")).toBeNull()
     fireEvent.click(
-      screen.getByRole("button", { name: "Filter and sort models" })
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
     fireEvent.click(screen.getByRole("button", { name: /^Reasoning/ }))
 

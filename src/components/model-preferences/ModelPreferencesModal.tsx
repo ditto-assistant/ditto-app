@@ -453,7 +453,7 @@ export const ModelPreferencesModal: Component = () => {
             ref={(element) => {
               filtersTrigger = element
             }}
-            aria-label={t(msg("Filter and sort models"))}
+            aria-label={t(msg("Filters: filter and sort models"))}
             aria-haspopup={!isDesktop() ? "dialog" : undefined}
             aria-expanded={filtersOpen()}
             aria-controls={filtersOpen() ? "model-filter-panel" : undefined}
