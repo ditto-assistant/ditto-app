@@ -45,3 +45,32 @@ Before shipping a real Studio destination, use the existing document editor
 and artifact identity, resolve provider access for video/audio, and verify all
 four create → revise → export paths with real outputs and the epic's fault
 cases.
+
+## Local integration session
+
+The owner of the shared Ditto server should schedule this after releasing port 3000. From a checkout containing the prototype commit, run
+`bun run simulator --host localhost --port 3000 --strictPort`, then open exactly
+`http://localhost:3000/studio-prototype`. Keep the non-simulator app and
+simulator checks distinct: the route is gated by `VITE_SIMULATOR` and is not a
+normal app destination.
+
+1. Confirm the serving checkout and commit, the browser origin, and that the
+   page says **Studio study** and **Simulator prototype · local drafts only**.
+2. On desktop and a 390px mobile viewport, complete the four tasks above.
+   Check keyboard reachability, focus order, readable labels, and horizontal
+   overflow. Record the first destination chosen and each task's steps/time.
+3. Save two revisions for each medium, select an older one, compare it, restore
+   it explicitly, navigate away, reload, and reopen the local draft. Verify
+   the current edit is not replaced merely by selecting a revision.
+4. Check image/video concept panels, browser voice playback, document text
+   preview, and the export explanation. Record that none is a generated or
+   downloadable artifact. Check console errors and missing browser voice
+   support. Test malformed prototype storage without letting it crash the UI.
+5. Run the same tasks in the normal Ditto Library + chat path at
+   `http://localhost:3000/` after the owner restores that server. Compare
+   navigation comprehension and task success, then ask participants about the
+   Studio/Create label and where they expect finished outputs.
+
+This session can establish prototype interaction and task comprehension. The
+epic's real media, canonical Library identity, auth scope, jobs, exports, and
+failure recovery require separate app/backend implementation and acceptance.

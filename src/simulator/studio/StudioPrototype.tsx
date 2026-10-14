@@ -54,7 +54,28 @@ function readDrafts(): Draft[] {
         value !== null &&
         typeof value.id === "string" &&
         media.some((item) => item.id === value.medium) &&
-        Array.isArray(value.revisions)
+        typeof value.title === "string" &&
+        typeof value.brief === "string" &&
+        typeof value.reference === "string" &&
+        typeof value.script === "string" &&
+        typeof value.shot === "string" &&
+        Array.isArray(value.revisions) &&
+        value.revisions.every(
+          (revision: unknown) =>
+            typeof revision === "object" &&
+            revision !== null &&
+            "brief" in revision &&
+            typeof revision.brief === "string" &&
+            "script" in revision &&
+            typeof revision.script === "string" &&
+            "shot" in revision &&
+            typeof revision.shot === "string" &&
+            "savedAt" in revision &&
+            typeof revision.savedAt === "string"
+        ) &&
+        Number.isInteger(value.selectedRevision) &&
+        value.selectedRevision >= -1 &&
+        value.selectedRevision < value.revisions.length
     )
   } catch {
     return []
@@ -133,7 +154,12 @@ export default function StudioPrototype() {
   }
   const speak = () => {
     const script = active()?.script.trim()
-    if (!script || !window.speechSynthesis) return
+    if (
+      !script ||
+      !window.speechSynthesis ||
+      typeof SpeechSynthesisUtterance === "undefined"
+    )
+      return
     window.speechSynthesis.cancel()
     const utterance = new SpeechSynthesisUtterance(script)
     utterance.onend = () => setPlaying(false)
@@ -413,8 +439,14 @@ export default function StudioPrototype() {
                               type="button"
                               onClick={() => {
                                 stop()
+                                if (
+                                  !window.speechSynthesis ||
+                                  typeof SpeechSynthesisUtterance ===
+                                    "undefined"
+                                )
+                                  return
                                 const u = new SpeechSynthesisUtterance(take)
-                                window.speechSynthesis?.speak(u)
+                                window.speechSynthesis.speak(u)
                               }}
                             >
                               Listen
