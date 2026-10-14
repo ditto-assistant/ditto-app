@@ -1,4 +1,4 @@
-/* The collapsed action row cancels exactly its layout's column gap. */
+/* The touch action row cancels exactly its layout's column gap. */
 .v2-connector-chat {
   --v2-connector-column-gap: 2px;
 }
@@ -45,7 +45,8 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px 16px 16px;
+  /* The last message's floating action rail fits inside this end padding. */
+  padding: 12px 16px 32px;
   scrollbar-gutter: stable;
 }
 
@@ -780,37 +781,43 @@ button.v2-connector-attachment-state {
   color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
 }
 
-/* The per-message action bar (copy, react, reply, more). It lives in the
-   bubble column, directly below the message, and takes no room at rest so a
-   thread stays a thread and not a toolbar. On hover or keyboard focus it
-   opens into the flow beneath the bubble (as in Ditto's agent chat), aligned
-   with the bubble: left for others, right for your own messages. */
-.v2-connector-message-actions {
+.v2-connector-chat .connector-bubble-column {
   position: relative;
+}
+
+/* Float actions below the message without reserving a blank row under every
+   bubble. The rail can cover nearby content while active, like a popover. */
+.v2-connector-message-actions {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 0;
   display: flex;
-  align-self: flex-start;
   gap: 2px;
-  margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
-  max-height: 0;
-  overflow: hidden;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
   opacity: 0;
-  /* Fade only. The open state switches overflow to visible at once, so
-     animating max-height or margin-top let the 32px buttons paint over the
-     next row while the box was still growing. Height snaps; opacity fades. */
+  pointer-events: none;
   transition: opacity 120ms ease-out;
 }
 
 .connector-message:hover .v2-connector-message-actions,
 .connector-message:focus-within .v2-connector-message-actions,
 .v2-connector-message-actions:has([aria-expanded="true"]) {
-  max-height: 32px;
-  margin-top: 2px;
-  overflow: visible;
   opacity: 1;
+  pointer-events: auto;
+}
+
+.v2-connector-message-actions.is-above {
+  top: auto;
+  bottom: 100%;
 }
 
 .connector-message.is-own .v2-connector-message-actions {
-  align-self: var(--v2-connector-own-actions-align, flex-end);
+  left: auto;
+  right: 0;
 }
 
 .connector-message.is-own .v2-connector-reaction-picker {
@@ -871,18 +878,25 @@ button.v2-connector-attachment-state {
    renders inside it. */
 @media (hover: none) {
   .v2-connector-message-actions,
+  .v2-connector-message-actions.is-above,
   .connector-message:is(:hover, :focus-within) .v2-connector-message-actions,
   .v2-connector-message-actions:is(:has([aria-expanded="true"])) {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
     opacity: 1;
     flex: 0 0 0;
     width: 0;
-    max-height: none;
-    overflow: visible;
+    height: 0;
     gap: 0;
+    background: transparent;
+    box-shadow: none;
     /* Cancel the bubble column's gap, which is reserved even for a
        0-high item. */
     margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
     align-self: flex-end;
+    pointer-events: auto;
   }
 
   .v2-connector-message-action {
@@ -1675,6 +1689,12 @@ button.v2-connector-attachment-state {
   /* Keep full touch targets; tighten only the gap on narrow phones. */
   .v2-connector-composer-row {
     gap: 6px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (max-width: 640px) {
+  .v2-connector-chat-scroll {
+    padding-bottom: 32px;
   }
 }
 

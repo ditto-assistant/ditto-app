@@ -1732,6 +1732,25 @@ const PlatformMessageRow: Component<{
     return rect ? { x: rect.left + 16, y: rect.top + 24 } : undefined
   }
 
+  /** Keep the floating rail inside the transcript at the viewport edges. */
+  const placeActionRail = (): void => {
+    if (window.matchMedia("(hover: none)").matches) return
+    const rail = row?.querySelector<HTMLElement>(
+      ".v2-connector-message-actions"
+    )
+    const scroller = row?.closest<HTMLElement>(".v2-connector-chat-scroll")
+    if (!rail || !scroller) return
+    rail.classList.remove("is-above")
+    const below = rail.getBoundingClientRect()
+    const viewport = scroller.getBoundingClientRect()
+    const belowOverflow = Math.max(0, below.bottom - viewport.bottom)
+    const aboveTop =
+      rail.parentElement!.getBoundingClientRect().top - below.height
+    const aboveOverflow = Math.max(0, viewport.top - aboveTop)
+    if (belowOverflow > 0 && aboveOverflow < belowOverflow)
+      rail.classList.add("is-above")
+  }
+
   /**
    * Touch only. A mouse keeps the hover action bar and the right-click menu it
    * has always had, so nothing about the desktop surface changes.
@@ -2003,6 +2022,8 @@ const PlatformMessageRow: Component<{
       }}
       tabIndex={0}
       onContextMenu={openContext}
+      onPointerEnter={placeActionRail}
+      onFocusIn={placeActionRail}
       onPointerDown={(event) => {
         if (!isTouchGesture(event)) return
         // A second finger is not the second tap of a double tap. Without this
