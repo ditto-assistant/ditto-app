@@ -12,7 +12,7 @@ import {
 import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
 import { getKGGraphOverview, type KGGraphOverview } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, Plural, T, useT } from "@/i18n"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
 
@@ -173,9 +173,11 @@ const MemoryGraphOverview: Component<{
               </div>
               <Show when={result()?.kind === "clusters"}>
                 <span class="text-xs text-muted-foreground">
-                  <T>
-                    <Var>{visibleClusters().length}</Var> topics
-                  </T>
+                  <Plural
+                    n={visibleClusters().length}
+                    one="1 topic"
+                    other="{n} topics"
+                  />
                 </span>
               </Show>
             </div>
@@ -310,7 +312,11 @@ const MemoryGraphOverview: Component<{
                               type="button"
                               onClick={() => openCluster(cluster)}
                               aria-label={t(
-                                msg("Explore {{label}}, {{count}} subjects"),
+                                cluster.size === 1
+                                  ? msg("Explore {{label}}, {{count}} subject")
+                                  : msg(
+                                      "Explore {{label}}, {{count}} subjects"
+                                    ),
                                 {
                                   label: clusterLabel(cluster),
                                   count: cluster.size,
@@ -347,9 +353,11 @@ const MemoryGraphOverview: Component<{
                                 {clusterLabel(cluster)}
                               </span>
                               <span class="shrink-0 text-xs tabular-nums text-muted-foreground">
-                                <T>
-                                  <Var>{cluster.size}</Var> subjects
-                                </T>
+                                <Plural
+                                  n={cluster.size}
+                                  one="1 subject"
+                                  other="{n} subjects"
+                                />
                               </span>
                               <Show when={topicView() === "list"}>
                                 <ArrowRight

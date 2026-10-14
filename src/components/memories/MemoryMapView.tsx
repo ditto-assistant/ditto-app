@@ -1082,8 +1082,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
       el.style.cursor = "default"
       sigma?.refresh()
     })
+    // A background click closes the open subject only. The subject search is
+    // a visible toolbar field the user typed into; it stays until they clear it.
     sigma.on("clickStage", () => {
-      if (query()) setQuery("")
       if (selected()) setSelected(null)
     })
 
@@ -1525,10 +1526,19 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
               <Show
                 when={graphData()?.hasMoreSubjects}
                 fallback={
-                  <T>
-                    <Var>{graphData()!.nodes.length}</Var> subjects ·{" "}
-                    <Var>{renderedEdgeCount()}</Var> links
-                  </T>
+                  <>
+                    <Plural
+                      n={graphData()!.nodes.length}
+                      one="1 subject"
+                      other="{n} subjects"
+                    />
+                    {" · "}
+                    <Plural
+                      n={renderedEdgeCount()}
+                      one="1 link"
+                      other="{n} links"
+                    />
+                  </>
                 }
               >
                 <T>

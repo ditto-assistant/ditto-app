@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
+import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { KGGraphOverview } from "@/api/kg"
 import MemoryGraphOverview from "./MemoryGraphOverview"
@@ -36,16 +37,25 @@ const graph = (clusters: Cluster[]): KGGraphOverview => ({
   clusterEdges: [],
   hasMoreClusters: false,
 })
+// The app renders inside a translation provider; <Plural> needs one to pick
+// and interpolate its form.
+const renderOverview = () =>
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <MemoryGraphOverview />
+    </TranslationProvider>
+  ))
 const open = async (clusters: Cluster[]) => {
   mocks.overview.mockResolvedValue({ ok: graph(clusters) })
-  render(() => <MemoryGraphOverview />)
+  renderOverview()
   return screen.findByRole("searchbox", { name: "Find a memory topic" })
 }
 const count = (expected: number) =>
   screen.getByText(
     (_, element) =>
       element?.tagName === "SPAN" &&
-      element.textContent === `${expected} topics`
+      element.textContent ===
+        `${expected} ${expected === 1 ? "topic" : "topics"}`
   )
 const topicButtons = () =>
   screen.queryAllByRole("button", { name: /^Explore / })
@@ -73,6 +83,18 @@ describe("MemoryGraphOverview search and map", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
     expect(topicButtons()).toHaveLength(2)
     expect(count(2)).toBeVisible()
+  })
+
+  it("uses singular wording for one topic and one subject", async () => {
+    const search = await open([cluster(1, "Solo", 1), cluster(2, "Cooking")])
+    const solo = screen.getByRole("button", { name: "Explore Solo, 1 subject" })
+    expect(solo).toHaveTextContent(/1 subject$/)
+    expect(
+      screen.getByRole("button", { name: "Explore Cooking, 4 subjects" })
+    ).toHaveTextContent(/4 subjects$/)
+    fireEvent.input(search, { target: { value: "Solo" } })
+    expect(screen.getByText("1 topic")).toBeVisible()
+    expect(screen.queryByText("1 topics")).toBeNull()
   })
 
   it("finds the displayed fallback label for an empty topic name", async () => {
@@ -146,7 +168,7 @@ describe("MemoryGraphOverview search and map", () => {
     mocks.overview.mockImplementation(async (value: string) => ({
       ok: graph([cluster(1, value === "first" ? "Travel" : "Cooking")]),
     }))
-    render(() => <MemoryGraphOverview />)
+    renderOverview()
     const search = await screen.findByRole("searchbox")
     fireEvent.input(search, { target: { value: "Travel" } })
     expect(search).toHaveValue("Travel")
@@ -162,7 +184,7 @@ describe("MemoryGraphOverview search and map", () => {
     mocks.overview.mockImplementation(async (kg: string) => ({
       ok: graph(kg === "first" ? first : [cluster(2, "Travel", 4)]),
     }))
-    render(() => <MemoryGraphOverview />)
+    renderOverview()
     await screen.findByRole("searchbox")
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
     const before = screen.getByRole("button", {
