@@ -59,11 +59,16 @@ const topicLabel = (t: TranslateFn, topic: MemoryFactTopic): string => {
  */
 const entityLabel = (entity: string, value = ""): string => {
   if (entity === FACT_ENTITY_SELF || entity === "") return ""
-  const name = value.trim().toLowerCase()
-  const kind =
-    name && entity.toLowerCase().endsWith(` ${name}`)
-      ? entity.slice(0, -name.length).trim()
-      : entity
+  const name = value.trim()
+  // Compared over the label's own last characters, so a name whose case
+  // folding changes its length can never cut the label short.
+  const at = entity.length - name.length
+  const named =
+    name !== "" &&
+    at > 1 &&
+    entity[at - 1] === " " &&
+    entity.slice(at).toLowerCase() === name.toLowerCase()
+  const kind = named ? entity.slice(0, at).trim() : entity
   return kind.charAt(0).toUpperCase() + kind.slice(1)
 }
 
