@@ -816,7 +816,7 @@ const markdownTextFromNode = (node: Node): string => {
       node.parentElement?.closest("code,pre,[data-markdown-escaped]")
     )
       return text
-    return text.replace(/([\\`*_#[\]<>+()~=.-])/g, "\\$1")
+    return text.replace(/([\\`*_#![\]<>+()~=.-])/g, "\\$1")
   }
   if (!(node instanceof Element)) return ""
 
