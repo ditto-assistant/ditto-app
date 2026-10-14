@@ -4423,18 +4423,15 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        // The Docs tree needs every path to build the folder hierarchy but
-        // renders no previews, so fetch compact (no presigning) — that lets the
-        // whole corpus, including a 1000-file project, load in one request.
-        return { compact: true }
+        // Keep every Docs path for the folder tree while filtering out other
+        // categories before the server cuts each page.
+        return { surface: "documents", compact: true }
       case "image_generation":
-        // Server-side media filter so the Images grid loads only images (with
-        // presigned thumbnails) instead of scanning the whole corpus.
-        return { kind: "image" }
+        return { surface: "images" }
       case "audio":
-        return { kind: "audio" }
+        return { surface: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark", compact: true }
+        return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
       case "compactions":

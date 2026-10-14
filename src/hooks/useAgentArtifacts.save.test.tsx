@@ -81,6 +81,24 @@ const read = (kg: string, revision: number, content: string) =>
   }) satisfies AgentArtifactReadResult
 
 describe("company artifact save acknowledgement", () => {
+  it("keeps Files surface pages in separate query caches", () => {
+    const documents = agentArtifactKeys.infiniteList(
+      "main",
+      "user-a",
+      { surface: "documents", compact: true },
+      1000,
+      "::main"
+    )
+    const bookmarks = agentArtifactKeys.infiniteList(
+      "main",
+      "user-a",
+      { surface: "bookmarks", compact: true },
+      1000,
+      "::main"
+    )
+    expect(documents).not.toEqual(bookmarks)
+  })
+
   let queryClient: QueryClient
 
   beforeEach(() => {
