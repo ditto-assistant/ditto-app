@@ -556,6 +556,39 @@ describe("V2FilesDirectory", () => {
       )
     ).toBe(true)
   })
+  it("creates a document when randomUUID is unavailable", async () => {
+    const originalCrypto = globalThis.crypto
+    vi.stubGlobal("crypto", {
+      getRandomValues: (bytes: Uint8Array) => {
+        bytes.fill(7)
+        return bytes
+      },
+    })
+    try {
+      let directory!: ReturnType<typeof useV2FilesDirectory>
+      const Capture = () => {
+        directory = useV2FilesDirectory()
+        return <div />
+      }
+      mocks.createArtifact.mockResolvedValueOnce({
+        ...artifact,
+        agentId: "main",
+      })
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <Capture />
+        </V2FilesDirectoryProvider>
+      ))
+      await directory.createDocument()
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: expect.stringMatching(/^documents\/[a-f0-9]+\.md$/),
+        })
+      )
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto)
+    }
+  })
   it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
     const image = {
       ...artifact,
