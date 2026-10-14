@@ -15,6 +15,10 @@ vi.mock("sonner-solid", () => ({
     success: (m: string) => toastSuccess(m),
   },
 }))
+const auth = vi.hoisted(() => ({ uid: "member-a" as string | null }))
+vi.mock("firebase/auth", () => ({
+  getAuth: () => ({ currentUser: auth.uid ? { uid: auth.uid } : null }),
+}))
 const copyText = vi.fn()
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: (text: string) => copyText(text),
@@ -46,6 +50,7 @@ afterEach(() => {
   toastSuccess.mockReset()
   copyText.mockReset()
   forgetAllDeployedApps()
+  auth.uid = "member-a"
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -172,6 +177,30 @@ describe("cached addresses", () => {
     forgetDeployedApp("ditto-app-0123456789ab")
     await resolveDeployedAppUrl(RUN_APP)
     expect(openDeployedApp).toHaveBeenCalledTimes(4)
+  })
+
+  it("never hands one account another account's session", async () => {
+    openDeployedApp.mockResolvedValue(space(12))
+    await resolveDeployedAppUrl(RUN_APP)
+    // An in-app account switch: the next account must open its own.
+    auth.uid = "member-b"
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "not a member"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+    // Switching back reuses the first account's own session.
+    auth.uid = "member-a"
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+  })
+
+  it("caches nothing while signed out", async () => {
+    openDeployedApp.mockResolvedValue(space(12))
+    await resolveDeployedAppUrl(RUN_APP)
+    auth.uid = null
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(401, "sign in"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    expect(openDeployedApp).toHaveBeenCalledTimes(3)
   })
 
   it("rechecks a public app after a minute", async () => {

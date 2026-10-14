@@ -1,3 +1,4 @@
+import { getAuth } from "firebase/auth"
 import { toast } from "sonner-solid"
 import { openDeployedApp } from "@/api/deployedApps"
 import { msg, type TranslateFn } from "@/i18n"
@@ -23,17 +24,28 @@ const SETTLED_TTL_MS = 60_000
 /** A space session is reused until this long before it expires. */
 const SESSION_REUSE_MARGIN_MS = 30 * 60_000
 
-// Resolved targets per service, so remounting a preview does not mint a new
-// session (or wait on /open) every time. In-flight lookups are shared.
+// Resolved targets per signed-in account and service, so remounting a preview
+// does not mint a new session (or wait on /open) every time. In-flight
+// lookups are shared. Keyed by account because a space session is that
+// member's: another account in the same tab (an in-app switch) must never be
+// handed it. Nothing is cached while signed out.
 const cache = new Map<
   string,
   { until: number; target: Promise<DeployedAppTarget | null> }
 >()
 
+const cacheKey = (uid: string, service: string) => uid + "\n" + service
+
+function signedInUID(): string {
+  return getAuth().currentUser?.uid ?? ""
+}
+
 /** Drops what is known about a service's address (its access changed). */
 export function forgetDeployedApp(serviceUrlOrName: string): void {
   const service = deployedAppServiceName(serviceUrlOrName) ?? serviceUrlOrName
-  cache.delete(service)
+  for (const key of cache.keys()) {
+    if (key.endsWith("\n" + service)) cache.delete(key)
+  }
 }
 
 /** Test seam: forget every cached address. */
@@ -77,12 +89,18 @@ async function resolveDeployedAppTarget(
 ): Promise<DeployedAppTarget | null> {
   const service = deployedAppServiceName(serviceUrl)
   if (!service) return { url: serviceUrl }
+  const uid = signedInUID()
+  if (!uid) {
+    // Signed out: ask every time (the backend answers 401), never reuse.
+    return lookup(service, serviceUrl).catch(() => ({ url: serviceUrl }))
+  }
+  const key = cacheKey(uid, service)
   const now = Date.now()
-  const hit = cache.get(service)
+  const hit = cache.get(key)
   if (hit && hit.until > now) return hit.target
   const target = lookup(service, serviceUrl)
   const entry = { until: now + SETTLED_TTL_MS, target }
-  cache.set(service, entry)
+  cache.set(key, entry)
   try {
     const resolved = await target
     if (resolved?.expiresAt !== undefined) {
@@ -90,7 +108,7 @@ async function resolveDeployedAppTarget(
     }
     return resolved
   } catch {
-    if (cache.get(service) === entry) cache.delete(service)
+    if (cache.get(key) === entry) cache.delete(key)
     return { url: serviceUrl }
   }
 }
