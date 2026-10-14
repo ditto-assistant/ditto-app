@@ -52,11 +52,20 @@ const topicLabel = (t: TranslateFn, topic: MemoryFactTopic): string => {
   return known ? t(known) : topic.label
 }
 
-/** "daughter" → "Daughter"; the person themselves has no label. */
-const entityLabel = (entity: string): string =>
-  entity === FACT_ENTITY_SELF || entity === ""
-    ? ""
-    : entity.charAt(0).toUpperCase() + entity.slice(1)
+/**
+ * "daughter" → "Daughter"; the person themselves has no label. Two of a kind
+ * are told apart by name in the label ("cat nala", "cat duchess"); beside the
+ * value that name is said twice, so it is left off: "Cat · Nala".
+ */
+const entityLabel = (entity: string, value = ""): string => {
+  if (entity === FACT_ENTITY_SELF || entity === "") return ""
+  const name = value.trim().toLowerCase()
+  const kind =
+    name && entity.toLowerCase().endsWith(` ${name}`)
+      ? entity.slice(0, -name.length).trim()
+      : entity
+  return kind.charAt(0).toUpperCase() + kind.slice(1)
+}
 
 const formatDay = (iso: string): string => {
   const date = new Date(iso)
@@ -329,18 +338,19 @@ const AboutYouView: Component = () => {
                             busy={busyId() === fact.id}
                             openingSource={
                               !!fact.sourceMemoryId &&
-                              memoryViewer.isSourcePairLoading(
-                                fact.sourceMemoryId
-                              )
+                              memoryViewer.isLoading(fact.sourceMemoryId)
                             }
                             onEdit={() => setEditingId(fact.id)}
                             onCancelEdit={() => setEditingId(null)}
                             onSave={(value) => void correct(fact, value)}
                             onRemove={() => void remove(fact)}
                             onViewSource={() => {
+                              // The id is the memory's own, in the
+                              // person's main memory whatever graph is open.
                               if (fact.sourceMemoryId)
-                                void memoryViewer.viewMemoryBySourcePairID(
-                                  fact.sourceMemoryId
+                                void memoryViewer.viewMemory(
+                                  fact.sourceMemoryId,
+                                  ""
                                 )
                             }}
                           />
@@ -371,7 +381,7 @@ const FactRow: Component<{
 }> = (props) => {
   const t = useT()
   const [draft, setDraft] = createSignal("")
-  const about = () => entityLabel(props.fact.entity)
+  const about = () => entityLabel(props.fact.entity, props.fact.value)
   const described = () =>
     about() ? `${about()}: ${props.fact.value}` : props.fact.value
 
