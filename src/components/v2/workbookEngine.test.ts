@@ -54,6 +54,16 @@ describe("workbook editing", () => {
     sheet.getCell("A2").value = 10
     expect(calculateWorkbook(workbook).get("Other!A1")).toBe(27)
   })
+  it("resolves sheet references irrespective of name casing", () => {
+    const workbook = newWorkbook()
+    workbook.worksheets[0].getCell("A1").value = 10
+    const other = workbook.addWorksheet("Other")
+    other.getCell("A1").value = { formula: "sheet1!A1+1" }
+    other.getCell("A2").value = { formula: "SUM(sheet1!A1:A1)" }
+    const values = calculateWorkbook(workbook)
+    expect(values.get("Other!A1")).toBe(11)
+    expect(values.get("Other!A2")).toBe(10)
+  })
   it("does not leave stale cached values for unsupported or circular formulas", async () => {
     const workbook = newWorkbook(),
       sheet = workbook.worksheets[0]
@@ -103,6 +113,36 @@ describe("workbook editing", () => {
     expect(values.get("Sheet1!B1")).toBe("#DIV/0!")
     expect(values.get("Sheet1!C1")).toBe(42)
     expect(values.get("Sheet1!A2")).toBe("#N/A")
+  })
+  it("preserves imported error cells through calculation and XLSX export", async () => {
+    const original = newWorkbook()
+    const sheet = original.worksheets[0]
+    sheet.getCell("A1").value = { error: "#DIV/0!" }
+    sheet.getCell("B1").value = {
+      formula: "A1+1",
+      result: { error: "#DIV/0!" },
+    }
+    sheet.getCell("C1").value = { formula: "IFERROR(A1,123)", result: 123 }
+    sheet.getCell("D1").value = { formula: "IF(ISERROR(A1),7,9)", result: 7 }
+    const imported = await readWorkbook(
+      new Uint8Array(await original.xlsx.writeBuffer()).buffer
+    )
+    expect(imported.worksheets[0].getCell("A1").type).toBe(
+      ExcelJS.ValueType.Error
+    )
+    const values = calculateWorkbook(imported)
+    expect(values.get("Sheet1!B1")).toBe("#DIV/0!")
+    expect(values.get("Sheet1!C1")).toBe(123)
+    expect(values.get("Sheet1!D1")).toBe(7)
+    const exported = await readWorkbook(await writeWorkbook(imported))
+    expect(exported.worksheets[0].getCell("A1").value).toEqual({
+      error: "#DIV/0!",
+    })
+    expect(exported.worksheets[0].getCell("B1").result).toEqual({
+      error: "#DIV/0!",
+    })
+    expect(exported.worksheets[0].getCell("C1").result).toBe(123)
+    expect(exported.worksheets[0].getCell("D1").result).toBe(7)
   })
   it.each(["#tag", "#VALUE!"])(
     "exports formula string %s as text rather than an error",
@@ -180,6 +220,26 @@ describe("spreadsheet ranges", () => {
     expect(sheet.getCell("B2").value).toBe(sheet.getCell("A1").value)
     expect(sheet.getCell("C2").value).toBe(24)
   })
+  it("copies formula-like rich text as literal text but keeps formulas", () => {
+    const book = newWorkbook(),
+      sheet = book.worksheets[0]
+    sheet.getCell("A1").value = { richText: [{ text: "=1+2" }] }
+    sheet.getCell("B1").value = { formula: "1+2", result: 3 }
+    const text = clipboardRange(sheet, {
+      top: 1,
+      bottom: 1,
+      left: 1,
+      right: 2,
+    })
+    const edits = parseClipboardGrid(text, "Sheet1", 2, 1)
+    expect(edits).toEqual([
+      { sheet: "Sheet1", address: "A2", value: "=1+2", literal: true },
+      { sheet: "Sheet1", address: "B2", value: "=1+2" },
+    ])
+    applyEdits(book, edits)
+    expect(sheet.getCell("A2").type).toBe(ExcelJS.ValueType.String)
+    expect(sheet.getCell("B2").type).toBe(ExcelJS.ValueType.Formula)
+  })
   it("rejects out-of-bounds paste without changing cells", () => {
     expect(() => parseClipboardGrid("a\tb", "Sheet1", 1, 100)).toThrow(
       /exceeds/
@@ -196,6 +256,23 @@ describe("spreadsheet ranges", () => {
     expect(sheet.getCell("A1").value).toBe(3)
     expect(sheet.getCell("B1").value).toBe("three")
     expect(sheet.getCell("B1").font.bold).toBe(true)
+  })
+  it("sorts hyperlinks and rich text by visible text", () => {
+    const sheet = newWorkbook().worksheets[0]
+    sheet.getCell("A1").value = {
+      text: "Zulu",
+      hyperlink: "https://example.com/z",
+    }
+    sheet.getCell("A2").value = { richText: [{ text: "Alpha" }] }
+    sheet.getCell("B1").value = "z-row"
+    sheet.getCell("B2").value = "a-row"
+    sortCellRange(sheet, { top: 1, bottom: 2, left: 1, right: 2 }, false)
+    expect(sheet.getCell("A1").text).toBe("Alpha")
+    expect(sheet.getCell("B1").value).toBe("a-row")
+    expect(sheet.getCell("A2").value).toEqual({
+      text: "Zulu",
+      hyperlink: "https://example.com/z",
+    })
   })
   it("does not change a formula-containing sort range", () => {
     const sheet = newWorkbook().worksheets[0]

@@ -206,12 +206,20 @@ export function calculateWorkbook(
   const unwrap = (arg: unknown): unknown =>
     arg && typeof arg === "object" && "value" in arg ? arg.value : arg
   const flattened = (args: unknown[]) => args.map(unwrap).flat(Infinity)
+  const resolveSheet = (name: string) =>
+    workbook.getWorksheet(name) ??
+    workbook.worksheets.find(
+      (sheet) => sheet.name.toLowerCase() === name.toLowerCase()
+    )
   let dependencyError = ""
   const evaluate = (
     sheetName: string,
     row: number,
     col: number
   ): string | number | boolean | null => {
+    const sheet = resolveSheet(sheetName)
+    if (!sheet) throw new Error("#REF!")
+    sheetName = sheet.name
     const key = `${sheetName}!${columnName(col)}${row}`
     if (calculationErrors.has(key))
       throw new FormulaParser.FormulaError(String(cache.get(key)))
@@ -220,8 +228,6 @@ export function calculateWorkbook(
       dependencyError = "#CIRC!"
       throw new Error("#CIRC!")
     }
-    const sheet = workbook.getWorksheet(sheetName)
-    if (!sheet) throw new Error("#REF!")
     const cell = sheet.findCell(row, col)
     if (!cell) return null
     if (cell.value instanceof Date) {
@@ -231,6 +237,10 @@ export function calculateWorkbook(
       // Excel's 1900 calendar includes a fictitious February 29.
       return !workbook.properties.date1904 && serial < 61 ? serial - 1 : serial
     }
+    if (cell.type === ExcelJS.ValueType.Error)
+      throw new FormulaParser.FormulaError(
+        (cell.value as ExcelJS.CellErrorValue).error
+      )
     const input = cellInput(cell)
     if (cell.type !== ExcelJS.ValueType.Formula) return input
     if (visiting.size > 100) throw new Error("#LIMIT!")
@@ -299,7 +309,7 @@ export function calculateWorkbook(
             }
           },
           onRange: (ref) => {
-            const target = workbook.getWorksheet(ref.sheet || sheetName)
+            const target = resolveSheet(ref.sheet || sheetName)
             if (!target) throw new Error("#REF!")
             const maxRow = ref.to.row
             const maxCol = ref.to.col
@@ -313,7 +323,7 @@ export function calculateWorkbook(
               const valuesRow = []
               for (let c = ref.from.col; c <= maxCol; c++)
                 try {
-                  valuesRow.push(evaluate(ref.sheet || sheetName, r, c))
+                  valuesRow.push(evaluate(target.name, r, c))
                 } catch (error) {
                   if (error instanceof FormulaParser.FormulaError)
                     valuesRow.push(error)
@@ -489,11 +499,13 @@ export function clipboardRange(
     const cells: string[] = []
     for (let col = range.left; col <= range.right; col++) {
       const cell = sheet.findCell(row, col)
-      let text = String(cell ? (cellInput(cell) ?? "") : "")
+      const input = cell ? cellInput(cell) : null
+      let text = String(input ?? "")
       // TSV has no cell types. Escape text that would otherwise be parsed as a
       // formula, number, boolean or apostrophe-prefixed entry on the other end.
       if (
-        typeof cell?.value === "string" &&
+        cell?.type !== ExcelJS.ValueType.Formula &&
+        typeof input === "string" &&
         (text.startsWith("=") || parseCellInput(text) !== text)
       )
         text = "'" + text
@@ -577,14 +589,22 @@ export function sortCellRange(
         )
       cells.push({
         value: cell?.value ?? null,
+        sortValue:
+          cell?.value == null
+            ? null
+            : cell.value instanceof Date
+              ? cell.value.getTime()
+              : typeof cell.value === "number"
+                ? cell.value
+                : cell.text,
         style: structuredClone(cell?.style ?? {}),
       })
     }
     rows.push(cells)
   }
   rows.sort((a, b) => {
-    const av = a[0].value,
-      bv = b[0].value
+    const av = a[0].sortValue,
+      bv = b[0].sortValue
     if (av === null) return bv === null ? 0 : 1
     if (bv === null) return -1
     const result =
