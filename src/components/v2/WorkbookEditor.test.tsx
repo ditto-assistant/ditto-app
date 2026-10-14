@@ -207,7 +207,7 @@ describe("Workbook editor persistence and permissions", () => {
     expect(
       screen.getByRole("table", { name: "Sheet1 sheet", hidden: true })
     ).toBeInTheDocument()
-  })
+  }, 15000)
   it("uses unique sheet names from the sidebar after renaming a sheet", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())

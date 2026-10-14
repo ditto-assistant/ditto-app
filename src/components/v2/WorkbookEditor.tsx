@@ -64,10 +64,10 @@ import {
   writeWorkbook,
 } from "./workbookEngine"
 import {
+  legacyWorkbookRecoveryWarning,
   type LegacyWorkbookSnapshot,
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
-  legacyWorkbookRecoveryWarning,
 } from "./legacyWorkbookSnapshot"
 import {
   fillCellRange,

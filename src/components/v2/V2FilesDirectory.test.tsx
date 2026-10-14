@@ -721,7 +721,7 @@ describe("V2FilesDirectory", () => {
       )
     ).toBe(true)
   })
-  it("creates a document when randomUUID is unavailable", async () => {
+  it("creates documents and workbooks when randomUUID is unavailable", async () => {
     const originalCrypto = globalThis.crypto
     vi.stubGlobal("crypto", {
       getRandomValues: (bytes: Uint8Array) => {
@@ -735,19 +735,27 @@ describe("V2FilesDirectory", () => {
         directory = useV2FilesDirectory()
         return <div />
       }
-      mocks.createArtifact.mockResolvedValueOnce({
-        ...artifact,
-        agentId: "main",
-      })
+      mocks.createArtifact
+        .mockReset()
+        .mockResolvedValue({ ...artifact, agentId: "main" })
       render(() => (
         <V2FilesDirectoryProvider>
           <Capture />
         </V2FilesDirectoryProvider>
       ))
       await directory.createDocument()
-      expect(mocks.createArtifact).toHaveBeenCalledWith(
+      await directory.createDocument("spreadsheet")
+      expect(mocks.createArtifact).toHaveBeenNthCalledWith(
+        1,
         expect.objectContaining({
           path: expect.stringMatching(/^documents\/[a-f0-9]+\.md$/),
+        })
+      )
+      expect(mocks.createArtifact).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          path: expect.stringMatching(/^workbooks\/[a-f0-9]+\.md$/),
+          metadata: expect.objectContaining({ workbookFormat: "xlsx" }),
         })
       )
     } finally {

@@ -1214,7 +1214,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             kg: kgID,
             agentId: "main",
             title: file.name,
-            path: `workbooks/${crypto.randomUUID()}.md`,
+            path: `workbooks/${newDocumentPathId()}.md`,
             artifactType: "markdown",
             fileType: "md",
             contentType: "text/markdown",
