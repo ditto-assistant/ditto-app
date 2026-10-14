@@ -329,7 +329,7 @@ const AboutYouView: Component = () => {
                       >
                         {topicLabel(t, group.topic)}
                         <span class="text-muted-foreground">
-                          {group.facts.length}
+                          {group.facts.length + group.past.length}
                         </span>
                       </button>
                     )}
