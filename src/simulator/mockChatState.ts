@@ -419,6 +419,18 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:10:00.000Z",
   },
   {
+    id: "sim-generated-image-qa",
+    type: "chat",
+    title: "Generated Image QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-29T19:10:00.000Z",
+    updatedAt: "2026-04-30T01:12:00.000Z",
+  },
+  {
     id: "sim-history-long",
     type: "chat",
     title: "Launch",
@@ -1366,6 +1378,33 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         "I need the investor update to explain that full Drive access is a staged rollout that does not block launch.",
         "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
+      ),
+    ],
+  ],
+  [
+    "sim-generated-image-qa",
+    [
+      makeSimulatorPartsMemory(
+        "sim-generated-image-qa-1",
+        [makeText("Create a memory map sketch I can inspect in Files.")],
+        [
+          makeText(
+            "Here is the [finished sketch](ditto://artifact/main/sim-image-1)."
+          ),
+          {
+            type: "tool_result_image",
+            content: slowImage("slow-portrait", "generated-image-qa"),
+            toolCallResponse: {
+              id: "sim-generated-image-result",
+              output: JSON.stringify({
+                title: "Generated memory map sketch",
+                artifactId: "sim-image-1",
+                agentId: "main",
+              }),
+            },
+          },
+        ],
+        "2026-04-30T01:12:00.000Z"
       ),
     ],
   ],
