@@ -135,7 +135,7 @@ After dependencies are installed, a developer who wants this hook and has no
 existing custom hook path can opt in for this clone:
 
 ```sh
-git config --local --get core.hooksPath
+git config --get core.hooksPath
 git config --local core.hooksPath .githooks
 ```
 
