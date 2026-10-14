@@ -80,6 +80,29 @@ export function fillCellRange(
       if (sheet.getCell(row, col).isMerged)
         throw new Error("Unmerge the selected cells before filling.")
     }
+  const formulaSources = new Map<string, string>()
+  const sourceCells =
+    direction === "down"
+      ? Array.from({ length: range.right - range.left + 1 }, (_, index) =>
+          sheet.getCell(range.top, range.left + index)
+        )
+      : Array.from({ length: range.bottom - range.top + 1 }, (_, index) =>
+          sheet.getCell(range.top + index, range.left)
+        )
+  for (const source of sourceCells) {
+    if (source.type !== ExcelJS.ValueType.Formula) continue
+    let formula: string | undefined
+    try {
+      formula = source.formula
+    } catch {
+      // ExcelJS can recurse through invalid shared-formula master references.
+    }
+    if (!formula)
+      throw new Error(
+        `Cannot fill from an unresolved shared formula at ${source.address}.`
+      )
+    formulaSources.set(source.address, formula)
+  }
   for (let row = range.top; row <= range.bottom; row++)
     for (let col = range.left; col <= range.right; col++) {
       const sourceRow = direction === "down" ? range.top : row,
@@ -91,7 +114,7 @@ export function fillCellRange(
         source.type === ExcelJS.ValueType.Formula
           ? {
               formula: translateFormula(
-                source.formula,
+                formulaSources.get(source.address)!,
                 row - sourceRow,
                 col - sourceColumn
               ),
