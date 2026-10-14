@@ -86,7 +86,7 @@ export function observeTopDrawerGeometry(): () => void {
     root.style.setProperty("--drawer-top", `${top}px`)
     root.style.setProperty("--drawer-width", `${width}px`)
     // Keep a readable message column beside actions, even with a wide sidebar.
-    root.dataset.layout = width >= 720 ? "wide" : "stacked"
+    root.dataset.layout = width >= 640 ? "wide" : "stacked"
     root.style.setProperty(
       "--drawer-available-height",
       `${Math.max(120, (viewport?.height ?? window.innerHeight) - top - 16)}px`
