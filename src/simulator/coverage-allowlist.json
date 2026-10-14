@@ -211,6 +211,11 @@
       "file": "src/components/v2/V2ConnectorChatSurface.tsx",
       "text": "fetchGalleryImage(props.images[position], position)",
       "reason": "Loads connector media gallery images from attachment URLs carried in message data, via fetchConnectorAttachment."
+    },
+    {
+      "file": "src/components/v2/V2ChatContactsSidebar.tsx",
+      "text": "fetchConnectorAttachment(url, request.signal)",
+      "reason": "Loads Chat info gallery images from authenticated attachment URLs in connector message data, using the same media routes as V2ConnectorChatSurface; mockFetch.ts answers those connector attachment routes."
     }
   ]
 }
