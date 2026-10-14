@@ -410,3 +410,14 @@ it("does not fetch connector images for a synthetic metadata-null app conversati
   expect(mocks.list).not.toHaveBeenCalled()
   expect(screen.getByText("No images yet")).toBeInTheDocument()
 })
+
+it("does not fetch connector images when an external app conversation has no provider", async () => {
+  renderImages(false, {
+    ...session,
+    id: "agent-directory-without-provider",
+    metadata: {},
+  })
+  await Promise.resolve()
+  expect(mocks.list).not.toHaveBeenCalled()
+  expect(screen.getByText("No images yet")).toBeInTheDocument()
+})

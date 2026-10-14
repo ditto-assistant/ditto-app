@@ -1939,7 +1939,7 @@ export function ContactImages(props: {
     const session = activeConversation()?.session
     return props.contact.kind === "app" &&
       session?.type === "external" &&
-      session.metadata != null
+      Boolean(session.metadata?.provider?.trim())
       ? session.id
       : null
   }
