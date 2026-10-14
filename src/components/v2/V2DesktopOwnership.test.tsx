@@ -49,6 +49,9 @@ vi.mock("@/components/appearance-provider", () => ({
 const mocks = vi.hoisted(() => ({
   activeSubject: null as { id: string; name: string } | null,
   categoryPending: false,
+  categoryError: false,
+  filterDraining: false,
+  retryListing: vi.fn(),
   fileCategory: "docs",
   createArtifact: vi.fn(),
   focusMainInput: vi.fn(),
@@ -460,9 +463,10 @@ vi.mock("./V2FilesDirectory", () => ({
     projects: () => [],
     categoryLabel: () => "Docs",
     categoryPending: () => mocks.categoryPending,
-    categoryError: () => false,
+    categoryError: () => mocks.categoryError,
+    retryListing: mocks.retryListing,
     categoryEmpty: () => mocks.fileArtifacts.length === 0,
-    filterDraining: () => false,
+    filterDraining: () => mocks.filterDraining,
     openingProject: () => null,
     projectError: () => "",
     // Unconfigured BYOK DittoStorage now reports nothing at all.
@@ -535,6 +539,8 @@ describe("V2 desktop content ownership", () => {
   afterEach(() => {
     mocks.activeSubject = null
     mocks.categoryPending = false
+    mocks.categoryError = false
+    mocks.filterDraining = false
     vi.useRealTimers()
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
@@ -548,6 +554,19 @@ describe("V2 desktop content ownership", () => {
     mocks.mainSurface = "files"
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
+  })
+
+  it("shows retry before searching when a filtered Library page fails", async () => {
+    mocks.fileCategory = "all"
+    mocks.categoryError = true
+    mocks.filterDraining = true
+    render(() => <V2FilesSurface />)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your Library could not be loaded"
+    )
+    expect(screen.queryByText("Searching your Library…")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.retryListing).toHaveBeenCalledOnce()
   })
 
   it.each([true, false])(

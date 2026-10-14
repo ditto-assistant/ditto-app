@@ -5554,6 +5554,9 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
 /** Mobile filters must share the available height with the model list. */
 async function runMobileModelsFiltersPreserveListHeight(page: Page) {
   const originalViewport = page.viewportSize()
+  const originalDirection = await page.evaluate(() =>
+    document.documentElement.getAttribute("dir")
+  )
   const checks: Record<string, unknown>[] = []
   try {
     await page.evaluate(() =>
@@ -5561,7 +5564,7 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
     )
     const list = page.locator("[data-model-list-scroll='true']")
     const search = page.getByPlaceholder("Search models", { exact: true })
-    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const filters = page.getByRole("button", { name: "Filter and sort models" })
     const panel = page.locator("#model-filter-panel")
     await list.waitFor({ state: "visible", timeout: 30_000 })
     await list.locator("button[aria-label^='Select ']").first().waitFor({
@@ -5606,58 +5609,87 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
       { width: 320, height: 740 },
     ]) {
       await page.setViewportSize(viewport)
-      if ((await filters.getAttribute("aria-expanded")) === "true")
+      for (const direction of ["ltr", "rtl"]) {
+        await page.evaluate(
+          (dir) => document.documentElement.setAttribute("dir", dir),
+          direction
+        )
+        if ((await filters.getAttribute("aria-expanded")) === "true")
+          await page
+            .getByRole("button", { name: "Show models", exact: true })
+            .click()
+        await panel.waitFor({ state: "hidden" })
+        await settleLayout()
+        for (const locator of [list, search])
+          await locator.evaluate((element) =>
+            element.setAttribute("data-mobile-models-height-probe", "true")
+          )
+        const before = await snapshot()
+
         await filters.click()
-      await panel.waitFor({ state: "hidden" })
-      await settleLayout()
-      for (const locator of [list, search])
-        await locator.evaluate((element) =>
-          element.setAttribute("data-mobile-models-height-probe", "true")
+        await panel.waitFor({ state: "visible" })
+        await settleLayout()
+        const opened = await snapshot()
+        const filterBox = await panel.evaluate((element) => {
+          const rect = element
+            .closest("[data-slot=dialog-content]")!
+            .getBoundingClientRect()
+          return {
+            left: rect.left,
+            right: rect.right,
+            height: element.getBoundingClientRect().height,
+          }
+        })
+        const filterHeight = filterBox.height
+        if (
+          opened.visibleHeight < 127.5 ||
+          opened.top < -0.5 ||
+          opened.bottom > viewport.height + 0.5 ||
+          opened.horizontalOverflow ||
+          !opened.sameList ||
+          !opened.sameSearch ||
+          opened.search !== "gpt" ||
+          filterHeight < 44 ||
+          filterBox.left < -0.5 ||
+          filterBox.right > viewport.width + 0.5 ||
+          Math.abs(
+            (filterBox.left + filterBox.right) / 2 - viewport.width / 2
+          ) > 1
         )
-      const before = await snapshot()
+          throw new Error(
+            `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, direction, before, opened, filterBox })}`
+          )
 
-      await filters.click()
-      await panel.waitFor({ state: "visible" })
-      await settleLayout()
-      const opened = await snapshot()
-      const filterHeight = await panel.evaluate(
-        (element) => element.getBoundingClientRect().height
-      )
-      if (
-        opened.visibleHeight < 127.5 ||
-        opened.top < -0.5 ||
-        opened.bottom > viewport.height + 0.5 ||
-        opened.horizontalOverflow ||
-        !opened.sameList ||
-        !opened.sameSearch ||
-        opened.search !== "gpt" ||
-        filterHeight < 44
-      )
-        throw new Error(
-          `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
+        await page
+          .getByRole("button", { name: "Show models", exact: true })
+          .click()
+        await panel.waitFor({ state: "hidden" })
+        await settleLayout()
+        const closed = await snapshot()
+        if (
+          Math.abs(closed.height - before.height) > 2 ||
+          closed.bottom > viewport.height + 0.5 ||
+          closed.horizontalOverflow ||
+          !closed.sameList ||
+          !closed.sameSearch ||
+          closed.search !== "gpt"
         )
-
-      await filters.click()
-      await panel.waitFor({ state: "hidden" })
-      await settleLayout()
-      const closed = await snapshot()
-      if (
-        Math.abs(closed.height - before.height) > 2 ||
-        closed.height <= opened.height ||
-        closed.bottom > viewport.height + 0.5 ||
-        closed.horizontalOverflow ||
-        !closed.sameList ||
-        !closed.sameSearch ||
-        closed.search !== "gpt"
-      )
-        throw new Error(
-          `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
-        )
-      checks.push({ viewport, before, opened, closed, filterHeight })
+          throw new Error(
+            `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
+          )
+        checks.push({ viewport, direction, before, opened, closed, filterBox })
+      }
     }
     return { checks }
   } finally {
-    if (originalViewport) await page.setViewportSize(originalViewport)
+    try {
+      await page.evaluate((dir) => {
+        if (dir === null) document.documentElement.removeAttribute("dir")
+        else document.documentElement.setAttribute("dir", dir)
+      }, originalDirection)
+    } finally {
+      if (originalViewport) await page.setViewportSize(originalViewport)
+    }
   }
 }
 

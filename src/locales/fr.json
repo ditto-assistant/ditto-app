@@ -7477,5 +7477,12 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "All statuses": "Tous les états",
+  "Clear task filters": "Effacer les filtres des tâches",
+  "Find tasks": "Rechercher des tâches",
+  "No matching recent tasks": "Aucune tâche récente correspondante",
+  "Search covers only the task data currently loaded.": "La recherche porte uniquement sur les données des tâches actuellement chargées.",
+  "Search recent tasks": "Rechercher des tâches récentes",
+  "Task status": "État de la tâche"
 }

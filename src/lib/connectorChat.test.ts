@@ -458,7 +458,7 @@ describe("misc helpers", () => {
     expect(connectorPlatformForProvider("telegram")).toBe("telegram")
     expect(connectorPlatformForProvider("Slack")).toBe("slack")
     expect(connectorPlatformForProvider("discord")).toBe("discord")
-    expect(connectorPlatformForProvider("whatsapp")).toBe("unknown")
+    expect(connectorPlatformForProvider("whatsapp")).toBe("whatsapp")
     expect(connectorPlatformForProvider(undefined)).toBe("unknown")
   })
 

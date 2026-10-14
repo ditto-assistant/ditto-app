@@ -17,6 +17,20 @@ export function useFeatures() {
   })
 }
 
+/**
+ * Whether the flags have really answered. `useFeatures` resolves to an empty
+ * map when the request fails (its fallback), and that still reads as success,
+ * so "the flag is off" and "the flags never loaded" look the same to
+ * `useFeature`. The backend's answer always carries at least one flag that is
+ * on for everyone, so an empty map means the request did not get through.
+ * Read `data` only after `isSuccess`: before that it would suspend.
+ */
+export const featuresLoaded = (query: {
+  isSuccess: boolean
+  data?: FeaturesResponse
+}): boolean =>
+  query.isSuccess && Object.keys(query.data?.features ?? {}).length > 0
+
 export const FEATURES_QUERY_KEY = "features"
 
 /**

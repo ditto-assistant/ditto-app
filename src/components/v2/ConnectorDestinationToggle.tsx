@@ -1,12 +1,14 @@
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2AppMark } from "@/components/v2/V2Brand"
 import { msg, useT } from "@/i18n"
 
 const PROVIDER_NAMES: Record<string, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  whatsapp: "WhatsApp",
+  googlemessages: "Google Messages",
 }
 
 /** Shared destination control for both the provider and private composers. */
@@ -64,7 +66,7 @@ export default function ConnectorDestinationToggle(props: {
         aria-label={t(msg("Ask Ditto privately"))}
         title={t(msg("Ask Ditto privately"))}
       >
-        <V2Glyph size={24} />
+        <V2AppMark size={24} />
         <span class="v2-connector-mode-label">
           {t(msg("Ask Ditto privately"))}
         </span>

@@ -1,5 +1,14 @@
 # Ditto App - Development Guide
 
+## Temporary CI cost pause (DITTO-843)
+
+Automatic validation is paused; retained workflows have `.yml.disabled`
+extensions. Run the affected lint/tests locally and record their scope/results
+in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
+substitute Depot preflights for the paused jobs. See
+[the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+
+
 ## Graphs & Companies — GLOSSARY (read this first)
 
 The graph/company model (mirrors the backend AGENTS.md). Quick orientation:

@@ -54,7 +54,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
   return (
     <span
       class={cn(
-        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums",
         remaining() <= 60
           ? "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))] text-[var(--v2-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
@@ -91,7 +91,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
   return (
     <div
       class={cn(
-        "group relative w-full rounded-xl border border-border/60 transition-colors",
+        "group relative w-full rounded-lg border-b border-border/60 transition-colors",
         props.selected
           ? "bg-primary/5 ring-1 ring-primary/50"
           : "hover:bg-muted/30"
@@ -100,31 +100,32 @@ export function AgentJobCard(props: AgentJobCardProps) {
       <button
         type="button"
         onClick={props.onClick}
-        class="w-full rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        class="w-full rounded-lg px-3 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
+        <p
+          class={cn(
+            "text-sm font-semibold leading-snug text-foreground",
+            props.canMutate && (isRunning() ? "pr-24" : "pr-12")
+          )}
+        >
+          {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
+        </p>
         <div
           class={cn(
-            "flex flex-wrap items-center justify-between gap-x-2 gap-y-1",
-            props.canMutate && (isRunning() ? "min-h-9 pr-24" : "min-h-9 pr-12")
+            "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5",
+            props.canMutate && (isRunning() ? "pr-24" : "pr-12")
           )}
         >
           <StatusBadge status={props.job.status} />
+          <span class="text-xs text-muted-foreground">{pipelineLabel()}</span>
           <Show when={isLive()}>
             <TimeRemaining
               startISO={props.job.startedAt ?? props.job.createdAt}
               timeoutSeconds={props.job.timeoutSeconds}
             />
           </Show>
-          <span class="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
+          <span class="ml-auto shrink-0 text-xs text-muted-foreground">
             {relativeTime(props.job.createdAt, t)}
-          </span>
-        </div>
-        <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-          {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
-        </p>
-        <div class="mt-2 flex items-center gap-2">
-          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {pipelineLabel()}
           </span>
         </div>
       </button>

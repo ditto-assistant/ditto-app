@@ -14,6 +14,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { hasErrorStatus } from "@/types/errors"
 
 const EMPTY: LibraryPage = { items: [], nextCursor: "", sources: [] }
 /** Touched files are few; five pages is far beyond any real account. */
@@ -30,6 +31,9 @@ export interface LibraryItemsController {
    * own files only and offers no Drive source.
    */
   available: Accessor<boolean>
+  /** Unsupported API404 remains graceful absence, not a listing failure. */
+  isError: Accessor<boolean>
+  refetch: () => Promise<unknown>
   /** Google Drive's source row, when the backend reports one. */
   driveSource: Accessor<LibrarySource | undefined>
   setFavorite: (item: LibraryItem, favorite: boolean) => Promise<void>
@@ -109,7 +113,9 @@ export function useLibraryItems(options: {
       EMPTY
     )
   })
-  const available = () => query.isSuccess && query.dataUpdatedAt > 0
+  const available = () =>
+    query.dataUpdatedAt > 0 &&
+    (query.isSuccess || (query.isError && !hasErrorStatus(query.error, 404)))
   const sources = createMemo(() => (available() ? page().sources : []))
   // The server stops listing a switched-off source; filtering here as well
   // makes the switch take effect before that refetch lands.
@@ -169,6 +175,8 @@ export function useLibraryItems(options: {
     items,
     sources,
     available,
+    isError: () => query.isError && !hasErrorStatus(query.error, 404),
+    refetch: () => query.refetch(),
     driveSource: () =>
       sources().find(
         (source) => source.provider === LIBRARY_PROVIDER_GOOGLE_DRIVE

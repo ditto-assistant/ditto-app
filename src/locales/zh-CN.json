@@ -7477,5 +7477,12 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "All statuses": "所有状态",
+  "Clear task filters": "清除任务筛选条件",
+  "Find tasks": "查找任务",
+  "No matching recent tasks": "没有匹配的最近任务",
+  "Search covers only the task data currently loaded.": "搜索仅涵盖当前已加载的任务数据。",
+  "Search recent tasks": "搜索最近的任务",
+  "Task status": "任务状态"
 }

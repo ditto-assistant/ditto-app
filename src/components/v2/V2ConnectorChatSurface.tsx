@@ -152,6 +152,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  whatsapp: "WhatsApp",
   unknown: "Chat",
 }
 
@@ -864,7 +865,8 @@ function groupConnectorAttachments(
 interface MessageRowActions {
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
-  onCopy: (message: ConnectorMessage) => void
+  /** Resolves true once the text is on the clipboard (a toast reports either way). */
+  onCopy: (message: ConnectorMessage) => Promise<boolean>
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   reactionOptions: () => {
@@ -1123,8 +1125,41 @@ const MessageActions: Component<{
       )
   )
 
+  // Copy confirms in place (Check icon), like the agent chat's copy button;
+  // the toast from `onCopy` still reports success or failure.
+  const [copied, setCopied] = createSignal(false)
+  let copyRun = 0
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(copiedTimer))
+  createEffect(() => {
+    props.message.text
+    props.message.messageId
+    clearTimeout(copiedTimer)
+    setCopied(false)
+  })
+  const copy = (): void => {
+    const target = props.message
+    const targetText = target.text
+    const targetID = target.messageId
+    const run = ++copyRun
+    void props.actions.onCopy(target).then((ok) => {
+      if (
+        run !== copyRun ||
+        targetText !== props.message.text ||
+        targetID !== props.message.messageId
+      )
+        return
+      // A failed write already shows an error toast; never claim "Copied!",
+      // including a check left over from an earlier successful copy.
+      clearTimeout(copiedTimer)
+      setCopied(ok)
+      if (ok) copiedTimer = setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  const canCopy = () => connectorMessageHasText(props.message)
+
   return (
-    <Show when={allowed().canReply || allowed().canReact}>
+    <Show when={canCopy() || allowed().canReply || allowed().canReact}>
       <div
         class="v2-connector-message-actions"
         data-testid="message-actions"
@@ -1164,6 +1199,22 @@ const MessageActions: Component<{
             data-testid="action-reply"
           >
             <Reply size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={canCopy()}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+            onClick={copy}
+            data-testid="action-copy-inline"
+          >
+            <Show
+              when={copied()}
+              fallback={<Copy size={15} aria-hidden="true" />}
+            >
+              <Check size={15} aria-hidden="true" />
+            </Show>
           </button>
         </Show>
         <Show when={allowed().canEdit || allowed().canDelete}>
@@ -2144,17 +2195,19 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        {/* Inside the bubble column so the bar opens directly below the
+            message (and its attachments), aligned with its bubble. */}
+        <MessageActions
+          message={item().message}
+          actions={props.actions}
+          contextPoint={contextPoint()}
+          onCloseContext={closeContext}
+          restoreContextFocus={() => row?.focus()}
+        />
       </div>
       <span class="v2-connector-swipe-reply" aria-hidden="true">
         <Reply size={18} />
       </span>
-      <MessageActions
-        message={item().message}
-        actions={props.actions}
-        contextPoint={contextPoint()}
-        onCloseContext={closeContext}
-        restoreContextFocus={() => row?.focus()}
-      />
     </div>
   )
 }
@@ -2623,8 +2676,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return
     }
     setWhatsAppBackfill("available")
-    void thread.refresh()
+    await thread.refresh()
   }
+  let whatsAppHistoryThread = ""
+  createEffect(() => {
+    const key = `${user()?.uid ?? ""}:${props.session.id}`
+    if (key !== whatsAppHistoryThread) {
+      whatsAppHistoryThread = key
+      setWhatsAppBackfill("idle")
+    }
+  })
+  const canRequestWhatsAppOlder = () =>
+    props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+    thread.messages().length > 0 &&
+    !thread.hasMore() &&
+    whatsAppBackfill() !== "unavailable"
   createEffect(() => {
     const key = `${user()?.uid ?? ""}:${props.session.id}`
     if (
@@ -3194,7 +3260,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const loadOlder = (): void => {
     const el = scrollRef
-    if (!el || thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages)
+    if (
+      !el ||
+      thread.isFetchingOlder() ||
+      props.isLoadingOlderPrivateMessages ||
+      whatsAppBackfill() === "loading"
+    )
       return
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
@@ -3202,7 +3273,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Paging back puts the reader at the top of the newly prepended page.
     declareIntentionalScroll()
     void Promise.all([
-      thread.hasMore() ? thread.fetchOlder() : undefined,
+      thread.hasMore()
+        ? thread.fetchOlder()
+        : canRequestWhatsAppOlder()
+          ? requestWhatsAppHistory().then(() =>
+              thread.hasMore() ? thread.fetchOlder() : undefined
+            )
+          : undefined,
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
@@ -3304,15 +3381,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (fieldRef) fieldRef.style.height = ""
   }
 
-  const copyMessage = (message: ConnectorMessage): void => {
-    void copyTextToClipboard(message.text).then((copied) => {
-      if (copied) {
-        toast.success(t(msg("Message copied")))
-        return
-      }
-      toast.error(t(msg("Couldn't copy the message")))
+  const copyMessage = (message: ConnectorMessage): Promise<boolean> =>
+    copyTextToClipboard(message.text).then((copied) => {
+      if (copied) toast.success(t(msg("Message copied")))
+      else toast.error(t(msg("Couldn't copy the message")))
+      return copied
     })
-  }
 
   const messageActions: MessageRowActions = {
     onReply: beginReply,
@@ -3517,20 +3591,29 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
-        <Show when={thread.hasMore() || props.hasOlderPrivateMessages}>
+        <Show
+          when={
+            thread.hasMore() ||
+            props.hasOlderPrivateMessages ||
+            canRequestWhatsAppOlder()
+          }
+        >
           <div class="v2-connector-load-older">
             <button
               type="button"
               onClick={loadOlder}
               disabled={
-                thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages
+                thread.isFetchingOlder() ||
+                props.isLoadingOlderPrivateMessages ||
+                whatsAppBackfill() === "loading"
               }
               aria-label={t(msg("Load older messages"))}
             >
               <Show
                 when={
                   thread.isFetchingOlder() ||
-                  props.isLoadingOlderPrivateMessages
+                  props.isLoadingOlderPrivateMessages ||
+                  whatsAppBackfill() === "loading"
                 }
                 fallback={<span>{t(msg("Load older messages"))}</span>}
               >
@@ -3649,6 +3732,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         data-platform={platform()}
         data-mode="thread"
         data-testid="v2-connector-composer"
+        data-composer-disabled={
+          !props.privateMode && !composer().enabled ? "true" : undefined
+        }
         onDragOver={(event) => {
           if (!composer().enabled) return
           if (!event.dataTransfer?.types.includes("Files")) return
@@ -3693,7 +3779,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               <div
                 class="v2-connector-composer-help"
                 classList={{
-                  "is-action-needed": discordPermissionError(),
+                  "is-action-needed":
+                    !props.privateMode && discordPermissionError(),
                 }}
                 role={discordPermissionError() ? "status" : "note"}
                 data-testid="thread-send-disclosure"
