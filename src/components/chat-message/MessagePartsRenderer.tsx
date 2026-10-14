@@ -1718,19 +1718,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           >
             <div class="chat-generated-image-disclosure-inner space-y-2">
               <CollapsibleTrigger asChild>
-                <button
-                  type="button"
-                  class="chat-generated-image-toggle"
-                  aria-label={
-                    getImageOpen()
-                      ? t(msg("Hide generated image {{title}}"), {
-                          title: imageTitle,
-                        })
-                      : t(msg("Show generated image {{title}}"), {
-                          title: imageTitle,
-                        })
-                  }
-                >
+                <button type="button" class="chat-generated-image-toggle">
                   <ImageIcon
                     size={16}
                     class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
@@ -1738,7 +1726,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <span class="chat-generated-image-toggle-copy">
                     <span class="chat-image-result-title" title={imageTitle}>
                       {imageTitle}
-                    </span>
+                    </span>{" "}
                     <span class="chat-image-result-status">
                       {isCompleted() ? (
                         <T>Image generation completed</T>

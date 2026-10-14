@@ -2031,6 +2031,35 @@ it("renders generated images unwrapped at their natural aspect ratio", () => {
   expect(image).toHaveClass("max-h-[min(70dvh,38rem)]")
 })
 
+it.each([
+  ["data:image/png;base64,cGFydGlhbA==", "Generating image..."],
+  ["https://images.example/complete.png", "Image generation completed"],
+])(
+  "includes generated-image status in the toggle name for %s",
+  (content, status) => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix={`image-status-${status}`}
+        parts={[
+          {
+            type: "tool_result_image",
+            content,
+            toolCallResponse: {
+              id: `image-status-${status}`,
+              output: JSON.stringify({ title: "Status image" }),
+            },
+          },
+        ]}
+      />
+    ))
+
+    expect(
+      container.querySelector(".chat-generated-image-toggle")
+    ).toHaveAccessibleName(`Status image ${status}`)
+  }
+)
+
 it.each(["unchanged", "before-load", "between-frames", "detached"])(
   "respects %s reading intent when a delayed generated image loads",
   (intent) => {
@@ -2150,14 +2179,10 @@ it("keeps the reading anchor when a collapsed generated image loads after reopen
     { container: host }
   )
 
-  fireEvent.click(
-    screen.getByRole("button", { name: "Hide generated image Collapsed image" })
-  )
+  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
   runFrames()
   scroll.scrollTop = 650
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show generated image Collapsed image" })
-  )
+  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
   runFrames()
   const image = screen.getByAltText("Collapsed image")
   layoutShift = 300
