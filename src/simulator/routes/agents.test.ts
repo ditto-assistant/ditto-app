@@ -694,7 +694,7 @@ describe("files and app routes", () => {
       { method: "POST" }
     )
     const result = (await deployed.json()) as { serviceName: string }
-    expect(result.serviceName).toMatch(/^ditto-app-[a-f0-9]{8}$/)
+    expect(result.serviceName).toMatch(/^ditto-app-[a-f0-9]{12}$/)
     const projects = async () =>
       (
         await fetchDittoAPI(

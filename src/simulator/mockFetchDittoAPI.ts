@@ -394,7 +394,7 @@ let simulatorArtifacts = [
           entrypoint: "index.html",
           // Unpublish reads the service name off the URL the way it reads a
           // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal).
-          serviceUrl: "https://ditto-app-5c1a9e27.example.test",
+          serviceUrl: "https://ditto-app-5c1a9e27c0de.example.test",
         },
       }
     )

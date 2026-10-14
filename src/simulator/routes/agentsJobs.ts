@@ -180,7 +180,8 @@ function serviceSuffix(projectDir: string): string {
     hash ^= char.charCodeAt(0)
     hash = Math.imul(hash, 0x01000193) >>> 0
   }
-  return hash.toString(16).padStart(8, "0")
+  // Real service names carry 12 hex digits (agentjobs.AppServiceName).
+  return hash.toString(16).padStart(8, "0") + "0000"
 }
 
 const projectDirOf = (metadata: Record<string, unknown> | undefined) =>
