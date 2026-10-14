@@ -29,8 +29,8 @@ vi.mock("@/hooks/useMemoryFacts", () => ({
 }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
-    viewMemoryBySourcePairID: state.viewSource,
-    isSourcePairLoading: () => false,
+    viewMemory: state.viewSource,
+    isLoading: () => false,
   }),
 }))
 vi.mock("@/lib/analytics", () => ({ track: state.track }))
@@ -120,7 +120,9 @@ describe("AboutYouView", () => {
     fireEvent.click(
       within(home).getByRole("button", { name: "See the memory" })
     )
-    expect(state.viewSource).toHaveBeenCalledWith("pair-1")
+    // By the memory's own id, in the main memory: the id the facts list
+    // returns is not the one the source-pair route takes.
+    expect(state.viewSource).toHaveBeenCalledWith("pair-1", "")
 
     const health = screen.getByRole("region", { name: "Health" })
     expect(within(health).getByText(/You added this on/)).toBeTruthy()
@@ -248,6 +250,19 @@ describe("AboutYouView", () => {
 
     mount([], "off")
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+  })
+
+  it("does not say a name twice when the label carries it", () => {
+    mount([
+      fact({ id: "c1", topic: "name", entity: "cat nala", value: "Nala" }),
+      fact({ id: "c2", topic: "name", entity: "wife", value: "Eileen" }),
+    ])
+    expect(
+      screen.getByRole("button", { name: "Correct: Cat: Nala" })
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Correct: Wife: Eileen" })
+    ).toBeTruthy()
   })
 
   it("says so while earlier conversations are still being read", () => {
