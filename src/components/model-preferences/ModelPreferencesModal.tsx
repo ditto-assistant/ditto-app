@@ -6,6 +6,7 @@ import {
   List,
   RefreshCw,
   SlidersHorizontal,
+  X,
 } from "lucide-solid"
 import {
   Component,
@@ -18,6 +19,15 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Button } from "@/components/ui/button"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -88,6 +98,7 @@ export const ModelPreferencesModal: Component = () => {
   const [comparisonOpen, setComparisonOpen] = createSignal(false)
   let comparisonTrigger: HTMLButtonElement | undefined
   let optionsTrigger: HTMLButtonElement | undefined
+  let filtersTrigger: HTMLButtonElement | undefined
   const [setupOpen, setSetupOpen] = createSignal(false)
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
@@ -403,13 +414,32 @@ export const ModelPreferencesModal: Component = () => {
               provider={filters().catalogProvider || "openrouter"}
             />
           </div>
+          <label class="model-browser-mobile-view w-full text-sm">
+            <span>
+              <T>Model view</T>
+            </span>
+            <ThemedSelect
+              aria-label={t(msg("Model view"))}
+              class="mt-1 min-h-11"
+              value={viewMode()}
+              options={
+                fusion.enabled()
+                  ? [{ value: "list", label: t(msg("List")) }]
+                  : [
+                      { value: "list", label: t(msg("List")) },
+                      { value: "grid", label: t(msg("Cards")) },
+                    ]
+              }
+              onChange={(value) => setViewMode(value)}
+            />
+          </label>
           <p class="w-full text-sm text-muted-foreground">
             <T>Changes apply to future messages in your chats.</T>
           </p>
         </div>
       </section>
-      <div class="flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
-        <div class="flex min-w-0 items-center gap-2 lg:flex-1">
+      <div class="model-browser-toolbar flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
+        <div class="model-browser-search-controls flex min-w-0 items-center gap-2 lg:flex-1">
           <V2DirectorySearch
             value={filters().search || ""}
             onInput={(search) => setFilters({ ...filters(), search })}
@@ -419,22 +449,29 @@ export const ModelPreferencesModal: Component = () => {
           <Button
             type="button"
             variant="outline"
-            class="h-11 shrink-0 gap-2 rounded-lg px-3"
+            class="model-browser-filter-trigger h-11 shrink-0 gap-2 rounded-lg px-3"
+            ref={(element) => {
+              filtersTrigger = element
+            }}
+            aria-label={t(msg("Filters: filter and sort models"))}
+            aria-haspopup={!isDesktop() ? "dialog" : undefined}
             aria-expanded={filtersOpen()}
-            aria-controls="model-filter-panel"
+            aria-controls={filtersOpen() ? "model-filter-panel" : undefined}
             onClick={() => {
               setFiltersOpen(!filtersOpen())
               if (!isDesktop()) setSetupOpen(false)
             }}
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            <T>Filters</T>
+            <span class="model-browser-filter-label">
+              <T>Filters</T>
+            </span>
             <Show when={activeFilterCount() > 0}>
               <span class="text-xs tabular-nums">{activeFilterCount()}</span>
             </Show>
           </Button>
         </div>
-        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:flex-nowrap">
+        <div class="model-browser-catalog-controls flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:flex-nowrap">
           <Show when={catalogOptions().length > 0}>
             <DropdownMenu
               modal={false}
@@ -446,7 +483,10 @@ export const ModelPreferencesModal: Component = () => {
               <DropdownMenuTrigger
                 aria-label={t(msg("Model catalog"))}
                 aria-describedby={catalogLabelId}
-                class="flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
+                class="model-browser-catalog-trigger flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
+                title={providerCatalogLabel(
+                  filters().catalogProvider || "openrouter"
+                )}
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || !catalogOpen()) return
                   event.preventDefault()
@@ -465,13 +505,16 @@ export const ModelPreferencesModal: Component = () => {
                 <span class="sr-only">
                   <T>Catalog</T>
                 </span>
-                <span id={catalogLabelId} class="truncate">
+                <span
+                  id={catalogLabelId}
+                  class="model-browser-catalog-name truncate"
+                >
                   {providerCatalogLabel(
                     filters().catalogProvider || "openrouter"
                   )}
                 </span>
                 <ChevronDown
-                  class="size-4 shrink-0 text-muted-foreground"
+                  class="model-browser-catalog-chevron size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
               </DropdownMenuTrigger>
@@ -531,7 +574,7 @@ export const ModelPreferencesModal: Component = () => {
               </DropdownMenuContent>
             </DropdownMenu>
           </Show>
-          <div class="flex items-center gap-2">
+          <div class="model-browser-view-controls flex items-center gap-2">
             <div
               class="flex shrink-0 items-center rounded-lg border"
               role="group"
@@ -703,11 +746,11 @@ export const ModelPreferencesModal: Component = () => {
         </div>
       </Show>
       <div class="flex min-h-64 flex-1 shrink-0 flex-col lg:min-h-0 lg:shrink lg:flex-row">
-        <Show when={filtersOpen()}>
+        <Show when={filtersOpen() && isDesktop()}>
           <aside
             id="model-filter-panel"
             aria-label={t(msg("Model filters"))}
-            class="min-h-11 max-h-[min(24dvh,180px)] overflow-y-auto overscroll-contain border-b bg-muted/15 lg:flex lg:max-h-none lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-hidden lg:border-r lg:border-b-0"
+            class="flex min-h-0 w-56 shrink-0 flex-col overflow-hidden border-r bg-muted/15"
           >
             <div class="flex shrink-0 items-center justify-between gap-1 px-4 pt-3">
               <h2 class="whitespace-nowrap text-sm font-semibold">
@@ -729,7 +772,7 @@ export const ModelPreferencesModal: Component = () => {
               filterType="prompt"
               groupedModels={groupedModels()}
               filterOptions={filterOptions()}
-              orientation={isDesktop() ? "vertical" : "panel"}
+              orientation="vertical"
             />
           </aside>
         </Show>
@@ -803,6 +846,73 @@ export const ModelPreferencesModal: Component = () => {
           </Show>
         </div>
       </div>
+      <Dialog
+        open={filtersOpen() && !isDesktop()}
+        onOpenChange={setFiltersOpen}
+      >
+        <DialogContent
+          id={!isDesktop() ? "model-filter-panel" : undefined}
+          class="model-filter-sheet"
+          hideCloseButton
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreFocusAfterModalClose(filtersTrigger)
+          }}
+        >
+          <header class="flex shrink-0 items-center justify-between gap-3 border-b px-6 py-3">
+            <DialogTitle>
+              <T>Filter and sort models</T>
+            </DialogTitle>
+            <DialogClose
+              class="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label={t(msg("Close model filters"))}
+            >
+              <X class="size-5" aria-hidden="true" />
+            </DialogClose>
+          </header>
+          <DialogDescription class="sr-only">
+            <T>
+              Choose filters, then show the matching models. Your choices apply
+              as you change them.
+            </T>
+          </DialogDescription>
+          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <label class="block px-6 pt-4 text-sm">
+              <span>
+                <T>Sort models</T>
+              </span>
+              <ThemedSelect
+                aria-label={t(msg("Sort models"))}
+                class="mt-1 min-h-11"
+                value={filters().releaseSort}
+                options={[
+                  { value: "release_desc", label: t(msg("Newest first")) },
+                  { value: "release_asc", label: t(msg("Oldest first")) },
+                ]}
+                onChange={(value) =>
+                  setFilters({ ...filters(), releaseSort: value })
+                }
+              />
+            </label>
+            <ModelFilters
+              activeFilters={filters()}
+              setActiveFilters={setFilters}
+              filterType="prompt"
+              groupedModels={groupedModels()}
+              filterOptions={filterOptions()}
+              orientation="panel"
+            />
+          </div>
+          <footer class="flex shrink-0 items-center justify-between gap-3 border-t px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+            <Button variant="ghost" class="min-h-11" onClick={resetFilters}>
+              <T>Reset filters</T>
+            </Button>
+            <Button class="min-h-11" onClick={() => setFiltersOpen(false)}>
+              <T>Show models</T>
+            </Button>
+          </footer>
+        </DialogContent>
+      </Dialog>
       <ModelComparison
         models={comparison()}
         open={comparisonOpen()}
