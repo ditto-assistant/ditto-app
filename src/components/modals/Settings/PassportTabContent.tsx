@@ -454,9 +454,14 @@ function PassportEstimate(props: {
     <span class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-xs">
       <span class="min-w-0 text-muted-foreground">{props.label}</span>
       <Show when={!props.loading} fallback={<Skeleton class="h-4 w-10" />}>
-        <output class="font-medium tabular-nums text-foreground">
-          {props.value ?? "—"}
-        </output>
+        <Show
+          when={props.value != null}
+          fallback={<span class="font-medium text-foreground">—</span>}
+        >
+          <output class="font-medium tabular-nums text-foreground">
+            {props.value}
+          </output>
+        </Show>
       </Show>
     </span>
   )
