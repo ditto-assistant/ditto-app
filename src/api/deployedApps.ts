@@ -1,0 +1,83 @@
+import { z } from "zod"
+import { getAPIBaseURL } from "@/lib/apiBase"
+import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+
+/**
+ * Deployed Ditto Code apps' access (backend /api/v5/deployed-apps, DITTO-818).
+ *
+ * An app is "public" (anyone with its URL) or "space" (only members of its
+ * space). A space app's run.app URL refuses everyone; it opens through the
+ * backend proxy inside a session from `openDeployedApp`.
+ */
+
+const DeployedAppAccessSchema = z.object({
+  serviceName: z.string(),
+  kgId: z.string(),
+  projectDir: z.string(),
+  access: z.enum(["public", "space"]),
+})
+export type DeployedAppAccess = z.infer<typeof DeployedAppAccessSchema>
+
+const DeployedAppSessionSchema = z.object({
+  url: z.string(),
+  access: z.enum(["public", "space"]),
+  expiresAt: z.string().nullish(),
+})
+export type DeployedAppSession = z.infer<typeof DeployedAppSessionSchema>
+
+async function call<T>(
+  path: string,
+  init: RequestInit,
+  schema: z.ZodType<T>
+): Promise<T> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) throw new Error("Not authenticated")
+  const resp = await fetchWithDittoHeadersForUser(
+    user,
+    `${getAPIBaseURL()}${path}`,
+    init
+  )
+  if (!resp.ok) throw parseDittoErrorResponse(resp, await resp.text())
+  return schema.parse(await resp.json())
+}
+
+/** The URL to open an app at: a fresh session for a space app. */
+export function openDeployedApp(
+  serviceName: string
+): Promise<DeployedAppSession> {
+  return call(
+    `/api/v5/deployed-apps/${encodeURIComponent(serviceName)}/open`,
+    { method: "POST" },
+    DeployedAppSessionSchema
+  )
+}
+
+export function getDeployedAppAccess(
+  kgID: string,
+  projectDir: string
+): Promise<DeployedAppAccess> {
+  const q = new URLSearchParams({ kg: kgID, projectDir })
+  return call(
+    `/api/v5/deployed-apps/access?${q}`,
+    { method: "GET" },
+    DeployedAppAccessSchema
+  )
+}
+
+export function setDeployedAppAccess(
+  kgID: string,
+  projectDir: string,
+  access: "public" | "space"
+): Promise<DeployedAppAccess> {
+  return call(
+    "/api/v5/deployed-apps/access",
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kg: kgID, projectDir, access }),
+    },
+    DeployedAppAccessSchema
+  )
+}

@@ -277,6 +277,10 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  openDeployedAppInNewTab,
+  resolveDeployedAppUrl,
+} from "@/lib/deployedAppUrl"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -11922,6 +11926,19 @@ const ArtifactBody: Component<{
           })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
+          // A Space-only app refuses its own URL; it loads through a session
+          // the backend opens for a member (DITTO-818). Resolved in an effect
+          // so this never suspends the preview.
+          const [liveSrc, setLiveSrc] = createSignal<string>()
+          createEffect(
+            on(serviceUrl, (url) => {
+              setLiveSrc(undefined)
+              if (!url) return
+              void resolveDeployedAppUrl(url).then((resolved) => {
+                if (serviceUrl() === url) setLiveSrc(resolved)
+              })
+            })
+          )
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
@@ -11951,6 +11968,14 @@ const ArtifactBody: Component<{
                         >
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            void openDeployedAppInNewTab(serviceUrl()!)
+                          }
+                        >
+                          <ExternalLink class="h-4 w-4" />
+                          <T>Open in new tab</T>
                         </DropdownMenuItem>
                         <Show when={props.onRedeployProject}>
                           <DropdownMenuItem
@@ -11995,7 +12020,7 @@ const ArtifactBody: Component<{
               <iframe
                 sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
-                src={serviceUrl() || undefined}
+                src={serviceUrl() ? liveSrc() : undefined}
                 srcdoc={
                   serviceUrl()
                     ? undefined
