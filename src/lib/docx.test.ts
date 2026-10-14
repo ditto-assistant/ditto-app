@@ -347,3 +347,14 @@ it("iteratively traverses nested inline wrappers", () => {
   const block = model.blocks[0]
   expect(block.type === "paragraph" && block.paragraph.text).toBe("Deep text")
 })
+
+it("rejects XML nesting beyond the safe parser depth with a domain error", () => {
+  const depth = 2_000
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p>${"<w:smartTag>".repeat(depth)}<w:r><w:t>Deep text</w:t></w:r>${"</w:smartTag>".repeat(depth)}</w:p></w:body>`
+  )
+  const bytes = zipSync(unzipSync(fixture({}, xml)), { level: 0 })
+  expect(() => parseDocx(bytes)).toThrow(DocxValidationError)
+  expect(() => parseDocx(bytes)).toThrow(/nested XML/)
+})
