@@ -2,6 +2,7 @@ import { z } from "zod"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { AuthRequiredError } from "@/types/errors"
 
 /**
  * App templates (backend /api/v5/app-templates, DITTO-840): ready-made apps a
@@ -48,7 +49,7 @@ async function call<T>(
 ): Promise<T> {
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
-  if (!user) throw new Error("Not authenticated")
+  if (!user) throw new AuthRequiredError()
   const resp = await fetchWithDittoHeadersForUser(
     user,
     `${getAPIBaseURL()}${path}`,
