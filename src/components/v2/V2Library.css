@@ -812,6 +812,9 @@
 .v2-library-menu-glyph.is-document {
   color: var(--v2-library-doc, oklch(62% 0.17 256));
 }
+.v2-library-menu-glyph.is-app {
+  color: oklch(62% 0.17 300);
+}
 .v2-library-menu-glyph .v2-icon {
   width: 16px;
   height: 16px;
@@ -1090,5 +1093,165 @@
      says something (the file is a favorite). */
   .v2-library-row .v2-library-favorite:not([aria-pressed="true"]) {
     display: none;
+  }
+}
+
+/* New → App from template (DITTO-840). */
+.v2-app-templates {
+  width: min(640px, calc(100vw - 32px));
+}
+.v2-app-templates-note {
+  margin: 8px 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+}
+.v2-app-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.v2-app-template-card {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  min-height: 88px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.v2-app-template-card:hover {
+  border-color: color-mix(in srgb, var(--v2-ink) 30%, var(--v2-line));
+}
+.v2-app-template-card:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+.v2-app-template-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, oklch(62% 0.17 300) 16%, transparent);
+  color: oklch(62% 0.17 300);
+}
+.v2-app-template-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.v2-app-template-copy strong {
+  font-size: 15px;
+}
+.v2-app-template-copy small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-app-template-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.v2-app-template-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.v2-app-template-features li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.v2-app-template-features .v2-icon {
+  width: 14px;
+  height: 14px;
+  color: oklch(62% 0.15 150);
+}
+.v2-app-template-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.v2-app-template-field input {
+  min-height: 36px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+}
+.v2-app-template-field input[aria-invalid="true"] {
+  border-color: oklch(60% 0.2 25);
+}
+.v2-app-template-field small {
+  color: var(--v2-muted);
+}
+.v2-app-template-access {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.v2-app-template-access legend {
+  margin-bottom: 6px;
+}
+.v2-app-template-access label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.v2-app-template-access label span {
+  display: flex;
+  flex-direction: column;
+}
+.v2-app-template-access small {
+  color: var(--v2-muted);
+}
+.v2-app-template-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 8px;
+  text-align: center;
+}
+.v2-app-template-progress small {
+  color: var(--v2-muted);
+}
+.v2-app-template-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--v2-line);
+  border-top-color: var(--v2-ink);
+  border-radius: 999px;
+  animation: v2-app-template-spin 0.9s linear infinite;
+}
+@keyframes v2-app-template-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-app-template-spinner {
+    animation-duration: 3s;
   }
 }

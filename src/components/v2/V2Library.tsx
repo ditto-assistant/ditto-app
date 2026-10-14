@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/popover"
 import { Switch as ToggleSwitch } from "@/components/ui/switch"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
+import V2AppTemplateDialog from "@/components/v2/V2AppTemplateDialog"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
   V2FileFilterMenu,
@@ -325,44 +326,57 @@ function V2LibraryActiveFilters() {
 function V2LibraryNewMenu() {
   const t = useT()
   const directory = useV2FilesDirectory()
+  const [templatesOpen, setTemplatesOpen] = createSignal(false)
   return (
-    <DropdownMenu placement="bottom-end">
-      <DropdownMenuTrigger
-        class="v2-library-new"
-        aria-label={t(msg("New"))}
-        disabled={directory.createPending()}
-      >
-        <V2Icon name="plus" />
-        <span>{t(msg("New"))}</span>
-        <V2Icon name="down" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="v2-library-menu v2-portal-scope">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel class="v2-library-menu-label">
-            {t(msg("Create new"))}
-          </DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => void directory.createDocument()}>
-            <span class="v2-library-menu-glyph is-document">
-              <V2Icon name="file-doc" />
+    <>
+      <DropdownMenu placement="bottom-end">
+        <DropdownMenuTrigger
+          class="v2-library-new"
+          aria-label={t(msg("New"))}
+          disabled={directory.createPending()}
+        >
+          <V2Icon name="plus" />
+          <span>{t(msg("New"))}</span>
+          <V2Icon name="down" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="v2-library-menu v2-portal-scope">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel class="v2-library-menu-label">
+              {t(msg("Create new"))}
+            </DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => void directory.createDocument()}>
+              <span class="v2-library-menu-glyph is-document">
+                <V2Icon name="file-doc" />
+              </span>
+              <span>{t(msg("Document"))}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setTemplatesOpen(true)}>
+              <span class="v2-library-menu-glyph is-app">
+                <V2Icon name="grid" />
+              </span>
+              <span>{t(msg("App from template"))}</span>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={directory.openUploadPicker}>
+            <span class="v2-library-menu-glyph">
+              <V2Icon name="paperclip" />
             </span>
-            <span>{t(msg("Document"))}</span>
+            <span>{t(msg("Upload files"))}</span>
           </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={directory.openUploadPicker}>
-          <span class="v2-library-menu-glyph">
-            <V2Icon name="paperclip" />
-          </span>
-          <span>{t(msg("Upload files"))}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestConnections("apps")}>
-          <span class="v2-library-menu-glyph is-logo">
-            <DriveLogo size={16} aria-hidden="true" />
-          </span>
-          <span>{t(msg("Connect an app"))}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <DropdownMenuItem onSelect={() => requestConnections("apps")}>
+            <span class="v2-library-menu-glyph is-logo">
+              <DriveLogo size={16} aria-hidden="true" />
+            </span>
+            <span>{t(msg("Connect an app"))}</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <V2AppTemplateDialog
+        open={templatesOpen()}
+        onOpenChange={setTemplatesOpen}
+      />
+    </>
   )
 }
 
