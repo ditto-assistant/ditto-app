@@ -702,10 +702,10 @@ button.v2-connector-attachment-state {
   max-height: 0;
   overflow: hidden;
   opacity: 0;
-  transition:
-    max-height 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    margin-top 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 120ms ease-out;
+  /* Fade only. The open state switches overflow to visible at once, so
+     animating max-height or margin-top let the 32px buttons paint over the
+     next row while the box was still growing. Height snaps; opacity fades. */
+  transition: opacity 120ms ease-out;
 }
 
 .connector-message:hover .v2-connector-message-actions,
