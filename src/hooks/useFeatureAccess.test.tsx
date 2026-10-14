@@ -6,8 +6,9 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { useFeatureAccess } from "./useFeatures"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -16,6 +17,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.fetch }))
+beforeEach(() => mocks.fetch.mockReset())
 afterEach(cleanup)
 it("keeps network failures retryable rather than successfully resolving a disabled map", async () => {
   mocks.fetch
@@ -53,5 +55,43 @@ it("keeps network failures retryable rather than successfully resolving a disabl
       features: { companies: true },
     })
   )
+  client.clear()
+})
+
+it("retains a resolved feature map through a failed background refetch", async () => {
+  mocks.fetch
+    .mockResolvedValueOnce({ features: { companies: true } })
+    .mockRejectedValueOnce(new Error("offline"))
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const Probe = () => {
+    const query = useFeatureAccess()
+    return (
+      <>
+        <span>{query.isError ? "Access error" : "Access ready"}</span>
+        <span>
+          {query.isPending
+            ? "Checking"
+            : untrackedQueryData(query)?.features.companies
+              ? "Enabled"
+              : "No cached access"}
+        </span>
+        <button onClick={() => void query.refetch()}>Refetch</button>
+      </>
+    )
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Probe />
+    </QueryClientProvider>
+  ))
+  await screen.findByText("Enabled")
+  fireEvent.click(screen.getByRole("button", { name: "Refetch" }))
+  await screen.findByText("Access error")
+  expect(screen.getByText("Enabled")).toBeInTheDocument()
+  expect(client.getQueryData(["feature-access", "access-user"])).toEqual({
+    features: { companies: true },
+  })
   client.clear()
 })
