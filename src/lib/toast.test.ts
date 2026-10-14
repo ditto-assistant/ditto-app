@@ -58,6 +58,37 @@ describe("drawer feedback lifecycle", () => {
     expect(v2Notifications()).toHaveLength(0)
   })
 
+  it("keeps default loading feedback until the operation finishes", () => {
+    const id = toast.loading("Drafting a workflow", {
+      cancel: { label: "Cancel", onClick: vi.fn() },
+    })
+    const key = toastNotificationId(id)
+    expect(v2NotificationPeek()?.feedback?.duration).toBe(Infinity)
+    vi.advanceTimersByTime(60_000)
+    expect(v2NotificationPeek()?.id).toBe(key)
+    expect(v2NotificationPeek()?.feedback?.actions?.[0].label).toBe("Cancel")
+
+    toast.success("Workflow drafted", { id })
+    expect(v2NotificationPeek()?.id).toBe(key)
+    expect(v2NotificationPeek()?.feedback?.status).toBe("success")
+    expect(v2Notifications()).toHaveLength(0)
+    vi.advanceTimersByTime(2999)
+    expect(v2NotificationPeek()?.id).toBe(key)
+    vi.advanceTimersByTime(1)
+    expect(v2NotificationPeek()).toBeUndefined()
+  })
+
+  it("honors explicit loading preview durations", () => {
+    const id = toast.loading("Working", { duration: 250 })
+    vi.advanceTimersByTime(249)
+    expect(v2NotificationPeek()?.id).toBe(toastNotificationId(id))
+    vi.advanceTimersByTime(1)
+    expect(v2NotificationPeek()).toBeUndefined()
+    expect(getV2Notification(toastNotificationId(id))?.feedback?.status).toBe(
+      "loading"
+    )
+  })
+
   it("pauses expiry while interacting and resumes the remaining time", () => {
     toast.info("Saved", { duration: 1000 })
     vi.advanceTimersByTime(400)

@@ -26,10 +26,10 @@ type Violation = { file: string; line: number; rule: string; source: string }
 const SOURCE_EXTENSIONS = /\.[cm]?[jt]sx?$/
 const SKIP_SOURCE =
   /(?:\.(?:test|spec|d)\.[cm]?[jt]sx?$|\/(?:__tests__|__snapshots__|test-fixtures)\/|\/test-setup\.)/
-const SONNER_MODULE = /^sonner(?:-solid)?(?:\/|$)/
+const TOAST_RENDERER_MODULE =
+  /^(?:sonner(?:-solid)?|solid-toast|react-hot-toast|react-toastify|notistack|toastr)(?:\/|$)/
 const RETIRED_OVERLAY_MODULE =
-  /(?:^|\/)V2LiquidNotificationOverlay(?:\.[cm]?[jt]sx?)?$/
-const RETIRED_OVERLAY_FILE = "src/components/v2/V2LiquidNotificationOverlay.tsx"
+  /(?:^|\/)(?:V2LiquidNotificationOverlay|V2CardReceipts|activityIslandNotifications)(?:\.[cm]?[jt]sx?)?$/
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true })
@@ -177,6 +177,8 @@ function escapedFeedback(
   const element = ts.isJsxOpeningElement(node) ? node.parent : node
   const classText =
     attributeText(node, "class") + attributeText(node, "classList")
+  if (/\bv2-card-(?:chat-receipt|receipt-list)\b/.test(classText))
+    return "Retired composer receipt"
   const positioned = (opening: ts.JsxOpeningLikeElement) =>
     /\b(?:fixed|absolute)\b/.test(
       attributeText(opening, "class") + attributeText(opening, "classList")
@@ -294,12 +296,11 @@ export function inspectSource(
       !statement.isTypeOnly &&
       statement.moduleSpecifier &&
       ts.isStringLiteralLike(statement.moduleSpecifier) &&
-      RETIRED_OVERLAY_MODULE.test(statement.moduleSpecifier.text) &&
-      file !== RETIRED_OVERLAY_FILE
+      RETIRED_OVERLAY_MODULE.test(statement.moduleSpecifier.text)
     )
       violation(
         statement,
-        "The retired liquid notification host must not be re-exported."
+        "Retired notification renderers and stores must not be re-exported."
       )
     if (
       !ts.isImportDeclaration(statement) ||
@@ -335,19 +336,15 @@ export function inspectSource(
           !clause.namedBindings ||
           ts.isNamespaceImport(clause.namedBindings) ||
           clause.namedBindings.elements.some((binding) => !binding.isTypeOnly)))
-    if (SONNER_MODULE.test(module) && runtimeImport)
+    if (TOAST_RENDERER_MODULE.test(module) && runtimeImport)
       violation(
         statement,
-        "Runtime Sonner imports bypass the top drawer; import from @/lib/toast."
+        "Third-party toast imports bypass the top drawer; import from @/lib/toast."
       )
-    if (
-      RETIRED_OVERLAY_MODULE.test(module) &&
-      runtimeImport &&
-      file !== RETIRED_OVERLAY_FILE
-    )
+    if (RETIRED_OVERLAY_MODULE.test(module) && runtimeImport)
       violation(
         statement,
-        "The retired liquid notification host must not be imported; use AppToaster."
+        "Retired notification renderers and stores must not be imported; use AppToaster."
       )
   }
   // Preserve aliases from the confirmation hook's destructured API.
@@ -379,11 +376,11 @@ export function inspectSource(
           name === "require") &&
         first &&
         ts.isStringLiteralLike(first) &&
-        SONNER_MODULE.test(first.text)
+        TOAST_RENDERER_MODULE.test(first.text)
       ) {
         violation(
           node,
-          "Dynamic/runtime Sonner import bypasses the top drawer."
+          "Dynamic third-party toast imports bypass the top drawer."
         )
       }
       if (
@@ -391,12 +388,11 @@ export function inspectSource(
           name === "require") &&
         first &&
         ts.isStringLiteralLike(first) &&
-        RETIRED_OVERLAY_MODULE.test(first.text) &&
-        file !== RETIRED_OVERLAY_FILE
+        RETIRED_OVERLAY_MODULE.test(first.text)
       )
         violation(
           node,
-          "The retired liquid notification host must not be loaded dynamically."
+          "Retired notification renderers and stores must not be loaded dynamically."
         )
       const nativeGlobal =
         /^(?:window|globalThis|self)\.(?:alert|confirm|prompt)$/.test(name)
@@ -487,20 +483,19 @@ export function inspectSource(
       const label =
         attribute(node, "aria-label")?.initializer ??
         attribute(node, "title")?.initializer
-      if (name === "Toaster" || SONNER_MODULE.test(module))
-        violation(
-          node,
-          "A Sonner/Toaster renderer bypasses the shared top drawer host."
-        )
       if (
-        file !== RETIRED_OVERLAY_FILE &&
-        (name === "V2LiquidNotificationOverlay" ||
-          RETIRED_OVERLAY_MODULE.test(module))
+        /^(?:Toaster|ToastContainer|SnackbarProvider)$/.test(name) ||
+        TOAST_RENDERER_MODULE.test(module)
       )
         violation(
           node,
-          "The retired liquid notification host must not be mounted."
+          "A third-party toast renderer bypasses the shared top drawer host."
         )
+      if (
+        /^(?:V2LiquidNotificationOverlay|V2CardReceipts)$/.test(name) ||
+        RETIRED_OVERLAY_MODULE.test(module)
+      )
+        violation(node, "Retired notification renderers must not be mounted.")
       const escaped = escapedFeedback(node, file)
       if (escaped) {
         record(
@@ -803,6 +798,56 @@ function verifyGuardFixtures(): void {
     {
       name: "retired overlay mount",
       code: "<V2LiquidNotificationOverlay />",
+      blocked: true,
+    },
+    {
+      name: "retired receipt aliased mount",
+      code: 'import { V2CardReceipts as Results } from "@/components/v2/V2CardReceipts"; <Results />',
+      blocked: true,
+    },
+    {
+      name: "retired receipt dynamic import",
+      code: 'void import("@/components/v2/V2CardReceipts")',
+      blocked: true,
+    },
+    {
+      name: "retired receipt require",
+      code: 'const receipts = require("./V2CardReceipts")',
+      blocked: true,
+    },
+    {
+      name: "retired receipt re-export",
+      code: 'export { V2CardReceipts as Results } from "./V2CardReceipts"',
+      blocked: true,
+    },
+    {
+      name: "retired receipt mount",
+      code: "<V2CardReceipts />",
+      blocked: true,
+    },
+    {
+      name: "handwritten composer receipt",
+      code: '<div class="v2-card-receipt-list"><button class="v2-card-chat-receipt">Sent to Ditto</button></div>',
+      blocked: true,
+    },
+    {
+      name: "retired island store import",
+      code: 'import { enqueueActivityIslandNotification as enqueue } from "@/lib/activityIslandNotifications"; enqueue({})',
+      blocked: true,
+    },
+    {
+      name: "third-party toast renderer",
+      code: 'import { ToastContainer as Messages } from "react-toastify"; <Messages />',
+      blocked: true,
+    },
+    {
+      name: "third-party toast dynamic import",
+      code: 'void import("solid-toast")',
+      blocked: true,
+    },
+    {
+      name: "third-party snackbar renderer",
+      code: 'import { SnackbarProvider as Messages } from "notistack"; <Messages />',
       blocked: true,
     },
     {

@@ -518,10 +518,13 @@ export default function GraphSwitcher(props: {
                     aria-label={t(msg("New Space name"))}
                     class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                   />
-                  <div class="mt-3 flex items-center justify-end gap-2">
+                  <div
+                    data-slot="dialog-footer"
+                    class="mt-3 flex items-center gap-2"
+                  >
                     <button
                       type="button"
-                      class="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted"
+                      class="v2-notification-action"
                       onClick={() => {
                         setMode("list")
                         queueMicrotask(() => inputRef?.focus())
@@ -532,7 +535,7 @@ export default function GraphSwitcher(props: {
                     <button
                       type="button"
                       disabled={!newName().trim() || createGraph.isPending}
-                      class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                      class="v2-notification-action is-primary disabled:opacity-50"
                       onClick={() => void submitNewGraph()}
                     >
                       {createGraph.isPending ? (

@@ -116,7 +116,7 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                 }}
                 class={cn(
                   "flex items-center justify-between w-full",
-                  "p-3 rounded-lg bg-primary/10 hover:bg-primary/20",
+                  "v2-notification-action p-3 rounded-lg",
                   "text-sm font-medium transition-colors"
                 )}
               >

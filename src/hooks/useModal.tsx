@@ -18,9 +18,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { applyUpdate } from "@/lib/updateService"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  applyUpdate,
+  updateApplying,
+  updateApplyError,
+} from "@/lib/updateService"
 
 // Numeric const-enum pattern for O(1) array access
 export const ModalId = {
@@ -186,31 +190,74 @@ export function ModalProvider(props: ModalProviderProps) {
       <Dialog
         open
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !updateApplying()) {
             closeAllModals()
             reset()
           }
         }}
       >
-        <DialogContent>
+        <DialogContent
+          hideCloseButton={updateApplying()}
+          aria-busy={updateApplying()}
+          tabindex="-1"
+          onEscapeKeyDown={(event) => {
+            if (updateApplying()) event.preventDefault()
+          }}
+          onPointerDownOutside={(event) => {
+            if (updateApplying()) event.preventDefault()
+          }}
+        >
           <DialogHeader>
             <DialogTitle class="flex items-center gap-2">
               <AlertTriangle class="size-5 shrink-0" aria-hidden="true" />
-              {t(msg("Couldn’t open this panel"))}
+              {updateApplying()
+                ? t(msg("Reloading Ditto"))
+                : t(msg("Couldn’t open this panel"))}
             </DialogTitle>
             <DialogDescription>
-              {t(
-                msg(
-                  "Check your connection and try again. If the problem continues, reload Ditto."
-                )
-              )}
+              {updateApplying()
+                ? t(msg("Drafts are kept. Ditto will reload when ready."))
+                : t(
+                    msg(
+                      "Check your connection and try again. If the problem continues, reload Ditto."
+                    )
+                  )}
             </DialogDescription>
           </DialogHeader>
+          <Show when={updateApplyError()}>
+            {(error) => (
+              <p role="alert" class="v2-feedback-callout">
+                {error()}
+              </p>
+            )}
+          </Show>
           <DialogFooter>
-            <Button variant="outline" onClick={applyUpdate}>
-              {t(msg("Reload Ditto"))}
+            <Button
+              variant="outline"
+              disabled={updateApplying()}
+              aria-busy={updateApplying()}
+              onClick={(event) => {
+                event.currentTarget
+                  .closest<HTMLElement>('[data-slot="dialog-content"]')
+                  ?.focus({ preventScroll: true })
+                applyUpdate()
+              }}
+            >
+              <span class="v2-notification-action-label">
+                <span class="is-reserved" aria-hidden="true">
+                  {t(msg("Reload Ditto"))}
+                </span>
+                <span class="is-reserved" aria-hidden="true">
+                  {t(msg("Reloading…"))}
+                </span>
+                <span class="is-current" aria-live="polite">
+                  {updateApplying()
+                    ? t(msg("Reloading…"))
+                    : t(msg("Reload Ditto"))}
+                </span>
+              </span>
             </Button>
-            <Button onClick={reset}>
+            <Button disabled={updateApplying()} onClick={reset}>
               <RefreshCw class="size-4" aria-hidden="true" />
               {t(msg("Try again"))}
             </Button>

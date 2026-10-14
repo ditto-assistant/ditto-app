@@ -4,7 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ModalId, ModalProvider, useModal } from "./useModal"
 
 const mocks = vi.hoisted(() => ({ applyUpdate: vi.fn() }))
-vi.mock("@/lib/updateService", () => ({ applyUpdate: mocks.applyUpdate }))
+vi.mock("@/lib/updateService", () => ({
+  applyUpdate: mocks.applyUpdate,
+  updateApplying: () => false,
+  updateApplyError: () => undefined,
+}))
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Medium: "medium" },
   triggerHaptic: vi.fn(),

@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
-  island: vi.fn(),
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -18,11 +17,6 @@ vi.mock("@/lib/platform", () => ({
 vi.mock("@/lib/activityIslandDevice", () => ({
   activityIslandPresentationMode: () =>
     mocks.physical ? "physical" : "software",
-}))
-
-vi.mock("@/lib/activityIslandNotifications", () => ({
-  enqueueActivityIslandNotification: mocks.island,
-  liquidActivityIslandAlertsEnabled: () => mocks.ios,
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -74,7 +68,6 @@ describe("foreground native notification policy", () => {
       }
       expect(presentForegroundNotification(completion)).toBe(false)
       expect(v2Notifications()).toHaveLength(0)
-      expect(mocks.island).not.toHaveBeenCalled()
       setVisibleNotificationThread("", "")
       expect(presentForegroundNotification(completion)).toBe(false)
     }
@@ -203,7 +196,6 @@ it.each([true, false])(
       title: "Ready",
       body: "Done",
     })
-    expect(mocks.island).not.toHaveBeenCalled()
     expect(v2NotificationPeek()?.title).toBe("Ready")
   }
 )

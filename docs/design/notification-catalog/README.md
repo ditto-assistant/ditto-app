@@ -1,8 +1,10 @@
 # V2 notification catalog
 
-[Compare 70 mobile views](mobile-compare.html) · [Live replay](mobile-live.html) · [Capture helper](mobile-capture.html)
+[Live follow-up audit](audit-live.html) · [Follow-up report](audit-followup.md) · [Historical 70 mobile views](mobile-compare.html) · [Live replay](mobile-live.html) · [Capture helper](mobile-capture.html)
 
 The picture catalog contains 70 views at **390 × 844**, including **17 update and release-note views**. It covers receipts, progress, actionable feedback, confirmation, tool approvals, native permission prompts, workflow questions, Live Mode consent, history, and update recovery. The app components are real; events and request outcomes are safe simulator samples.
+
+The live follow-up audit covers repairs made after the historical capture. Its completed browser matrix passed **2,872/2,872 checks**: 2,530 source replay checks, 330 named-state checks, and 12 lifecycle checks. The focused suite passed **256 tests in 26 files**; TypeScript, formatting, and the 42-fixture notification-surface guard passed. Lint reported zero errors and 11 warnings. Coverage, limitations, and the later required-update copy change with passing targeted mobile verification are documented in the [follow-up report](audit-followup.md). The 70 saved pictures remain older historical evidence and are not the results of this new audit.
 
 ## Open the live app
 

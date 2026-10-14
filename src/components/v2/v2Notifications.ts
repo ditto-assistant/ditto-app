@@ -443,7 +443,10 @@ function enqueueV2NotificationPeekImpl(id: string): void {
     startPeekTimer(true)
     return
   }
-  if (entries().get(id)?.feedback?.dismissible === false) {
+  const feedback = entries().get(id)?.feedback
+  // Required durable notices must be seen immediately. Compact receipts omit
+  // a close control too, but their full reading time begins in FIFO order.
+  if (feedback?.retention === "history" && feedback.dismissible === false) {
     setPeekQueue([id, ...current.filter((queuedId) => queuedId !== id)])
     startPeekTimer(true)
     return

@@ -13,10 +13,6 @@ import {
   v2UnreadNotificationCount,
 } from "./v2/v2Notifications"
 import {
-  activityIslandNotifications,
-  resetActivityIslandNotificationsForTests,
-} from "@/lib/activityIslandNotifications"
-import {
   presentForegroundNotification,
   resetForegroundNotificationsForTest,
 } from "@/lib/foregroundNotifications"
@@ -89,7 +85,6 @@ beforeEach(() => {
   resetActivityIslandPresentationForTests(true)
   resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
-  resetActivityIslandNotificationsForTests()
 })
 
 afterEach(() => resetV2NotificationsForTest())
@@ -134,7 +129,6 @@ describe("native foreground completion delivery", () => {
     receive("active")
     expect(v2NotificationPeekQueue()).toEqual([])
     expect(isV2NotificationUnread("srv:active")).toBe(false)
-    expect(activityIslandNotifications()).toHaveLength(0)
     expect(v2UnreadNotificationCount()).toBe(0)
     setV2VisibleThread("", "")
     expect(
@@ -167,7 +161,6 @@ describe("native foreground completion delivery", () => {
         feedback: { status: "info", retention: "history" },
       })
       expect(isV2NotificationUnread(`srv:${scenario}`)).toBe(true)
-      expect(activityIslandNotifications()).toEqual([])
       expect(v2UnreadNotificationCount()).toBe(1)
     }
   )
@@ -180,7 +173,6 @@ describe("native foreground completion delivery", () => {
     expect(v2NotificationPeekQueue()).toEqual([])
     expect(isV2NotificationUnread("srv:background")).toBe(true)
     expect(v2UnreadNotificationCount()).toBe(1)
-    expect(activityIslandNotifications()).toHaveLength(0)
     setV2VisibleThread("", "")
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
@@ -190,7 +182,6 @@ describe("native foreground completion delivery", () => {
       feedback: { status: "info", retention: "history" },
     })
     expect(isV2NotificationUnread("srv:background")).toBe(true)
-    expect(activityIslandNotifications()).toEqual([])
   })
 })
 

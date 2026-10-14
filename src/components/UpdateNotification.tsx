@@ -63,7 +63,7 @@ export default function UpdateNotification() {
     const pendingBody = applying
       ? t(msg("Drafts are kept. Ditto will reload when ready."))
       : outdated
-        ? t(msg("Update to continue. Drafts are kept."))
+        ? t(msg("Drafts are saved."))
         : t(msg("New version ready. Drafts are kept."))
     const completedTitle = t(msg("Ditto updated"))
     const completedBody = t(msg("See what’s new in version {{version}}."), {

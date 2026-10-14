@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { resetActivityIslandNotificationsForTests } from "@/lib/activityIslandNotifications"
 import ActivityControl from "./V2ActivityIsland"
 import { V2NotificationsPopover } from "./V2NotificationsPanel"
 import { Portal } from "solid-js/web"
@@ -60,7 +59,6 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 afterEach(() => {
   resetV2NotificationsForTest()
-  resetActivityIslandNotificationsForTests()
   mocks.flags = { gen_ui: true, notifications: false }
   mocks.count.mockReturnValue(0)
   mocks.requestAgentTasks.mockClear()

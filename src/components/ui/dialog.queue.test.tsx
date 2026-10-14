@@ -302,7 +302,7 @@ describe("top drawer dialog queue", () => {
       content: "Still waiting.",
       drawerPriority: true,
     })
-    expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Processing…" })).toBeDisabled()
     expect(screen.queryByRole("dialog", { name: "Next decision" })).toBeNull()
     fail(new Error("Network unavailable"))
     await screen.findByRole("alert")

@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-10-14T01:25:42.358Z",
-  "baseCommit": "ec4fa8397205997c5e098eb89686e3afc2040fe8",
+  "generatedAt": "2026-10-14T03:38:54.454Z",
+  "baseCommit": "d030ec3eac095d3d6dfeed7150cd70307d6d7532",
   "sourceRoot": ".",
-  "sourceFiles": 1234,
+  "sourceFiles": 1231,
   "counts": {
     "primary-workspace": 15,
-    "inline-feedback": 124,
+    "inline-feedback": 129,
     "shared-dialog": 64,
     "anchored-control": 92,
-    "toast": 887,
+    "toast": 889,
     "notification-producer": 14,
     "error-notification": 54,
     "confirmation": 54,
@@ -24,14 +24,14 @@
   },
   "toastMethods": {
     "error": 554,
-    "success": 263,
-    "dismiss": 9,
+    "success": 264,
+    "dismiss": 10,
     "info": 47,
     "warning": 8,
     "loading": 3,
     "message": 3
   },
-  "toastFiles": 139,
+  "toastFiles": 140,
   "releaseSummary": {
     "versions": 79,
     "features": 472,
@@ -120,7 +120,20 @@
     },
     {
       "file": "src/components/AIDataConsentDialog.tsx",
-      "line": 115,
+      "line": 88,
+      "column": 11,
+      "category": "inline-feedback",
+      "symbol": "p",
+      "message": "",
+      "messageKind": "none",
+      "literals": [],
+      "source": "<p\n            role=\"alert\"\n            class=\"v2-feedback-callout rounded-md border border-border bg-muted/25 p-2 text-sm text-foreground\"\n          >",
+      "disposition": "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
+      "simulationOnly": false
+    },
+    {
+      "file": "src/components/AIDataConsentDialog.tsx",
+      "line": 118,
       "column": 7,
       "category": "shared-dialog",
       "symbol": "DialogContent",
@@ -1809,7 +1822,7 @@
     },
     {
       "file": "src/components/ChatFeed.tsx",
-      "line": 1217,
+      "line": 1216,
       "column": 11,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -2505,7 +2518,7 @@
     },
     {
       "file": "src/components/PersonalityInfoDialog.tsx",
-      "line": 37,
+      "line": 35,
       "column": 7,
       "category": "shared-dialog",
       "symbol": "DialogContent",
@@ -4255,7 +4268,20 @@
     },
     {
       "file": "src/components/agent-tasks/NewAgentModal.tsx",
-      "line": 358,
+      "line": 248,
+      "column": 9,
+      "category": "inline-feedback",
+      "symbol": "div",
+      "message": "",
+      "messageKind": "none",
+      "literals": [],
+      "source": "<div role=\"alert\" class=\"v2-feedback-callout\">",
+      "disposition": "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
+      "simulationOnly": false
+    },
+    {
+      "file": "src/components/agent-tasks/NewAgentModal.tsx",
+      "line": 361,
       "column": 5,
       "category": "toast",
       "symbol": "success",
@@ -4264,6 +4290,32 @@
       "literals": ["Workflow workers dispatched"],
       "source": "toast.success(t(msg(\"Workflow workers dispatched\")))",
       "disposition": "Shared V2 notification/top drawer through @/lib/toast.",
+      "simulationOnly": false
+    },
+    {
+      "file": "src/components/agent-tasks/NewAgentModal.tsx",
+      "line": 443,
+      "column": 13,
+      "category": "inline-feedback",
+      "symbol": "div",
+      "message": "",
+      "messageKind": "none",
+      "literals": [],
+      "source": "<div role=\"alert\" class=\"v2-feedback-callout\">",
+      "disposition": "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
+      "simulationOnly": false
+    },
+    {
+      "file": "src/components/agent-tasks/NewAgentModal.tsx",
+      "line": 492,
+      "column": 13,
+      "category": "inline-feedback",
+      "symbol": "div",
+      "message": "",
+      "messageKind": "none",
+      "literals": [],
+      "source": "<div role=\"alert\" class=\"v2-feedback-callout\">",
+      "disposition": "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
       "simulationOnly": false
     },
     {
@@ -4700,7 +4752,7 @@
       "message": "",
       "messageKind": "none",
       "literals": [],
-      "source": "<div\n                class=\"rounded-lg border border-destructive/30 bg-destructive/5 p-4\"\n                role=\"alert\"\n              >",
+      "source": "<div class=\"v2-feedback-callout\" role=\"alert\">",
       "disposition": "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
       "simulationOnly": false
     },
@@ -12337,8 +12389,34 @@
       "simulationOnly": false
     },
     {
+      "file": "src/components/v2/v2CardSurfaceState.ts",
+      "line": 142,
+      "column": 32,
+      "category": "toast",
+      "symbol": "dismiss",
+      "message": "id",
+      "messageKind": "dynamic",
+      "literals": [],
+      "source": "toast.dismiss(id)",
+      "disposition": "Dismisses an existing drawer receipt; no new surface.",
+      "simulationOnly": false
+    },
+    {
+      "file": "src/components/v2/v2CardSurfaceState.ts",
+      "line": 159,
+      "column": 3,
+      "category": "toast",
+      "symbol": "success",
+      "message": "title",
+      "messageKind": "dynamic",
+      "literals": [],
+      "source": "toast.success(title, {\n    id,\n    description: href ? detail || undefined : undefined,\n    retention: \"transient\",\n    duration: options.ttlMs ?? (href ? 8000 : 3000),\n    dismissible: false,\n    action: href\n      ? {\n          label: \"Open\",\n          onClick: () => {\n            receiptIDs.delete(id)\n            window.location.assign(href)\n          },\n        }\n      : undefined,\n    onAutoClose: () => receiptIDs.delete(id),\n    onDismiss: () => receiptIDs.delete(id),\n  })",
+      "disposition": "Shared V2 notification/top drawer through @/lib/toast.",
+      "simulationOnly": false
+    },
+    {
       "file": "src/components/v2/v2Notifications.ts",
-      "line": 484,
+      "line": 487,
       "column": 5,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -12351,7 +12429,7 @@
     },
     {
       "file": "src/components/v2/v2Notifications.ts",
-      "line": 930,
+      "line": 933,
       "column": 5,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -12371,7 +12449,7 @@
     },
     {
       "file": "src/components/v2/v2Notifications.ts",
-      "line": 974,
+      "line": 977,
       "column": 5,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -12392,7 +12470,7 @@
     },
     {
       "file": "src/components/v2/v2Notifications.ts",
-      "line": 1028,
+      "line": 1031,
       "column": 5,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -16410,8 +16488,8 @@
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 57,
-      "column": 23,
+      "line": 58,
+      "column": 17,
       "category": "toast",
       "symbol": "loading",
       "message": "t(msg(\"Deleting memory...\"))",
@@ -16423,7 +16501,7 @@
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 65,
+      "line": 66,
       "column": 9,
       "category": "toast",
       "symbol": "error",
@@ -16436,7 +16514,7 @@
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 81,
+      "line": 82,
       "column": 9,
       "category": "toast",
       "symbol": "error",
@@ -16449,7 +16527,7 @@
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 121,
+      "line": 122,
       "column": 7,
       "category": "toast",
       "symbol": "success",
@@ -16462,20 +16540,20 @@
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 135,
+      "line": 136,
       "column": 7,
       "category": "toast",
       "symbol": "error",
       "message": "t(msg(\"Failed to delete memory\"))",
       "messageKind": "dynamic",
       "literals": ["Failed to delete memory"],
-      "source": "toast.error(t(msg(\"Failed to delete memory\")))",
+      "source": "toast.error(t(msg(\"Failed to delete memory\")), { id: toastId })",
       "disposition": "Shared V2 notification/top drawer through @/lib/toast.",
       "simulationOnly": false
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 152,
+      "line": 153,
       "column": 7,
       "category": "toast",
       "symbol": "error",
@@ -16490,7 +16568,7 @@
     },
     {
       "file": "src/hooks/useMemoryDeletion.tsx",
-      "line": 164,
+      "line": 165,
       "column": 5,
       "category": "confirmation",
       "symbol": "showConfirmationDialog",
@@ -16554,15 +16632,28 @@
     },
     {
       "file": "src/hooks/useModal.tsx",
-      "line": 195,
+      "line": 199,
       "column": 9,
       "category": "shared-dialog",
       "symbol": "DialogContent",
       "message": "",
       "messageKind": "none",
       "literals": [],
-      "source": "<DialogContent>",
+      "source": "<DialogContent\n          hideCloseButton={updateApplying()}\n          aria-busy={updateApplying()}\n          tabindex=\"-1\"\n          onEscapeKeyDown={(event) => {\n            if (updateApplying()) event.preventDefault()\n          }}\n          onPointerDownOutside={(event) => {\n            if (updateApplying()) event.preventDefault()\n          }}\n        >",
       "disposition": "Shared DialogContent top drawer, with accessible modal interaction.",
+      "simulationOnly": false
+    },
+    {
+      "file": "src/hooks/useModal.tsx",
+      "line": 229,
+      "column": 15,
+      "category": "inline-feedback",
+      "symbol": "p",
+      "message": "",
+      "messageKind": "none",
+      "literals": [],
+      "source": "<p role=\"alert\" class=\"v2-feedback-callout\">",
+      "disposition": "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
       "simulationOnly": false
     },
     {
@@ -17701,7 +17792,7 @@
     },
     {
       "file": "src/lib/toast.ts",
-      "line": 160,
+      "line": 162,
       "column": 3,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -17970,7 +18061,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 278,
+      "line": 342,
       "column": 9,
       "category": "toast",
       "symbol": "success",
@@ -17983,7 +18074,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 285,
+      "line": 359,
       "column": 21,
       "category": "toast",
       "symbol": "loading",
@@ -17996,7 +18087,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 294,
+      "line": 368,
       "column": 15,
       "category": "toast",
       "symbol": "dismiss",
@@ -18009,7 +18100,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 299,
+      "line": 373,
       "column": 11,
       "category": "toast",
       "symbol": "success",
@@ -18022,7 +18113,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 306,
+      "line": 380,
       "column": 9,
       "category": "toast",
       "symbol": "success",
@@ -18035,7 +18126,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 314,
+      "line": 388,
       "column": 9,
       "category": "toast",
       "symbol": "error",
@@ -18048,7 +18139,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 325,
+      "line": 399,
       "column": 9,
       "category": "toast",
       "symbol": "error",
@@ -18061,7 +18152,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 352,
+      "line": 426,
       "column": 9,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -18089,7 +18180,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 386,
+      "line": 460,
       "column": 9,
       "category": "toast",
       "symbol": "warning",
@@ -18102,7 +18193,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 519,
+      "line": 593,
       "column": 9,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -18115,7 +18206,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 633,
+      "line": 707,
       "column": 9,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
@@ -18133,7 +18224,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 648,
+      "line": 722,
       "column": 9,
       "category": "confirmation",
       "symbol": "confirmations.showConfirmationDialog",
@@ -18157,7 +18248,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 692,
+      "line": 766,
       "column": 9,
       "category": "toast",
       "symbol": "warning",
@@ -18170,7 +18261,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 704,
+      "line": 778,
       "column": 9,
       "category": "toast",
       "symbol": "success",
@@ -18183,7 +18274,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 708,
+      "line": 782,
       "column": 9,
       "category": "toast",
       "symbol": "success",
@@ -18196,7 +18287,7 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 712,
+      "line": 786,
       "column": 9,
       "category": "toast",
       "symbol": "warning",
@@ -18209,33 +18300,33 @@
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 748,
-      "column": 7,
+      "line": 870,
+      "column": 9,
       "category": "confirmation",
       "symbol": "confirmations.showConfirmationDialog",
-      "message": "{\n        title: entry.title,\n        content: entry.description ?? \"\",\n        confirmLabel,\n        cancelLabel,\n        variant: entry.status === \"error\" ? \"destructive\" : \"default\",\n        onConfirm: () => {\n          record(confirmLabel)\n          if (revision === catalogRevision) catalogConfirmation = undefined\n        },\n        onCancel: () => {\n          record(cancelLabel)\n          if (revision === catalogRevision) catalogConfirmation = undefined\n        },\n      }",
+      "message": "{\n          title: entry.title,\n          content: entry.description ?? \"\",\n          confirmLabel,\n          cancelLabel,\n          variant: entry.status === \"error\" ? \"destructive\" : \"default\",\n          onConfirm: () => {\n            record(confirmLabel)\n            if (revision === catalogRevision) catalogConfirmation = undefined\n          },\n          onCancel: () => {\n            record(cancelLabel)\n            if (revision === catalogRevision) catalogConfirmation = undefined\n          },\n        }",
       "messageKind": "dynamic",
       "literals": ["error", "destructive", "default"],
-      "source": "confirmations.showConfirmationDialog({\n        title: entry.title,\n        content: entry.description ?? \"\",\n        confirmLabel,\n        cancelLabel,\n        variant: entry.status === \"error\" ? \"destructive\" : \"default\",\n        onConfirm: () => {\n          record(confirmLabel)\n          if (revision === catalogRevision) catalogConfirmation = undefined\n        },\n        onCancel: () => {\n          record(cancelLabel)\n          if (revision === catalogRevision) catalogConfirmation = undefined\n        },\n      })",
+      "source": "confirmations.showConfirmationDialog({\n          title: entry.title,\n          content: entry.description ?? \"\",\n          confirmLabel,\n          cancelLabel,\n          variant: entry.status === \"error\" ? \"destructive\" : \"default\",\n          onConfirm: () => {\n            record(confirmLabel)\n            if (revision === catalogRevision) catalogConfirmation = undefined\n          },\n          onCancel: () => {\n            record(cancelLabel)\n            if (revision === catalogRevision) catalogConfirmation = undefined\n          },\n        })",
       "disposition": "Shared confirmation provider in the top drawer; original confirm/cancel callbacks preserved.",
       "simulationOnly": true
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 788,
-      "column": 7,
+      "line": 920,
+      "column": 9,
       "category": "notification-producer",
       "symbol": "upsertV2Notification",
-      "message": "{\n        ...notification,\n        feedback: {\n          ...notification.feedback,\n          actions: labels.map((label, index) => ({\n            id: `catalog-action-${index}`,\n            label,\n            role:\n              entry.actionRoles?.[index] ??\n              (index === 0 ? \"primary\" : \"secondary\"),\n          })),\n        },\n      }",
+      "message": "{\n          ...notification,\n          feedback: {\n            ...notification.feedback,\n            actions: labels.map((label, index) => ({\n              id: `catalog-action-${index}`,\n              label,\n              role:\n                entry.actionRoles?.[index] ??\n                (index === 0 ? \"primary\" : \"secondary\"),\n            })),\n          },\n        }",
       "messageKind": "dynamic",
       "literals": ["primary", "secondary"],
-      "source": "upsertV2Notification({\n        ...notification,\n        feedback: {\n          ...notification.feedback,\n          actions: labels.map((label, index) => ({\n            id: `catalog-action-${index}`,\n            label,\n            role:\n              entry.actionRoles?.[index] ??\n              (index === 0 ? \"primary\" : \"secondary\"),\n          })),\n        },\n      })",
+      "source": "upsertV2Notification({\n          ...notification,\n          feedback: {\n            ...notification.feedback,\n            actions: labels.map((label, index) => ({\n              id: `catalog-action-${index}`,\n              label,\n              role:\n                entry.actionRoles?.[index] ??\n                (index === 0 ? \"primary\" : \"secondary\"),\n            })),\n          },\n        })",
       "disposition": "Direct V2 inbox event; source may derive many runtime conditions.",
       "simulationOnly": true
     },
     {
       "file": "src/simulator/feedbackReview.ts",
-      "line": 812,
+      "line": 964,
       "column": 9,
       "category": "toast",
       "symbol": "success",

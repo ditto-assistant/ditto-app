@@ -2,10 +2,34 @@
  * These are named presentation scenarios, not a claim about every payload. */
 const cases = [
   [
+    "dialog-feedback-flag",
+    "Report response",
+    "general",
+    "Production report dialog with Harmful selected; sample submission only.",
+  ],
+  [
+    "dialog-personality-info",
+    "Personality guidance",
+    "general",
+    "Production personality guidance in the shared drawer.",
+  ],
+  [
+    "dialog-ai-consent-error",
+    "AI permission could not be saved",
+    "permissions",
+    "Production AI consent details and error; no permission is changed.",
+  ],
+  [
     "receipt",
     "Small receipt",
     "general",
     "3 seconds; no close control or history entry.",
+  ],
+  [
+    "card-receipt",
+    "Card result receipt",
+    "general",
+    "Gen UI card results use the shared drawer; no separate receipt above the composer.",
   ],
   [
     "loading",
@@ -301,32 +325,49 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
   title: label,
   group,
   caption,
-  timing: ["receipt", "success", "update-ready", "update-completed"].includes(
-    id
-  )
+  timing: [
+    "receipt",
+    "card-receipt",
+    "success",
+    "update-ready",
+    "update-completed",
+  ].includes(id)
     ? caption
     : `${caption} Held for review; use Next to continue.`,
-  timed: ["receipt", "success", "update-ready", "update-completed"].includes(
-    id
-  ),
+  timed: [
+    "receipt",
+    "card-receipt",
+    "success",
+    "update-ready",
+    "update-completed",
+  ].includes(id),
   hold: ![
     "receipt",
+    "card-receipt",
     "success",
     "update-ready",
     "update-completed",
     "queue",
   ].includes(id),
   source:
-    group === "permissions"
-      ? "src/components/NativeNotificationPermissionPrompt.tsx"
-      : group === "workflows"
-        ? "src/components/workflows/NotificationRunQuestion.tsx"
-        : id.startsWith("live-consent")
-          ? "src/components/LiveModeApprovalDialog.tsx"
-          : group === "approvals"
-            ? "src/components/v2/V2NotificationsPanel.tsx"
-            : group === "updates"
-              ? "src/components/UpdateNotification.tsx"
-              : "src/simulator/feedbackReview.ts",
+    id === "card-receipt"
+      ? "src/components/v2/v2CardSurfaceState.ts"
+      : id === "dialog-feedback-flag"
+        ? "src/components/chat-message/FeedbackFlagDialog.tsx"
+        : id === "dialog-personality-info"
+          ? "src/components/PersonalityInfoDialog.tsx"
+          : id === "dialog-ai-consent-error"
+            ? "src/components/AIDataConsentDialog.tsx"
+            : group === "permissions"
+              ? "src/components/NativeNotificationPermissionPrompt.tsx"
+              : group === "workflows"
+                ? "src/components/workflows/NotificationRunQuestion.tsx"
+                : id.startsWith("live-consent")
+                  ? "src/components/LiveModeApprovalDialog.tsx"
+                  : group === "approvals"
+                    ? "src/components/v2/V2NotificationsPanel.tsx"
+                    : group === "updates"
+                      ? "src/components/UpdateNotification.tsx"
+                      : "src/simulator/feedbackReview.ts",
 }))
 export const feedbackReviewStates = feedbackReviewCases.map((state) => state.id)

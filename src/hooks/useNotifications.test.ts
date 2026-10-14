@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
-  activityIslandNotifications,
-  resetActivityIslandNotificationsForTests,
-} from "@/lib/activityIslandNotifications"
-import {
   resetForegroundNotificationsForTest,
   setNativeNotificationAppActive,
 } from "@/lib/foregroundNotifications"
@@ -42,7 +38,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   notificationsApi.markNotificationRead.mockResolvedValue({})
   resetActivityIslandPresentationForTests(true)
-  resetActivityIslandNotificationsForTests()
   resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
   setNativeNotificationAppActive(true)
@@ -76,7 +71,6 @@ describe("friend request notifications", () => {
       feedback: { status: "info", retention: "history" },
     })
     expect(v2NotificationPeekQueue()).toEqual(["srv:friend-request-42"])
-    expect(activityIslandNotifications()).toEqual([])
   })
 })
 
@@ -103,7 +97,6 @@ describe("workflow notifications", () => {
     })
     expect(v2NotificationPeekQueue()).toEqual(["srv:workflow-alert-warning"])
     expect(stored("workflow-alert-warning")).toBeUndefined()
-    expect(activityIslandNotifications()).toEqual([])
   })
 
   it("keeps critical severity in the shared drawer for exhausted balances", () => {
@@ -124,7 +117,6 @@ describe("workflow notifications", () => {
       feedback: { status: "error", duration: 15_000, retention: "history" },
     })
     expect(v2NotificationPeekQueue()).toEqual(["srv:workflow-alert-critical"])
-    expect(activityIslandNotifications()).toEqual([])
   })
 })
 
@@ -164,7 +156,6 @@ describe("turn-completed notifications", () => {
     )
 
     expect(v2NotificationPeekQueue()).toEqual([])
-    expect(activityIslandNotifications()).toHaveLength(0)
     // Kept in the inbox for history, but already read.
     expect(stored("turn-active")?.read).toBe(true)
     // The server counted it unread when it wrote the row, so tell it.
@@ -234,6 +225,5 @@ describe("turn-completed notifications", () => {
       feedback: { status: "info", retention: "history" },
     })
     expect(v2NotificationPeekQueue()).toEqual(["srv:file-active"])
-    expect(activityIslandNotifications()).toEqual([])
   })
 })

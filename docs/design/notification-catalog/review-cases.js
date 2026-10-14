@@ -1,6 +1,44 @@
 // Generated from src/simulator/feedbackReviewCases.ts.
 window.DITTO_FEEDBACK_REVIEW_CASES = [
   {
+    id: "dialog-feedback-flag",
+    label: "Report response",
+    title: "Report response",
+    group: "general",
+    caption:
+      "Production report dialog with Harmful selected; sample submission only.",
+    timing:
+      "Production report dialog with Harmful selected; sample submission only. Held for review; use Next to continue.",
+    timed: false,
+    hold: true,
+    source: "src/components/chat-message/FeedbackFlagDialog.tsx",
+  },
+  {
+    id: "dialog-personality-info",
+    label: "Personality guidance",
+    title: "Personality guidance",
+    group: "general",
+    caption: "Production personality guidance in the shared drawer.",
+    timing:
+      "Production personality guidance in the shared drawer. Held for review; use Next to continue.",
+    timed: false,
+    hold: true,
+    source: "src/components/PersonalityInfoDialog.tsx",
+  },
+  {
+    id: "dialog-ai-consent-error",
+    label: "AI permission could not be saved",
+    title: "AI permission could not be saved",
+    group: "permissions",
+    caption:
+      "Production AI consent details and error; no permission is changed.",
+    timing:
+      "Production AI consent details and error; no permission is changed. Held for review; use Next to continue.",
+    timed: false,
+    hold: true,
+    source: "src/components/AIDataConsentDialog.tsx",
+  },
+  {
     id: "receipt",
     label: "Small receipt",
     title: "Small receipt",
@@ -10,6 +48,19 @@ window.DITTO_FEEDBACK_REVIEW_CASES = [
     timed: true,
     hold: false,
     source: "src/simulator/feedbackReview.ts",
+  },
+  {
+    id: "card-receipt",
+    label: "Card result receipt",
+    title: "Card result receipt",
+    group: "general",
+    caption:
+      "Gen UI card results use the shared drawer; no separate receipt above the composer.",
+    timing:
+      "Gen UI card results use the shared drawer; no separate receipt above the composer.",
+    timed: true,
+    hold: false,
+    source: "src/components/v2/v2CardSurfaceState.ts",
   },
   {
     id: "loading",

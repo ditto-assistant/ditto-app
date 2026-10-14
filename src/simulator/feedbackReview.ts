@@ -8,9 +8,13 @@ import {
   onCleanup,
 } from "solid-js"
 import { render } from "solid-js/web"
+import AIDataConsentDialog from "@/components/AIDataConsentDialog"
+import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
+import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
 import { NativeNotificationPermissionDialog } from "@/components/NativeNotificationPermissionPrompt"
 import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
 import { runV2NotificationApproval } from "@/components/v2/V2NotificationsPanel"
+import { addV2CardReceipt } from "@/components/v2/v2CardSurfaceState"
 import {
   clearSimulatorOverride,
   setSimulatorOverride,
@@ -196,7 +200,26 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
           element.getClientRects().length > 0 &&
           !element.closest('[hidden], [inert], [aria-hidden="true"]')
       )
-    if (name.startsWith("workflow-")) {
+    if (name === "dialog-feedback-flag") {
+      const reason = await waitFor(() =>
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '[role="dialog"] button'
+          ),
+        ].find(
+          (button) =>
+            button.textContent?.trim() === "Harmful" &&
+            button.getClientRects().length > 0
+        )
+      )
+      if (!reason || revision !== catalogRevision) return
+      reason.click()
+      await waitFor(() =>
+        reason.getAttribute("aria-pressed") === "true" ? reason : undefined
+      )
+    } else if (name.startsWith("dialog-")) {
+      await waitFor(() => visible('[role="dialog"]'))
+    } else if (name.startsWith("workflow-")) {
       const form = await waitFor(() => visible("[data-run-question]"))
       if (!form || revision !== catalogRevision) return
       if (name === "workflow-pending" || name === "workflow-failure") {
@@ -253,12 +276,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     // Capture only after the real drawer's entrance transition can settle.
     await new Promise((resolve) => window.setTimeout(resolve, 400))
   }
-  const show = (
-    name: FeedbackReviewState,
-    options: { duration?: number } = {}
-  ): void => {
-    clear()
-    caseId = name
+  const isolateReviewInbox = (): void => {
     setSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/, {
       method: "GET",
       status: 200,
@@ -269,16 +287,72 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
       status: 200,
       body: { approvals: [], canDecide: true },
     })
+  }
+  const show = (
+    name: FeedbackReviewState,
+    options: { duration?: number } = {}
+  ): void => {
+    clear()
+    isolateReviewInbox()
+    caseId = name
     const duration = options.duration ?? 60_000
     const record = (value: string) => {
       actions.push(value)
     }
     switch (name) {
+      case "dialog-feedback-flag":
+      case "dialog-personality-info":
+      case "dialog-ai-consent-error": {
+        const close = () => {
+          record("close")
+          disposeView?.()
+          disposeView = undefined
+        }
+        mountView(() =>
+          name === "dialog-feedback-flag"
+            ? createComponent(FeedbackFlagDialog, {
+                open: true,
+                onClose: close,
+                onSubmit: async () => {
+                  record("sample-report")
+                  close()
+                  return true
+                },
+              })
+            : name === "dialog-personality-info"
+              ? createComponent(PersonalityInfoDialog, {
+                  isOpen: true,
+                  onClose: close,
+                })
+              : createComponent(AIDataConsentDialog, {
+                  open: true,
+                  surface: "chat_send",
+                  isAccepting: false,
+                  error: "Permission could not be saved. Try again.",
+                  onAccept: () => {
+                    record("sample-consent")
+                    close()
+                  },
+                  onCancel: close,
+                })
+        )
+        break
+      }
       case "receipt":
         toast.success("Link copied", {
           id: "review:receipt",
           duration: options.duration,
         })
+        break
+      case "card-receipt":
+        addV2CardReceipt(
+          {
+            id: "review:card-receipt",
+            title: "Saved to chat",
+            detail: "Your reply is ready",
+          },
+          { ttlMs: options.duration }
+        )
         break
       case "loading":
       case "import-completed":
@@ -732,73 +806,151 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     options: { duration?: number } = {}
   ): void => {
     clear()
-    ready = true
-    if (entry.kind === "dismiss") return
-
-    const id = `review:catalog:${entry.id}`
+    isolateReviewInbox()
     const revision = catalogRevision
+    const id = `review:catalog:${entry.id}`
+    const normalize = (value: string | null | undefined): string =>
+      (value ?? "").replace(/\s+/g, " ").trim()
+    const visible = (selector: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>(selector)].find((element) => {
+        const style = window.getComputedStyle(element)
+        return (
+          element.getClientRects().length > 0 &&
+          !element.closest("[hidden], [inert]") &&
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) > 0.02
+        )
+      })
+    const waitFor = async (
+      condition: () => boolean,
+      description: string
+    ): Promise<boolean> => {
+      const deadline = Date.now() + 8_000
+      while (revision === catalogRevision && Date.now() < deadline) {
+        if (condition()) return true
+        await new Promise((resolve) => window.setTimeout(resolve, 25))
+      }
+      if (revision === catalogRevision)
+        throw new Error(
+          `Catalog sample ${entry.id} did not settle: ${description}`
+        )
+      return false
+    }
     const record = (label: string): void => {
       if (revision !== catalogRevision) return
       actions.push(`catalog:${entry.id}:${label}`)
     }
-    if (entry.kind === "confirmation") {
-      catalogConfirmation = { id, title: entry.title }
-      const confirmLabel = entry.actions?.[0] ?? "Confirm"
-      const cancelLabel = entry.actions?.[1] ?? "Cancel"
-      confirmations.showConfirmationDialog({
-        title: entry.title,
-        content: entry.description ?? "",
-        confirmLabel,
-        cancelLabel,
-        variant: entry.status === "error" ? "destructive" : "default",
-        onConfirm: () => {
-          record(confirmLabel)
-          if (revision === catalogRevision) catalogConfirmation = undefined
-        },
-        onCancel: () => {
-          record(cancelLabel)
-          if (revision === catalogRevision) catalogConfirmation = undefined
-        },
-      })
-      return
-    }
+    const prepareCatalog = async (): Promise<void> => {
+      // The real provider keeps a closing request for its 200ms exit lifecycle.
+      // Do not enqueue another sample until that request has fully released.
+      // A newer show/clear cancels this generation before it can publish.
+      if (
+        !(await waitFor(
+          () => confirmations.config() === null,
+          "previous confirmation teardown"
+        )) ||
+        revision !== catalogRevision
+      )
+        return
+      if (entry.kind === "dismiss") {
+        await waitFor(
+          () =>
+            !visible(
+              ".v2-top-drawer-peek, .v2-top-drawer-history, .v2-top-drawer-dialog"
+            ),
+          "all feedback dismissed"
+        )
+        return
+      }
+      if (entry.kind === "confirmation") {
+        catalogConfirmation = { id, title: entry.title }
+        const confirmLabel = entry.actions?.[0] ?? "Confirm"
+        const cancelLabel = entry.actions?.[1] ?? "Cancel"
+        confirmations.showConfirmationDialog({
+          title: entry.title,
+          content: entry.description ?? "",
+          confirmLabel,
+          cancelLabel,
+          variant: entry.status === "error" ? "destructive" : "default",
+          onConfirm: () => {
+            record(confirmLabel)
+            if (revision === catalogRevision) catalogConfirmation = undefined
+          },
+          onCancel: () => {
+            record(cancelLabel)
+            if (revision === catalogRevision) catalogConfirmation = undefined
+          },
+        })
+        await waitFor(() => {
+          const drawer = visible(".v2-confirmation-drawer")
+          return (
+            !!drawer &&
+            normalize(
+              drawer.querySelector('[data-slot="dialog-title"]')?.textContent
+            ) === normalize(entry.title)
+          )
+        }, "requested confirmation title visible")
+        return
+      }
 
-    // Plain catalog copy enters the same adapter as production calls. Replay
-    // never carries source callbacks, links, update actions or backend requests.
-    toast[entry.status](entry.title, {
-      id,
-      description: entry.description,
-      duration: options.duration ?? Infinity,
-      retention: entry.retention,
-      dismissible: entry.dismissible,
-    })
-    if (entry.actions?.length) {
+      // Plain catalog copy enters the same adapter as production calls. Replay
+      // never carries source callbacks, links, update actions or backend requests.
+      toast[entry.status](entry.title, {
+        id,
+        description: entry.description,
+        duration: options.duration ?? Infinity,
+        retention: entry.retention,
+        dismissible: entry.dismissible,
+      })
       const notificationId = toastNotificationId(id)
-      const notification = getV2Notification(notificationId)
-      if (!notification?.feedback) return
-      const labels = [...entry.actions]
-      setV2NotificationRuntime(notificationId, {
-        actions: Object.fromEntries(
-          labels.map((label, index) => [
-            `catalog-action-${index}`,
-            () => record(label),
-          ])
-        ),
-      })
-      upsertV2Notification({
-        ...notification,
-        feedback: {
-          ...notification.feedback,
-          actions: labels.map((label, index) => ({
-            id: `catalog-action-${index}`,
-            label,
-            role:
-              entry.actionRoles?.[index] ??
-              (index === 0 ? "primary" : "secondary"),
-          })),
-        },
-      })
+      if (entry.actions?.length) {
+        const notification = getV2Notification(notificationId)
+        if (!notification?.feedback)
+          throw new Error(`Catalog notification ${entry.id} was not published`)
+        const labels = [...entry.actions]
+        setV2NotificationRuntime(notificationId, {
+          actions: Object.fromEntries(
+            labels.map((label, index) => [
+              `catalog-action-${index}`,
+              () => record(label),
+            ])
+          ),
+        })
+        upsertV2Notification({
+          ...notification,
+          feedback: {
+            ...notification.feedback,
+            actions: labels.map((label, index) => ({
+              id: `catalog-action-${index}`,
+              label,
+              role:
+                entry.actionRoles?.[index] ??
+                (index === 0 ? "primary" : "secondary"),
+            })),
+          },
+        })
+      }
+      await waitFor(() => {
+        const peek = visible(".v2-top-drawer-peek")
+        return (
+          v2NotificationPeek()?.id === notificationId &&
+          !!peek &&
+          normalize(
+            peek.querySelector(".v2-top-drawer-feedback-title")?.textContent
+          ) === normalize(entry.title)
+        )
+      }, "requested notification title visible")
     }
+    preparation = prepareCatalog()
+      .then(() => {
+        if (revision === catalogRevision) ready = true
+      })
+      .catch((error: unknown) => {
+        if (revision === catalogRevision)
+          preparationError =
+            error instanceof Error ? error.message : String(error)
+      })
   }
   window.__dittoFeedbackReview = {
     show,

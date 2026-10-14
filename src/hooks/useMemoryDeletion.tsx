@@ -1,5 +1,5 @@
 import { JSX } from "solid-js"
-import { toast } from "@/lib/toast"
+import { toast, type ToastId } from "@/lib/toast"
 import {
   deleteConversation,
   DeleteConversationResponse,
@@ -53,8 +53,9 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       return
     }
     track("memory_detail", { action: "delete" })
+    let toastId: ToastId | undefined
     try {
-      const toastId = toast.loading(t(msg("Deleting memory...")))
+      toastId = toast.loading(t(msg("Deleting memory...")))
 
       // Single v4 API call handles Firestore, attachments, and KG cleanup
       const result = options.kgID
@@ -132,7 +133,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       }
     } catch (error) {
       console.error("Error deleting memory:", error)
-      toast.error(t(msg("Failed to delete memory")))
+      toast.error(t(msg("Failed to delete memory")), { id: toastId })
       if (options.onError) {
         options.onError(
           error instanceof Error ? error : new Error("Unknown error")

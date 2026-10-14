@@ -70,6 +70,7 @@ describe("update notifications", () => {
         id: "app-update:pending",
         action: "apply_update",
         severity: "critical",
+        body: "Drafts are saved.",
         feedback: expect.objectContaining({
           dismissible: false,
           duration: Infinity,

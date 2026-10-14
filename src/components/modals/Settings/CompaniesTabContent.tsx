@@ -1823,8 +1823,8 @@ function CompanyPanel(props: {
             </DialogHeader>
 
             <div class="space-y-4">
-              <div class="flex gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3">
-                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+              <div class="v2-feedback-callout flex gap-3">
+                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 <div class="min-w-0 text-sm">
                   <p class="font-medium">
                     <T>Resources that will be deleted</T>

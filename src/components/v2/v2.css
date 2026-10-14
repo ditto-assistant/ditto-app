@@ -780,16 +780,12 @@ body.platform-native.native-keyboard-animating
 
 .v2-island-anchor.is-resolving:not(.has-notification-control),
 .v2-island-anchor.is-physical:not(.has-foreground-activity):not(
-    .has-liquid-notification
-  ):not(.has-notification-control) {
+    .has-notification-control
+  ) {
   pointer-events: none;
 }
 
-.v2-island-anchor:is(
-  .has-notification-control,
-  .has-foreground-activity,
-  .has-liquid-notification
-) {
+.v2-island-anchor:is(.has-notification-control, .has-foreground-activity) {
   pointer-events: auto;
 }
 
@@ -855,7 +851,7 @@ body.platform-native.native-keyboard-animating
 }
 
 .v2-island-task-compact-ink {
-  animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
+  animation: v2-island-task-compact-grow var(--v2-island-arrival-duration)
     var(--v2-ease-out-expo) both;
 }
 
@@ -956,7 +952,7 @@ body.platform-native.native-keyboard-animating
   color: var(--v2-island-ink);
   box-shadow: none;
   transform-origin: 50% 0;
-  animation: v2-island-notification-expand var(--v2-island-expand-duration)
+  animation: v2-island-task-expand var(--v2-island-expand-duration)
     var(--v2-ease-out-expo) both;
 }
 
@@ -999,252 +995,7 @@ body.platform-native.native-keyboard-animating
   width: 16px;
   height: 16px;
 }
-.v2-island-notification {
-  --v2-island-arrival-duration: 240ms;
-  --v2-island-expand-duration: 260ms;
-  --v2-island-notification-compact-width: 176px;
-  --v2-island-compact-shoulder-inset: 0px;
-  --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
-  position: absolute;
-  z-index: 2;
-  top: 40px;
-  left: 50%;
-  width: min(var(--v2-island-notification-compact-width), calc(100vw - 28px));
-  color: var(--v2-island-ink);
-  transform: translateX(-50%);
-  transform-origin: 50% 0;
-  pointer-events: auto;
-}
-
-.v2-island-notification[data-island-phase="expanded"] {
-  width: min(348px, calc(100vw - 28px));
-}
-
-.v2-island-notification[data-island-presentation="physical"] {
-  position: fixed;
-  top: env(safe-area-inset-top, 0px);
-  left: 50vw;
-}
-
-/* The software anchor is the right-edge notification bell, not a centered
-   island. Keep the alert detached, right-aligned, and inside the viewport. */
-.v2-island-notification[data-island-presentation="software"] {
-  --v2-island-notification-compact-width: 232px;
-  top: calc(100% + 8px);
-  right: 0;
-  left: auto;
-  transform: none;
-  transform-origin: 100% 0;
-}
-
-.v2-island-notification[data-island-presentation="software"]
-  .v2-island-notification-preview {
-  justify-content: flex-start;
-  border-radius: 16px;
-  padding-right: 52px;
-  transform-origin: 100% 0;
-}
-
-.v2-island-notification[data-island-presentation="software"]
-  .v2-island-notification-preview
-  .v2-island-summary {
-  max-width: none;
-}
-
-.v2-island-notification[data-island-presentation="software"]
-  .v2-island-notification-detail {
-  border-radius: 16px;
-  transform-origin: 100% 0;
-}
-
-.v2-island-notification-preview-close {
-  position: absolute;
-  z-index: 2;
-  top: 4px;
-  right: 4px;
-}
-
-.v2-island-liquid-shoulders {
-  position: absolute;
-  z-index: 2;
-  top: -24px;
-  left: 50%;
-  display: grid;
-  width: 100%;
-  height: 28px;
-  grid-template-columns: minmax(0, 1fr) var(--v2-island-neck-width) minmax(
-      0,
-      1fr
-    );
-  clip-path: inset(
-    0 var(--v2-island-compact-shoulder-inset) 0
-      var(--v2-island-compact-shoulder-inset)
-  );
-  transform: translateX(-50%);
-  transition: clip-path var(--v2-island-expand-duration) var(--v2-ease-out-expo);
-  pointer-events: none;
-}
-
-.v2-island-notification[data-island-phase="growing"]
-  .v2-island-liquid-shoulders {
-  animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
-    var(--v2-ease-out-expo) both;
-}
-
-.v2-island-notification[data-island-phase="expanded"]
-  .v2-island-liquid-shoulders {
-  clip-path: inset(0);
-}
-
-.v2-island-notification[data-island-presentation="physical"]:not(
-    [data-island-phase="expanded"]
-  )
-  .v2-island-liquid-shoulders {
-  display: none;
-}
-
-.v2-island-liquid-shoulder {
-  display: block;
-  width: 100%;
-  height: 28px;
-  overflow: visible;
-  transform: scaleY(1);
-  transform-origin: 50% 0;
-  transition: transform var(--v2-island-expand-duration) var(--v2-ease-out-expo);
-}
-
-.v2-island-liquid-shoulder-body {
-  fill: var(--v2-island);
-}
-
-.v2-island-liquid-shoulder-outline {
-  fill: none;
-  stroke: rgb(255 255 255 / 0.08);
-  stroke-width: 1;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.v2-island-liquid-shoulder.is-left {
-  grid-column: 1;
-}
-
-/* The physical Dynamic Island is rendered by SpringBoard above the WebView.
-   Its public safe-area geometry has no horizontal cutout bounds, so this
-   bridge shares Ditto's capsule token and underlaps the system pill. Keeping
-   it out of software mode avoids reintroducing the box artifacts there. */
-.v2-island-physical-bridge {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 28px;
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: center;
-  background: var(--v2-island);
-}
-
-.v2-island-liquid-shoulder.is-right {
-  grid-column: 3;
-}
-
-.v2-island-notification-compact-ink {
-  position: absolute;
-  z-index: 0;
-  top: -24px;
-  left: 50%;
-  display: block;
-  width: min(var(--v2-island-notification-compact-width), 100%);
-  height: 43px;
-  overflow: visible;
-  fill: var(--v2-island);
-  pointer-events: none;
-  transform: translateX(-50%);
-  transform-origin: 50% 0;
-}
-
-.v2-island-notification[data-island-phase="growing"]
-  .v2-island-notification-compact-ink {
-  animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
-    var(--v2-ease-out-expo) both;
-}
-
-.v2-island-notification[data-island-phase="expanded"]
-  .v2-island-notification-compact-ink {
-  display: none;
-}
-
-.v2-island-notification-preview {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  width: min(var(--v2-island-notification-compact-width), 100%);
-  min-height: 52px;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  margin: 0 auto;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 999px;
-  padding: 8px 14px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  box-shadow: 0 14px 34px rgb(0 0 0 / 0.3);
-  cursor: pointer;
-  transform-origin: 50% 0;
-}
-
-.v2-island-notification[data-island-presentation="physical"]
-  .v2-island-notification-preview {
-  margin-top: -34px;
-  border: 0;
-  padding: 25px 14px 3px;
-  background: transparent;
-  box-shadow: none;
-}
-
-.v2-island-notification-preview .v2-island-summary {
-  max-width: 94px;
-}
-
-.v2-island-notification-mark > svg {
-  width: 13px;
-  height: 13px;
-}
-
-.v2-island-notification-preview .v2-island-live-dot {
-  position: static;
-  flex: 0 0 auto;
-  animation: none;
-}
-
-.v2-island-notification[data-island-phase="growing"]
-  .v2-island-notification-preview {
-  animation: v2-island-ink-grow var(--v2-island-arrival-duration)
-    var(--v2-ease-out-expo) both;
-}
-
-.v2-island-notification-detail {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  width: 100%;
-  gap: 8px;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 18px 18px 24px 24px;
-  padding: 14px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
-  transform-origin: 50% 0;
-  animation: v2-island-notification-expand var(--v2-island-expand-duration)
-    var(--v2-ease-out-expo) both;
-}
-
-@keyframes v2-island-liquid-shoulders-grow {
+@keyframes v2-island-task-compact-grow {
   from {
     opacity: 0.7;
     clip-path: inset(0 50% 0 50%);
@@ -1275,7 +1026,7 @@ body.platform-native.native-keyboard-animating
   }
 }
 
-@keyframes v2-island-notification-expand {
+@keyframes v2-island-task-expand {
   from {
     opacity: 0.72;
     clip-path: inset(0 9% 62% round 26px);
@@ -1307,117 +1058,19 @@ body.platform-native.native-keyboard-animating
   .v2-island-task-activity {
     top: 0;
   }
-
-  .v2-island-notification[data-island-presentation="physical"] {
-    top: 0;
-  }
-
-  .v2-island-notification[data-island-presentation="physical"]
-    .v2-island-liquid-shoulders {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .v2-island-task-preview,
   .v2-island-task-expanded-ink,
-  .v2-island-task-detail,
-  .v2-island-notification-preview,
-  .v2-island-notification-detail,
-  .v2-island-liquid-shoulders {
+  .v2-island-task-detail {
     animation-duration: 1ms;
     transition-duration: 1ms;
   }
 }
 
-.v2-island-notification-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: start;
-  gap: 8px;
-}
-
-.v2-island-notification-heading > span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.v2-island-notification-heading small {
-  color: var(--v2-island-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 700;
-}
-
-.v2-island-notification-heading strong {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 720;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-island-notification-detail > p {
-  max-height: min(38vh, 12rem);
-  margin: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  color: var(--v2-island-muted);
-  font-size: 13px;
-  line-height: 1.4;
-  -webkit-overflow-scrolling: touch;
-}
-
-.v2-island-notification-close {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  padding: 0;
-  background: transparent;
-  color: var(--v2-island-muted);
-  cursor: pointer;
-}
-
-.v2-island-notification-close .v2-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.v2-island-notification-action {
-  position: relative;
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  margin: 4px -14px -14px;
-  border: 0;
-  border-top: 1px solid rgb(255 255 255 / 0.1);
-  border-radius: 0 0 23px 23px;
-  padding: 0 44px;
-  background: var(--v2-island-raised);
-  color: var(--v2-island-ink);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 720;
-}
-
-.v2-island-notification-action .v2-icon {
-  position: absolute;
-  right: 14px;
-  width: 16px;
-  height: 16px;
-}
-
-.v2-island-notification-preview:focus-visible,
 .v2-island-task-preview:focus-visible,
-.v2-island-action:focus-visible,
-.v2-island-notification-close:focus-visible,
-.v2-island-notification-action:focus-visible {
+.v2-island-action:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
@@ -4547,14 +4200,6 @@ button.v2-search-result {
   position: static;
 }
 
-/* The open inbox owns this space. Its static bell anchor is no longer the
-   software banner's containing block, so let the banner yield until it closes.
-   Keep the overlay mounted so its normal expiry still runs while hidden. */
-.v2-island-anchor.has-notification-drawer
-  .v2-island-notification[data-island-presentation="software"] {
-  display: none;
-}
-
 .v2-notifications-header {
   display: flex;
   align-items: center;
@@ -5579,77 +5224,6 @@ button.v2-search-result {
 .v2-attention-empty > span:last-child {
   max-width: 32ch;
   font-size: 13px;
-}
-
-.v2-card-chat-receipt,
-.v2-card-receipt-list {
-  width: 100%;
-}
-
-.v2-card-receipt-list {
-  display: grid;
-  gap: 7px;
-  margin-top: 8px;
-}
-
-.v2-card-chat-receipt {
-  display: grid;
-  min-height: 52px;
-  grid-template-columns: 32px minmax(0, 1fr) 20px;
-  align-items: center;
-  gap: 9px;
-  border: 1px solid var(--v2-chat-card-line);
-  border-radius: 17px 17px 17px 5px;
-  padding: 8px 10px;
-  background: var(--v2-chat-card-surface);
-  color: var(--v2-chat-card-ink);
-  box-shadow: 0 2px 7px rgb(17 17 19 / 7%);
-  text-align: left;
-}
-
-.v2-card-chat-receipt-mark {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--v2-chat-card-ink);
-  color: var(--v2-chat-card-surface);
-}
-
-/* One filled mark for every state made a pending decision look identical to a
-   finished one at a glance. A card that wants something stays solid; one that
-   is merely working recedes, so the eye lands on what is actually waiting. */
-.v2-card-chat-receipt-mark[data-state="working"] {
-  border: 1px solid var(--v2-line);
-  background: transparent;
-  color: var(--v2-muted);
-}
-
-.v2-card-chat-receipt-mark .v2-icon,
-.v2-card-chat-receipt > .v2-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.v2-card-chat-receipt-copy,
-.v2-card-chat-receipt-copy strong,
-.v2-card-chat-receipt-copy span {
-  display: block;
-  min-width: 0;
-}
-
-.v2-card-chat-receipt-copy strong {
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-card-chat-receipt-copy span {
-  margin-top: 2px;
-  color: var(--v2-chat-card-muted);
-  font-size: 10px;
 }
 
 /* gen_ui is a fixed, schema-driven composition system. The model supplies
@@ -13253,16 +12827,6 @@ html:not(.dark) .v2-portal-scope [data-slot="dialog-overlay"] {
   background: oklch(18% 0.006 265 / 24%);
 }
 
-html:not(.dark) .v2-portal-scope .v2-message-dialog {
-  border-color: var(--v2-line) !important;
-  border-radius: 22px !important;
-  background: var(--v2-surface) !important;
-  color: var(--v2-ink) !important;
-  box-shadow:
-    0 20px 48px oklch(18% 0.006 265 / 16%),
-    0 2px 10px oklch(18% 0.006 265 / 8%) !important;
-}
-
 html:not(.dark) .v2-portal-scope .v2-message-dialog textarea {
   border-color: var(--v2-line);
   border-radius: 14px;
@@ -13271,11 +12835,6 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog textarea {
 
 html:not(.dark) .v2-portal-scope .v2-message-dialog button {
   border-radius: 12px;
-}
-
-html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
-  background: var(--v2-action) !important;
-  color: var(--v2-action-ink) !important;
 }
 
 .v2-product-shell .chat-message-meta {
@@ -17644,9 +17203,7 @@ html:is(.dark, :not(.dark))
    header for focus and outside-click ownership. Open the header's normal
    history-shelf clip only while an island surface is present so expanded
    content can layer over the chat without changing shell geometry. */
-.v2-shell-header:has(
-  .v2-island-anchor:is(.has-foreground-activity, .has-liquid-notification)
-) {
+.v2-shell-header:has(.v2-island-anchor.has-foreground-activity) {
   overflow: visible;
 }
 
@@ -21391,6 +20948,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   width: var(--drawer-width) !important;
   max-width: var(--drawer-width) !important;
   max-height: min(76dvh, var(--drawer-available-height)) !important;
+  min-height: 0;
   margin: 0 !important;
   border: 1px solid var(--v2-line);
   border-top: 0;
@@ -22015,9 +21573,43 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 #v2-top-drawer-root .v2-top-drawer-dialog[hidden] {
   display: none !important;
 }
+/* Action controls stay neutral regardless of their footer/header location.
+   Provider marks, illustrations and selection badges keep their own colors. */
 #v2-top-drawer-root .v2-top-drawer-dialog button[data-slot="button"] {
+  min-width: 44px;
   min-height: 44px;
   border-radius: var(--v2-radius-control);
+  border-color: var(--v2-line);
+  background: var(--v2-control-rest);
+  color: var(--v2-ink);
+  box-shadow: none;
+  font-family: inherit;
+}
+#v2-top-drawer-root
+  .v2-top-drawer-dialog
+  button[data-slot="button"]:is(
+    [data-variant="default"],
+    [data-variant="destructive"],
+    .is-primary
+  ),
+#v2-top-drawer-root .v2-top-drawer-dialog .v2-message-dialog-primary {
+  border-color: var(--v2-ink);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+#v2-top-drawer-root
+  .v2-top-drawer-dialog
+  button[data-slot="button"]:hover:not(:disabled) {
+  opacity: 0.88;
+}
+#v2-top-drawer-root .v2-top-drawer-dialog .v2-feedback-callout {
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 12px;
+  background: var(--v2-control-rest);
+  color: var(--v2-ink);
+  font-size: var(--v2-feedback-body-size);
+  line-height: 1.5;
 }
 #v2-top-drawer-root
   .v2-top-drawer-dialog

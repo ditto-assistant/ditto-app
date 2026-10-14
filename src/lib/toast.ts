@@ -130,11 +130,13 @@ function publish(
     !options.href
   const duration =
     options.duration ??
-    (simpleReceipt
-      ? 3000
-      : status === "error" || status === "warning"
-        ? 8000
-        : 5000)
+    (status === "loading"
+      ? Infinity
+      : simpleReceipt
+        ? 3000
+        : status === "error" || status === "warning"
+          ? 8000
+          : 5000)
   const record: ToastT = { ...options, id, title: message, type: status }
   const actions: NonNullable<V2NotificationFeedback["actions"]>[number][] = []
   const handlers: NonNullable<V2NotificationRuntime["actions"]> = {}
