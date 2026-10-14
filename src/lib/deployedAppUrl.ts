@@ -1,6 +1,7 @@
 import { toast } from "sonner-solid"
 import { openDeployedApp } from "@/api/deployedApps"
 import { msg, type TranslateFn } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasErrorStatus } from "@/types/errors"
 
 const SERVICE_RE = /\b(ditto-app-[a-f0-9]{12})\b/
@@ -17,19 +18,33 @@ interface DeployedAppTarget {
   expiresAt?: number
 }
 
-/**
- * The address to load a deployed app from. A public app keeps its own URL; a
- * space app (private to its space's members) refuses its run.app URL and is
- * opened through a session the backend mints for a member. null means the
- * caller may not open it (a space app and they are not a member, or are
- * signed out). Any other failure falls back to the stored URL, so a public
- * app keeps working when the session service is unavailable.
- */
-async function resolveDeployedAppTarget(
+/** How long a public (or refused) answer is reused before asking again. */
+const SETTLED_TTL_MS = 60_000
+/** A space session is reused until this long before it expires. */
+const SESSION_REUSE_MARGIN_MS = 30 * 60_000
+
+// Resolved targets per service, so remounting a preview does not mint a new
+// session (or wait on /open) every time. In-flight lookups are shared.
+const cache = new Map<
+  string,
+  { until: number; target: Promise<DeployedAppTarget | null> }
+>()
+
+/** Drops what is known about a service's address (its access changed). */
+export function forgetDeployedApp(serviceUrlOrName: string): void {
+  const service = deployedAppServiceName(serviceUrlOrName) ?? serviceUrlOrName
+  cache.delete(service)
+}
+
+/** Test seam: forget every cached address. */
+export function forgetAllDeployedApps(): void {
+  cache.clear()
+}
+
+async function lookup(
+  service: string,
   serviceUrl: string
 ): Promise<DeployedAppTarget | null> {
-  const service = deployedAppServiceName(serviceUrl)
-  if (!service) return { url: serviceUrl }
   try {
     const session = await openDeployedApp(service)
     if (session.access !== "space") return { url: serviceUrl }
@@ -44,6 +59,38 @@ async function resolveDeployedAppTarget(
       return null
     }
     console.warn("[deployed-app] could not open a session", error)
+    // Not cached: the next mount asks again.
+    throw error
+  }
+}
+
+/**
+ * The address to load a deployed app from. A public app keeps its own URL; a
+ * space app (private to its space's members) refuses its run.app URL and is
+ * opened through a session the backend mints for a member. null means the
+ * caller may not open it (a space app and they are not a member, or are
+ * signed out). Any other failure falls back to the stored URL, so a public
+ * app keeps working when the session service is unavailable.
+ */
+async function resolveDeployedAppTarget(
+  serviceUrl: string
+): Promise<DeployedAppTarget | null> {
+  const service = deployedAppServiceName(serviceUrl)
+  if (!service) return { url: serviceUrl }
+  const now = Date.now()
+  const hit = cache.get(service)
+  if (hit && hit.until > now) return hit.target
+  const target = lookup(service, serviceUrl)
+  const entry = { until: now + SETTLED_TTL_MS, target }
+  cache.set(service, entry)
+  try {
+    const resolved = await target
+    if (resolved?.expiresAt !== undefined) {
+      entry.until = resolved.expiresAt - SESSION_REUSE_MARGIN_MS
+    }
+    return resolved
+  } catch {
+    if (cache.get(service) === entry) cache.delete(service)
     return { url: serviceUrl }
   }
 }
@@ -55,47 +102,51 @@ export async function resolveDeployedAppUrl(
   return (await resolveDeployedAppTarget(serviceUrl))?.url ?? null
 }
 
-/** How long before a session expires an embedded app gets a fresh one. */
-export const SESSION_REFRESH_LEAD_MS = 5 * 60_000
-const MIN_REFRESH_DELAY_MS = 30_000
-const MAX_TIMER_MS = 2 ** 31 - 1
-
 /**
- * Keeps an embedded deployed app pointed at a working address: resolves it,
- * and for a space app opens a fresh session shortly before the current one
- * expires, so a preview left open does not turn into the proxy's refusal.
- * onUrl receives null when the caller may not open the app. Returns a stop
- * function; nothing is delivered after it is called.
+ * Resolves an embedded deployed app's address once and hands it to onUrl
+ * (null when the caller may not open it). The page is never reloaded onto a
+ * new session: the backend slides a session forward while it is in use.
+ * Returns a stop function; nothing is delivered after it is called.
  */
 export function watchDeployedAppUrl(
   serviceUrl: string,
   onUrl: (url: string | null) => void
 ): () => void {
   let stopped = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const run = () => {
-    resolveDeployedAppTarget(serviceUrl)
-      .then((target) => {
-        if (stopped) return
-        onUrl(target?.url ?? null)
-        if (target?.expiresAt === undefined) return
-        const delay = Math.min(
-          MAX_TIMER_MS,
-          Math.max(
-            MIN_REFRESH_DELAY_MS,
-            target.expiresAt - Date.now() - SESSION_REFRESH_LEAD_MS
-          )
-        )
-        timer = setTimeout(run, delay)
-      })
-      .catch(() => {
-        if (!stopped) onUrl(serviceUrl)
-      })
-  }
-  run()
+  resolveDeployedAppUrl(serviceUrl)
+    .then((url) => {
+      if (!stopped) onUrl(url)
+    })
+    .catch(() => {
+      if (!stopped) onUrl(serviceUrl)
+    })
   return () => {
     stopped = true
-    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+/**
+ * Copies a deployed app's link. A space app's own URL refuses everyone but
+ * Ditto's proxy, so for one it explains how members open it instead of
+ * copying a link that would show Google's 403.
+ */
+export async function copyDeployedAppLink(
+  serviceUrl: string,
+  t: TranslateFn
+): Promise<void> {
+  const target = await resolveDeployedAppTarget(serviceUrl)
+  if (target === null || target.url !== serviceUrl) {
+    toast.info(
+      t(
+        msg(
+          "This app is private to its Space, so its link only works from Ditto. Members open it from the project with Open app."
+        )
+      )
+    )
+    return
+  }
+  if (await copyTextToClipboard(serviceUrl)) {
+    toast.success(t(msg("App link copied")))
   }
 }
 

@@ -278,6 +278,7 @@ import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
+  copyDeployedAppLink,
   openDeployedAppInNewTab,
   watchDeployedAppUrl,
 } from "@/lib/deployedAppUrl"
@@ -11965,10 +11966,9 @@ const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success(t(msg("App link copied")))
-                          }}
+                          onClick={() =>
+                            void copyDeployedAppLink(serviceUrl()!, t)
+                          }
                         >
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
@@ -12683,10 +12683,9 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success(t(msg("App URL copied")))
-                        }}
+                        onSelect={() =>
+                          void copyDeployedAppLink(project.serviceUrl, t)
+                        }
                       >
                         <ExternalLink class="h-4 w-4" />
                         <T>Copy app URL</T>
