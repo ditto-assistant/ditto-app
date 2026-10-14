@@ -3,9 +3,12 @@ type IconEntry = { source: string; exportName?: string; fixture?: string }
 export function elementIconSource(entry: IconEntry): string | undefined {
   let fixture: Record<string, unknown> = {}
   try {
-    fixture = JSON.parse(entry.fixture || "{}")
+    const parsed: unknown = JSON.parse(entry.fixture || "{}")
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      fixture = parsed as Record<string, unknown>
+    }
   } catch {
-    return undefined
+    // An optional fixture cannot hide a valid exported icon.
   }
   const name =
     typeof fixture.dictionary === "string" && typeof fixture.key === "string"

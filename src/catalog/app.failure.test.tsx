@@ -25,5 +25,20 @@ it("does not attempt the failing app import when simulator is disabled", async (
   expect(document.getElementById("root")?.textContent).toBe(
     "Catalog simulator required"
   )
-  expect(document.querySelector("[data-catalog-error]")).toBeNull()
+  expect(document.querySelector("[data-catalog-error]")?.textContent).toBe(
+    "Catalog simulator required"
+  )
+})
+it("uses the app root when a preview route points to another origin", async () => {
+  vi.resetModules()
+  vi.stubEnv("VITE_SIMULATOR", "false")
+  history.replaceState(
+    null,
+    "",
+    "/catalog-app.html?route=https%3A%2F%2Fexample.com%2Fforeign"
+  )
+  document.body.innerHTML = '<div id="root"></div>'
+  await import("./app")
+  expect(location.pathname).toBe("/")
+  expect(new URL(location.href).searchParams.get("snapshotTheme")).toBe("dark")
 })

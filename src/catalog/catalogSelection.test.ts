@@ -23,4 +23,10 @@ it("uses the valid iconName when name is a fixture label, preserving valid name 
   expect(
     catalogIconVariant({ name: "missing", iconName: "missing" }, ["close"])
   ).toBeUndefined()
+  expect(
+    catalogIconVariant({ localComponent: "open" }, ["close", "open"])
+  ).toBe("open")
+  expect(
+    catalogIconVariant({ localComponent: "unknown" }, ["close", "open"])
+  ).toBeUndefined()
 })

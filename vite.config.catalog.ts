@@ -50,13 +50,12 @@ export default defineConfig(async (env) => {
     ...config,
     cacheDir: "node_modules/.vite-catalog",
     plugins: [
-      ...plugins
-        .filter((plugin) => plugin && plugin.name !== "solid-pulse")
-        .map((plugin) =>
-          plugin.name === "solid-grab"
-            ? { ...plugin, apply: undefined, transformIndexHtml: undefined }
-            : plugin
-        ),
+      ...plugins.filter(
+        (plugin) =>
+          plugin &&
+          plugin.name !== "solid-pulse" &&
+          plugin.name !== "solid-grab"
+      ),
       catalogFiles,
     ],
     server: {

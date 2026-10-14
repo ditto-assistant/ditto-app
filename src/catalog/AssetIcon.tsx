@@ -9,6 +9,7 @@ import {
   Suspense,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
+import { isV2ProvidedIconName } from "@/components/v2/V2ProvidedIcons"
 import type { IconSvgObject } from "@hugeicons/core-free-icons/types"
 import {
   AlertCircle as L0,
@@ -467,19 +468,24 @@ function customIcon(
             </Show>
           }
         >
-          <svg
-            viewBox="0 0 24 24"
-            width={props.size ?? 40}
-            height={props.size ?? 40}
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+          <Show
+            when={isV2ProvidedIconName(props.variant ?? "doc")}
+            fallback={<span class="catalog-asset-error">Unavailable</span>}
           >
-            <Icon {...componentProps(name, props)} />
-          </svg>
+            <svg
+              viewBox="0 0 24 24"
+              width={props.size ?? 40}
+              height={props.size ?? 40}
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <Icon {...componentProps(name, props)} />
+            </svg>
+          </Show>
         </Show>
       ),
     }

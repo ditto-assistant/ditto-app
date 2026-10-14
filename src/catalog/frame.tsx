@@ -60,7 +60,7 @@ const elementIconVariant = catalogIconVariant(
   elementFixture,
   elementIcon?.variants
 )
-if (import.meta.env.VITE_SIMULATOR) {
+if (import.meta.env.VITE_SIMULATOR === "true") {
   writeStoredAppearance({ ...DEFAULT_APPEARANCE, theme })
 }
 const queryClient = new QueryClient({
@@ -136,8 +136,11 @@ function Frame() {
   )
 }
 const target = document.getElementById("root")!
-if (!import.meta.env.VITE_SIMULATOR) {
-  target.textContent = "Catalog preview: 127.0.0.1:3012"
+if (import.meta.env.VITE_SIMULATOR !== "true") {
+  const error = document.createElement("div")
+  error.dataset.catalogError = ""
+  error.textContent = "Catalog simulator required"
+  target.replaceChildren(error)
 } else
   render(
     () => (

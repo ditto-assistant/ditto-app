@@ -45,7 +45,9 @@ export function mountCatalogPreviewList<Entry extends CatalogPreviewEntry>(
   options: CatalogPreviewListOptions<Entry>
 ): () => void {
   const doc = container.ownerDocument
-  const win = doc.defaultView!
+  const win = doc.defaultView
+  if (!win) return () => {}
+  const view = win
   const scrollRoot = container.closest("main")
   const scrollTarget = scrollRoot ?? win
   const listId = ++nextListId
@@ -240,7 +242,7 @@ export function mountCatalogPreviewList<Entry extends CatalogPreviewEntry>(
     if (stopped) return
     const bounds = scrollRoot?.getBoundingClientRect()
     const top = bounds?.top ?? 0
-    const bottom = bounds?.bottom ?? win.innerHeight
+    const bottom = bounds?.bottom ?? view.innerHeight
     const center = (top + bottom) / 2
     const candidates: {
       row: PreviewRow<Entry>
@@ -271,7 +273,7 @@ export function mountCatalogPreviewList<Entry extends CatalogPreviewEntry>(
 
   function scheduleUpdate() {
     if (!stopped && animationFrame === undefined) {
-      animationFrame = win.requestAnimationFrame(update)
+      animationFrame = view.requestAnimationFrame(update)
     }
   }
 

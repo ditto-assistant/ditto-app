@@ -6,20 +6,28 @@ import "@/styles/global.css"
 configurePassivePreview()
 const params = new URL(location.href).searchParams
 const route = params.get("route") || "/"
-const destination = new URL(route, location.origin)
-if (destination.origin === location.origin) {
-  destination.searchParams.set("snapshotTheme", params.get("theme") || "dark")
-  history.replaceState(null, "", destination.pathname + destination.search)
-}
+const requestedDestination = new URL(route, location.origin)
+const destination =
+  requestedDestination.origin === location.origin
+    ? requestedDestination
+    : new URL("/", location.origin)
+destination.searchParams.set("snapshotTheme", params.get("theme") || "dark")
+history.replaceState(null, "", destination.pathname + destination.search)
 const root = document.getElementById("root")!
 if (import.meta.env.VITE_SIMULATOR === "true") {
   try {
     const { default: App } = await import("@/App")
     render(() => <App />, root)
-  } catch {
+  } catch (cause) {
+    console.error("Catalog app failed to load", cause)
     const error = document.createElement("div")
     error.dataset.catalogError = ""
     error.textContent = "Failed to load app"
     root.replaceChildren(error)
   }
-} else root.textContent = "Catalog simulator required"
+} else {
+  const error = document.createElement("div")
+  error.dataset.catalogError = ""
+  error.textContent = "Catalog simulator required"
+  root.replaceChildren(error)
+}

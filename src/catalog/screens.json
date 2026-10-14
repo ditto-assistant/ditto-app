@@ -1717,7 +1717,7 @@
   {
     "id": "memory-node-connector",
     "label": "Connected memory",
-    "group": "Memories",
+    "group": "Memory",
     "source": "src/components/modals/MemoryNodeModal.tsx",
     "kind": "overlay",
     "route": "/files/memories",

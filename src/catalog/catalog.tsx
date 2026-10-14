@@ -316,10 +316,16 @@ function renderMain() {
     const resize = new ResizeObserver(size)
     resize.observe(wrapper)
     size()
-    cleanupPreviews.push(() => resize.disconnect())
+    let frameCleanup: (() => void) | undefined
+    cleanupPreviews.push(() => {
+      resize.disconnect()
+      frameCleanup?.()
+      frameCleanup = undefined
+    })
     iframe.onload = () => {
-      if (iframe.isConnected)
-        cleanupPreviews.push(prepareFrame(iframe, entry, wrapper, direct))
+      if (!iframe.isConnected) return
+      frameCleanup?.()
+      frameCleanup = prepareFrame(iframe, entry, wrapper, direct)
     }
   })
 }
@@ -437,7 +443,7 @@ function prepareFrame(
       if (
         !candidates.length &&
         entry.selector &&
-        (!direct || !sourceNodes.length)
+        (!direct || !sourceCandidates.length)
       ) {
         try {
           candidates = Array.from(
@@ -527,16 +533,57 @@ function mountIcon(target: HTMLElement, entry: Entry, size: number) {
 }
 function renderAssets(main: Element) {
   const entries = filtered()
-  main.innerHTML = `<div class="main-heading"><div><h1>Assets</h1><div class="subline">${entries.length.toLocaleString()} items</div></div><div class="actions"><select aria-label="App theme"><option value="light" ${theme === "light" ? "selected" : ""}>Light</option><option value="dark" ${theme === "dark" ? "selected" : ""}>Dark</option></select></div></div><div class="asset-grid">${entries
-    .map(
-      (e) =>
-        `<button class="asset-card" data-asset="${esc(e.id)}" aria-label="View ${esc(e.label)}"><div class="asset-pair ${esc(theme)}">${["Desktop", "Mobile"].map((d, i) => `<div class="asset-slot"><div class="glyph" data-glyph="${esc(e.id)}" data-size="${i ? 24 : 32}">${["svg", "image"].includes(e.type || "") ? `<img src="${esc(assetURL(e))}" alt="" loading="lazy">` : e.type === "font" ? `<span style="font-family:catalog-${e.id};font-size:${i ? 28 : 40}px">${fontSample(e.source)}</span>` : e.type === "video" ? "▶" : e.type === "audio" ? "♫" : ""}</div><span>${d}</span></div>`).join("")}</div><div class="asset-label"><b>${esc(e.label)}</b><small>${esc(e.type)}</small></div></button>`
-    )
-    .join("")}</div>`
+  main.innerHTML = `<div class="main-heading"><div><h1>Assets</h1><div class="subline"></div></div><div class="actions"><select aria-label="App theme"><option value="light">Light</option><option value="dark">Dark</option></select></div></div><div class="asset-grid"></div>`
+  main.querySelector<HTMLElement>(".subline")!.textContent =
+    `${entries.length.toLocaleString()} items`
+  main.querySelector<HTMLSelectElement>("select")!.value = theme
+  const grid = main.querySelector<HTMLElement>(".asset-grid")!
+  for (const entry of entries) {
+    const card = document.createElement("button")
+    card.className = "asset-card"
+    card.dataset.asset = entry.id
+    card.setAttribute("aria-label", `View ${entry.label}`)
+    const pair = document.createElement("div")
+    pair.className = `asset-pair ${theme}`
+    for (const [index, device] of ["Desktop", "Mobile"].entries()) {
+      const slot = document.createElement("div")
+      slot.className = "asset-slot"
+      const glyph = document.createElement("div")
+      glyph.className = "glyph"
+      glyph.dataset.glyph = entry.id
+      glyph.dataset.size = String(index ? 24 : 32)
+      if (entry.type === "svg" || entry.type === "image") {
+        const img = document.createElement("img")
+        img.src = assetURL(entry)
+        img.alt = ""
+        img.loading = "lazy"
+        glyph.append(img)
+      } else if (entry.type === "font") {
+        const sample = document.createElement("span")
+        sample.style.fontFamily = `catalog-${entry.id}`
+        sample.style.fontSize = `${index ? 28 : 40}px`
+        sample.textContent = fontSample(entry.source)
+        glyph.append(sample)
+      } else if (entry.type === "video" || entry.type === "audio") {
+        glyph.textContent = entry.type === "video" ? "▶" : "♫"
+      }
+      const deviceLabel = document.createElement("span")
+      deviceLabel.textContent = device
+      slot.append(glyph, deviceLabel)
+      pair.append(slot)
+    }
+    const label = document.createElement("div")
+    label.className = "asset-label"
+    const title = document.createElement("b")
+    title.textContent = entry.label
+    const type = document.createElement("small")
+    type.textContent = entry.type || ""
+    label.append(title, type)
+    card.append(pair, label)
+    card.onclick = () => choose(entry.id)
+    grid.append(card)
+  }
   bindActions()
-  main
-    .querySelectorAll<HTMLButtonElement>("[data-asset]")
-    .forEach((b) => (b.onclick = () => choose(b.dataset.asset!)))
   const observer = new IntersectionObserver((observed) => {
     for (const observedEntry of observed) {
       if (!observedEntry.isIntersecting) continue

@@ -617,7 +617,7 @@ function ArtifactFixture(props: {
     revision: 1,
     editable: false,
     sizeBytes: blob.size,
-    totalLines: kind === "csv" ? 5 : 0,
+    totalLines: kind === "csv" ? csvContent.split("\n").length : 0,
     createdAt: fixtureDate,
     updatedAt: fixtureDate,
   })
@@ -685,7 +685,7 @@ function RunFixture(props: { recipe?: boolean }) {
     id = parsed.data.id
   } else {
     const result = createRouter(agentAutomationRoutes)(
-      "/api/v2/users/sim-user-001/automations/sim-workflow-1/run-now",
+      `/api/v2/users/sim-user-001/automations/${simulatorAutomationList()[0].id}/run-now`,
       "POST",
       {}
     )
