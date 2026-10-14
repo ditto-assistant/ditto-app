@@ -99,6 +99,7 @@ describe("Workbook editor persistence and permissions", () => {
       fileURL: "https://example.com/qa.xlsx",
       fileID: "qa-file",
     })
+    mocks.create.mockResolvedValue({ id: "qa-copy", revision: 1 })
     mocks.update.mockResolvedValue({ revision: 4 })
   })
   afterEach(() => {
@@ -429,6 +430,7 @@ describe("Workbook editor persistence and permissions", () => {
           <WorkbookEditor
             onBack={() => {}}
             artifactId={artifactId}
+            artifactAgentId="qa-agent"
             artifactRevision={artifactRevision}
             initialFilename="Original.xlsx"
           />
@@ -471,11 +473,45 @@ describe("Workbook editor persistence and permissions", () => {
       await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
       expect(mocks.update).not.toHaveBeenCalled()
       expect(mocks.create).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Imported.xlsx" })
+        expect.objectContaining({
+          agentId: "qa-agent",
+          title: "Imported.xlsx",
+        })
       )
       await waitFor(() => expect(save).toBeEnabled())
+      await fireEvent.click(save)
+      await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "qa-agent",
+          artifactId: "qa-copy",
+          baseRevision: 1,
+        })
+      )
+      expect(mocks.create).toHaveBeenCalledTimes(1)
     }
   )
+  it("does not clear a cell when the clipboard has no plain text", async () => {
+    await seedDraft(3, false)
+    mount()
+    const cell = await screen.findByRole("button", { name: "A1: 42" })
+    await fireEvent.paste(cell, {
+      clipboardData: { getData: () => "" },
+    })
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Undo workbook changes" })
+    ).toBeDisabled()
+  })
+  it("does not copy a read-only cell when Cut is pressed", async () => {
+    await seedDraft(3, false)
+    mount(false)
+    const cell = await screen.findByRole("button", { name: "A1: 42" })
+    const setData = vi.fn()
+    await fireEvent.cut(cell, { clipboardData: { setData } })
+    expect(setData).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+  })
   it("prevents new AI requests when write access is revoked", async () => {
     const [graph, setGraph] = createSignal({
       ready: true,

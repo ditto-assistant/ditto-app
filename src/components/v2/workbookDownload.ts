@@ -5,10 +5,14 @@ export async function readWorkbookResponse(
   response: Response,
   maxBytes = WORKBOOK_LIMITS.bytes
 ): Promise<ArrayBuffer> {
+  const sizeLimit =
+    maxBytes >= 1024 * 1024
+      ? `${Number((maxBytes / (1024 * 1024)).toFixed(1))} MB`
+      : `${maxBytes} ${maxBytes === 1 ? "byte" : "bytes"}`
   const declared = Number(response.headers.get("Content-Length"))
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel()
-    throw new Error("Choose a workbook under 20 MB.")
+    throw new Error(`Choose a workbook under ${sizeLimit}.`)
   }
   const reader = response.body?.getReader()
   if (!reader) throw new Error("Could not download the workbook.")
@@ -21,7 +25,7 @@ export async function readWorkbookResponse(
       total += value.byteLength
       if (total > maxBytes) {
         await reader.cancel()
-        throw new Error("Choose a workbook under 20 MB.")
+        throw new Error(`Choose a workbook under ${sizeLimit}.`)
       }
       chunks.push(value)
     }

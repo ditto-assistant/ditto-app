@@ -92,6 +92,7 @@ interface StoredWorkbook {
   baseRevision?: number
   dirty?: boolean
   isCopy?: boolean
+  copyArtifactId?: string
 }
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -194,6 +195,7 @@ export default function WorkbookEditor(props: {
     []
   )
   const [isCopy, setIsCopy] = createSignal(false)
+  const [copyArtifactId, setCopyArtifactId] = createSignal<string>()
   const [validationList, setValidationList] = createSignal("")
   const [toolTab, setToolTab] = createSignal("format")
   const [nameBox, setNameBox] = createSignal("")
@@ -304,6 +306,7 @@ export default function WorkbookEditor(props: {
         baseRevision: baseRevision(),
         dirty: dirty(),
         isCopy: isCopy(),
+        copyArtifactId: copyArtifactId(),
       }
     if (!quiet) setStatus("Saving locally…")
     persistence = persistence.then(async () => {
@@ -546,6 +549,7 @@ export default function WorkbookEditor(props: {
       stop()
       restoreVersion++
       setIsCopy(true)
+      setCopyArtifactId(undefined)
       setBaseRevision(undefined)
       setSaveConflict(false)
       adoptedDraftScope = scope()
@@ -625,7 +629,7 @@ export default function WorkbookEditor(props: {
       !!recoveryWarning()
     )
       return
-    const artifactId = isCopy() ? undefined : props.artifactId,
+    const artifactId = isCopy() ? copyArtifactId() : props.artifactId,
       capturedBaseRevision = baseRevision(),
       agentId = props.artifactAgentId ?? "main",
       capturedRevision = revision()
@@ -679,9 +683,9 @@ export default function WorkbookEditor(props: {
           setBaseRevision(saved.revision)
           setSaveConflict(false)
         }
-      } else
-        await createArtifact.mutateAsync({
-          agentId: "main",
+      } else {
+        const created = await createArtifact.mutateAsync({
+          agentId,
           kg: target.kgID,
           title: filename,
           path: `workbooks/${crypto.randomUUID()}.md`,
@@ -696,6 +700,13 @@ export default function WorkbookEditor(props: {
             workbookFileID: uploaded.fileID,
           },
         })
+        if (key === scope()) {
+          setIsCopy(true)
+          setCopyArtifactId(created.id)
+          setBaseRevision(created.revision)
+          setSaveConflict(false)
+        }
+      }
       if (key === scope()) {
         setDirty(capturedRevision !== revision())
         persist(true)
@@ -871,6 +882,7 @@ export default function WorkbookEditor(props: {
       setInput("")
     })
   const pasteGrid = (text: string) => {
+    if (!text) return
     commit()
     mutate(() => {
       const edits = parseClipboardGrid(
@@ -970,6 +982,7 @@ export default function WorkbookEditor(props: {
       }
       hydratedScope = key
       setIsCopy(!!saved?.isCopy)
+      setCopyArtifactId(saved?.copyArtifactId)
       setBaseRevision(saved ? saved.baseRevision : sourceRevision)
       setDirty(saved ? saved.dirty !== false : false)
       setSaveConflict(conflict)
@@ -1057,6 +1070,7 @@ export default function WorkbookEditor(props: {
           baseRevision: baseRevision(),
           dirty: dirty(),
           isCopy: isCopy(),
+          copyArtifactId: copyArtifactId(),
         }
       persistence = persistence
         .then(async () => {
@@ -1114,6 +1128,7 @@ export default function WorkbookEditor(props: {
         )
           return
         event.preventDefault()
+        if (!canWrite()) return
         commit()
         event.clipboardData?.setData(
           "text/plain",
@@ -1128,7 +1143,8 @@ export default function WorkbookEditor(props: {
         )
           return
         event.preventDefault()
-        pasteGrid(event.clipboardData?.getData("text/plain") ?? "")
+        const text = event.clipboardData?.getData("text/plain") ?? ""
+        if (text) pasteGrid(text)
       }}
       onKeyDown={(event) => {
         if (
