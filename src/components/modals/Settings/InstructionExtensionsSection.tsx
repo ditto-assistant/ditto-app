@@ -181,12 +181,16 @@ export default function InstructionExtensionsSection() {
         </p>
       </div>
       <div class="v2-instructions-scope space-y-1">
-        <label for="instruction-scope" class="text-sm font-medium">
+        <label
+          id="instruction-scope-label"
+          for="instruction-scope"
+          class="text-sm font-medium"
+        >
           Apply to
         </label>
         <ThemedSelect
           id="instruction-scope"
-          aria-label="Apply to"
+          aria-labelledby="instruction-scope-label"
           value={agentId()}
           disabled={dirty() || save.isPending}
           options={[
@@ -247,7 +251,7 @@ export default function InstructionExtensionsSection() {
                   <div class="flex items-center justify-between gap-3">
                     <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
                       <SettingsSwitch
-                        aria-label={`Enable ${extension.title || "custom instruction"}`}
+                        aria-label={`Enable ${extension.title || `custom instruction ${index() + 1}`}`}
                         checked={extension.enabled}
                         onChange={(checked) => {
                           setDraft(
@@ -335,9 +339,17 @@ export default function InstructionExtensionsSection() {
                       </label>
                       <Show when={extension.syncQuery}>
                         <label class="block text-sm">
-                          Maintain as
+                          <span id={`instruction-${index()}-sync-kind-label`}>
+                            Maintain as
+                          </span>
+                          <span
+                            id={`instruction-${index()}-sync-kind-name`}
+                            class="sr-only"
+                          >
+                            {`(${extension.title || `custom instruction ${index() + 1}`})`}
+                          </span>
                           <ThemedSelect
-                            aria-label={`Maintain ${extension.title || "instruction"} as`}
+                            aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}
                             class="mt-1 min-h-11"
                             value={extension.syncKind || "context"}
                             options={[

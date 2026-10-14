@@ -1905,7 +1905,15 @@ html
   max-width: 760px;
 }
 .v2-studio-shell
-  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-studio-settings-content:not(
+    :has(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    )
+  )
   .v2-settings-group-heading
   h3 {
   font-size: 1.125rem;
@@ -1913,32 +1921,72 @@ html
   font-weight: 600;
 }
 .v2-studio-shell
-  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-studio-settings-content:not(
+    :has(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    )
+  )
   .v2-settings-row-copy {
   min-width: 0;
   max-width: 52ch;
 }
 .v2-studio-shell
-  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-studio-settings-content:not(
+    :has(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    )
+  )
   .v2-settings-row-title {
   font-size: var(--v2-font-control, 0.875rem);
   line-height: 1.5;
   font-weight: 500;
 }
 .v2-studio-shell
-  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-studio-settings-content:not(
+    :has(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    )
+  )
   .v2-settings-row-description {
   font-size: 0.8125rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .v2-studio-shell
-  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-studio-settings-content:not(
+    :has(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    )
+  )
   .v2-settings-row-action {
   max-width: min(100%, 340px);
 }
 .v2-studio-shell
-  .v2-studio-settings-content:not(:has(.settings-apps-content))
+  .v2-studio-settings-content:not(
+    :has(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    )
+  )
   .v2-settings-row-action:has([role="switch"], .ditto-switch-hit) {
   margin-inline-start: auto;
   flex: none;
@@ -2035,7 +2083,13 @@ html
   .v2-studio-shell
     .v2-studio-settings-layout:not([data-space="settings"])
     .v2-studio-settings-content:has(.v2-settings-route > .v2-settings-page):not(
-      :has(.settings-apps-content)
+      :has(
+        .settings-apps-content,
+        .v2-settings-groups-page,
+        .v2-storage-settings-page,
+        .v2-teleport-settings-page,
+        .v2-settings-mcp-page
+      )
     )
     > .v2-studio-configuration-heading {
     width: 100%;
@@ -2046,7 +2100,13 @@ html
   .v2-studio-shell
     .v2-studio-settings-layout:not([data-space="settings"])
     .v2-settings-route
-    > .v2-settings-page:not(.settings-apps-content) {
+    > .v2-settings-page:not(
+      .settings-apps-content,
+      .v2-settings-groups-page,
+      .v2-storage-settings-page,
+      .v2-teleport-settings-page,
+      .v2-settings-mcp-page
+    ) {
     padding-inline: 32px;
   }
   .v2-instructions-editor .v2-instructions-save-bar > [data-slot="button"] {

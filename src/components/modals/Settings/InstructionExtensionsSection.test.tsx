@@ -201,8 +201,8 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   const scopeTrigger = screen.getByRole("button", {
     name: "Apply to",
   })
-  expect(screen.getByText("Apply to", { selector: "label" }).textContent).toBe(
-    scopeTrigger.getAttribute("aria-label")
+  expect(scopeTrigger.getAttribute("aria-labelledby")).toBe(
+    screen.getByText("Apply to", { selector: "label" }).id
   )
   press(scopeTrigger)
   const mainAgent = await screen.findByRole("menuitemradio", {
@@ -226,7 +226,7 @@ it("saves a named user-defined preference topic without rewriting its instructio
     target: { value: "Recipe measurements and formatting" },
   })
   const maintainTrigger = await screen.findByRole("button", {
-    name: "Maintain Recipe style as",
+    name: "Maintain as (Recipe style)",
   })
   press(maintainTrigger)
   const preferenceOption = await screen.findByRole("menuitemradio", {
@@ -244,4 +244,28 @@ it("saves a named user-defined preference topic without rewriting its instructio
     syncKind: "preference",
     syncQuery: "Recipe measurements and formatting",
   })
+})
+
+it("gives untitled instructions unique control names", async () => {
+  const data = initial()
+  data.settings.extensions = [0, 1].map((n) => ({
+    ...data.settings.extensions[0],
+    key: `custom.untitled-${n}`,
+    title: "",
+    syncQuery: "Family projects",
+  }))
+  mocks.data = data
+  mount()
+  for (const n of [1, 2]) {
+    expect(
+      await screen.findByRole("switch", {
+        name: `Enable custom instruction ${n}`,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: `Maintain as (custom instruction ${n})`,
+      })
+    ).toBeInTheDocument()
+  }
 })
