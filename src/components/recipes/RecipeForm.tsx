@@ -51,6 +51,7 @@ import { useFormDraft } from "@/hooks/useFormDraft"
 import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
@@ -2273,117 +2274,68 @@ export const RecipeForm: Component<{
           </span>
         </div>
 
-        {/* Inspector: the full editor for the selected step. On phones it opens
-            as a bottom sheet over the canvas; on larger screens it docks below
-            the canvas as a panel. */}
+        {/* Mobile inspectors share the header drawer; desktop inspectors stay
+            alongside the workflow canvas. */}
         <Show when={selectedStep()} keyed>
           {(sel) => (
-            <>
-              {/* Mobile scrim — tap to dismiss the sheet. */}
-              <div
-                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
-                aria-hidden="true"
-                onClick={() => setSelectedKey(null)}
+            <ResponsiveInspector
+              mobile={isSheet()}
+              title={`Step settings: ${sel.name || "Untitled step"}`}
+              onClose={() => setSelectedKey(null)}
+            >
+              <StepInspector
+                step={sel}
+                index={selectedIndex()}
+                total={f.steps.length}
+                catalog={toolCatalog()}
+                toolsLoading={toolsQuery.isLoading}
+                toolsError={toolsQuery.isError}
+                priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
+                models={models.allModels()}
+                outgoing={f.edges.filter((e) => e.from === sel.key)}
+                stepChoices={f.steps
+                  .filter((st) => st.key !== sel.key)
+                  .map((st) => ({
+                    key: st.key,
+                    label: stepLabelByKey(st.key),
+                  }))}
+                contextKeys={allContextKeys()}
+                onAddBranch={(to) =>
+                  connectEdge(sel.key, to, "branch", null, 0)
+                }
+                onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
+                onRetargetBranch={(oldTo, newTo) =>
+                  retargetEdge(sel.key, oldTo, newTo)
+                }
+                onRemoveBranch={(to) => removeEdge(sel.key, to)}
+                onField={setStepField}
+                onRemove={() => removeStep(selectedIndex())}
+                onMove={(dir) => moveStep(selectedIndex(), dir)}
+                onClose={() => setSelectedKey(null)}
+                onCompleteScript={requestStepCompletion}
               />
-              <div
-                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
-                role={isSheet() ? "dialog" : undefined}
-                aria-modal={isSheet() ? "true" : undefined}
-                aria-label={`Step settings: ${sel.name || "Untitled step"}`}
-                tabIndex={-1}
-                ref={(el) => {
-                  // Move focus into the sheet so a keyboard user isn't left
-                  // behind it on the canvas, and Escape has somewhere to land.
-                  if (isSheet()) queueMicrotask(() => el.focus())
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation()
-                    setSelectedKey(null)
-                  }
-                }}
-              >
-                {/* Grabber (mobile affordance). */}
-                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
-                  <span class="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <StepInspector
-                  step={sel}
-                  index={selectedIndex()}
-                  total={f.steps.length}
-                  catalog={toolCatalog()}
-                  toolsLoading={toolsQuery.isLoading}
-                  toolsError={toolsQuery.isError}
-                  priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
-                  models={models.allModels()}
-                  outgoing={f.edges.filter((e) => e.from === sel.key)}
-                  stepChoices={f.steps
-                    .filter((st) => st.key !== sel.key)
-                    .map((st) => ({
-                      key: st.key,
-                      label: stepLabelByKey(st.key),
-                    }))}
-                  contextKeys={allContextKeys()}
-                  onAddBranch={(to) =>
-                    connectEdge(sel.key, to, "branch", null, 0)
-                  }
-                  onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
-                  onRetargetBranch={(oldTo, newTo) =>
-                    retargetEdge(sel.key, oldTo, newTo)
-                  }
-                  onRemoveBranch={(to) => removeEdge(sel.key, to)}
-                  onField={setStepField}
-                  onRemove={() => removeStep(selectedIndex())}
-                  onMove={(dir) => moveStep(selectedIndex(), dir)}
-                  onClose={() => setSelectedKey(null)}
-                  onCompleteScript={requestStepCompletion}
-                />
-              </div>
-            </>
+            </ResponsiveInspector>
           )}
         </Show>
 
         {/* Edge inspector: edit a selected connection's type, guard, loop cap. */}
         <Show when={selectedEdge()} keyed>
           {(edge) => (
-            <>
-              <div
-                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
-                aria-hidden="true"
-                onClick={() => setSelectedEdgeKey(null)}
+            <ResponsiveInspector
+              mobile={isSheet()}
+              title={`Connection settings: ${stepLabelByKey(edge.from)} to ${stepLabelByKey(edge.to)}`}
+              onClose={() => setSelectedEdgeKey(null)}
+            >
+              <EdgeInspector
+                edge={edge}
+                fromLabel={stepLabelByKey(edge.from)}
+                toLabel={stepLabelByKey(edge.to)}
+                contextKeys={allContextKeys()}
+                onChange={patchSelectedEdge}
+                onRemove={removeSelectedEdge}
+                onClose={() => setSelectedEdgeKey(null)}
               />
-              <div
-                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
-                role={isSheet() ? "dialog" : undefined}
-                aria-modal={isSheet() ? "true" : undefined}
-                aria-label={`Connection settings: ${stepLabelByKey(
-                  edge.from
-                )} to ${stepLabelByKey(edge.to)}`}
-                tabIndex={-1}
-                ref={(el) => {
-                  if (isSheet()) queueMicrotask(() => el.focus())
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation()
-                    setSelectedEdgeKey(null)
-                  }
-                }}
-              >
-                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
-                  <span class="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <EdgeInspector
-                  edge={edge}
-                  fromLabel={stepLabelByKey(edge.from)}
-                  toLabel={stepLabelByKey(edge.to)}
-                  contextKeys={allContextKeys()}
-                  onChange={patchSelectedEdge}
-                  onRemove={removeSelectedEdge}
-                  onClose={() => setSelectedEdgeKey(null)}
-                />
-              </div>
-            </>
+            </ResponsiveInspector>
           )}
         </Show>
       </Section>
@@ -2409,6 +2361,22 @@ export const RecipeForm: Component<{
     </Dynamic>
   )
 }
+
+const ResponsiveInspector: Component<{
+  mobile: boolean
+  title: string
+  onClose: () => void
+  children: JSX.Element
+}> = (props) => (
+  <Show when={props.mobile} fallback={<div>{props.children}</div>}>
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent hideCloseButton>
+        <DialogTitle class="sr-only">{props.title}</DialogTitle>
+        {props.children}
+      </DialogContent>
+    </Dialog>
+  </Show>
+)
 
 // StepInspector is the full editor for the selected canvas node: a header
 // (kind, reorder, remove, close) plus the step's fields (goal/script, model,

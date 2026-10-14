@@ -85,7 +85,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

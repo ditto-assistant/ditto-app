@@ -8,7 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
 import {

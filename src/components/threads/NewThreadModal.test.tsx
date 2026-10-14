@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 
 const mockCreateThread = vi.fn()
 const mockUpdateThread = vi.fn()
@@ -66,7 +66,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => false,
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),

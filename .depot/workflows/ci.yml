@@ -164,6 +164,9 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
+      - name: Check notification surfaces
+        run: bun run check:notification-surfaces
+
       - name: Run typecheck (tsgo)
         run: bun typecheck
   capabilities:

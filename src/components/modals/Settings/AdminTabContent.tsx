@@ -26,7 +26,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { createStore, reconcile } from "solid-js/store"
 import { z } from "zod"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"

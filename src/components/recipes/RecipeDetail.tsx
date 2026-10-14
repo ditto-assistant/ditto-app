@@ -1,4 +1,5 @@
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -107,6 +108,7 @@ export const RecipeDetail: Component<{
   onDeleted: () => void
 }> = (props) => {
   const t = useT()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const [editing, setEditing] = createSignal(false)
   const [showInputs, setShowInputs] = createSignal(false)
   // The full recipe the form edits — snapshotted at Edit-click time so the form
@@ -294,14 +296,19 @@ export const RecipeDetail: Component<{
               title={t(msg("Delete"))}
               aria-label={t(msg("Delete workflow"))}
               onClick={() => {
-                if (
-                  confirm(
-                    t(msg('Delete workflow "{{name}}"?'), {
-                      name: props.recipe.name,
-                    })
-                  )
-                )
-                  del.mutate(props.recipe.id, { onSuccess: props.onDeleted })
+                const id = props.recipe.id
+                showConfirmationDialog({
+                  title: t(msg("Delete workflow")),
+                  content: t(msg('Delete workflow "{{name}}"?'), {
+                    name: props.recipe.name,
+                  }),
+                  confirmLabel: t(msg("Delete")),
+                  variant: "destructive",
+                  onConfirm: async () => {
+                    await del.mutateAsync(id)
+                    props.onDeleted()
+                  },
+                })
               }}
             />
           </ActionRow>

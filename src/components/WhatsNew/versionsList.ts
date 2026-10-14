@@ -1,4 +1,4 @@
-import { type Component, lazy } from "solid-js"
+import { type Component, createComponent, lazy } from "solid-js"
 
 export interface VersionEntry {
   version: string
@@ -28,7 +28,9 @@ export const ALL_VERSIONS_NEWEST_FIRST: VersionEntry[] = Object.entries(
 )
   .map(([path, loader]) => ({
     version: versionFromPath(path),
-    Component: lazy(loader),
+    // Each mount owns its lazy request. Resetting a release-note error boundary
+    // therefore invokes the loader again instead of reusing a rejected promise.
+    Component: ((props) => createComponent(lazy(loader), props)) as Component,
   }))
   .sort((a, b) => compareVersions(b.version, a.version))
 

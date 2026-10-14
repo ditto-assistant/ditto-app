@@ -142,7 +142,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: (...args: unknown[]) => mocks.fetchSession(...args),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: (...args: unknown[]) => mocks.settingsError(...args) },
 }))
 

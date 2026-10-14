@@ -1,8 +1,10 @@
+import { Info, TriangleAlert } from "lucide-solid"
 import {
   Accessor,
   createContext,
   createSignal,
   JSX,
+  onCleanup,
   Show,
   useContext,
 } from "solid-js"
@@ -14,22 +16,32 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DrawerDialogContext,
 } from "@/components/ui/dialog"
+import { msg, useT } from "@/i18n"
+import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
+import { getNotificationPendingLabel } from "@/components/v2/notificationActionLabel"
 
-interface ConfirmationDialogConfig {
+export interface ConfirmationDialogConfig {
   title: string
   content: JSX.Element
   confirmLabel?: string
+  pendingLabel?: string
   cancelLabel?: string
-  onConfirm?: () => void
-  onCancel?: () => void
+  onConfirm?: () => unknown
+  onCancel?: () => unknown
   variant?: "default" | "destructive"
+  /** A decision launched by the active drawer may temporarily replace it. */
+  drawerPriority?: boolean
 }
 
 interface ConfirmationDialogContextType {
   config: Accessor<ConfirmationDialogConfig | null>
   showConfirmationDialog: (config: ConfirmationDialogConfig) => void
   hideConfirmationDialog: () => void
+  requestConfirmation: (
+    config: Omit<ConfirmationDialogConfig, "onConfirm" | "onCancel">
+  ) => Promise<boolean>
 }
 
 const ConfirmationDialogContext = createContext<
@@ -37,74 +49,157 @@ const ConfirmationDialogContext = createContext<
 >(undefined)
 
 export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
+  const t = useT()
   const [config, setConfig] = createSignal<ConfirmationDialogConfig | null>(
     null
   )
   const [open, setOpen] = createSignal(false)
-  let hideTimer: ReturnType<typeof setTimeout> | null = null
-  let pendingOpenFrame: number | null = null
+  const [pendingAction, setPendingAction] = createSignal<
+    "confirm" | "cancel" | null
+  >(null)
+  const pending = () => pendingAction() !== null
+  const [error, setError] = createSignal("")
+  type Request = {
+    config: ConfirmationDialogConfig
+    resolve?: (confirmed: boolean) => void
+    presented?: boolean
+  }
+  const requests: Request[] = []
+  let activeRequest: Request | undefined
+  let pendingOpenFrame: number | undefined
+  let closeTimer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+  let dialogContent: HTMLElement | undefined
+  let confirmButton: HTMLButtonElement | undefined
+  let cancelButton: HTMLButtonElement | undefined
 
-  const showConfirmationDialog = (newConfig: ConfirmationDialogConfig) => {
-    // Clear any pending hide timer to prevent stale config clearing
-    if (hideTimer) {
-      clearTimeout(hideTimer)
-      hideTimer = null
-    }
-    if (pendingOpenFrame !== null) {
-      cancelAnimationFrame(pendingOpenFrame)
-    }
-    setConfig(newConfig)
-    // Defer open until after the current event finishes propagating. Without
-    // this, opening the dialog from inside a dismissable overlay's onSelect
-    // (Kobalte DropdownMenu/Popover) races with the overlay's pointer-dismiss
-    // and focus-restore cleanup. The race is especially visible for the user
-    // message Delete action — the dropdown's pointer events from the same
-    // tap can land on the freshly-mounted dialog overlay and immediately
-    // dismiss it. See PR #1145 for the same fix applied to the feedback
-    // comment dialog.
+  const openNext = () => {
+    if (disposed || activeRequest || closeTimer !== undefined) return
+    const next = requests.shift()
+    if (!next) return
+    activeRequest = next
+    setConfig(next.config)
+    setError("")
+    // Let the originating dropdown finish its dismissal/focus restoration.
     pendingOpenFrame = requestAnimationFrame(() => {
-      pendingOpenFrame = null
-      setOpen(true)
+      pendingOpenFrame = undefined
+      if (!disposed && activeRequest === next) setOpen(true)
     })
   }
 
-  const hideConfirmationDialog = () => {
-    if (pendingOpenFrame !== null) {
+  const enqueue = (request: Request) => {
+    if (request.config.drawerPriority) {
+      // A form must be able to ask its own discard/approval question even if
+      // an unrelated decision is already waiting behind it. Preserve that
+      // waiting request and its promise; never interrupt a presented decision.
+      if (
+        activeRequest &&
+        !activeRequest.presented &&
+        !pending() &&
+        closeTimer === undefined
+      ) {
+        if (pendingOpenFrame !== undefined) {
+          cancelAnimationFrame(pendingOpenFrame)
+          pendingOpenFrame = undefined
+        }
+        requests.unshift(activeRequest)
+        activeRequest = undefined
+        setOpen(false)
+      }
+      requests.unshift(request)
+    } else {
+      requests.push(request)
+    }
+    openNext()
+  }
+
+  const showConfirmationDialog = (newConfig: ConfirmationDialogConfig) => {
+    enqueue({ config: newConfig })
+  }
+
+  const requestConfirmation: ConfirmationDialogContextType["requestConfirmation"] =
+    (newConfig) =>
+      new Promise<boolean>((resolve) => {
+        enqueue({ config: newConfig, resolve })
+      })
+
+  const finish = (request: Request, confirmed: boolean) => {
+    if (disposed || activeRequest !== request) return
+    if (pendingOpenFrame !== undefined) {
       cancelAnimationFrame(pendingOpenFrame)
-      pendingOpenFrame = null
+      pendingOpenFrame = undefined
     }
     setOpen(false)
-    // Clear config after dialog animation finishes
-    hideTimer = setTimeout(() => {
+    setPendingAction(null)
+    request.resolve?.(confirmed)
+    // Keep the closing panel's content stable until its drawer motion finishes.
+    closeTimer = setTimeout(() => {
+      closeTimer = undefined
+      activeRequest = undefined
       setConfig(null)
-      hideTimer = null
-    }, 300)
+      openNext()
+    }, 200)
   }
 
-  // If the handler synchronously opens another confirmation dialog
-  // (e.g. delete → re-auth prompt), config() will have been swapped for the
-  // new one. Skip the hide in that case so the chained dialog stays open.
-  // NOTE: this only covers synchronous chaining — async handlers that open
-  // a dialog after an `await` will still race with hideConfirmationDialog.
-  const handleCancel = () => {
-    const currentConfig = config()
-    if (currentConfig?.onCancel) {
-      currentConfig.onCancel()
-    }
-    if (config() === currentConfig) {
-      hideConfirmationDialog()
+  const settle = async (confirmed: boolean) => {
+    const request = activeRequest
+    if (!request || pending() || closeTimer !== undefined) return
+    // Keep keyboard focus inside the decision while its controls are disabled
+    // and the unavailable close action is removed.
+    dialogContent?.focus({ preventScroll: true })
+    setPendingAction(confirmed ? "confirm" : "cancel")
+    setError("")
+    try {
+      await (confirmed
+        ? request.config.onConfirm?.()
+        : request.config.onCancel?.())
+      finish(request, confirmed)
+    } catch {
+      if (disposed || activeRequest !== request) return
+      setPendingAction(null)
+      setError(t(msg("Couldn't complete this action. Please try again.")))
+      queueMicrotask(() => {
+        const action = confirmed ? confirmButton : cancelButton
+        if (
+          !disposed &&
+          activeRequest === request &&
+          open() &&
+          action?.isConnected &&
+          !action.disabled
+        )
+          action.focus({ preventScroll: true })
+      })
     }
   }
 
+  // Escape, the close button, and outside dismissal all mean cancellation.
+  const hideConfirmationDialog = () => {
+    void settle(false)
+  }
+  const handleCancel = hideConfirmationDialog
   const handleConfirm = () => {
-    const currentConfig = config()
-    if (currentConfig?.onConfirm) {
-      currentConfig.onConfirm()
-    }
-    if (config() === currentConfig) {
-      hideConfirmationDialog()
-    }
+    void settle(true)
   }
+
+  const clearRequests = () => {
+    if (pendingOpenFrame !== undefined) cancelAnimationFrame(pendingOpenFrame)
+    if (closeTimer !== undefined) clearTimeout(closeTimer)
+    pendingOpenFrame = undefined
+    closeTimer = undefined
+    activeRequest?.resolve?.(false)
+    activeRequest = undefined
+    for (const request of requests) request.resolve?.(false)
+    requests.length = 0
+    setOpen(false)
+    setConfig(null)
+    setPendingAction(null)
+    setError("")
+  }
+  onCleanup(onV2NotificationScopeReset(clearRequests))
+  onCleanup(() => {
+    disposed = true
+    clearRequests()
+  })
 
   return (
     <ConfirmationDialogContext.Provider
@@ -112,34 +207,126 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
         config,
         showConfirmationDialog,
         hideConfirmationDialog,
+        requestConfirmation,
       }}
     >
       {props.children}
 
-      <Dialog open={open()} onOpenChange={setOpen}>
-        <DialogContent class="sm:max-w-md">
+      <Dialog
+        drawerPriority={config()?.drawerPriority ?? false}
+        open={open()}
+        onOpenChange={(next) => {
+          if (!next) handleCancel()
+        }}
+      >
+        <DialogContent
+          ref={(element: HTMLElement) => {
+            dialogContent = element
+          }}
+          tabindex={-1}
+          class="v2-feedback-dialog v2-confirmation-drawer"
+          aria-busy={pending()}
+          hideCloseButton={pending()}
+          onOpenAutoFocus={(event) => {
+            if (activeRequest) activeRequest.presented = true
+            if (cancelButton?.isConnected && !cancelButton.disabled) {
+              event.preventDefault()
+              cancelButton.focus({ preventScroll: true })
+            }
+          }}
+          onEscapeKeyDown={(event) => {
+            if (pending()) event.preventDefault()
+          }}
+          onPointerDownOutside={(event) => {
+            if (pending()) event.preventDefault()
+          }}
+        >
           <Show when={config()}>
-            <DialogHeader>
-              <DialogTitle>{config()!.title}</DialogTitle>
-              {typeof config()!.content === "string" ? (
-                <DialogDescription>{config()!.content}</DialogDescription>
-              ) : (
-                <div class="mt-2">{config()!.content}</div>
-              )}
+            <DialogHeader class="v2-feedback-dialog-header">
+              <div class="v2-top-drawer-feedback-heading">
+                <span class="v2-top-drawer-feedback-icon" aria-hidden="true">
+                  <Show
+                    when={config()!.variant === "destructive"}
+                    fallback={<Info size={20} />}
+                  >
+                    <TriangleAlert size={20} />
+                  </Show>
+                </span>
+                <DialogTitle class="v2-top-drawer-feedback-title">
+                  {config()!.title}
+                </DialogTitle>
+              </div>
+              <DialogDescription
+                as="div"
+                class="v2-top-drawer-feedback-description w-full"
+              >
+                {config()!.content}
+              </DialogDescription>
             </DialogHeader>
-            <DialogFooter class="flex gap-2 justify-end mt-4">
-              <Button variant="outline" onClick={handleCancel}>
-                {config()!.cancelLabel || "Cancel"}
+            <Show when={error()}>
+              <div role="alert" class="v2-feedback-dialog-error">
+                <TriangleAlert size={20} aria-hidden="true" />
+                <p>{error()}</p>
+              </div>
+            </Show>
+            <DialogFooter class="v2-confirmation-actions">
+              <Button
+                ref={(element: HTMLButtonElement) => {
+                  confirmButton = element
+                }}
+                variant="default"
+                class="v2-notification-action is-primary"
+                onClick={handleConfirm}
+                disabled={pending()}
+                aria-busy={pendingAction() === "confirm"}
+              >
+                <span class="v2-notification-action-label">
+                  <span class="is-reserved" aria-hidden="true">
+                    {config()!.confirmLabel || t(msg("Confirm"))}
+                  </span>
+                  <span class="is-reserved" aria-hidden="true">
+                    {config()!.pendingLabel ||
+                      t(
+                        getNotificationPendingLabel(
+                          config()!.confirmLabel || t(msg("Confirm"))
+                        )
+                      )}
+                  </span>
+                  <span class="is-current">
+                    {pendingAction() === "confirm"
+                      ? config()!.pendingLabel ||
+                        t(
+                          getNotificationPendingLabel(
+                            config()!.confirmLabel || t(msg("Confirm"))
+                          )
+                        )
+                      : config()!.confirmLabel || t(msg("Confirm"))}
+                  </span>
+                </span>
               </Button>
               <Button
-                variant={
-                  config()!.variant === "destructive"
-                    ? "destructive"
-                    : "default"
-                }
-                onClick={handleConfirm}
+                ref={(element: HTMLButtonElement) => {
+                  cancelButton = element
+                }}
+                variant="ghost"
+                class="v2-notification-action"
+                onClick={handleCancel}
+                disabled={pending()}
+                aria-busy={pendingAction() === "cancel"}
               >
-                {config()!.confirmLabel || "Confirm"}
+                <span class="v2-notification-action-label">
+                  <span class="is-reserved" aria-hidden="true">
+                    {config()!.cancelLabel || t(msg("Cancel"))}
+                  </span>
+                  <span class="is-reserved" aria-hidden="true">
+                    {t(msg("Canceling…"))}
+                  </span>
+                  <span class="is-current">
+                    {pendingAction() === "cancel"
+                      ? t(msg("Canceling…"))
+                      : config()!.cancelLabel || t(msg("Cancel"))}
+                  </span>
+                </span>
               </Button>
             </DialogFooter>
           </Show>
@@ -151,6 +338,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
 
 export function useConfirmationDialog() {
   const context = useContext(ConfirmationDialogContext)
+  const drawer = useContext(DrawerDialogContext)
 
   if (context === undefined) {
     throw new Error(
@@ -158,5 +346,19 @@ export function useConfirmationDialog() {
     )
   }
 
-  return context
+  return {
+    ...context,
+    showConfirmationDialog: (config: ConfirmationDialogConfig) =>
+      context.showConfirmationDialog({
+        ...config,
+        drawerPriority: config.drawerPriority ?? drawer?.active() ?? false,
+      }),
+    requestConfirmation: (
+      config: Omit<ConfirmationDialogConfig, "onConfirm" | "onCancel">
+    ) =>
+      context.requestConfirmation({
+        ...config,
+        drawerPriority: config.drawerPriority ?? drawer?.active() ?? false,
+      }),
+  }
 }

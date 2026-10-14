@@ -1,4 +1,5 @@
 import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
+import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 /**
@@ -6812,6 +6813,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).
     const simulatorResponse =
+      (await feedbackReviewResponse(requestPath, options.method ?? "GET")) ??
       firstHandled(handleSimulatorRequest(requestPath, options)) ??
       (await handleRestViaScenarioSim(requestPath, options)) ??
       ({ handled: false } as const)

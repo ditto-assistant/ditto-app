@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { useMutation } from "@tanstack/solid-query"
 import { batch, createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   deletePairFeedback,
   FeedbackType,

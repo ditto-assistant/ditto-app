@@ -23,7 +23,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { toUserFacingError } from "@/lib/errors"
 import Modal from "@/components/modals/Modal"

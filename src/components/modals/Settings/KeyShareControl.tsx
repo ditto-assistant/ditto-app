@@ -1,6 +1,6 @@
 import { Building2, Loader2, Share2, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { useCompanies } from "@/hooks/useCompanies"
 import {

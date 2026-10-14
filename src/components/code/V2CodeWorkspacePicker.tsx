@@ -1,28 +1,15 @@
 import { Check, FolderGit2, Lock } from "@/components/v2/V2AppIcons"
 import {
-  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
   type JSX,
-  onCleanup,
-  onMount,
   Show,
 } from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { V2Icon } from "@/components/v2/V2Brand"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
-import { activateModalFocusTrap } from "@/lib/modal-accessibility"
-import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import { Portal } from "solid-js/web"
-import {
-  Popover,
-  PopoverContent,
-  PopoverPortal,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
 import { useGitHubRepos } from "@/hooks/useGitHub"
 import { msg, T, useT } from "@/i18n"
@@ -305,7 +292,6 @@ export function V2CodeWorkspacePicker(props: {
       t(msg("{{first}} + {{count}} more"), { first, count: more })
     )
 
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
   const onOpenChange = (next: boolean) => {
@@ -314,19 +300,6 @@ export function V2CodeWorkspacePicker(props: {
     else setQuery("")
   }
   const close = () => onOpenChange(false)
-  // Crossing the desktop breakpoint swaps popover and drawer; close rather
-  // than let the newly mounted one open without a gesture.
-  let wasDesktop = isDesktop()
-  createEffect(() => {
-    const desktop = isDesktop()
-    if (desktop === wasDesktop) return
-    wasDesktop = desktop
-    const shouldRestoreFocus = open()
-    close()
-    if (shouldRestoreFocus) {
-      requestAnimationFrame(() => triggerRef?.focus({ preventScroll: true }))
-    }
-  })
   const triggerContents = () => (
     <>
       <FolderGit2 class="h-4 w-4" aria-hidden="true" />
@@ -493,72 +466,32 @@ export function V2CodeWorkspacePicker(props: {
   )
 
   return (
-    <Show
-      when={isDesktop()}
-      fallback={
-        <>
-          <button
-            ref={triggerRef}
-            type="button"
-            class={props.triggerClass ?? "v2-code-repo-trigger"}
-            disabled={props.disabled}
-            aria-label={t(msg("Where am I working? {{workspace}}"), {
-              workspace: label(),
-            })}
-            aria-haspopup="dialog"
-            aria-expanded={open()}
-            aria-controls={open() ? drawerId : undefined}
-            title={t(msg("Where am I working?"))}
-            data-testid="code-workspace-picker"
-            data-repo-count={props.value.repos.length}
-            data-project-id={props.value.projectId ?? ""}
-            onClick={() => onOpenChange(!open())}
-          >
-            {triggerContents()}
-          </button>
-          <Show when={open()}>
-            <V2CodeRepoDrawer
-              id={drawerId}
-              titleId={drawerTitleId}
-              onClose={close}
-            >
-              {pickerBody(true)}
-            </V2CodeRepoDrawer>
-          </Show>
-        </>
-      }
-    >
-      <Popover
-        open={open()}
-        onOpenChange={onOpenChange}
-        placement="top-start"
-        gutter={6}
-        fitViewport
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        class={props.triggerClass ?? "v2-code-repo-trigger"}
+        disabled={props.disabled}
+        aria-label={t(msg("Where am I working? {{workspace}}"), {
+          workspace: label(),
+        })}
+        aria-haspopup="dialog"
+        aria-expanded={open()}
+        aria-controls={open() ? drawerId : undefined}
+        title={t(msg("Where am I working?"))}
+        data-testid="code-workspace-picker"
+        data-repo-count={props.value.repos.length}
+        data-project-id={props.value.projectId ?? ""}
+        onClick={() => onOpenChange(!open())}
       >
-        <PopoverTrigger
-          ref={triggerRef}
-          class={props.triggerClass ?? "v2-code-repo-trigger"}
-          disabled={props.disabled}
-          aria-label={t(msg("Where am I working? {{workspace}}"), {
-            workspace: label(),
-          })}
-          title={t(msg("Where am I working?"))}
-          data-testid="code-workspace-picker"
-          data-repo-count={props.value.repos.length}
-          data-project-id={props.value.projectId ?? ""}
-        >
-          {triggerContents()}
-        </PopoverTrigger>
-        <PopoverPortal>
-          <PopoverContent class="v2-code-repo-popover v2-floating-menu v2-portal-scope">
-            <p class="v2-code-repo-heading">
-              <T>Where am I working?</T>
-            </p>
-            {pickerBody()}
-          </PopoverContent>
-        </PopoverPortal>
-      </Popover>
-    </Show>
+        {triggerContents()}
+      </button>
+      <Show when={open()}>
+        <V2CodeRepoDrawer id={drawerId} titleId={drawerTitleId} onClose={close}>
+          {pickerBody(true)}
+        </V2CodeRepoDrawer>
+      </Show>
+    </>
   )
 }
 
@@ -571,102 +504,43 @@ function V2CodeRepoDrawer(props: {
   const t = useT()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLElement | undefined
-  const [viewport, setViewport] = createSignal({
-    bottom: 0,
-    height: typeof window === "undefined" ? 0 : window.innerHeight,
-    keyboardOpen: false,
-  })
-
-  createEffect(() => {
-    const visualViewport = window.visualViewport
-    const update = () => {
-      const height = visualViewport?.height ?? window.innerHeight
-      const bottom = Math.max(
-        0,
-        window.innerHeight - (visualViewport?.offsetTop ?? 0) - height
-      )
-      const isLandscape =
-        window.screen.orientation?.type.startsWith("landscape") ??
-        window.innerWidth > window.innerHeight
-      const screenHeight = isLandscape
-        ? Math.min(window.screen.width, window.screen.height)
-        : Math.max(window.screen.width, window.screen.height)
-      setViewport({
-        bottom,
-        height,
-        keyboardOpen:
-          bottom > 100 || (height < 500 && height < screenHeight * 0.65),
-      })
-    }
-    update()
-    visualViewport?.addEventListener("resize", update)
-    visualViewport?.addEventListener("scroll", update)
-    window.addEventListener("resize", update)
-    onCleanup(() => {
-      visualViewport?.removeEventListener("resize", update)
-      visualViewport?.removeEventListener("scroll", update)
-      window.removeEventListener("resize", update)
-    })
-  })
-
-  onMount(() => {
-    if (!panelRef) return
-    const release = activateModalFocusTrap({
-      modalElement: panelRef,
-      initialFocusTarget: panelRef.querySelector("[role='combobox']"),
-      onClose: props.onClose,
-    })
-    onCleanup(release)
-  })
 
   return (
-    <Portal mount={getInteractiveOverlayRoot()}>
-      <div class="v2-code-repo-overlay v2-portal-scope">
-        <button
-          type="button"
-          class="v2-code-repo-scrim"
-          aria-label={t(msg("Close repository selector"))}
-          onClick={props.onClose}
-        />
-        <section
-          ref={panelRef}
-          id={props.id}
-          class="v2-code-repo-sheet"
-          role="dialog"
-          data-modal-root="true"
-          data-modal-z-index="130"
-          aria-modal="true"
-          aria-labelledby={props.titleId}
-          tabindex="-1"
-          style={{
-            bottom: `${viewport().bottom}px`,
-            "max-height": viewport().keyboardOpen
-              ? `${Math.max(0, viewport().height - 12)}px`
-              : "min(84dvh, 48rem)",
-            height: viewport().keyboardOpen
-              ? `${Math.max(0, viewport().height)}px`
-              : "min(84dvh, 48rem)",
-          }}
-        >
-          <div class="v2-code-repo-sheet-handle" aria-hidden="true">
-            <span />
-          </div>
-          <header class="v2-code-repo-sheet-header">
-            <h2 id={props.titleId}>
-              <T>Where am I working?</T>
-            </h2>
-            <button
-              type="button"
-              class="v2-code-repo-sheet-close"
-              aria-label={t(msg("Close repository selector"))}
-              onClick={props.onClose}
-            >
-              <V2Icon name="close" size={18} />
-            </button>
-          </header>
-          <div class="v2-code-repo-sheet-body">{props.children}</div>
-        </section>
-      </div>
-    </Portal>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
+    >
+      <DialogContent
+        hideCloseButton
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          panelRef
+            ?.querySelector<HTMLElement>("[role=combobox]")
+            ?.focus({ preventScroll: true })
+        }}
+        ref={panelRef}
+        id={props.id}
+        class="v2-code-repo-sheet v2-top-drawer-dialog"
+        aria-labelledby={props.titleId}
+        tabindex="-1"
+      >
+        <header class="v2-code-repo-sheet-header">
+          <h2 id={props.titleId}>
+            <T>Where am I working?</T>
+          </h2>
+          <button
+            type="button"
+            class="v2-code-repo-sheet-close"
+            aria-label={t(msg("Close repository selector"))}
+            onClick={props.onClose}
+          >
+            <V2Icon name="close" size={18} />
+          </button>
+        </header>
+        <div class="v2-code-repo-sheet-body">{props.children}</div>
+      </DialogContent>
+    </Dialog>
   )
 }

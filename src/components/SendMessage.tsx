@@ -52,7 +52,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_CHAT_PLACEMENT,

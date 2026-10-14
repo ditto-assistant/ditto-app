@@ -7,6 +7,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
+  mobile: false,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.mobile,
+}))
+vi.mock("@/hooks/useWorkflowTemplates", () => ({
+  useWorkflowTemplates: () => ({
+    isSuccess: true,
+    data: { templates: [], categories: [] },
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -67,6 +78,7 @@ describe("RecipeForm autosave", () => {
   beforeEach(() => {
     mocks.createRecipe.mockReset()
     mocks.updateRecipe.mockReset()
+    mocks.mobile = false
   })
 
   it("autosaves the goal as a draft while typing (create then update)", async () => {
@@ -96,21 +108,29 @@ describe("RecipeForm autosave", () => {
     expect(mocks.updateRecipe.mock.calls.at(-1)![2].steps[0].goal).toBe(longer)
   })
 
-  it("flushes the draft immediately on focus-out (no debounce wait)", async () => {
-    mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  it.each([false, true])(
+    "flushes the draft immediately on focus-out (mobile drawer: %s)",
+    async (mobile) => {
+      mocks.mobile = mobile
+      mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
 
-    render(withQuery(() => <RecipeForm onDone={() => {}} />))
-    const goal = screen.getByPlaceholderText(/friendly 2-sentence note/i)
-    fireEvent.input(goal, {
-      target: { value: "A goal the user typed then tabbed away from" },
-    })
+      render(withQuery(() => <RecipeForm onDone={() => {}} />))
+      const goal = screen.getByPlaceholderText(/friendly 2-sentence note/i)
+      if (mobile) {
+        expect(goal.closest(".v2-top-drawer-dialog")).not.toBeNull()
+        expect(goal.closest("#v2-top-drawer-root")).not.toBeNull()
+      }
+      fireEvent.input(goal, {
+        target: { value: "A goal the user typed then tabbed away from" },
+      })
 
-    // Blur BEFORE the 800ms debounce would have fired.
-    fireEvent.focusOut(goal)
-    await sleep(50)
-    expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
-    expect(mocks.createRecipe.mock.calls[0][1].steps[0].goal).toContain(
-      "tabbed away"
-    )
-  })
+      // Blur BEFORE the 800ms debounce would have fired.
+      fireEvent.focusOut(goal)
+      await sleep(50)
+      expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
+      expect(mocks.createRecipe.mock.calls[0][1].steps[0].goal).toContain(
+        "tabbed away"
+      )
+    }
+  )
 })

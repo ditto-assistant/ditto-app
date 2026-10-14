@@ -117,7 +117,7 @@ vi.mock("lucide-solid", () => {
     X: Icon,
   }
 })
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@solidjs/router", () => ({ useSearchParams: () => [{}] }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: vi.fn(),

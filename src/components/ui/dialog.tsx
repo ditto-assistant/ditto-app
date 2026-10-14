@@ -11,28 +11,105 @@ import {
 } from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
 import {
+  type Accessor,
   ComponentProps,
+  createContext,
   createEffect,
+  createSignal,
   JSX,
   onCleanup,
   splitProps,
+  useContext,
 } from "solid-js"
 
 import { T } from "@/i18n"
+import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
 import { lockAppRootForModal } from "@/lib/modal-accessibility"
+import {
+  acquireTopDrawerDialog,
+  createTopDrawerDialogSlot,
+  getTopDrawerPortalRoot,
+} from "@/lib/topDrawer"
 import { cn } from "@/lib/utils"
 
-const DEFAULT_DIALOG_PORTAL_MOUNT = () =>
-  document.getElementById("modal-root") ?? document.body
+const DEFAULT_DIALOG_PORTAL_MOUNT = getTopDrawerPortalRoot
 
 const DIALOG_MODAL_Z_INDEX = 50
 
-function Dialog(props: ComponentProps<typeof DialogRoot>) {
+export const DrawerDialogContext = createContext<{
+  requestedOpen: Accessor<boolean>
+  active: Accessor<boolean>
+}>()
+
+function Dialog(
+  props: ComponentProps<typeof DialogRoot> & { drawerPriority?: boolean }
+) {
   // Use stable subpath exports rather than Kobalte's mutable compound namespace.
   // Loading AlertDialog from the root barrel assigns AlertDialog.Content onto the
   // shared root function in Kobalte 0.13, which otherwise turns ordinary dialogs
   // into alert dialogs depending on module evaluation order.
-  return <DialogRoot data-slot="dialog" {...props} />
+  const parent = useContext(DrawerDialogContext)
+  const [local, rest] = splitProps(props, [
+    "children",
+    "open",
+    "defaultOpen",
+    "onOpenChange",
+    "drawerPriority",
+    "forceMount",
+  ])
+  const [uncontrolledOpen, setUncontrolledOpen] = createSignal(
+    local.defaultOpen ?? false
+  )
+  const [scopeCanceled, setScopeCanceled] = createSignal(false)
+  const callerRequestedOpen = () => local.open ?? uncontrolledOpen()
+  const requestedOpen = () => !scopeCanceled() && callerRequestedOpen()
+  const slot = createTopDrawerDialogSlot()
+  const [hasPresented, setHasPresented] = createSignal(false)
+  createEffect(() => {
+    if (!requestedOpen()) setHasPresented(false)
+    else if (slot.isActive()) setHasPresented(true)
+  })
+  createEffect(() => {
+    if (!callerRequestedOpen()) setScopeCanceled(false)
+  })
+  onCleanup(
+    onV2NotificationScopeReset(() => {
+      // Initial account setup also resets the scope. A closed, mounted dialog
+      // has no stale request to cancel and must remain available to open later.
+      const wasRequested = callerRequestedOpen()
+      setScopeCanceled(wasRequested)
+      setUncontrolledOpen(false)
+      slot.release()
+      if (wasRequested) local.onOpenChange?.(false)
+    })
+  )
+  createEffect(() => {
+    if (requestedOpen())
+      slot.request(
+        local.drawerPriority ||
+          (!!parent && parent.requestedOpen() && parent.active())
+      )
+    else slot.release()
+  })
+  onCleanup(slot.release)
+  return (
+    <DialogRoot
+      data-slot="dialog"
+      {...rest}
+      forceMount={local.forceMount || (requestedOpen() && hasPresented())}
+      open={requestedOpen() && slot.isActive()}
+      onOpenChange={(open) => {
+        setUncontrolledOpen(open)
+        local.onOpenChange?.(open)
+      }}
+    >
+      <DrawerDialogContext.Provider
+        value={{ requestedOpen, active: slot.isActive }}
+      >
+        {local.children}
+      </DrawerDialogContext.Provider>
+    </DialogRoot>
+  )
 }
 
 function DialogTrigger({
@@ -64,10 +141,7 @@ function DialogOverlay(props: ComponentProps<typeof DialogOverlayPrimitive>) {
   return (
     <DialogOverlayPrimitive
       data-slot="dialog-overlay"
-      class={cn(
-        "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80",
-        local.class
-      )}
+      class={cn("v2-top-drawer-backdrop fixed inset-0 z-50", local.class)}
       {...rest}
     />
   )
@@ -82,20 +156,26 @@ function DialogContent(
   }
 ) {
   const context = useDialogContext()
+  const drawer = useContext(DrawerDialogContext)
   const [local, rest] = splitProps(props, [
     "children",
     "class",
     "forceMount",
     "hideCloseButton",
     "ref",
+    "onCloseAutoFocus",
   ])
 
   createEffect(() => {
     if (!context.isOpen()) return
 
-    const releaseBackgroundLock = lockAppRootForModal()
+    const releaseBackgroundLock = context.modal()
+      ? lockAppRootForModal()
+      : undefined
+    const releaseDrawer = acquireTopDrawerDialog()
     onCleanup(() => {
-      releaseBackgroundLock()
+      releaseBackgroundLock?.()
+      releaseDrawer()
     })
   })
 
@@ -105,22 +185,32 @@ function DialogContent(
       mount={DEFAULT_DIALOG_PORTAL_MOUNT()}
     >
       <DialogOverlayPrimitive
+        hidden={!context.isOpen()}
         data-slot="dialog-overlay"
-        class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80"
+        class="v2-top-drawer-backdrop fixed inset-0 z-50"
       />
       <DialogContentPrimitive
+        hidden={!context.isOpen()}
+        inert={!context.isOpen()}
+        onCloseAutoFocus={(event) => {
+          if (drawer?.requestedOpen() && !drawer.active()) {
+            event.preventDefault()
+            return
+          }
+          local.onCloseAutoFocus?.(event)
+        }}
         ref={(element) => {
           if (typeof local.ref === "function") {
             local.ref(element)
           }
         }}
         data-slot="dialog-content"
+        data-has-close={!local.hideCloseButton ? "true" : "false"}
         data-modal-root="true"
         data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
-        aria-modal="true"
+        aria-modal={context.modal() ? "true" : "false"}
         class={cn(
-          "bg-background data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
-          !local.hideCloseButton && "[&_[data-slot=dialog-header]]:pr-10",
+          "v2-top-drawer-dialog z-50 grid w-full gap-4 p-6 sm:max-w-lg",
           local.class
         )}
         {...rest}
@@ -129,10 +219,9 @@ function DialogContent(
         {!local.hideCloseButton && (
           <DialogCloseButtonPrimitive
             data-slot="dialog-close"
-            class="ring-offset-background focus-visible:ring-ring absolute right-2 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30"
-            style={{ top: "calc(0.5rem + env(safe-area-inset-top, 0px))" }}
+            class="v2-top-drawer-icon-button absolute z-30 disabled:pointer-events-none"
           >
-            <XIcon />
+            <XIcon size={18} />
             <span class="sr-only">
               <T>Close</T>
             </span>

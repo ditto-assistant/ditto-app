@@ -1,6 +1,6 @@
 import { Building2, Lock } from "@/components/v2/V2AppIcons"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useCompanies, useUpgradeHandleToCompany } from "@/hooks/useCompanies"

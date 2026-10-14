@@ -44,7 +44,7 @@ import { useUser } from "@/hooks/useUser"
 import { v2DisplayName, v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 
 type SortDirection = "ascending" | "descending"
 const SEARCH_DEBOUNCE_MS = 250

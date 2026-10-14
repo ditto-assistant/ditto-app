@@ -40,7 +40,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"

@@ -150,9 +150,9 @@ export function isDecidableApproval(
 }
 
 /**
- * Turn a durable row into a store entry. `done` carries the server's read
+ * Turn a durable row into a store entry. `read` carries the server's read
  * state, which is what keeps the badge honest across devices: a row read on
- * another device arrives already `done` and never lights the bell here.
+ * another device arrives already `read` and never lights the bell here.
  */
 function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
@@ -218,7 +218,7 @@ function toStoreEntry(
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
       : Date.now(),
-    done: row.read,
+    read: row.read,
   }
 }
 

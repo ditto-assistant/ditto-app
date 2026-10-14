@@ -1,6 +1,6 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { FileText, Lock, Search, Server, X } from "lucide-solid"
-import { Portal } from "solid-js/web"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { PromptContextMention } from "@/api/LLM"
 import AppIcon from "@/components/apps/AppIcon"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -57,39 +57,6 @@ const groupLabel = (kind: MentionOptionKind) => {
  */
 export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
-  const [sheetViewport, setSheetViewport] = createSignal({
-    bottom: 0,
-    height: 0,
-    keyboardOpen: false,
-  })
-
-  createEffect(() => {
-    if (!props.visible || props.mode !== "sheet") return
-    const viewport = window.visualViewport
-    const update = () => {
-      const height = viewport?.height ?? window.innerHeight
-      const bottom = Math.max(
-        0,
-        window.innerHeight - (viewport?.offsetTop ?? 0) - height
-      )
-      setSheetViewport({
-        bottom,
-        height,
-        keyboardOpen:
-          bottom > 100 ||
-          (height < 500 && height < window.screen.height * 0.65),
-      })
-    }
-    update()
-    viewport?.addEventListener("resize", update)
-    viewport?.addEventListener("scroll", update)
-    window.addEventListener("resize", update)
-    onCleanup(() => {
-      viewport?.removeEventListener("resize", update)
-      viewport?.removeEventListener("scroll", update)
-      window.removeEventListener("resize", update)
-    })
-  })
   const options = (touch = false) => (
     <>
       <Show when={props.filesError}>
@@ -268,38 +235,21 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           </div>
         }
       >
-        <Portal mount={document.getElementById("modal-root") ?? document.body}>
-          <div
-            class="fixed inset-0 z-50 bg-background/50"
-            aria-hidden="true"
-            onClick={() => props.onClose?.()}
-          />
-          <section
-            data-modal-root="true"
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) props.onClose?.()
+          }}
+        >
+          <DialogContent
+            hideCloseButton
             data-repo-mention-popover
-            role="dialog"
-            aria-modal="true"
+            class="flex flex-col overflow-hidden p-0 sm:max-w-lg"
             aria-labelledby="mobile-mention-title"
-            class="fixed inset-x-0 z-50 flex flex-col rounded-t-2xl border-t border-border bg-popover shadow-xl"
-            style={{
-              bottom: `${sheetViewport().bottom}px`,
-              "max-height": sheetViewport().keyboardOpen
-                ? `${Math.max(0, sheetViewport().height - 12)}px`
-                : "min(72dvh, 34rem)",
-              "padding-bottom": sheetViewport().keyboardOpen
-                ? "0px"
-                : "env(safe-area-inset-bottom)",
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") props.onClose?.()
-            }}
           >
-            <div class="flex justify-center py-2" aria-hidden="true">
-              <span class="h-1 w-9 rounded-full bg-border-strong" />
-            </div>
             <header class="flex items-center gap-3 px-4 pb-3">
               <div class="min-w-0 flex-1">
-                <h2
+                <DialogTitle
                   id="mobile-mention-title"
                   class="font-semibold text-foreground"
                 >
@@ -309,7 +259,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                   >
                     <T>Choose a skill</T>
                   </Show>
-                </h2>
+                </DialogTitle>
                 <p class="text-xs text-muted-foreground">
                   <Show
                     when={props.skillMode}
@@ -382,8 +332,8 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             >
               {options(true)}
             </div>
-          </section>
-        </Portal>
+          </DialogContent>
+        </Dialog>
       </Show>
     </Show>
   )

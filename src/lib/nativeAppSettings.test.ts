@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 
 const mocks = vi.hoisted(() => ({
   isNative: true,

@@ -1,6 +1,6 @@
 import { useNavigate } from "@solidjs/router"
 import { Accessor, createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -128,6 +128,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
 
     if (requiresAcceptance()) {
       showConfirmationDialog({
+        drawerPriority: true,
         title: t(msg("Sign Out")),
         content: t(
           msg(

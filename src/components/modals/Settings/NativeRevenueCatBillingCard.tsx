@@ -17,7 +17,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   refreshRevenueCatSubscription,
   type RevenueCatRefreshResponse,

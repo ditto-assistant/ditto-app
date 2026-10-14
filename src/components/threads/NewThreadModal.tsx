@@ -17,7 +17,7 @@ import {
   Switch,
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"

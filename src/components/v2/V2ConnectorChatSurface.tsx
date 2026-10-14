@@ -143,7 +143,7 @@ import {
   isDiscordWebhookPermissionError,
 } from "@/lib/discordOAuth"
 import { msg, useT } from "@/i18n"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"

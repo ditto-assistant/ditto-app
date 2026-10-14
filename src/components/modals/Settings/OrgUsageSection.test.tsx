@@ -57,7 +57,7 @@ vi.mock("lucide-solid", () => {
   return { ArrowRightLeft: Icon, Building2: Icon, Loader2: Icon }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

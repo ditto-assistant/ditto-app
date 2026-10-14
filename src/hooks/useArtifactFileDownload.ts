@@ -1,5 +1,5 @@
 import { type Accessor, createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"

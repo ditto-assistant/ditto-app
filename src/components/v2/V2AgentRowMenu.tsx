@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {

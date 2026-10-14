@@ -29,6 +29,7 @@ import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -49,6 +50,7 @@ export const AutomationDetail: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const { showConfirmationDialog } = useConfirmationDialog()
   const runs = useAutomationRuns(() => props.automation.id)
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
@@ -247,16 +249,19 @@ export const AutomationDetail: Component<{
                 title={t(msg("Delete"))}
                 aria-label={t(msg("Delete workflow"))}
                 onClick={() => {
-                  if (
-                    confirm(
-                      t(msg('Delete automation "{{name}}"?'), {
-                        name: a().name,
-                      })
-                    )
-                  ) {
-                    del.mutate(a().id)
-                    props.onDeleted()
-                  }
+                  const id = a().id
+                  showConfirmationDialog({
+                    title: t(msg("Delete workflow")),
+                    content: t(msg('Delete automation "{{name}}"?'), {
+                      name: a().name,
+                    }),
+                    confirmLabel: t(msg("Delete")),
+                    variant: "destructive",
+                    onConfirm: async () => {
+                      await del.mutateAsync(id)
+                      props.onDeleted()
+                    },
+                  })
                 }}
               >
                 <Trash2 size={15} class="text-destructive" />

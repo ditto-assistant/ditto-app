@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {

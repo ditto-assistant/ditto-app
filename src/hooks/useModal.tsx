@@ -9,6 +9,17 @@ import {
   useContext,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { applyUpdate } from "@/lib/updateService"
+import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 // Numeric const-enum pattern for O(1) array access
@@ -66,6 +77,7 @@ interface ModalProviderProps {
 }
 
 export function ModalProvider(props: ModalProviderProps) {
+  const t = useT()
   // Pre-sized array store for O(1) access by numeric ModalId
   const [modals, setModals] = createStore<(SingleModalState | undefined)[]>(
     Array(MODAL_COUNT).fill(undefined)
@@ -171,40 +183,40 @@ export function ModalProvider(props: ModalProviderProps) {
   const modalErrorFallback = (error: Error, reset: () => void) => {
     console.error("[ModalProvider] Modal render error:", error)
     return (
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-        <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
-          <div class="flex items-center gap-3 mb-4">
-            <div class="p-2 bg-destructive/10 rounded-full">
-              <AlertTriangle class="h-6 w-6 text-destructive" />
-            </div>
-            <h3 class="text-lg font-semibold text-foreground">
-              Failed to Load Modal
-            </h3>
-          </div>
-          <p class="text-sm text-muted-foreground mb-4">
-            There was an error loading this component. This may be due to a
-            network issue or an outdated app version.
-          </p>
-          <div class="flex gap-3">
-            <button
-              onClick={() => {
-                reset()
-                closeAllModals()
-              }}
-              class="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
-            >
-              <RefreshCw class="h-4 w-4" />
-              Retry
-            </button>
-            <button
-              onClick={() => window.location.reload()}
-              class="flex-1 px-4 py-2 border border-border rounded-md hover:bg-muted transition-colors"
-            >
-              Reload App
-            </button>
-          </div>
-        </div>
-      </div>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            closeAllModals()
+            reset()
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle class="flex items-center gap-2">
+              <AlertTriangle class="size-5 shrink-0" aria-hidden="true" />
+              {t(msg("Couldn’t open this panel"))}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                msg(
+                  "Check your connection and try again. If the problem continues, reload Ditto."
+                )
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={applyUpdate}>
+              {t(msg("Reload Ditto"))}
+            </Button>
+            <Button onClick={reset}>
+              <RefreshCw class="size-4" aria-hidden="true" />
+              {t(msg("Try again"))}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     )
   }
 

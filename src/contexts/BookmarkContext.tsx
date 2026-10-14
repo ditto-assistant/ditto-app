@@ -1,5 +1,5 @@
 import { createContext, createEffect, type JSX, useContext } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
   useAgentArtifactsInfinite,

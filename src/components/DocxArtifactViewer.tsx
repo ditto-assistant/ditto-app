@@ -7,6 +7,7 @@ import {
   onMount,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { renderDocxPreview } from "@/lib/docxPreview"
+import { toast, type ToastId } from "@/lib/toast"
 import {
   DOCX_CONTENT_TYPE,
   DOCX_MAX_COMPRESSED_BYTES,
@@ -194,6 +196,7 @@ export default function DocxArtifactViewer(props: Props) {
   let previewFrame: HTMLIFrameElement | undefined
   let selectionDocument: Document | undefined
   let parseController: AbortController | undefined
+  let updateNotice: ToastId | undefined
 
   const emitSelection = () => {
     const selected = selectionDocument?.getSelection()?.toString().trim() ?? ""
@@ -217,6 +220,17 @@ export default function DocxArtifactViewer(props: Props) {
     const generation = ++loadGeneration
     parseController?.abort()
     parseController = new AbortController()
+    if (updateNotice !== undefined) toast.dismiss(updateNotice)
+    const notice = untrack(model)
+      ? toast.loading("Updating Word preview", {
+          description:
+            sourceArtifact().originalFilename || sourceArtifact().title,
+          retention: "transient",
+          duration: Infinity,
+          dismissible: false,
+        })
+      : undefined
+    updateNotice = notice
     let timedOut = false
     const fetchTimeout = window.setTimeout(() => {
       timedOut = true
@@ -308,6 +322,8 @@ export default function DocxArtifactViewer(props: Props) {
         setError(getErrorMessage(cause))
       }
     } finally {
+      if (notice !== undefined) toast.dismiss(notice)
+      if (updateNotice === notice) updateNotice = undefined
       window.clearTimeout(fetchTimeout)
       if (generation === loadGeneration) {
         setLoading(false)
@@ -430,6 +446,8 @@ export default function DocxArtifactViewer(props: Props) {
     loadGeneration += 1
     previewGeneration += 1
     parseController?.abort()
+    if (updateNotice !== undefined) toast.dismiss(updateNotice)
+    updateNotice = undefined
     detachSelectionListeners()
     props.onSelectionChange?.("")
     const frameDocument = previewFrame?.contentDocument
@@ -516,16 +534,6 @@ export default function DocxArtifactViewer(props: Props) {
               )}
             </Show>
             <div class="relative min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 p-2 sm:p-5">
-              <Show when={loading()}>
-                <div
-                  class="pointer-events-none absolute right-3 top-3 z-10 flex w-fit items-center gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-xs text-muted-foreground shadow-sm"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                  Updating Word preview
-                </div>
-              </Show>
               <Show when={error()}>
                 <div class="mx-auto mb-3 flex max-w-[52rem] items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-200">
                   <AlertCircle class="h-4 w-4 shrink-0" />

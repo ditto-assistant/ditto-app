@@ -21,6 +21,7 @@ import {
 } from "lucide-solid"
 import { createUniqueId, For, Show } from "solid-js"
 import { Dynamic } from "solid-js/web"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -410,30 +411,89 @@ export function MarkdownEditorPopover(props: {
   const errorId = createUniqueId()
   return (
     <Show when={props.tools.panel()}>
-      <div
-        class="v2-document-popover-shell"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            props.tools.closePanel()
-          }
+      <Dialog
+        open
+        modal={false}
+        onOpenChange={(open) => {
+          if (!open) props.tools.closePanel()
         }}
       >
-        <Show
-          when={props.tools.panel() === "link"}
-          fallback={
+        <DialogContent
+          hideCloseButton
+          class="v2-document-insert-drawer"
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onKeyDown={(event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+              event.preventDefault()
+              event.stopPropagation()
+              props.tools.closePanel()
+            }
+          }}
+        >
+          <Show
+            when={props.tools.panel() === "link"}
+            fallback={
+              <form
+                class="v2-document-popover v2-document-drawer-form"
+                aria-label={t(msg("Insert table"))}
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const data = new FormData(event.currentTarget)
+                  props.tools.insertTable(
+                    Number(data.get("rows")),
+                    Number(data.get("columns"))
+                  )
+                }}
+                ref={(element) =>
+                  queueMicrotask(() =>
+                    element
+                      .querySelector("input")
+                      ?.focus({ preventScroll: true })
+                  )
+                }
+              >
+                <DialogTitle>{t(msg("Insert table"))}</DialogTitle>
+                <div class="v2-document-popover-fields">
+                  <label>
+                    {t(msg("Columns"))}
+                    <input
+                      name="columns"
+                      type="number"
+                      value="2"
+                      min="1"
+                      max="8"
+                      required
+                    />
+                  </label>
+                  <label>
+                    {t(msg("Rows, including header"))}
+                    <input
+                      name="rows"
+                      type="number"
+                      value="3"
+                      min="2"
+                      max="20"
+                      required
+                    />
+                  </label>
+                </div>
+                <div class="v2-document-popover-actions">
+                  <button type="button" onClick={props.tools.closePanel}>
+                    {t(msg("Cancel"))}
+                  </button>
+                  <button type="submit" disabled={!props.canEdit}>
+                    {t(msg("Insert"))}
+                  </button>
+                </div>
+              </form>
+            }
+          >
             <form
-              class="v2-document-popover"
-              role="dialog"
-              aria-label={t(msg("Insert table"))}
+              class="v2-document-popover v2-document-drawer-form"
+              aria-label={t(msg("Edit link"))}
               onSubmit={(event) => {
                 event.preventDefault()
-                const data = new FormData(event.currentTarget)
-                props.tools.insertTable(
-                  Number(data.get("rows")),
-                  Number(data.get("columns"))
-                )
+                props.tools.applyLink()
               }}
               ref={(element) =>
                 queueMicrotask(() =>
@@ -441,109 +501,62 @@ export function MarkdownEditorPopover(props: {
                 )
               }
             >
-              <strong>{t(msg("Insert table"))}</strong>
-              <div class="v2-document-popover-fields">
-                <label>
-                  {t(msg("Columns"))}
-                  <input
-                    name="columns"
-                    type="number"
-                    value="2"
-                    min="1"
-                    max="8"
-                    required
-                  />
-                </label>
-                <label>
-                  {t(msg("Rows, including header"))}
-                  <input
-                    name="rows"
-                    type="number"
-                    value="3"
-                    min="2"
-                    max="20"
-                    required
-                  />
-                </label>
-              </div>
+              <DialogTitle>
+                {props.tools.editingLink()
+                  ? t(msg("Edit link"))
+                  : t(msg("Insert link"))}
+              </DialogTitle>
+              <label>
+                {t(msg("Text"))}
+                <input
+                  value={props.tools.linkText()}
+                  onInput={(event) =>
+                    props.tools.setLinkText(event.currentTarget.value)
+                  }
+                />
+              </label>
+              <label>
+                {t(msg("Link URL"))}
+                <input
+                  type="text"
+                  inputmode="url"
+                  value={props.tools.linkURL()}
+                  placeholder="https://"
+                  aria-invalid={props.tools.linkError()}
+                  aria-describedby={
+                    props.tools.linkError() ? errorId : undefined
+                  }
+                  onInput={(event) =>
+                    props.tools.setLinkURL(event.currentTarget.value)
+                  }
+                />
+              </label>
+              <Show when={props.tools.linkError()}>
+                <p id={errorId} role="alert">
+                  {t(msg("Enter a valid, safe link URL."))}
+                </p>
+              </Show>
               <div class="v2-document-popover-actions">
+                <Show when={props.tools.editingLink()}>
+                  <button
+                    type="button"
+                    disabled={!props.canEdit}
+                    onClick={props.tools.removeLink}
+                  >
+                    {t(msg("Remove link"))}
+                  </button>
+                </Show>
                 <button type="button" onClick={props.tools.closePanel}>
                   {t(msg("Cancel"))}
                 </button>
                 <button type="submit" disabled={!props.canEdit}>
-                  {t(msg("Insert"))}
+                  {t(msg("Apply"))}
                 </button>
               </div>
             </form>
-          }
-        >
-          <form
-            class="v2-document-popover"
-            role="dialog"
-            aria-label={t(msg("Edit link"))}
-            onSubmit={(event) => {
-              event.preventDefault()
-              props.tools.applyLink()
-            }}
-            ref={(element) =>
-              queueMicrotask(() =>
-                element.querySelector("input")?.focus({ preventScroll: true })
-              )
-            }
-          >
-            <strong>
-              {props.tools.editingLink()
-                ? t(msg("Edit link"))
-                : t(msg("Insert link"))}
-            </strong>
-            <label>
-              {t(msg("Text"))}
-              <input
-                value={props.tools.linkText()}
-                onInput={(event) =>
-                  props.tools.setLinkText(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label>
-              {t(msg("Link URL"))}
-              <input
-                type="text"
-                inputmode="url"
-                value={props.tools.linkURL()}
-                placeholder="https://"
-                aria-invalid={props.tools.linkError()}
-                aria-describedby={props.tools.linkError() ? errorId : undefined}
-                onInput={(event) =>
-                  props.tools.setLinkURL(event.currentTarget.value)
-                }
-              />
-            </label>
-            <Show when={props.tools.linkError()}>
-              <p id={errorId} role="alert">
-                {t(msg("Enter a valid, safe link URL."))}
-              </p>
-            </Show>
-            <div class="v2-document-popover-actions">
-              <Show when={props.tools.editingLink()}>
-                <button
-                  type="button"
-                  disabled={!props.canEdit}
-                  onClick={props.tools.removeLink}
-                >
-                  {t(msg("Remove link"))}
-                </button>
-              </Show>
-              <button type="button" onClick={props.tools.closePanel}>
-                {t(msg("Cancel"))}
-              </button>
-              <button type="submit" disabled={!props.canEdit}>
-                {t(msg("Apply"))}
-              </button>
-            </div>
-          </form>
-        </Show>
-      </div>
+          </Show>
+        </DialogContent>
+      </Dialog>
     </Show>
   )
 }

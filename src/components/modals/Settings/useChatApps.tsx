@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, createResource } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   Connection,
   Connector,

@@ -10,7 +10,7 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   readV2FilePreferences,
   v2FileFolder,

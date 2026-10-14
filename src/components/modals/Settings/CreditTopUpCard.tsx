@@ -18,7 +18,7 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type CreditPack,
   getCreditPacks,

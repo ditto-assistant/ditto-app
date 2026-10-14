@@ -6,7 +6,7 @@ import {
   onCleanup,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useMoveConversation } from "@/hooks/useMoveConversation"
 import { msg, useT } from "@/i18n"
 import { getMemoryText, isClientPlaceholderPairId } from "@/lib/memory-utils"

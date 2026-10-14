@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type Automation,
   type AutomationTool,

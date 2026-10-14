@@ -1,11 +1,18 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Bell } from "lucide-solid"
 import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2LiquidNotificationOverlay from "@/components/v2/V2LiquidNotificationOverlay"
-import { V2NotificationsPopover } from "@/components/v2/V2NotificationsPanel"
 import {
   toggleV2NotificationsPopover,
+  v2NotificationPeek,
+  v2Notifications,
   v2NotificationsPopoverOpen,
   v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
@@ -33,13 +40,20 @@ const EXPANDED_TASK_INK_PATH =
  */
 export default function V2ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
+  const [freshNotification, setFreshNotification] = createSignal(false)
   const { count: runningJobCount } = useRunningJobCount()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
-  const visible = () => genUIEnabled() || notificationsEnabled()
+  const hasPendingAppUpdate = () =>
+    v2Notifications().some((entry) => entry.action === "apply_update")
+  const visible = () =>
+    genUIEnabled() ||
+    notificationsEnabled() ||
+    hasPendingAppUpdate() ||
+    v2Notifications().length > 0
   const unread = () => (visible() ? v2UnreadNotificationCount() : 0)
   const hasLiquidNotification = () =>
     presentationMode() !== "resolving" &&
@@ -51,9 +65,48 @@ export default function V2ActivityIsland() {
     runningJobCount() > 0 &&
     !hasLiquidNotification()
   let rootRef: HTMLDivElement | undefined
+  let bellRingTimeout: number | undefined
   const setRootRef = (element: HTMLDivElement): void => {
     rootRef = element
   }
+
+  createEffect(
+    on(
+      () => {
+        const entry = v2NotificationPeek()
+        return entry?.feedback?.retention === "transient"
+          ? undefined
+          : entry?.id
+      },
+      (id) => {
+        if (!id) return
+        setFreshNotification(true)
+        if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
+        bellRingTimeout = window.setTimeout(() => {
+          setFreshNotification(false)
+          bellRingTimeout = undefined
+        }, 520)
+      }
+    )
+  )
+  let previousUnreadCount = v2UnreadNotificationCount()
+  createEffect(
+    on(v2UnreadNotificationCount, (count) => {
+      const arrived = count > previousUnreadCount
+      previousUnreadCount = count
+      if (!arrived) return
+
+      setFreshNotification(true)
+      if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
+      bellRingTimeout = window.setTimeout(() => {
+        bellRingTimeout = undefined
+        setFreshNotification(false)
+      }, 520)
+    })
+  )
+  onCleanup(() => {
+    if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
+  })
 
   const taskContext = () => {
     const count = runningJobCount()
@@ -115,6 +168,7 @@ export default function V2ActivityIsland() {
         "has-notification-drawer": visible() && v2NotificationsPopoverOpen(),
         "has-liquid-notification": hasLiquidNotification(),
         "has-foreground-activity": hasPhysicalActivity(),
+        "has-fresh-notification": freshNotification(),
       }}
       data-device-context={deviceContext.runtime}
       data-native-runtime={deviceContext.isNative ? "true" : "false"}
@@ -144,7 +198,6 @@ export default function V2ActivityIsland() {
             </span>
           </Show>
         </button>
-        <V2NotificationsPopover />
       </Show>
 
       <Show when={hasPhysicalActivity()}>
@@ -222,8 +275,6 @@ export default function V2ActivityIsland() {
           </Show>
         </section>
       </Show>
-
-      <V2LiquidNotificationOverlay presentationMode={presentationMode()} />
     </div>
   )
 }

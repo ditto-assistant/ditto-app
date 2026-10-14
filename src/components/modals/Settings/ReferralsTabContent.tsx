@@ -1,5 +1,5 @@
 import { type Component, For, Match, Show, Switch } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { FLAG_REFERRALS } from "@/api/features"
 import type { Referral, ReferralReward, ReferralsMe } from "@/api/referrals"
 import { Badge } from "@/components/ui/badge"

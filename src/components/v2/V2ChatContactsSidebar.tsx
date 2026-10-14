@@ -14,7 +14,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   FileText,
   Image as ImageIcon,

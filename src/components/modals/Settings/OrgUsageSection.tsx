@@ -9,7 +9,7 @@ import {
   Show,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { Company } from "@/api/companies"
 import { usageLegLabel } from "@/api/orgInference"
 import { Button } from "@/components/ui/button"

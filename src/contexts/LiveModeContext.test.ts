@@ -1,7 +1,7 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import {
@@ -61,6 +61,17 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   isNative: false,
   openNativeAppSettings: vi.fn(async () => true),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    error: vi.fn(),
+    success: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -233,7 +244,7 @@ beforeEach(() => {
   mocks.isNative = false
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
-  vi.mocked(toast.error).mockClear()
+  Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
 })
 
 afterEach(() => {
@@ -1202,7 +1213,11 @@ describe("LiveModeProvider websocket setup", () => {
     expect(live().approvalResolution()?.status).toBe("canceled")
     recovery(socket, "reconnecting")
     expect(live().state()).toBe("listening")
-    expect(toast.info).not.toHaveBeenCalled()
+    expect(toast.info).toHaveBeenCalledOnce()
+    expect(toast.info).toHaveBeenCalledWith(
+      "Approval canceled — feedback wasn’t sent",
+      expect.objectContaining({ retention: "transient", duration: 3000 })
+    )
   })
 
   it("drops old speech tails until silence and a genuine new speech start after recovery", async () => {
@@ -1467,6 +1482,15 @@ describe("LiveModeProvider websocket setup", () => {
     })
     expect(live().pendingApproval()).toBeNull()
     expect(live().approvalResolution()?.status).toBe("interrupted")
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Action interrupted — result not confirmed",
+      expect.objectContaining({
+        description:
+          "The connection changed after this action started. Its result has not been confirmed.",
+        retention: "transient",
+        duration: 3000,
+      })
+    )
   })
 
   it.each([false, true])(
@@ -2160,37 +2184,85 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
-  it("replaces an approval card with the server-confirmed sent state", async () => {
-    const liveMode = renderLiveModeProvider()
+  it.each([
+    [
+      "sent",
+      "success",
+      "Feedback sent to the Ditto team",
+      "Your report was filed successfully.",
+    ],
+    ["declined", "info", "Feedback wasn’t sent", "You declined the request."],
+    [
+      "expired",
+      "info",
+      "Approval expired — feedback wasn’t sent",
+      "No approval was received before the request timed out.",
+    ],
+    [
+      "canceled",
+      "info",
+      "Approval canceled — feedback wasn’t sent",
+      "The connection changed before this request was approved.",
+    ],
+    [
+      "interrupted",
+      "warning",
+      "Action interrupted — result not confirmed",
+      "The connection changed after this action started. Its result has not been confirmed.",
+    ],
+    [
+      "failed",
+      "error",
+      "Feedback couldn’t be sent",
+      "The server confirmed that filing the report failed.",
+    ],
+  ] as const)(
+    "replaces approval %s with one transient drawer receipt",
+    async (status, method, title, description) => {
+      const liveMode = renderLiveModeProvider()
 
-    await liveMode().startLiveMode()
-    const socket = openSocket()
+      await liveMode().startLiveMode()
+      const socket = openSocket()
 
-    receiveMessage(socket, {
-      type: "user_approval_request",
-      id: "feedback-1",
-      name: "file_feedback_for_team",
-      args: { title: "Voice feedback" },
-    })
-    expect(liveMode().pendingApproval()?.id).toBe("feedback-1")
+      receiveMessage(socket, {
+        type: "user_approval_request",
+        id: "feedback-1",
+        name: "file_feedback_for_team",
+        args: { title: "Voice feedback" },
+      })
+      expect(liveMode().pendingApproval()?.id).toBe("feedback-1")
 
-    receiveMessage(socket, {
-      type: "user_approval_resolved",
-      id: "feedback-1",
-      name: "file_feedback_for_team",
-      status: "sent",
-    })
+      receiveMessage(socket, {
+        type: "user_approval_resolved",
+        id: "feedback-1",
+        name: "file_feedback_for_team",
+        status,
+      })
 
-    expect(liveMode().pendingApproval()).toBeNull()
-    expect(liveMode().approvalResolution()).toEqual({
-      id: "feedback-1",
-      name: "file_feedback_for_team",
-      args: { title: "Voice feedback" },
-      status: "sent",
-    })
-  })
+      expect(liveMode().pendingApproval()).toBeNull()
+      expect(liveMode().approvalResolution()).toEqual({
+        id: "feedback-1",
+        name: "file_feedback_for_team",
+        args: { title: "Voice feedback" },
+        status,
+      })
+      expect(toast[method]).toHaveBeenCalledWith(title, {
+        id: "live-approval:feedback-1",
+        description,
+        retention: "transient",
+        duration: LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
+      })
+      receiveMessage(socket, {
+        type: "user_approval_resolved",
+        id: "feedback-1",
+        name: "file_feedback_for_team",
+        status,
+      })
+      expect(toast[method]).toHaveBeenCalledOnce()
+    }
+  )
 
-  it("dismisses a terminal approval result after five seconds", async () => {
+  it("clears terminal approval bookkeeping after three seconds", async () => {
     vi.useFakeTimers()
 
     try {
@@ -2246,6 +2318,12 @@ describe("LiveModeProvider websocket setup", () => {
     )
     expect(liveMode().pendingApproval()).toBeNull()
     expect(liveMode().approvalResolution()?.status).toBe("sending")
+    expect(toast.loading).toHaveBeenCalledWith("Sending feedback…", {
+      id: "live-approval:feedback-2",
+      description: "Waiting for the server to confirm the result.",
+      retention: "transient",
+      duration: Infinity,
+    })
 
     receiveMessage(socket, {
       type: "user_approval_resolved",
@@ -2254,6 +2332,14 @@ describe("LiveModeProvider websocket setup", () => {
       status: "sent",
     })
     expect(liveMode().approvalResolution()?.status).toBe("sent")
+    expect(toast.success).toHaveBeenCalledWith(
+      "Feedback sent to the Ditto team",
+      expect.objectContaining({
+        id: "live-approval:feedback-2",
+        retention: "transient",
+        duration: 3000,
+      })
+    )
   })
 
   it("uses the actual tool result as a terminal fallback", async () => {

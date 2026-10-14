@@ -1,7 +1,7 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   Accessor,
   batch,

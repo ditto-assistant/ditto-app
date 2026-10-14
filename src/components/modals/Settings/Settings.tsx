@@ -1,4 +1,4 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"

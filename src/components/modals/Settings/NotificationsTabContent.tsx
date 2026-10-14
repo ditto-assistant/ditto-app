@@ -23,12 +23,7 @@ import {
   useNotificationPreferences,
 } from "@/hooks/useNotificationInbox"
 import { msg, useT } from "@/i18n"
-import {
-  enqueueActivityIslandNotification,
-  liquidActivityIslandAlertsEnabled,
-  setLiquidActivityIslandAlertsEnabled,
-} from "@/lib/activityIslandNotifications"
-import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
+import { toast } from "@/lib/toast"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import {
   isNativeAndroidPlatform,
@@ -154,13 +149,15 @@ const NotificationsTabContent: Component = () => {
     if (permission === "denied") void openNativeAppSettings()
   }
 
-  const previewLiquidAlert = (): void => {
-    enqueueActivityIslandNotification({
-      id: `notification-preview-${Date.now()}`,
-      kind: "preview",
-      eyebrow: "Ditto",
-      title: "Your island is ready",
-      body: "Important updates will flow from the top of your iPhone.",
+  const previewDrawerNotification = (): void => {
+    toast.info(t(msg("Notifications appear here")), {
+      id: "notification-preview",
+      description: t(
+        msg(
+          "Important updates stay in Notifications so you can return to them."
+        )
+      ),
+      duration: 6000,
     })
   }
 
@@ -174,6 +171,26 @@ const NotificationsTabContent: Component = () => {
           )
         )}
       />
+      <V2SettingsGroup title={t(msg("In-app notifications"))}>
+        <V2SettingsRow
+          icon={<Info aria-hidden="true" />}
+          title={t(msg("Top drawer"))}
+          description={t(
+            msg(
+              "Messages, updates, and confirmations appear below the app header."
+            )
+          )}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={previewDrawerNotification}
+            >
+              {t(msg("Preview notification"))}
+            </Button>
+          }
+        />
+      </V2SettingsGroup>
       <Show
         when={enabled()}
         fallback={
@@ -194,19 +211,6 @@ const NotificationsTabContent: Component = () => {
               "Control alerts delivered by the native iPhone and Android apps."
             )
           )}
-          action={
-            <Show
-              when={
-                nativeIOS &&
-                activityIslandPresentationMode() === "physical" &&
-                liquidActivityIslandAlertsEnabled()
-              }
-            >
-              <Button size="sm" variant="outline" onClick={previewLiquidAlert}>
-                {t(msg("Preview liquid alert"))}
-              </Button>
-            </Show>
-          }
         >
           <Show
             when={nativeApp}
@@ -277,26 +281,6 @@ const NotificationsTabContent: Component = () => {
                     {t(msg("Open Settings"))}
                   </Button>
                 </Show>
-              }
-            />
-          </Show>
-          <Show
-            when={nativeIOS && activityIslandPresentationMode() === "physical"}
-          >
-            <V2SettingsRow
-              icon={<Info aria-hidden="true" />}
-              title={t(msg("Liquid in-app alerts"))}
-              description={t(
-                msg(
-                  "Grow alerts below the physical Dynamic Island while the app is open."
-                )
-              )}
-              action={
-                <SettingsSwitch
-                  checked={liquidActivityIslandAlertsEnabled()}
-                  aria-label={t(msg("Liquid in-app alerts"))}
-                  onChange={setLiquidActivityIslandAlertsEnabled}
-                />
               }
             />
           </Show>

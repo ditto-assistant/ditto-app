@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Copy } from "@/components/v2/V2AppIcons"
 import { type Component, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AppResponse } from "@/api/appStore"
 import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"

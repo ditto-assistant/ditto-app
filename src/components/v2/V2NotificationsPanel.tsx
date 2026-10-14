@@ -20,25 +20,41 @@ import {
   FolderTree,
   Info,
   Link2,
+  LoaderCircle,
   Share2,
   ShieldAlert,
   Users,
   Workflow,
   X,
 } from "lucide-solid"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
+  dismissV2NotificationPeek,
+  getV2Notification,
+  getV2NotificationContent,
+  getV2NotificationScopeRevision,
+  isV2NotificationActionPending,
+  isV2NotificationPending,
   isV2NotificationUnread,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
   removeV2Notification,
+  runV2NotificationAction,
+  runV2NotificationTask,
   toggleV2NotificationsPopover,
+  upsertV2Notification,
   type V2Notification,
   v2Notifications,
   v2NotificationsPopoverOpen,
   v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
-import { applyUpdate } from "@/lib/updateService"
+import { openWhatsNewVersion } from "@/components/WhatsNew/whatsNewState"
+import {
+  applyUpdate,
+  updateApplyError,
+  updateApplying,
+} from "@/lib/updateService"
+import { getNotificationPendingLabel } from "./notificationActionLabel"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import {
@@ -68,12 +84,19 @@ import {
 } from "@/lib/errors"
 
 const kindIcon = (entry: V2Notification) => {
+  if (entry.feedback?.status === "loading") return LoaderCircle
   // A failure reads as a failure regardless of which family it came from —
   // "your agent task failed" should not wear the same neutral robot as
   // "your agent task finished".
-  if (entry.severity === "critical" || entry.severity === "warning") {
+  if (
+    entry.feedback?.status === "error" ||
+    entry.feedback?.status === "warning" ||
+    entry.severity === "critical" ||
+    entry.severity === "warning"
+  ) {
     return AlertTriangle
   }
+  if (entry.feedback?.status === "success") return Check
   switch (entry.kind) {
     case "gen_ui":
       return Check
@@ -121,6 +144,142 @@ const timeAgo = (timestamp: number): string => {
   return `${Math.floor(hours / 24)}d`
 }
 
+/** Reserve both labels so changing action state does not move nearby controls. */
+export const V2NotificationActionLabel: Component<{
+  label: string
+  pendingLabel?: string
+  pending: boolean
+}> = (props) => {
+  const t = useT()
+  const progressLabel = () =>
+    props.pendingLabel ?? t(msg(getNotificationPendingLabel(props.label)))
+  return (
+    <span class="v2-notification-action-label">
+      <span class="is-reserved" aria-hidden="true">
+        {props.label}
+      </span>
+      <span class="is-reserved" aria-hidden="true">
+        {progressLabel()}
+      </span>
+      <span class="is-current" aria-live="polite">
+        {props.pending ? progressLabel() : props.label}
+      </span>
+    </span>
+  )
+}
+
+/** The same production decision path serves the arrival drawer and history. */
+export async function runV2NotificationApproval(
+  entry: V2Notification,
+  decision: "approve" | "reject"
+): Promise<void> {
+  const approvalId = entry.approvalId
+  if (!approvalId) return
+  const revision = getV2NotificationScopeRevision()
+  await runV2NotificationTask(entry.id, decision, async () => {
+    const accepted = await (
+      decision === "approve" ? allowToolApproval : declineToolApproval
+    )(approvalId)
+    if (revision !== getV2NotificationScopeRevision()) return false
+    const current = getV2Notification(entry.id)
+    if (!accepted) {
+      if (current)
+        upsertV2Notification({
+          ...current,
+          approvalId: undefined,
+          body:
+            decision === "approve"
+              ? "Couldn’t confirm whether this tool ran. Checking its current status before another decision."
+              : "Couldn’t confirm the decision. Checking its current status before another decision.",
+        })
+      return false
+    }
+    if (current)
+      upsertV2Notification({ ...current, approvalId: undefined, done: true })
+    return true
+  })
+}
+
+export const V2NotificationApprovalActions: Component<{
+  entry: V2Notification
+}> = (props) => {
+  const t = useT()
+  return (
+    <>
+      <button
+        type="button"
+        class="v2-notification-action is-primary"
+        disabled={isV2NotificationPending(props.entry.id)}
+        aria-busy={isV2NotificationActionPending(props.entry.id, "approve")}
+        aria-label={t(
+          isV2NotificationActionPending(props.entry.id, "approve")
+            ? msg("Allowing {{tool}}…")
+            : msg("Allow {{tool}}"),
+          { tool: props.entry.approvalTool || props.entry.title }
+        )}
+        onClick={() => void runV2NotificationApproval(props.entry, "approve")}
+      >
+        <V2NotificationActionLabel
+          label={t(msg("Allow"))}
+          pendingLabel={t(msg("Allowing…"))}
+          pending={isV2NotificationActionPending(props.entry.id, "approve")}
+        />
+      </button>
+      <button
+        type="button"
+        class="v2-notification-action"
+        disabled={isV2NotificationPending(props.entry.id)}
+        aria-busy={isV2NotificationActionPending(props.entry.id, "reject")}
+        aria-label={t(
+          isV2NotificationActionPending(props.entry.id, "reject")
+            ? msg("Declining {{tool}}…")
+            : msg("Don't run {{tool}}"),
+          { tool: props.entry.approvalTool || props.entry.title }
+        )}
+        onClick={() => void runV2NotificationApproval(props.entry, "reject")}
+      >
+        <V2NotificationActionLabel
+          label={t(msg("Don't run"))}
+          pendingLabel={t(msg("Declining…"))}
+          pending={isV2NotificationActionPending(props.entry.id, "reject")}
+        />
+      </button>
+    </>
+  )
+}
+
+/** Reuse the original callbacks whether an error is collapsed or expanded. */
+const V2NotificationFeedbackActions: Component<{
+  entry: V2Notification
+}> = (props) => {
+  return (
+    <For each={props.entry.feedback?.actions}>
+      {(action) => {
+        const pending = () =>
+          isV2NotificationActionPending(props.entry.id, action.id)
+        return (
+          <button
+            type="button"
+            class="v2-notification-action"
+            classList={{ "is-primary": action.role === "primary" }}
+            disabled={isV2NotificationPending(props.entry.id)}
+            aria-busy={pending()}
+            onClick={(event) =>
+              void runV2NotificationAction(props.entry.id, action.id, event)
+            }
+          >
+            <V2NotificationActionLabel
+              label={action.label}
+              pendingLabel={action.pendingLabel}
+              pending={pending()}
+            />
+          </button>
+        )
+      }}
+    </For>
+  )
+}
+
 /**
  * What an error entry opens to: the whole message, when and where it
  * happened, the reference, and the same button the toast offered. Only the
@@ -136,82 +295,121 @@ const V2ErrorNotificationDetail: Component<{
   const ue = () => userFacingErrorFromEntry(props.entry)
   const primary = () =>
     errorPrimaryAction(ue(), t, { where: facts()?.where, when: when() })
-  const copyDetails = (): void => {
-    void copyTextToClipboard(
+  const copyDetails = async (): Promise<boolean> => {
+    const copied = await copyTextToClipboard(
       formatErrorDetails(ue(), { where: facts()?.where, when: when() })
-    ).then((copied) => {
-      if (copied) toast.success(t(msg("Error details copied")))
-    })
+    )
+    if (copied) toast.success(t(msg("Error details copied")))
+    return copied
   }
   return (
     <div class="v2-notification-error-detail" id={props.id}>
       <p class="v2-notification-error-message">{props.entry.body}</p>
-      <dl class="v2-notification-error-facts">
-        <div>
-          <dt>{t(msg("When"))}</dt>
-          <dd>
-            <time datetime={when().toISOString()}>
-              {when().toLocaleString(undefined, {
-                dateStyle: "medium",
-                timeStyle: "medium",
-              })}
-            </time>
-          </dd>
-        </div>
-        <Show when={facts()?.where}>
-          {(where) => (
-            <div>
-              <dt>{t(msg("Where"))}</dt>
-              <dd>{where()}</dd>
-            </div>
-          )}
-        </Show>
-        <Show when={facts()?.ref}>
-          {(ref) => (
-            <div>
-              <dt>{t(msg("Reference"))}</dt>
-              <dd>
-                <code>{ref()}</code>
-              </dd>
-            </div>
-          )}
-        </Show>
-        <Show when={facts()?.code}>
-          {(code) => (
-            <div>
-              <dt>{t(msg("Code"))}</dt>
-              <dd>
-                <code>{code()}</code>
-              </dd>
-            </div>
-          )}
-        </Show>
-      </dl>
+
       <div class="v2-notification-actions">
-        <Show when={primary()}>
-          {(action) => (
-            <button
-              type="button"
-              class="v2-notification-action is-primary"
-              onClick={() => {
-                // The fix (or the feedback draft) happens elsewhere in the
-                // app; get the drawer out of the way first.
-                toggleV2NotificationsPopover(false)
-                action().onClick()
-              }}
-            >
-              {action().label}
-            </button>
-          )}
-        </Show>
-        <button
-          type="button"
-          class="v2-notification-action"
-          onClick={copyDetails}
+        <Show
+          when={props.entry.feedback?.actions?.length}
+          fallback={
+            <>
+              <Show when={primary()}>
+                {(action) => (
+                  <button
+                    type="button"
+                    class="v2-notification-action is-primary"
+                    disabled={isV2NotificationPending(props.entry.id)}
+                    aria-busy={isV2NotificationActionPending(
+                      props.entry.id,
+                      "primary"
+                    )}
+                    onClick={() =>
+                      void runV2NotificationTask(
+                        props.entry.id,
+                        "primary",
+                        () => {
+                          // The fix (or the feedback draft) happens elsewhere in the
+                          // app; get the drawer out of the way first.
+                          toggleV2NotificationsPopover(false)
+                          return action().onClick()
+                        }
+                      )
+                    }
+                  >
+                    <V2NotificationActionLabel
+                      label={action().label}
+                      pending={isV2NotificationActionPending(
+                        props.entry.id,
+                        "primary"
+                      )}
+                    />
+                  </button>
+                )}
+              </Show>
+              <button
+                type="button"
+                class="v2-notification-action"
+                disabled={isV2NotificationPending(props.entry.id)}
+                aria-busy={isV2NotificationActionPending(
+                  props.entry.id,
+                  "copy"
+                )}
+                onClick={() =>
+                  void runV2NotificationTask(
+                    props.entry.id,
+                    "copy",
+                    copyDetails
+                  )
+                }
+              >
+                <V2NotificationActionLabel
+                  label={t(msg("Copy details"))}
+                  pendingLabel={t(msg("Copying…"))}
+                  pending={isV2NotificationActionPending(
+                    props.entry.id,
+                    "copy"
+                  )}
+                />
+              </button>
+            </>
+          }
         >
-          {t(msg("Copy details"))}
-        </button>
+          <V2NotificationFeedbackActions entry={props.entry} />
+        </Show>
       </div>
+      <Show when={facts()?.where || facts()?.ref || facts()?.code}>
+        <details class="v2-feedback-diagnostics">
+          <summary>{t(msg("Technical details"))}</summary>
+          <dl class="v2-notification-error-facts">
+            <Show when={facts()?.where}>
+              {(where) => (
+                <div>
+                  <dt>{t(msg("Where"))}</dt>
+                  <dd>{where()}</dd>
+                </div>
+              )}
+            </Show>
+            <Show when={facts()?.ref}>
+              {(ref) => (
+                <div>
+                  <dt>{t(msg("Reference"))}</dt>
+                  <dd>
+                    <code>{ref()}</code>
+                  </dd>
+                </div>
+              )}
+            </Show>
+            <Show when={facts()?.code}>
+              {(code) => (
+                <div>
+                  <dt>{t(msg("Code"))}</dt>
+                  <dd>
+                    <code>{code()}</code>
+                  </dd>
+                </div>
+              )}
+            </Show>
+          </dl>
+        </details>
+      </Show>
     </div>
   )
 }
@@ -221,33 +419,15 @@ export const V2NotificationList: Component<{
   emptyHint?: string
   onDismiss?: (entry: V2Notification) => void
 }> = (props) => {
+  const t = useT()
   const workspaceDirectory = useWorkspaceDirectory()
   const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<V2Notification | null>(null)
-  // Which approval this pane is currently deciding. Held locally so the two
-  // buttons on THAT row disable while it is in flight without freezing every
-  // other pending approval in the list.
-  const [decidingId, setDecidingId] = createSignal<string | null>(null)
   // The error entry whose detail is open. One at a time, so the list stays a
   // list rather than a wall of expanded panels.
   const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
     null
   )
-
-  const decide = (
-    entry: V2Notification,
-    action: "approve" | "reject"
-  ): void => {
-    const approvalId = entry.approvalId
-    if (!approvalId || decidingId()) return
-    setDecidingId(approvalId)
-    // Deciding IS reading it. Leaving the row unread after the user has
-    // answered leaves a badge for a question they already settled.
-    markV2NotificationSeen(entry.id)
-    const decision =
-      action === "approve" ? allowToolApproval : declineToolApproval
-    void decision(approvalId).finally(() => setDecidingId(null))
-  }
 
   const workspaceMatchesGraphScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
@@ -279,9 +459,13 @@ export const V2NotificationList: Component<{
     // POSTs the durable read, so the badge clears on every device, not just here.
     markV2NotificationSeen(entry.id)
     if (entry.action === "apply_update") {
-      // Consent, given here rather than in the toast. applyUpdate() flushes
-      // composer drafts before it activates the waiting worker.
+      // This drawer action is the user's consent to apply the waiting worker.
+      // applyUpdate() flushes composer drafts before activation.
       applyUpdate()
+      return
+    }
+    if (entry.releaseNotesVersion) {
+      openWhatsNewVersion(entry.releaseNotesVersion)
       return
     }
     if (entry.cardUI) {
@@ -406,13 +590,17 @@ export const V2NotificationList: Component<{
             return (
               <li
                 class="v2-notification-item"
+                data-expanded={expanded() ? "true" : "false"}
                 classList={{
-                  "is-dismissible": !!entry.serverId || !!entry.error,
+                  "is-dismissible":
+                    !!entry.serverId || !!entry.error || !!entry.feedback,
                   // A workflow's question is a third child of the row too
                   // (see the grid in v2.css): without this it is dealt into
                   // the 44px dismiss column.
                   "has-actions":
+                    !!entry.feedback?.actions?.length ||
                     !!entry.approvalId ||
+                    entry.action === "apply_update" ||
                     expanded() ||
                     (!entry.done && !!waitingRun(entry)),
                 }}
@@ -425,51 +613,99 @@ export const V2NotificationList: Component<{
                   data-unread={isV2NotificationUnread(entry.id)}
                   aria-expanded={entry.error ? expanded() : undefined}
                   aria-controls={expanded() ? detailId : undefined}
-                  onClick={() => activate(entry)}
+                  onClick={() =>
+                    entry.action === "apply_update"
+                      ? markV2NotificationSeen(entry.id)
+                      : activate(entry)
+                  }
                 >
                   <span class="v2-notification-icon" aria-hidden="true">
-                    <Icon />
+                    <Icon
+                      class={
+                        entry.feedback?.status === "loading"
+                          ? "v2-feedback-spinner"
+                          : undefined
+                      }
+                    />
                   </span>
                   <span class="v2-notification-copy">
-                    <strong>{entry.title}</strong>
-                    <span>{entry.body}</span>
+                    <strong>
+                      {getV2NotificationContent(entry.id)?.title ?? entry.title}
+                    </strong>
+                    <Show when={!expanded()}>
+                      <span>
+                        {getV2NotificationContent(entry.id)?.description ??
+                          entry.body}
+                      </span>
+                    </Show>
                   </span>
-                  <time class="v2-notification-time">
-                    {timeAgo(entry.timestamp)}
-                  </time>
-                  {/* Unread is carried by more than the row tint: a dot the
-                      screen reader announces, so "what's new" is not a
-                      colour-only distinction. */}
-                  <Show when={isV2NotificationUnread(entry.id)}>
-                    <span class="v2-notification-unread-dot">
-                      <span class="sr-only">Unread</span>
-                    </span>
-                  </Show>
+                  <span class="v2-notification-meta">
+                    <time
+                      class="v2-notification-time"
+                      datetime={new Date(entry.timestamp).toISOString()}
+                      title={new Date(entry.timestamp).toLocaleString()}
+                    >
+                      {timeAgo(entry.timestamp)}
+                    </time>
+                    <Show when={isV2NotificationUnread(entry.id)}>
+                      <span class="v2-notification-unread-dot">
+                        <span class="sr-only">Unread</span>
+                      </span>
+                    </Show>
+                  </span>
                 </button>
+                <Show
+                  when={
+                    entry.feedback?.actions?.length &&
+                    !entry.approvalId &&
+                    !expanded()
+                  }
+                >
+                  <div class="v2-notification-actions">
+                    <V2NotificationFeedbackActions entry={entry} />
+                  </div>
+                </Show>
+                <Show when={entry.action === "apply_update"}>
+                  <div class="v2-notification-actions">
+                    <button
+                      type="button"
+                      class="v2-notification-action is-primary"
+                      disabled={updateApplying()}
+                      aria-busy={updateApplying()}
+                      onClick={() => applyUpdate()}
+                    >
+                      <V2NotificationActionLabel
+                        label={
+                          updateApplyError()
+                            ? t(msg("Retry update"))
+                            : t(msg("Update now"))
+                        }
+                        pendingLabel={t(msg("Updating…"))}
+                        pending={updateApplying()}
+                      />
+                    </button>
+                    <Show when={entry.severity !== "critical"}>
+                      <button
+                        type="button"
+                        class="v2-notification-action"
+                        disabled={updateApplying()}
+                        onClick={() => {
+                          markV2NotificationSeen(entry.id)
+                          dismissV2NotificationPeek(entry.id)
+                        }}
+                      >
+                        {t(msg("Later"))}
+                      </button>
+                    </Show>
+                  </div>
+                </Show>
                 {/* An approval is answered here, not somewhere else. The
                     person who can allow a destructive call is usually not at
                     the machine that made it, and a queue you have to navigate
                     to is a queue that does not get cleared. */}
                 <Show when={entry.approvalId}>
                   <div class="v2-notification-actions">
-                    <button
-                      type="button"
-                      class="v2-notification-action is-primary"
-                      disabled={!!decidingId()}
-                      aria-label={`Allow ${entry.approvalTool || entry.title}`}
-                      onClick={() => decide(entry, "approve")}
-                    >
-                      Allow
-                    </button>
-                    <button
-                      type="button"
-                      class="v2-notification-action"
-                      disabled={!!decidingId()}
-                      aria-label={`Don't run ${entry.approvalTool || entry.title}`}
-                      onClick={() => decide(entry, "reject")}
-                    >
-                      Don't run
-                    </button>
+                    <V2NotificationApprovalActions entry={entry} />
                   </div>
                 </Show>
                 {/* A workflow's question is answered here too, for the same
@@ -497,10 +733,19 @@ export const V2NotificationList: Component<{
                     a way to decline that silently drops the card instead. An
                     error has nothing to answer, so even its session-only copy
                     (inbox off, or not filed yet) can be cleared. */}
-                <Show when={entry.serverId || entry.error}>
+                <Show
+                  when={
+                    (entry.serverId || entry.error || entry.feedback) &&
+                    entry.feedback?.dismissible !== false
+                  }
+                >
                   <button
                     type="button"
                     class="v2-notification-dismiss"
+                    disabled={
+                      isV2NotificationPending(entry.id) ||
+                      (entry.action === "apply_update" && updateApplying())
+                    }
                     aria-label={`Dismiss: ${entry.title}`}
                     onClick={() =>
                       entry.serverId
@@ -527,9 +772,9 @@ export const V2NotificationList: Component<{
 export const V2NotificationsPopover: Component = () => {
   let panelRef: HTMLElement | undefined
   const closeAndRestoreFocus = () => {
-    const trigger = panelRef
-      ?.closest(".v2-island-anchor")
-      ?.querySelector<HTMLElement>(".v2-card-indicator-toggle")
+    const trigger = document.querySelector<HTMLElement>(
+      ".v2-card-indicator-toggle"
+    )
     toggleV2NotificationsPopover(false)
     trigger?.focus({ preventScroll: true })
   }
@@ -548,7 +793,12 @@ export const V2NotificationsPopover: Component = () => {
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node
-      if (panelRef?.closest(".v2-island-anchor")?.contains(target)) return
+      if (
+        panelRef?.contains(target) ||
+        (target instanceof Element &&
+          target.closest(".v2-card-indicator-toggle"))
+      )
+        return
       // These controls replace the drawer on click. Closing on pointerdown
       // first can restore the history shelf and move the target before mouseup.
       if (
@@ -574,7 +824,7 @@ export const V2NotificationsPopover: Component = () => {
         panelRef = element
       }}
       id="v2-header-notifications-drawer"
-      class="v2-notifications-popover v2-header-notifications-drawer"
+      class="v2-notifications-popover v2-header-notifications-drawer v2-top-drawer-history"
       data-active={v2NotificationsPopoverOpen() ? "true" : "false"}
       inert={!v2NotificationsPopoverOpen()}
       aria-hidden={v2NotificationsPopoverOpen() ? undefined : "true"}
@@ -584,6 +834,14 @@ export const V2NotificationsPopover: Component = () => {
     >
       <header class="v2-notifications-header">
         <h2>Notifications</h2>
+        <button
+          type="button"
+          class="v2-top-drawer-icon-button v2-notifications-close"
+          aria-label="Close notifications"
+          onClick={closeAndRestoreFocus}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
         <div class="v2-notifications-header-actions">
           <Show when={v2UnreadNotificationCount() > 0}>
             <button
@@ -603,14 +861,6 @@ export const V2NotificationsPopover: Component = () => {
             }}
           >
             View all
-          </button>
-          <button
-            type="button"
-            class="v2-icon-action"
-            aria-label="Close notifications"
-            onClick={closeAndRestoreFocus}
-          >
-            <X size={20} aria-hidden="true" />
           </button>
         </div>
       </header>

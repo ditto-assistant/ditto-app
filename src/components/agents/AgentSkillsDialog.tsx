@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dialog"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { T } from "@/i18n"
 import { downloadSkill } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -38,6 +39,7 @@ export function AgentSkillsDialog(props: {
   onClose: () => void
 }) {
   const auth = useAuth()
+  const { requestConfirmation } = useConfirmationDialog()
   const kg = useActiveGraphKgID()
   const queryClient = useQueryClient()
   const principal = auth.user()
@@ -184,13 +186,29 @@ export function AgentSkillsDialog(props: {
       if (sameScope()) setMessage("Couldn't read this file.")
     }
   }
-  const discardAllowed = () =>
-    !dirty() || window.confirm("Discard unsaved changes to these skills?")
-  const requestClose = () => {
-    if (discardAllowed()) props.onClose()
+  let confirmingDiscard = false
+  const discardAllowed = async () => {
+    if (!dirty()) return true
+    if (confirmingDiscard) return false
+    confirmingDiscard = true
+    try {
+      return await requestConfirmation({
+        drawerPriority: true,
+        title: "Discard skill changes?",
+        content: "Your unsaved changes to these skills will be discarded.",
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep editing",
+        variant: "destructive",
+      })
+    } finally {
+      confirmingDiscard = false
+    }
+  }
+  const requestClose = async () => {
+    if ((await discardAllowed()) && sameScope()) props.onClose()
   }
   const reload = async () => {
-    if (busy() || !discardAllowed()) return
+    if (busy() || !(await discardAllowed()) || !sameScope() || busy()) return
     setReloading(true)
     try {
       const result = await query.refetch()

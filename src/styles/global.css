@@ -10,45 +10,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Sonner's 20px X button is too small for touch and its public Toaster API
-   cannot currently provide the internal close-button label. AppToaster owns
-   the label workaround; this class keeps the same 12px glyph while expanding
-   the actual mobile/coarse-pointer hit box to our 44px minimum. */
-@media (max-width: 767px), (pointer: coarse) {
-  [data-sonner-toast] [data-close-button].ditto-toast-close-button {
-    min-width: 44px;
-    min-height: 44px;
-    width: 44px;
-    height: 44px;
-    background: transparent !important;
-    border-color: transparent !important;
-  }
-}
-
-/* Sonner lays a toast out in one row: icon, text, then its buttons. At phone
-   width two buttons ("Copy details", "Send feedback") leave the title and
-   message a narrow column. Below 480px the text takes the full row and the
-   buttons share a row beneath it, each a 44px target. Applies to every toast
-   (AppToaster gives each the ditto-toast class). The toaster prefix outranks
-   Sonner's own [data-button]:first-of-type margins. */
-@media (max-width: 480px) {
-  [data-sonner-toaster] [data-sonner-toast][data-styled="true"].ditto-toast {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    row-gap: 12px;
-  }
-  [data-sonner-toaster] [data-sonner-toast].ditto-toast [data-content] {
-    flex: 1 1 calc(100% - 40px);
-    min-width: 0;
-  }
-  [data-sonner-toaster] [data-sonner-toast].ditto-toast [data-button] {
-    flex: 1 1 0;
-    justify-content: center;
-    min-height: 44px;
-    margin: 0;
-  }
-}
-
 * {
   box-sizing: border-box;
   scrollbar-width: thin;

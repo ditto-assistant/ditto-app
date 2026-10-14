@@ -1,7 +1,7 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
 import { DittoLoader } from "@/components/brand"
@@ -193,15 +193,15 @@ export const ModelList = (props: ModelListProps) => {
       title: t(msg("Expensive Model")),
       content: (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-red-500">
-            <CircleAlert class="h-5 w-5 shrink-0" />
+          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
+            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="space-y-1 text-sm text-muted-foreground">
+          <div class="space-y-1 text-sm text-[var(--v2-muted)]">
             <div>
               <T>
                 Input: $<Var>{model.costPerMillionInputTokens.toFixed(2)}</Var>{" "}

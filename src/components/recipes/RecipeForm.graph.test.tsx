@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -7,6 +13,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
+  mobile: false,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.mobile,
+}))
+vi.mock("@/hooks/useWorkflowTemplates", () => ({
+  useWorkflowTemplates: () => ({
+    isSuccess: true,
+    data: { templates: [], categories: [] },
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -67,6 +84,68 @@ const withQuery = (ui: () => JSX.Element) => {
     <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
   )
 }
+
+it("uses the shared drawer for mobile step and connection inspectors", async () => {
+  mocks.mobile = true
+  let handle!: RecipeFormHandle
+  const view = render(
+    withQuery(() => (
+      <RecipeForm
+        embedded
+        onDone={() => {}}
+        onReady={(value) => {
+          handle = value
+        }}
+        initialSpec={{
+          name: "Mobile workflow",
+          steps: [
+            {
+              key: "first",
+              name: "First",
+              kind: "agentic",
+              goal: "First goal",
+            },
+            {
+              key: "second",
+              name: "Second",
+              kind: "agentic",
+              goal: "Second goal",
+            },
+          ],
+          edges: [{ from: "first", to: "second", kind: "seq" }],
+        }}
+      />
+    ))
+  )
+  try {
+    const step = await screen.findByRole("dialog", {
+      name: "Step settings: First",
+    })
+    expect(step.closest("#v2-top-drawer-root")).not.toBeNull()
+    fireEvent.input(within(step).getByLabelText("Goal"), {
+      target: { value: "Updated mobile draft" },
+    })
+    expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
+    fireEvent.click(within(step).getByLabelText("Close editor"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Edit .* connection from First to Second/,
+      })
+    )
+    const connection = await screen.findByRole("dialog", {
+      name: "Connection settings: 1. First to 2. Second",
+    })
+    expect(connection.closest("#v2-top-drawer-root")).not.toBeNull()
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    fireEvent.keyDown(connection, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
+  } finally {
+    view.unmount()
+    mocks.mobile = false
+  }
+})
 
 // A full EdgeForm for the pure re-stitch tests.
 const edge = (from: string, to: string, kind = "seq") => ({

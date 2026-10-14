@@ -8,7 +8,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { GOOGLE_APP_ICONS } from "@/components/apps/GoogleIcons"
 import {
   DropdownMenu,

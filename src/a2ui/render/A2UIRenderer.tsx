@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 /**
  * Ditto A2UI renderer.
  *
@@ -1450,40 +1451,38 @@ function ComponentSwitch(props: SwitchProps) {
       const path = () => (n().open as { path: string })?.path ?? ""
       const open = () => Boolean(props.surface.getData(path(), props.scope))
       return (
-        <Show when={open()}>
-          <div
-            class="dt-sheet-backdrop"
-            onClick={() => {
+        <Dialog
+          open={open()}
+          onOpenChange={(open) => {
+            if (!open) {
               props.surface.setData(path(), false)
               fire(n().onClose)
-            }}
+            }
+          }}
+        >
+          <DialogContent
+            hideCloseButton
+            class="dt-sheet"
+            aria-label={str(n().title)}
+            data-testid={n().testId}
           >
-            <div
-              class="dt-sheet"
-              role="dialog"
-              aria-modal="true"
-              aria-label={str(n().title)}
-              data-testid={n().testId}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <header class="dt-sheet-header">
-                <h2 class="dt-title">{str(n().title)}</h2>
-                <button
-                  type="button"
-                  class="dt-icon-btn"
-                  aria-label="Close"
-                  onClick={() => {
-                    props.surface.setData(path(), false)
-                    fire(n().onClose)
-                  }}
-                >
-                  <A2UIIcon name="back" size={20} />
-                </button>
-              </header>
-              {child(n().child)}
-            </div>
-          </div>
-        </Show>
+            <header class="dt-sheet-header">
+              <DialogTitle class="dt-title">{str(n().title)}</DialogTitle>
+              <button
+                type="button"
+                class="dt-icon-btn"
+                aria-label="Close"
+                onClick={() => {
+                  props.surface.setData(path(), false)
+                  fire(n().onClose)
+                }}
+              >
+                <A2UIIcon name="back" size={20} />
+              </button>
+            </header>
+            {child(n().child)}
+          </DialogContent>
+        </Dialog>
       )
     }
 

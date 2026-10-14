@@ -58,7 +58,7 @@ vi.mock("@/lib/queryClient", () => ({
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: mocks.copyTextToClipboard,
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

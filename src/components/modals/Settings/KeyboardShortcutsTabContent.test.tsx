@@ -64,7 +64,7 @@ vi.mock("@/lib/platform", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.success },
 }))
 

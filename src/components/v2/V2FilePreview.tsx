@@ -13,7 +13,7 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { ArrowLeft, Eye, FileText, Pencil } from "lucide-solid"
 import type {
   AgentArtifact,
@@ -1713,19 +1713,17 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
         />
       }
     >
-      <div
-        class="v2-sheet-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Share file"
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) props.onClose()
+        }}
       >
-        <button
-          type="button"
-          class="v2-sheet-scrim"
-          onClick={props.onClose}
-          aria-label="Close share settings"
-        />
-        <section class="v2-share-sheet">
+        <DialogContent
+          hideCloseButton
+          class="v2-share-sheet"
+          aria-label="Share file"
+        >
           <header>
             <strong>Share</strong>
             <button type="button" onClick={props.onClose}>
@@ -1796,8 +1794,8 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
               </a>
             )}
           </Show>
-        </section>
-      </div>
+        </DialogContent>
+      </Dialog>
     </Show>
   )
 }
@@ -1839,19 +1837,17 @@ function V2SpecificFriendsShare(props: {
   }
 
   return (
-    <div
-      class="v2-sheet-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Share with specific friends"
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
     >
-      <button
-        type="button"
-        class="v2-sheet-scrim"
-        onClick={props.onClose}
-        aria-label="Close specific friend sharing"
-      />
-      <section class="v2-share-sheet">
+      <DialogContent
+        hideCloseButton
+        class="v2-share-sheet"
+        aria-label="Share with specific friends"
+      >
         <header>
           <button type="button" onClick={props.onBack}>
             Back
@@ -1917,7 +1913,7 @@ function V2SpecificFriendsShare(props: {
             </Match>
           </Switch>
         </div>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

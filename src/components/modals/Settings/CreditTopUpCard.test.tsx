@@ -70,7 +70,7 @@ vi.mock("@tanstack/solid-query", () => ({
   },
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: mocks.toast,
 }))
 

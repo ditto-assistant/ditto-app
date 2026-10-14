@@ -1446,7 +1446,7 @@ vi.mock("lucide-solid", () => ({
 // Import the component AFTER all mocks are set up
 // ============================================================================
 
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   cancelQueuedConversationMove,
   queueConversationMove,

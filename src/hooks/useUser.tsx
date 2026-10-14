@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
   checkHandleAvailability,
