@@ -145,6 +145,7 @@ describe("passport workspace safety", () => {
     )
     expect(metricRows[0]).not.toBeNull()
     expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
+    expect(metricRows[0]?.querySelectorAll("output")).toHaveLength(4)
     const download = screen.getByRole("button", {
       name: "Download passport.zip",
     })
@@ -171,9 +172,13 @@ describe("passport workspace safety", () => {
     render(() => <ExportPassportCard />)
 
     const error = await screen.findByRole("alert")
-    const metrics = document.querySelectorAll("output")
-    expect(metrics).toHaveLength(4)
-    for (const metric of metrics) expect(metric).toHaveTextContent("—")
+    const metrics = ["Memories", "Subjects", "Links", "Approx. size"].map(
+      (label) => screen.getByText(label).parentElement
+    )
+    for (const metric of metrics) {
+      expect(metric).toHaveTextContent("—")
+      expect(metric?.querySelector("output")).toBeNull()
+    }
     expect(error).toHaveAttribute("data-tone", "danger")
     expect(error).toHaveTextContent("Estimate service unavailable")
     expect(
