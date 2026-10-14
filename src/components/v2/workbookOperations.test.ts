@@ -48,6 +48,33 @@ describe("Ditto spreadsheet operations", () => {
     sheet.getCell("B2").font = { bold: false }
     expect(sheet.getCell("B1").font.bold).toBe(true)
   })
+  it("fills from a valid shared-formula slave using its translated formula", () => {
+    const book = new ExcelJS.Workbook()
+    const sheet = book.addWorksheet("Data")
+    sheet.getCell("A1").value = 1
+    sheet.getCell("A2").value = 2
+    sheet.getCell("A3").value = 3
+    sheet.getCell("B1").value = {
+      formula: "A1*2",
+      result: 2,
+      shareType: "shared",
+      ref: "B1:B2",
+    } as ExcelJS.CellFormulaValue & { shareType: "shared"; ref: string }
+    sheet.getCell("B2").value = { sharedFormula: "B1", result: 4 }
+    expect(sheet.getCell("B2").formula).toBe("A2*2")
+    fillCellRange(sheet, { top: 2, bottom: 3, left: 2, right: 2 }, "down")
+    expect(sheet.getCell("B3").formula).toBe("A3*2")
+  })
+  it("rejects an orphaned shared-formula source before changing target cells", () => {
+    const book = new ExcelJS.Workbook()
+    const sheet = book.addWorksheet("Data")
+    sheet.getCell("B2").value = { sharedFormula: "Z99", result: 4 }
+    sheet.getCell("B3").value = "Keep"
+    expect(() =>
+      fillCellRange(sheet, { top: 2, bottom: 3, left: 2, right: 2 }, "down")
+    ).toThrow(/unresolved shared formula/)
+    expect(sheet.getCell("B3").value).toBe("Keep")
+  })
   it("rejects merged fills before modifying cells", () => {
     const book = new ExcelJS.Workbook(),
       sheet = book.addWorksheet("Data")
