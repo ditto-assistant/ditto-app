@@ -6,8 +6,22 @@ vi.mock("@/api/deployedApps", () => ({
   openDeployedApp: (service: string) => openDeployedApp(service),
 }))
 const toastError = vi.fn()
+const toastInfo = vi.fn()
+const toastSuccess = vi.fn()
 vi.mock("sonner-solid", () => ({
-  toast: { error: (m: string) => toastError(m) },
+  toast: {
+    error: (m: string) => toastError(m),
+    info: (m: string) => toastInfo(m),
+    success: (m: string) => toastSuccess(m),
+  },
+}))
+const auth = vi.hoisted(() => ({ uid: "member-a" as string | null }))
+vi.mock("firebase/auth", () => ({
+  getAuth: () => ({ currentUser: auth.uid ? { uid: auth.uid } : null }),
+}))
+const copyText = vi.fn()
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: (text: string) => copyText(text),
 }))
 const t = ((text: string) => text) as unknown as Parameters<
   typeof import("./deployedAppUrl").openDeployedAppInNewTab
@@ -15,8 +29,12 @@ const t = ((text: string) => text) as unknown as Parameters<
 
 const {
   deployedAppServiceName,
+  copyDeployedAppLink,
+  forgetAllDeployedApps,
+  forgetDeployedApp,
   openDeployedAppInNewTab,
   resolveDeployedAppUrl,
+  watchDeployedAppUrl,
 } = await import("./deployedAppUrl")
 
 const RUN_APP = "https://ditto-app-0123456789ab-uc.a.run.app"
@@ -28,7 +46,13 @@ const SESSION =
 afterEach(() => {
   openDeployedApp.mockReset()
   toastError.mockReset()
+  toastInfo.mockReset()
+  toastSuccess.mockReset()
+  copyText.mockReset()
+  forgetAllDeployedApps()
+  auth.uid = "member-a"
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe("deployedAppServiceName", () => {
@@ -117,5 +141,150 @@ describe("openDeployedAppInNewTab", () => {
     expect(toastError).toHaveBeenCalledWith(
       "Allow pop-ups for Ditto to open the app in a new tab."
     )
+  })
+})
+
+describe("cached addresses", () => {
+  const space = (hours: number) => ({
+    url: SESSION,
+    access: "space",
+    expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString(),
+  })
+
+  it("reuses a space session instead of minting one per mount", async () => {
+    openDeployedApp.mockResolvedValue(space(12))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+  })
+
+  it("shares one lookup between mounts in flight", async () => {
+    openDeployedApp.mockResolvedValue(space(12))
+    await Promise.all([
+      resolveDeployedAppUrl(RUN_APP),
+      resolveDeployedAppUrl(RUN_APP),
+    ])
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks again once the session nears expiry, or when access changes", async () => {
+    openDeployedApp.mockResolvedValue(space(0.25))
+    await resolveDeployedAppUrl(RUN_APP)
+    await resolveDeployedAppUrl(RUN_APP)
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+    openDeployedApp.mockResolvedValue(space(12))
+    await resolveDeployedAppUrl(RUN_APP)
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await resolveDeployedAppUrl(RUN_APP)
+    expect(openDeployedApp).toHaveBeenCalledTimes(4)
+  })
+
+  it("never hands one account another account's session", async () => {
+    openDeployedApp.mockResolvedValue(space(12))
+    await resolveDeployedAppUrl(RUN_APP)
+    // An in-app account switch: the next account must open its own.
+    auth.uid = "member-b"
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "not a member"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+    // Switching back reuses the first account's own session.
+    auth.uid = "member-a"
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+  })
+
+  it("caches nothing while signed out", async () => {
+    openDeployedApp.mockResolvedValue(space(12))
+    await resolveDeployedAppUrl(RUN_APP)
+    auth.uid = null
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(401, "sign in"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    expect(openDeployedApp).toHaveBeenCalledTimes(3)
+  })
+
+  it("rechecks a public app after a minute", async () => {
+    vi.useFakeTimers()
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    await resolveDeployedAppUrl(RUN_APP)
+    await resolveDeployedAppUrl(RUN_APP)
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(61_000)
+    await resolveDeployedAppUrl(RUN_APP)
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not cache a failure", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    openDeployedApp.mockRejectedValueOnce(new DittoHTTPError(500, "boom"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    openDeployedApp.mockResolvedValue(space(12))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
+  })
+})
+
+describe("watchDeployedAppUrl", () => {
+  it("delivers the address once and never reloads it", async () => {
+    vi.useFakeTimers()
+    openDeployedApp.mockResolvedValue({
+      url: SESSION,
+      access: "space",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const urls: (string | null)[] = []
+    watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await vi.advanceTimersByTimeAsync(24 * 3_600_000)
+    expect(urls).toEqual([SESSION])
+  })
+
+  it("resolves again when the app's access changes", async () => {
+    openDeployedApp.mockResolvedValue({
+      url: SESSION,
+      access: "space",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const urls: (string | null)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // Made public: the session URL would hand the app its token.
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await new Promise((r) => setTimeout(r, 0))
+    // Another app's change is not this preview's business.
+    forgetDeployedApp("ditto-app-ffffffffffff")
+    await new Promise((r) => setTimeout(r, 0))
+    stop()
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, RUN_APP])
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+  })
+
+  it("delivers nothing after it is stopped", async () => {
+    let release: (v: unknown) => void = () => {}
+    openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
+    const onUrl = vi.fn()
+    const stop = watchDeployedAppUrl(RUN_APP, onUrl)
+    stop()
+    release({ url: SESSION, access: "space" })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onUrl).not.toHaveBeenCalled()
+  })
+})
+
+describe("copyDeployedAppLink", () => {
+  it("copies a public app's link", async () => {
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    copyText.mockResolvedValue(true)
+    await copyDeployedAppLink(RUN_APP, t)
+    expect(copyText).toHaveBeenCalledWith(RUN_APP)
+    expect(toastSuccess).toHaveBeenCalled()
+  })
+
+  it("does not copy a space app's refusing link", async () => {
+    openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+    await copyDeployedAppLink(RUN_APP, t)
+    expect(copyText).not.toHaveBeenCalled()
+    expect(toastInfo).toHaveBeenCalled()
   })
 })

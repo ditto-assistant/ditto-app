@@ -8,10 +8,11 @@ import {
 import { msg, T, useT } from "@/i18n"
 import {
   deployedAppServiceName,
+  forgetDeployedApp,
   openDeployedAppInNewTab,
 } from "@/lib/deployedAppUrl"
 import { notifyError } from "@/lib/errors"
-import { hasErrorStatus } from "@/types/errors"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 
 type Access = DeployedAppAccess["access"]
 type State =
@@ -67,12 +68,37 @@ export default function V2LiveAppBar(props: { serviceUrl: string }) {
           : t(msg("Anyone with the link can open the app now"))
       )
     } catch (error) {
+      if (service() !== name) return
+      // The backend records the mode before it applies the app's own URL
+      // policy, so after a failure show what is actually saved.
+      void reload(name)
+      if (getErrorCode(error) === "deployed_app_access_pending") {
+        toast.info(
+          t(
+            msg(
+              "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again."
+            )
+          )
+        )
+        return
+      }
       notifyError(error, t, {
         operation: t(msg("Couldn't change who can open this app")),
         where: "live-app-access",
       })
     } finally {
+      // Any cached address for this app may now be wrong.
+      forgetDeployedApp(name)
       setSaving(false)
+    }
+  }
+
+  const reload = async (name: string) => {
+    try {
+      const app = await getDeployedAppAccess(name)
+      if (service() === name) setState({ kind: "ready", app })
+    } catch (error) {
+      console.warn("[deployed-app] could not re-read access", error)
     }
   }
 

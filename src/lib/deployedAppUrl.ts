@@ -1,6 +1,8 @@
+import { getAuth } from "firebase/auth"
 import { toast } from "sonner-solid"
 import { openDeployedApp } from "@/api/deployedApps"
 import { msg, type TranslateFn } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasErrorStatus } from "@/types/errors"
 
 const SERVICE_RE = /\b(ditto-app-[a-f0-9]{12})\b/
@@ -10,23 +12,66 @@ export function deployedAppServiceName(url?: string): string | undefined {
   return url ? SERVICE_RE.exec(url)?.[1] : undefined
 }
 
+/** Where to load a deployed app, and until when that address works. */
+interface DeployedAppTarget {
+  url: string
+  /** A space session's expiry; absent for a public app. */
+  expiresAt?: number
+}
+
+/** How long a public (or refused) answer is reused before asking again. */
+const SETTLED_TTL_MS = 60_000
+/** A space session is reused until this long before it expires. */
+const SESSION_REUSE_MARGIN_MS = 30 * 60_000
+
+// Resolved targets per signed-in account and service, so remounting a preview
+// does not mint a new session (or wait on /open) every time. In-flight
+// lookups are shared. Keyed by account because a space session is that
+// member's: another account in the same tab (an in-app switch) must never be
+// handed it. Nothing is cached while signed out.
+const cache = new Map<
+  string,
+  { until: number; target: Promise<DeployedAppTarget | null> }
+>()
+
+const cacheKey = (uid: string, service: string) => uid + "\n" + service
+
+function signedInUID(): string {
+  return getAuth().currentUser?.uid ?? ""
+}
+
+// Watchers to tell when a service's address may have changed.
+const changeListeners = new Set<(service: string) => void>()
+
 /**
- * The URL to load a deployed app from. A public app keeps its own URL; a
- * space app (private to its space's members) refuses its run.app URL and is
- * opened through a session the backend mints for a member. null means the
- * caller may not open it (a space app and they are not a member, or are
- * signed out).
- * Any other failure falls back to the stored URL, so a public app keeps
- * working when the session service is unavailable.
+ * Drops what is known about a service's address (its access changed) and
+ * has every open preview of it resolve its address again.
  */
-export async function resolveDeployedAppUrl(
+export function forgetDeployedApp(serviceUrlOrName: string): void {
+  const service = deployedAppServiceName(serviceUrlOrName) ?? serviceUrlOrName
+  for (const key of cache.keys()) {
+    if (key.endsWith("\n" + service)) cache.delete(key)
+  }
+  for (const listener of [...changeListeners]) listener(service)
+}
+
+/** Test seam: forget every cached address and every watcher. */
+export function forgetAllDeployedApps(): void {
+  cache.clear()
+  changeListeners.clear()
+}
+
+async function lookup(
+  service: string,
   serviceUrl: string
-): Promise<string | null> {
-  const service = deployedAppServiceName(serviceUrl)
-  if (!service) return serviceUrl
+): Promise<DeployedAppTarget | null> {
   try {
     const session = await openDeployedApp(service)
-    return session.access === "space" ? session.url : serviceUrl
+    if (session.access !== "space") return { url: serviceUrl }
+    const expiresAt = session.expiresAt ? Date.parse(session.expiresAt) : NaN
+    return Number.isFinite(expiresAt)
+      ? { url: session.url, expiresAt }
+      : { url: session.url }
   } catch (error) {
     // Not a member (404/403), or signed out (401): the stored URL of a space
     // app would only show the platform's refusal page.
@@ -34,7 +79,114 @@ export async function resolveDeployedAppUrl(
       return null
     }
     console.warn("[deployed-app] could not open a session", error)
-    return serviceUrl
+    // Not cached: the next mount asks again.
+    throw error
+  }
+}
+
+/**
+ * The address to load a deployed app from. A public app keeps its own URL; a
+ * space app (private to its space's members) refuses its run.app URL and is
+ * opened through a session the backend mints for a member. null means the
+ * caller may not open it (a space app and they are not a member, or are
+ * signed out). Any other failure falls back to the stored URL, so a public
+ * app keeps working when the session service is unavailable.
+ */
+async function resolveDeployedAppTarget(
+  serviceUrl: string
+): Promise<DeployedAppTarget | null> {
+  const service = deployedAppServiceName(serviceUrl)
+  if (!service) return { url: serviceUrl }
+  const uid = signedInUID()
+  if (!uid) {
+    // Signed out: ask every time (the backend answers 401), never reuse.
+    return lookup(service, serviceUrl).catch(() => ({ url: serviceUrl }))
+  }
+  const key = cacheKey(uid, service)
+  const now = Date.now()
+  const hit = cache.get(key)
+  if (hit && hit.until > now) return hit.target
+  const target = lookup(service, serviceUrl)
+  const entry = { until: now + SETTLED_TTL_MS, target }
+  cache.set(key, entry)
+  try {
+    const resolved = await target
+    if (resolved?.expiresAt !== undefined) {
+      entry.until = resolved.expiresAt - SESSION_REUSE_MARGIN_MS
+    }
+    return resolved
+  } catch {
+    if (cache.get(key) === entry) cache.delete(key)
+    return { url: serviceUrl }
+  }
+}
+
+/** The URL to load a deployed app from (see resolveDeployedAppTarget). */
+export async function resolveDeployedAppUrl(
+  serviceUrl: string
+): Promise<string | null> {
+  return (await resolveDeployedAppTarget(serviceUrl))?.url ?? null
+}
+
+/**
+ * Resolves an embedded deployed app's address and hands it to onUrl (null
+ * when the caller may not open it). It is resolved again only when the app's
+ * access changes (forgetDeployedApp): a session URL is wrong for an app made
+ * public, and a public URL refuses everyone once it is Space-only. Otherwise
+ * the page is never reloaded onto a new session: the backend slides a session
+ * forward while it is in use. Returns a stop function; nothing is delivered
+ * after it is called.
+ */
+export function watchDeployedAppUrl(
+  serviceUrl: string,
+  onUrl: (url: string | null) => void
+): () => void {
+  let stopped = false
+  // Only the latest resolution is delivered.
+  let generation = 0
+  const resolve = () => {
+    const mine = ++generation
+    const deliver = (url: string | null) => {
+      if (!stopped && mine === generation) onUrl(url)
+    }
+    resolveDeployedAppUrl(serviceUrl)
+      .then(deliver)
+      .catch(() => deliver(serviceUrl))
+  }
+  const service = deployedAppServiceName(serviceUrl)
+  const listener = (changed: string) => {
+    if (changed === service) resolve()
+  }
+  if (service) changeListeners.add(listener)
+  resolve()
+  return () => {
+    stopped = true
+    changeListeners.delete(listener)
+  }
+}
+
+/**
+ * Copies a deployed app's link. A space app's own URL refuses everyone but
+ * Ditto's proxy, so for one it explains how members open it instead of
+ * copying a link that would show Google's 403.
+ */
+export async function copyDeployedAppLink(
+  serviceUrl: string,
+  t: TranslateFn
+): Promise<void> {
+  const target = await resolveDeployedAppTarget(serviceUrl)
+  if (target === null || target.url !== serviceUrl) {
+    toast.info(
+      t(
+        msg(
+          "This app is private to its Space, so its link only works from Ditto. Members open it from the project with Open app."
+        )
+      )
+    )
+    return
+  }
+  if (await copyTextToClipboard(serviceUrl)) {
+    toast.success(t(msg("App link copied")))
   }
 }
 

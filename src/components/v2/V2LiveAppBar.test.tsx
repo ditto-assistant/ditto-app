@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   openInNewTab: vi.fn(),
   notifyError: vi.fn(),
   toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
 }))
 
 vi.mock("@/api/deployedApps", () => ({
@@ -16,12 +17,15 @@ vi.mock("@/api/deployedApps", () => ({
   setDeployedAppAccess: mocks.setAccess,
 }))
 vi.mock("@/lib/deployedAppUrl", () => ({
+  forgetDeployedApp: () => {},
   deployedAppServiceName: (url: string) =>
     /(ditto-app-[a-f0-9]{12})/.exec(url)?.[1],
   openDeployedAppInNewTab: mocks.openInNewTab,
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
-vi.mock("sonner-solid", () => ({ toast: { success: mocks.toastSuccess } }))
+vi.mock("sonner-solid", () => ({
+  toast: { success: mocks.toastSuccess, info: mocks.toastInfo },
+}))
 
 import V2LiveAppBar from "./V2LiveAppBar"
 
@@ -96,6 +100,22 @@ describe("V2LiveAppBar", () => {
     fireEvent.click(await screen.findByText("Make public"))
     await vi.waitFor(() => expect(mocks.notifyError).toHaveBeenCalled())
     expect(screen.getByText("Space members only")).toBeTruthy()
+  })
+
+  it("shows the saved mode when the app's own policy is still pending", async () => {
+    mocks.getAccess
+      .mockResolvedValueOnce(row("public"))
+      .mockResolvedValueOnce(row("space"))
+    mocks.setAccess.mockRejectedValue(
+      new DittoHTTPError(503, "pending", {
+        payload: { code: "deployed_app_access_pending" },
+      })
+    )
+    renderBar()
+    fireEvent.click(await screen.findByText("Make private to space"))
+    expect(await screen.findByText("Space members only")).toBeTruthy()
+    expect(mocks.toastInfo).toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
   })
 
   it("opens the live app without waiting for the access read", () => {

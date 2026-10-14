@@ -2,6 +2,7 @@ import { z } from "zod"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { AuthRequiredError } from "@/types/errors"
 
 /**
  * Deployed Ditto Code apps' access (backend /api/v5/deployed-apps, DITTO-818).
@@ -35,7 +36,8 @@ async function call<T>(
 ): Promise<T> {
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
-  if (!user) throw new Error("Not authenticated")
+  // A 401 like the server's, so callers treat signed-out as "can't open".
+  if (!user) throw new AuthRequiredError()
   const resp = await fetchWithDittoHeadersForUser(
     user,
     `${getAPIBaseURL()}${path}`,

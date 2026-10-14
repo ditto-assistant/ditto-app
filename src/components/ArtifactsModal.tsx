@@ -278,8 +278,9 @@ import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
+  copyDeployedAppLink,
   openDeployedAppInNewTab,
-  resolveDeployedAppUrl,
+  watchDeployedAppUrl,
 } from "@/lib/deployedAppUrl"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
@@ -11940,13 +11941,7 @@ const ArtifactBody: Component<{
             on(serviceUrl, (url) => {
               setLiveSrc(undefined)
               if (!url) return
-              resolveDeployedAppUrl(url)
-                .then((resolved) => {
-                  if (serviceUrl() === url) setLiveSrc(resolved)
-                })
-                .catch(() => {
-                  if (serviceUrl() === url) setLiveSrc(url)
-                })
+              onCleanup(watchDeployedAppUrl(url, setLiveSrc))
             })
           )
           return (
@@ -11971,10 +11966,9 @@ const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success(t(msg("App link copied")))
-                          }}
+                          onClick={() =>
+                            void copyDeployedAppLink(serviceUrl()!, t)
+                          }
                         >
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
@@ -12689,10 +12683,9 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success(t(msg("App URL copied")))
-                        }}
+                        onSelect={() =>
+                          void copyDeployedAppLink(project.serviceUrl, t)
+                        }
                       >
                         <ExternalLink class="h-4 w-4" />
                         <T>Copy app URL</T>

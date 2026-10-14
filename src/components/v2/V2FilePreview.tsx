@@ -102,7 +102,7 @@ import {
 } from "@/lib/artifactTypes"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { resolveDeployedAppUrl } from "@/lib/deployedAppUrl"
+import { watchDeployedAppUrl } from "@/lib/deployedAppUrl"
 import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
@@ -1717,16 +1717,14 @@ function V2ArtifactPreview(props: {
     on(serviceURL, (url) => {
       setLiveURL(undefined)
       if (!url) return
-      // Blank until resolved: loading the stored URL first would flash the
-      // platform's refusal page for a space app.
-      resolveDeployedAppUrl(url)
-        .then((resolved) => {
-          if (serviceURL() !== url) return
+      // Pending until resolved: loading the stored URL first would flash the
+      // platform's refusal page for a space app. A space session is renewed
+      // before it expires.
+      onCleanup(
+        watchDeployedAppUrl(url, (resolved) =>
           setLiveURL(resolved === null ? null : safeBrowserURL(resolved))
-        })
-        .catch(() => {
-          if (serviceURL() === url) setLiveURL(url)
-        })
+        )
+      )
     })
   )
   const csvRows = createMemo(() =>
@@ -1763,6 +1761,18 @@ function V2ArtifactPreview(props: {
           sandbox="allow-forms allow-modals allow-popups allow-scripts"
           srcdoc={storedHtml()}
         />
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          !!serviceURL() &&
+          liveURL() === undefined
+        }
+      >
+        <div class="v2-directory-state" role="status">
+          <T>Opening the live app…</T>
+        </div>
       </Match>
       <Match
         when={
