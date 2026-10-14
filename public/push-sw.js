@@ -9,6 +9,11 @@
  */
 
 const CLICK_MESSAGE = "ditto:web-push-click"
+const PROBE_MESSAGE = "ditto:web-push-probe"
+// How long an open window has to answer a probe. Browsers only let a
+// notificationclick focus or open a window for a few seconds, so stay well
+// inside that.
+const PROBE_TIMEOUT_MS = 400
 const CLICK_PARAM = "ditto_push"
 const ICON = "/icons/round/android-chrome-192x192.png"
 
@@ -83,25 +88,57 @@ self.addEventListener("push", (event) => {
   )
 })
 
+// Asks an open window whether it can route a tap. Ditto windows answer with
+// whether they run as the installed app; anything else (an old deploy, a page
+// still booting) stays silent and is skipped.
+function probe(client) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => {
+      channel.port1.close()
+      resolve(null)
+    }, PROBE_TIMEOUT_MS)
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer)
+      channel.port1.close()
+      resolve({ client, installed: event.data?.installed === true })
+    }
+    try {
+      client.postMessage({ type: PROBE_MESSAGE }, [channel.port2])
+    } catch {
+      clearTimeout(timer)
+      resolve(null)
+    }
+  })
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const tap = event.notification.data || {}
   event.waitUntil(
     (async () => {
-      const windows = await self.clients.matchAll({
-        type: "window",
-        includeUncontrolled: true,
-      })
-      const client = windows.find(
+      const windows = (
+        await self.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        })
+      ).filter(
         (candidate) => new URL(candidate.url).origin === self.location.origin
       )
-      if (client) {
-        await client.focus()
-        client.postMessage({ type: CLICK_MESSAGE, tap })
+      const answered = (await Promise.all(windows.map(probe))).filter(Boolean)
+      // The installed app first: the alert belongs to it. Otherwise any Ditto
+      // window that can route the tap, preferring the one in front.
+      const target =
+        answered.find((window) => window.installed) ??
+        answered.find((window) => window.client.focused) ??
+        answered[0]
+      if (target) {
+        await target.client.focus()
+        target.client.postMessage({ type: CLICK_MESSAGE, tap })
         return
       }
-      // No window to route in place: open the app with the tap in the URL so
-      // the page can route once it has signed in.
+      // No window can route it in place: open the app with the tap in the
+      // URL, which any Ditto page reads once it has signed in.
       const url = new URL("/", self.location.origin)
       url.searchParams.set(CLICK_PARAM, JSON.stringify(tap))
       await self.clients.openWindow(url.href)

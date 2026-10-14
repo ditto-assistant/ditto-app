@@ -15,17 +15,23 @@ import {
   parseWebPushTap,
   takeWebPushTapFromLocation,
   WEB_PUSH_CLICK_MESSAGE,
+  WEB_PUSH_PROBE_MESSAGE,
 } from "@/lib/webPush"
+import { isNativePlatform } from "@/lib/platform"
 
 /**
  * Background notifications for the installed web app (PWA): the web
- * counterpart of NativeNotificationsController. It registers this install's
- * FCM web token with the same device endpoint the native apps use, and routes
- * alerts tapped in the service worker (public/push-sw.js) into the app.
+ * counterpart of NativeNotificationsController. The installed app registers
+ * its FCM web token with the same device endpoint the native apps use.
+ *
+ * Every Ditto web page, installed or a browser tab, routes alerts tapped in
+ * the service worker (public/push-sw.js): the worker may hand a tap to
+ * whichever window is open, or open a browser tab with it in the URL.
  */
 export default function WebPushNotificationsController() {
+  if (isNativePlatform() || !("serviceWorker" in navigator)) return null
   // Installed-ness and browser support cannot change during a page's lifetime.
-  if (!isWebPushSupported()) return null
+  const installed = isWebPushSupported()
 
   const auth = useAuth()
   const { handleNotificationTap } = useNotificationTapRouter()
@@ -70,6 +76,11 @@ export default function WebPushNotificationsController() {
 
   const onServiceWorkerMessage = (event: MessageEvent): void => {
     const message = event.data as { type?: unknown; tap?: unknown } | null
+    if (message?.type === WEB_PUSH_PROBE_MESSAGE) {
+      // The worker prefers the installed app's window when several are open.
+      event.ports[0]?.postMessage({ installed })
+      return
+    }
     if (message?.type !== WEB_PUSH_CLICK_MESSAGE) return
     const tap = parseWebPushTap(message.tap)
     if (tap) handleNotificationTap(tap)
@@ -84,39 +95,44 @@ export default function WebPushNotificationsController() {
 
   onMount(() => {
     navigator.serviceWorker.addEventListener("message", onServiceWorkerMessage)
-    document.addEventListener("visibilitychange", onVisibilityChange)
-    void refreshNativeNotificationPermission()
+    if (installed) {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+      void refreshNativeNotificationPermission()
+    }
     // A tap that opened this window arrives in the URL; the router waits for
     // sign-in and graph access before navigating.
     const launchTap = takeWebPushTapFromLocation()
     if (launchTap) handleNotificationTap(launchTap)
   })
 
-  createEffect(
-    on(
-      () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
-      ([uid, permission], previous) => {
-        const identityChanged = Boolean(previous && previous[0] !== uid)
-        if (identityChanged) {
-          forgetRegistration()
-          // A new account must never inherit the previous account's token.
-          const reset = deleteWebPushToken().catch(() => undefined)
-          if (uid && permission === "granted") {
-            void reset.then(() => register(uid))
+  // Only the installed app holds a push subscription; a tab just routes taps.
+  if (installed) {
+    createEffect(
+      on(
+        () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
+        ([uid, permission], previous) => {
+          const identityChanged = Boolean(previous && previous[0] !== uid)
+          if (identityChanged) {
+            forgetRegistration()
+            // A new account must never inherit the previous account's token.
+            const reset = deleteWebPushToken().catch(() => undefined)
+            if (uid && permission === "granted") {
+              void reset.then(() => register(uid))
+            }
+            return
           }
-          return
+          // Signing out is an identity change above; an empty uid on the first
+          // run is only auth still restoring, which must not churn the token.
+          if (!uid) return
+          if (permission !== "granted") {
+            forgetRegistration()
+            return
+          }
+          void register(uid)
         }
-        // Signing out is an identity change above; an empty uid on the first
-        // run is only auth still restoring, which must not churn the token.
-        if (!uid) return
-        if (permission !== "granted") {
-          forgetRegistration()
-          return
-        }
-        void register(uid)
-      }
+      )
     )
-  )
+  }
 
   onCleanup(() => {
     disposed = true

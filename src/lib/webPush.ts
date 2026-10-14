@@ -16,6 +16,11 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 
 /** Message the service worker posts to an open window when an alert is tapped. */
 export const WEB_PUSH_CLICK_MESSAGE = "ditto:web-push-click"
+/**
+ * Message the service worker sends to find a window that can route a tap.
+ * Every Ditto web page answers on the transferred port with `{ installed }`.
+ */
+export const WEB_PUSH_PROBE_MESSAGE = "ditto:web-push-probe"
 /** Query parameter the service worker opens a new window with on a tap. */
 export const WEB_PUSH_CLICK_PARAM = "ditto_push"
 

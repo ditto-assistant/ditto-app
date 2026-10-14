@@ -6,7 +6,11 @@ import {
   refreshNativeNotificationPermission,
   requestNativeNotificationPermission,
 } from "@/lib/nativeNotificationPermission"
-import { WEB_PUSH_CLICK_MESSAGE, WEB_PUSH_CLICK_PARAM } from "@/lib/webPush"
+import {
+  WEB_PUSH_CLICK_MESSAGE,
+  WEB_PUSH_CLICK_PARAM,
+  WEB_PUSH_PROBE_MESSAGE,
+} from "@/lib/webPush"
 import WebPushNotificationsController from "./WebPushNotificationsController"
 
 const [uid, setUID] = createSignal("qa")
@@ -76,6 +80,22 @@ afterEach(() => {
 
 const mount = () => render(() => <WebPushNotificationsController />)
 
+// Sends the worker's probe and resolves with the page's answer.
+const probe = () =>
+  new Promise<unknown>((resolve) => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = (event) => {
+      channel.port1.close()
+      resolve(event.data)
+    }
+    serviceWorker.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: WEB_PUSH_PROBE_MESSAGE },
+        ports: [channel.port2],
+      })
+    )
+  })
+
 describe("installed web app push", () => {
   it("registers the FCM web token as a web device once signed in and allowed", async () => {
     mount()
@@ -101,13 +121,37 @@ describe("installed web app push", () => {
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
   })
 
-  it("does nothing outside an installed app that supports push", async () => {
+  it("never registers a browser tab, but still routes taps in it", async () => {
     mocks.supported = false
     await refreshNativeNotificationPermission()
     expect(nativeNotificationPermission()).toBe("unavailable")
+    const tap = { id: "n-3", title: "Ada", body: "Shared", data: { a: "b" } }
+    window.history.replaceState(
+      null,
+      "",
+      `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
+    )
     mount()
-    await Promise.resolve()
+    // The worker may open a browser tab with the tap in the URL.
+    await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
+    expect(window.location.search).toBe("")
+
+    const reply = await probe()
+    expect(reply).toEqual({ installed: false })
+    serviceWorker.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: WEB_PUSH_CLICK_MESSAGE, tap },
+      })
+    )
+    expect(mocks.handleTap).toHaveBeenCalledTimes(2)
     expect(mocks.getToken).not.toHaveBeenCalled()
+    expect(mocks.deleteToken).not.toHaveBeenCalled()
+    expect(mocks.registerDevice).not.toHaveBeenCalled()
+  })
+
+  it("tells the worker it is the installed app when asked", async () => {
+    mount()
+    expect(await probe()).toEqual({ installed: true })
   })
 
   it("drops the previous account's token before registering the next one", async () => {

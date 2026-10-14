@@ -43,6 +43,32 @@ function loadWorker(userAgent: string, windows: any[] = []) {
   return { worker, dispatch }
 }
 
+/**
+ * A window client as the worker sees it. A Ditto page answers the probe on the
+ * transferred port with whether it is the installed app; `answers: null` is a
+ * window with no listener. Delivered taps are recorded in `taps`.
+ */
+function windowClient(options: {
+  answers: { installed: boolean } | null
+  focused?: boolean
+  url?: string
+}) {
+  const taps: unknown[] = []
+  return {
+    url: options.url ?? "https://app.heyditto.ai/chat",
+    focused: options.focused ?? false,
+    taps,
+    focus: vi.fn(async () => undefined),
+    postMessage: vi.fn((message: any, transfer?: MessagePort[]) => {
+      if (message.type === "ditto:web-push-probe") {
+        if (options.answers) transfer?.[0]?.postMessage(options.answers)
+        return
+      }
+      if (message.type === "ditto:web-push-click") taps.push(message.tap)
+    }),
+  }
+}
+
 const fcmPush = (payload: object) => ({
   data: { json: () => payload },
 })
@@ -89,20 +115,66 @@ describe("web push service worker", () => {
   })
 
   it("hands a tap to an open window so it routes in place", async () => {
-    const client = {
-      url: "https://app.heyditto.ai/chat",
-      focus: vi.fn(async () => undefined),
-      postMessage: vi.fn(),
-    }
-    const { worker, dispatch } = loadWorker(CHROME, [client])
+    const app = windowClient({ answers: { installed: true } })
+    const { worker, dispatch } = loadWorker(CHROME, [app])
     const notification = { close: vi.fn(), data: { id: "n-1", data: {} } }
     await dispatch("notificationclick", { notification })
     expect(notification.close).toHaveBeenCalled()
-    expect(client.focus).toHaveBeenCalled()
-    expect(client.postMessage).toHaveBeenCalledWith({
-      type: "ditto:web-push-click",
-      tap: notification.data,
+    expect(app.focus).toHaveBeenCalled()
+    expect(app.taps).toEqual([notification.data])
+    expect(worker.clients.openWindow).not.toHaveBeenCalled()
+  })
+
+  it("prefers the installed app over a browser tab listed ahead of it", async () => {
+    const tab = windowClient({ answers: { installed: false }, focused: true })
+    const app = windowClient({ answers: { installed: true } })
+    const { worker, dispatch } = loadWorker(CHROME, [tab, app])
+    const tap = { id: "n-1", data: { href: "/tasks" } }
+    await dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: tap },
     })
+    expect(app.taps).toEqual([tap])
+    expect(app.focus).toHaveBeenCalled()
+    expect(tab.taps).toEqual([])
+    expect(tab.focus).not.toHaveBeenCalled()
+    expect(worker.clients.openWindow).not.toHaveBeenCalled()
+  })
+
+  it("routes in a browser tab when no installed app is open", async () => {
+    const tab = windowClient({ answers: { installed: false } })
+    const { worker, dispatch } = loadWorker(CHROME, [tab])
+    const tap = { id: "n-1", data: { href: "/tasks" } }
+    await dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: tap },
+    })
+    expect(tab.taps).toEqual([tap])
+    expect(tab.focus).toHaveBeenCalled()
+    expect(worker.clients.openWindow).not.toHaveBeenCalled()
+  })
+
+  it("never drops a tap on a window that cannot route it", async () => {
+    // An old deploy, or a page still booting, never answers the probe.
+    const silent = windowClient({ answers: null })
+    const { worker, dispatch } = loadWorker(CHROME, [silent])
+    const tap = { id: "n-1", data: { href: "/tasks" } }
+    await dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: tap },
+    })
+    expect(silent.focus).not.toHaveBeenCalled()
+    expect(silent.taps).toEqual([])
+    const opened = new URL(worker.clients.openWindow.mock.calls[0][0])
+    expect(JSON.parse(opened.searchParams.get("ditto_push")!)).toEqual(tap)
+  })
+
+  it("skips a silent window in favour of one that answers", async () => {
+    const silent = windowClient({ answers: null, focused: true })
+    const tab = windowClient({ answers: { installed: false } })
+    const { worker, dispatch } = loadWorker(CHROME, [silent, tab])
+    await dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: { id: "n-1", data: {} } },
+    })
+    expect(tab.taps).toHaveLength(1)
+    expect(silent.focus).not.toHaveBeenCalled()
     expect(worker.clients.openWindow).not.toHaveBeenCalled()
   })
 
