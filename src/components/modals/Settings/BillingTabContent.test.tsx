@@ -13,6 +13,7 @@ import BillingTabContent from "./BillingTabContent"
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({
+  billingSnapshot: { status: "legacy" } as Record<string, unknown> | undefined,
   monthlyAmount: 10,
   resourceSubscription: undefined as Record<string, unknown> | undefined,
   resourceCatalogEnabled: undefined as boolean | undefined,
@@ -116,6 +117,13 @@ vi.mock("@/hooks/useUser", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billingSnapshot,
+    query: { isError: false },
+  }),
+}))
+
 vi.mock("@/api/resourceSubscriptions", () => ({
   getResourceSubscription: vi.fn(),
 }))
@@ -164,6 +172,7 @@ describe("BillingTabContent", () => {
     mocks.monthlyAmount = 10
     mocks.resourceCatalogEnabled = false
     mocks.resourceSubscription = undefined
+    mocks.billingSnapshot = { status: "legacy" }
     mocks.readPending = undefined
     mocks.userPending = false
     mocks.additionalTiers = []
@@ -644,5 +653,58 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("Managed through Apple")).toBeNull()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.queryByText("Test Balance")).toBeNull()
+  })
+})
+
+// DITTO-823: a paid Plus or Pro plan never writes the legacy profile status,
+// which stays "free"; the Ditto billing Status must name the real plan.
+describe("BillingTabContent versioned plan status", () => {
+  beforeEach(() => {
+    mocks.resourceCatalogEnabled = true
+    mocks.userData = {
+      balance: 1_000_000_000,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+    }
+    mocks.resourceSubscription = {
+      available: true,
+      legacy: false,
+      planKey: "solo",
+      status: "active",
+    }
+  })
+
+  it("shows the paid plan, not the legacy Free status", () => {
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "solo",
+      planName: "Plus",
+      status: "active",
+    }
+    render(() => <BillingTabContent />)
+    const billing = screen.getByRole("region", { name: "Ditto billing" })
+    expect(within(billing).getByText("Plus · Active")).toBeInTheDocument()
+    expect(within(billing).queryByText("Free")).toBeNull()
+  })
+
+  it("asks for payment when the paid plan is past due", () => {
+    mocks.resourceSubscription = {
+      ...mocks.resourceSubscription,
+      status: "past_due",
+    }
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "pro",
+      planName: "Pro",
+      status: "past_due",
+    }
+    render(() => <BillingTabContent />)
+    const billing = screen.getByRole("region", { name: "Ditto billing" })
+    expect(
+      within(billing).getByText("Pro · Payment needed")
+    ).toBeInTheDocument()
   })
 })

@@ -34,6 +34,7 @@ import {
 } from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useUser } from "@/hooks/useUser"
 import {
   formatDollarBalance,
@@ -117,6 +118,27 @@ const WebBillingTabContent: Component<{
     staleTime: 15_000,
     enabled: !!authUser()?.uid,
   }))
+  // A Flex, Plus or Pro subscription is the account's real plan. The profile's
+  // subscriptionStatus is a legacy field the new plans never write, so it reads
+  // "free" for a paying Plus or Pro account; label it from the plan instead.
+  const personalBilling = useResourceBilling()
+  const versionedPlan = () => {
+    const snapshot = personalBilling.snapshot()
+    return snapshot?.billingModel === "flexible_credits" &&
+      snapshot.status !== "legacy"
+      ? snapshot
+      : undefined
+  }
+  const planStatusResolving = () =>
+    !personalBilling.snapshot() && !personalBilling.query.isError
+  const statusLabel = () => {
+    const versioned = versionedPlan()
+    if (!versioned) return formatSubscriptionStatus(user()?.subscriptionStatus)
+    if (versioned.planKey === "free") return t(msg("Free plan"))
+    return versioned.status === "active"
+      ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
+      : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
+  }
   const [selectedPlanTier, setSelectedPlanTier] = createSignal<number | null>(
     null
   )
@@ -380,13 +402,11 @@ const WebBillingTabContent: Component<{
             title={<T>Status</T>}
             action={
               <Show
-                when={!userQuery.isPending}
+                when={!userQuery.isPending && !planStatusResolving()}
                 fallback={<Skeleton class="h-4 w-20 rounded" />}
               >
                 <span class="text-sm font-medium">
-                  {userQuery.isError
-                    ? t(msg("Unavailable"))
-                    : formatSubscriptionStatus(user()?.subscriptionStatus)}
+                  {userQuery.isError ? t(msg("Unavailable")) : statusLabel()}
                 </span>
               </Show>
             }
