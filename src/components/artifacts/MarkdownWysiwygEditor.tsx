@@ -647,6 +647,18 @@ export const markdownToEditableHtml = (
         Math.max(3, fence?.[1].length ?? 3)
       )
     }
+    const renderList = renderer.list.bind(renderer)
+    renderer.list = (token) => {
+      const html = renderList(token)
+      if (!token.ordered || typeof html !== "string") return html
+      const delimiter = /^\s*\d+([.)])(?=\s)/.exec(token.raw)?.[1]
+      return delimiter
+        ? html.replace(
+            /^<ol\b/,
+            `<ol data-markdown-list-delimiter="${delimiter}"`
+          )
+        : html
+    }
     const root = document.createElement("div")
     root.innerHTML = DOMPurify.sanitize(
       marked
@@ -1393,6 +1405,16 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       const safeOrderedStart = Number.isSafeInteger(orderedStart)
         ? orderedStart
         : 1
+      const recordedDelimiter = markdownBlock.getAttribute(
+        "data-markdown-list-delimiter"
+      )
+      const orderedDelimiter =
+        recordedDelimiter === ")" || recordedDelimiter === "."
+          ? recordedDelimiter
+          : child.previousElementSibling?.matches("ol") &&
+              child.hasAttribute("data-markdown-standard")
+            ? ")"
+            : "."
       const listItemMarkdown = (item: Element) =>
         item.closest("[data-markdown-standard]") &&
         item.querySelector(
@@ -1404,7 +1426,7 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
         .filter((item) => item.tagName.toLowerCase() === "li")
         .map((item, index) => {
           if (blockTagName === "ol") {
-            const prefix = `${safeOrderedStart + index}${child.previousElementSibling?.matches("ol") && child.hasAttribute("data-markdown-standard") ? ")" : "."} `
+            const prefix = `${safeOrderedStart + index}${orderedDelimiter} `
             return `${prefix}${listItemMarkdown(item).replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`
           }
 
