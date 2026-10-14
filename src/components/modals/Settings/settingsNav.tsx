@@ -119,6 +119,20 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    id: "instructions",
+    label: msg("Instructions"),
+    pageTitle: msg("Instructions"),
+    icon: <BrainCircuit size={16} />,
+    section: "Agents & AI",
+    aliases: [
+      "custom instructions",
+      "response preferences",
+      "instruction keeper",
+      "personality",
+      "writing style",
+    ],
+  },
+  {
     id: "keyboard",
     label: msg("Keyboard"),
     pageTitle: msg("Keyboard Shortcuts"),

@@ -79,6 +79,28 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "instructions",
+    category: "chat",
+    summary:
+      "Write scoped instructions for your account or a Ditto agent. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+    exampleQueries: [
+      "change how Ditto responds",
+      "edit my custom instructions",
+      "give one agent a writing style",
+    ],
+    howTo: [
+      "Open Agents & AI → Instructions",
+      "Choose your account or an agent",
+      "Edit instructions and save; optionally configure Instruction keeper",
+    ],
+    keywords: [
+      "custom instructions",
+      "response preferences",
+      "instruction keeper",
+      "personality",
+    ],
+  },
+  {
     tab: "keyboard",
     category: "account",
     summary:

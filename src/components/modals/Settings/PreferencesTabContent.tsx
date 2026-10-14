@@ -1,4 +1,3 @@
-import InstructionExtensionsSection from "./InstructionExtensionsSection"
 import {
   ArrowRight,
   Check,
@@ -705,6 +704,12 @@ const PreferencesTabContent: Component<{
   let advancedAppearance: HTMLDetailsElement | undefined
 
   const current = () => appearance.appearance()
+  const currentThemeLabel = () =>
+    t(
+      [...primaryThemeChoices, ...advancedThemeChoices].find(
+        (choice) => choice.value === current().theme
+      )?.label ?? current().theme
+    )
   const advancedThemeSelected = createMemo(() =>
     advancedThemeChoices.some((choice) => choice.value === current().theme)
   )
@@ -780,20 +785,23 @@ const PreferencesTabContent: Component<{
         </p>
       </header>
 
-      <details class="v2-personalization-advanced">
-        <summary>
-          <span>
-            <strong>
-              <T>Preview appearance</T>
-            </strong>
-          </span>
-          <ChevronDown class="h-4 w-4" />
-        </summary>
-        <AppearancePreview />
-      </details>
-
       <div class="v2-interface-settings-list">
         <SettingsGroup title={t(msg("Theme"))}>
+          <div class="v2-personalization-current-theme">
+            <span
+              class="v2-personalization-advanced-theme-swatch"
+              data-preview-tone={current().theme}
+              aria-hidden="true"
+            >
+              <span />
+            </span>
+            <div>
+              <strong>{currentThemeLabel()}</strong>
+              <p class="text-xs text-muted-foreground">
+                <T>Current theme</T>
+              </p>
+            </div>
+          </div>
           <SettingsSection
             title={t(msg("Choose a theme"))}
             description={t(
@@ -814,9 +822,6 @@ const PreferencesTabContent: Component<{
                   <strong>
                     <T>More themes</T>
                   </strong>
-                  <small>
-                    <T>Advanced appearance</T>
-                  </small>
                 </span>
                 <ChevronDown class="h-4 w-4" />
               </summary>
@@ -842,6 +847,18 @@ const PreferencesTabContent: Component<{
             </details>
           </SettingsSection>
         </SettingsGroup>
+
+        <details class="v2-personalization-advanced">
+          <summary>
+            <span>
+              <strong>
+                <T>Preview appearance</T>
+              </strong>
+            </span>
+            <ChevronDown class="h-4 w-4" />
+          </summary>
+          <AppearancePreview />
+        </details>
 
         <SettingsGroup title={t(msg("Interface character"))}>
           <SettingsSection
@@ -1022,7 +1039,28 @@ const PreferencesTabContent: Component<{
           </SettingsSection>
         </SettingsGroup>
 
-        <InstructionExtensionsSection />
+        <SettingsGroup title={t(msg("Instructions"))}>
+          <SettingsSection
+            title={t(msg("How Ditto responds"))}
+            description={t(
+              msg(
+                "Set response preferences for your account or an individual agent."
+              )
+            )}
+            icon={Settings2}
+          >
+            <button
+              type="button"
+              class="v2-personalization-jump-action"
+              onClick={() => props.onTabChange("instructions")}
+            >
+              <span>
+                <T>Edit instructions</T>
+              </span>
+              <ArrowRight class="h-4 w-4" />
+            </button>
+          </SettingsSection>
+        </SettingsGroup>
 
         <section class="v2-personalization-reset" aria-labelledby="reset-title">
           <div>

@@ -2701,6 +2701,39 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.instructions",
+      "title": "Instructions",
+      "summary": "Write scoped instructions for your account or a Ditto agent. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+      "category": "chat",
+      "kind": "settings-tab",
+      "deepLink": "/ai/instructions",
+      "exampleQueries": [
+        "change how Ditto responds",
+        "edit my custom instructions",
+        "give one agent a writing style"
+      ],
+      "howTo": [
+        "Open Agents & AI → Instructions",
+        "Choose your account or an agent",
+        "Edit instructions and save; optionally configure Instruction keeper"
+      ],
+      "keywords": [
+        "instructions",
+        "custom instructions",
+        "response preferences",
+        "instruction keeper",
+        "personality",
+        "writing style"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.keyboard",
       "title": "Keyboard Shortcuts",
       "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",

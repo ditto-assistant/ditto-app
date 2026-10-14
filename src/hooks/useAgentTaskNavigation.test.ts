@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createComputed, createRoot } from "solid-js"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
   rightPaneTab,
@@ -22,6 +23,22 @@ import {
 } from "./useAgentTaskNavigation"
 
 describe("exact task navigation scope", () => {
+  it("never restores a dismissed task while reactive observers handle Back", () => {
+    rememberSelectedAgentTask("back-observer", "kg-back", "completed-job")
+    createRoot((dispose) => {
+      let observed: string | undefined
+      createComputed(() => {
+        observed = selectedAgentTaskForScope("back-observer", "kg-back")
+      })
+      expect(observed).toBe("completed-job")
+      dismissAgentTaskSelection("back-observer", "kg-back", {
+        jobId: "completed-job",
+      })
+      expect(observed).toBeUndefined()
+      dispose()
+    })
+  })
+
   beforeEach(() => {
     sessionStorage.clear()
     requestMainAgent()

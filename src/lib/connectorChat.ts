@@ -39,7 +39,7 @@ export function isConnectorBatchPair(
     .join("\n")
   const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
   if (parseTranscriptHeader(firstLine)?.channel) return true
-  return /^(?:Telegram|Slack|Discord) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
+  return /^(?:Telegram|Slack|Discord|WhatsApp) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
     firstLine
   )
 }
@@ -50,7 +50,12 @@ export const CONNECTOR_CONTINUATION_WINDOW_MS = 5 * 60 * 1000
 /** A connection whose last sync is older than this gets one auto-sync on open. */
 export const CONNECTOR_SYNC_STALE_MS = 2 * 60 * 1000
 
-const PLATFORMS: readonly ConnectorPlatform[] = ["slack", "telegram", "discord"]
+const PLATFORMS: readonly ConnectorPlatform[] = [
+  "slack",
+  "telegram",
+  "discord",
+  "whatsapp",
+]
 
 export function connectorPlatformForProvider(
   provider: string | undefined

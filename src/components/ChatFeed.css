@@ -57,15 +57,6 @@
     > .v2-mobile-command-region:not(.is-composer-hidden) {
     padding-inline: 13px;
   }
-
-  /* Focus opens a context row in the private composer. Reserve that height
-     in both destinations so the transcript stays put on phones and tablets. */
-  .v2-product-shell .has-inline-connector .v2-connector-composer,
-  .v2-product-shell
-    .has-inline-connector
-    > .v2-mobile-command-region:not(.is-composer-hidden) {
-    min-height: max(var(--connector-composer-space, 86px), 188px);
-  }
 }
 
 @media (min-width: 1024px) {
