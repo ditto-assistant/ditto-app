@@ -11940,9 +11940,13 @@ const ArtifactBody: Component<{
             on(serviceUrl, (url) => {
               setLiveSrc(undefined)
               if (!url) return
-              void resolveDeployedAppUrl(url).then((resolved) => {
-                if (serviceUrl() === url) setLiveSrc(resolved)
-              })
+              resolveDeployedAppUrl(url)
+                .then((resolved) => {
+                  if (serviceUrl() === url) setLiveSrc(resolved)
+                })
+                .catch(() => {
+                  if (serviceUrl() === url) setLiveSrc(url)
+                })
             })
           )
           return (

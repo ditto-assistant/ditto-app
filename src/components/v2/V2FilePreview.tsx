@@ -1717,10 +1717,16 @@ function V2ArtifactPreview(props: {
     on(serviceURL, (url) => {
       setLiveURL(undefined)
       if (!url) return
-      void resolveDeployedAppUrl(url).then((resolved) => {
-        if (serviceURL() !== url) return
-        setLiveURL(resolved === null ? null : safeBrowserURL(resolved))
-      })
+      // Blank until resolved: loading the stored URL first would flash the
+      // platform's refusal page for a space app.
+      resolveDeployedAppUrl(url)
+        .then((resolved) => {
+          if (serviceURL() !== url) return
+          setLiveURL(resolved === null ? null : safeBrowserURL(resolved))
+        })
+        .catch(() => {
+          if (serviceURL() === url) setLiveURL(url)
+        })
     })
   )
   const csvRows = createMemo(() =>

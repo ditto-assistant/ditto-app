@@ -14,7 +14,8 @@ export function deployedAppServiceName(url?: string): string | undefined {
  * The URL to load a deployed app from. A public app keeps its own URL; a
  * space app (private to its space's members) refuses its run.app URL and is
  * opened through a session the backend mints for a member. null means the
- * caller may not open it (the app is private to a space they are not in).
+ * caller may not open it (a space app and they are not a member, or are
+ * signed out).
  * Any other failure falls back to the stored URL, so a public app keeps
  * working when the session service is unavailable.
  */
@@ -27,7 +28,11 @@ export async function resolveDeployedAppUrl(
     const session = await openDeployedApp(service)
     return session.access === "space" ? session.url : serviceUrl
   } catch (error) {
-    if (hasErrorStatus(error, 404) || hasErrorStatus(error, 403)) return null
+    // Not a member (404/403), or signed out (401): the stored URL of a space
+    // app would only show the platform's refusal page.
+    if ([401, 403, 404].some((status) => hasErrorStatus(error, status))) {
+      return null
+    }
     console.warn("[deployed-app] could not open a session", error)
     return serviceUrl
   }

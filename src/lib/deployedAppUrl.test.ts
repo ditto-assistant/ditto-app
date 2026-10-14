@@ -67,6 +67,11 @@ describe("resolveDeployedAppUrl", () => {
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
   })
 
+  it("does not send a signed-out caller to a refusing URL", async () => {
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(401, "sign in"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+  })
+
   it("reports an app the caller may not open instead of its refusing URL", async () => {
     openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
