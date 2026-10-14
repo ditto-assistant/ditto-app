@@ -10,6 +10,7 @@ export const DOCX_MAX_ENTRY_BYTES = 20 * 1024 * 1024
 export const DOCX_MAX_XML_ENTRY_BYTES = 5 * 1024 * 1024
 export const DOCX_MAX_ENTRIES = 2_048
 export const DOCX_MAX_PARAGRAPHS = 10_000
+export const DOCX_MAX_XML_NESTING = 512
 export const DOCX_WORKER_TIMEOUT_MS = 10_000
 
 export type DocxRun = {
@@ -133,6 +134,18 @@ const decodeXml = (bytes: Uint8Array, path: string) => {
     throw new DocxValidationError(
       `${path} contains XML that could not be parsed safely.`
     )
+  }
+  const pending: Array<{ element: Element; depth: number }> = [
+    { element: parsed.documentElement, depth: 1 },
+  ]
+  while (pending.length) {
+    const { element, depth } = pending.pop()!
+    if (depth > DOCX_MAX_XML_NESTING)
+      throw new DocxValidationError(
+        `${path} has excessively nested XML elements.`
+      )
+    for (const nested of Array.from(element.children))
+      pending.push({ element: nested, depth: depth + 1 })
   }
   if (parsed.querySelector("parsererror")) {
     throw new DocxValidationError(`${path} contains malformed XML.`)
