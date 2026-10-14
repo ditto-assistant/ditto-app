@@ -269,6 +269,17 @@ describe("document formatting persistence", () => {
       }
     }
   )
+  it("keeps standalone ordered-list parenthesis markers through saving", () => {
+    const markdown = "1) First\n2) Second"
+    let root = host(markdownToEditableHtml(markdown))
+
+    for (let round = 0; round < 3; round += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toBe(markdown)
+      expect(restored.querySelectorAll("ol li")).toHaveLength(2)
+      root = restored
+    }
+  })
   it("preserves a literal backslash before an exclamation and link", () => {
     let root = host(markdownToEditableHtml("[Launch](https://example.com)"))
     root.querySelector("a")!.before(document.createTextNode(String.raw`\!`))
