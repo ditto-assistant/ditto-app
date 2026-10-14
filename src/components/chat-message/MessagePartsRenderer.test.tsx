@@ -1915,6 +1915,76 @@ it.each(["unchanged", "before-load", "between-frames", "detached"])(
   }
 )
 
+it("keeps the reading anchor when a collapsed generated image loads after reopening", () => {
+  const callbacks: FrameRequestCallback[] = []
+  const frame = vi
+    .spyOn(window, "requestAnimationFrame")
+    .mockImplementation((callback) => {
+      callbacks.push(callback)
+      return callbacks.length
+    })
+  const runFrames = () => {
+    while (callbacks.length) callbacks.shift()!(0)
+  }
+  const scroll = document.createElement("div")
+  scroll.className = "messages-scroll-view"
+  scroll.scrollTop = 500
+  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
+  Object.defineProperty(scroll, "clientHeight", { value: 600 })
+  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+  const anchor = document.createElement("div")
+  anchor.className = "message-pair"
+  anchor.dataset.messageId = "collapsed-image-anchor"
+  let layoutShift = 0
+  anchor.getBoundingClientRect = () =>
+    ({
+      top: 520 + layoutShift - scroll.scrollTop,
+      bottom: 700 + layoutShift - scroll.scrollTop,
+    }) as DOMRect
+  scroll.appendChild(anchor)
+  document.body.appendChild(scroll)
+  const host = document.createElement("div")
+  scroll.appendChild(host)
+  const rendered = render(
+    () => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix="collapsed-generated-image"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/collapsed.png",
+            toolCallResponse: {
+              id: "collapsed-image",
+              output: JSON.stringify({ title: "Collapsed image" }),
+            },
+          },
+        ]}
+      />
+    ),
+    { container: host }
+  )
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Hide generated image Collapsed image" })
+  )
+  runFrames()
+  scroll.scrollTop = 650
+  fireEvent.click(
+    screen.getByRole("button", { name: "Show generated image Collapsed image" })
+  )
+  runFrames()
+  const image = screen.getByAltText("Collapsed image")
+  layoutShift = 300
+  fireEvent.load(image)
+  runFrames()
+
+  expect(scroll.scrollTop).toBe(950)
+  rendered.unmount()
+  scroll.remove()
+  frame.mockRestore()
+})
+
 it("places generated-image artifact actions in the message utility row", () => {
   const artifactId = "11111111-1111-4111-8111-111111111111"
   const { container } = render(() => (
