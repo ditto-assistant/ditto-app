@@ -4137,16 +4137,14 @@ describe("SendMessage", () => {
         configurable: true,
         value: viewport,
       })
-      window.matchMedia = vi.fn((query: string) => ({
+      const desktopMedia = Object.assign(new EventTarget(), {
         matches: false,
-        media: query,
+        media: "(min-width: 768px)",
         onchange: null,
         addListener: vi.fn(),
         removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      }))
+      })
+      window.matchMedia = vi.fn(() => desktopMedia)
       Object.assign(mockPlatformInfo, { isMobile: true })
       mockCompactionEntries[1]([
         {
@@ -4211,7 +4209,18 @@ describe("SendMessage", () => {
         expect(screen.queryByRole("dialog")).toBeNull()
         expect(textarea).toHaveFocus()
         expect(textarea).toHaveValue("Keep this draft")
-        fireEvent.click(within(summary).getByRole("button", { name: "Close" }))
+        desktopMedia.matches = true
+        desktopMedia.dispatchEvent(new Event("change"))
+        expect(deck).not.toHaveAttribute("data-layout", "summary")
+        desktopMedia.matches = false
+        desktopMedia.dispatchEvent(new Event("change"))
+        expect(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        ).toHaveAttribute("aria-expanded", "false")
+        fireEvent.click(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        )
+        fireEvent.click(within(deck).getByRole("button", { name: "Close" }))
         expect(deck).toHaveAttribute("data-layout", "context")
         expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
         expect(textarea).toHaveFocus()

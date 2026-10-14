@@ -82,6 +82,7 @@ export async function runMobileCompactionDrawer(
       .querySelector('[data-testid="compaction-index"]')
       ?.textContent?.includes("Compaction 3 of 3")
   )
+  const indexCount = await index.count()
   if (await page.locator('[data-slot="dialog-overlay"]').count())
     throw new Error("Mobile summary opened a modal over the chat")
   if (
@@ -241,6 +242,6 @@ export async function runMobileCompactionDrawer(
     summariesNavigable: true,
     draftRetained: true,
     mobileNoticesInDrawer: true,
-    index: await index.count(),
+    index: indexCount,
   }
 }

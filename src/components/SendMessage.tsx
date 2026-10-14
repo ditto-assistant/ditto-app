@@ -2506,6 +2506,10 @@ export default function SendMessage(props: SendMessageProps) {
       mainSurface(),
     ])
   createEffect(on(composerScopeKey, () => setOpenCompactionKey(null)))
+  createEffect(() => {
+    if (openCompactionKey() !== null && !hasDrawerCompaction())
+      setOpenCompactionKey(null)
+  })
   const composerRevisions = createComposerRevisionTracker()
   const observeComposerRevision = (): ComposerRevision =>
     composerRevisions.observe(composerScopeKey(), {

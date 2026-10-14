@@ -253,6 +253,7 @@ export interface LoadOlderMessagesControl {
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
+  composerSupportsCompactionDrawer: boolean
   onScrollToBottomControlChange?: (
     control: ScrollToBottomControl | null
   ) => void
@@ -446,6 +447,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     v2CardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
+  const hasMobileCompactionDrawer = () =>
+    !isDesktop() &&
+    mainSurface() === "chat" &&
+    showComposer() &&
+    props.composerSupportsCompactionDrawer &&
+    !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -1928,10 +1935,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           }
                           isSummarizing={liveMode.isSummarizing()}
                           compactions={
-                            isDesktop() ? threadCompaction.entries() : []
+                            hasMobileCompactionDrawer()
+                              ? []
+                              : threadCompaction.entries()
                           }
                           liveCompaction={
-                            isDesktop() ? threadCompaction.live() : null
+                            hasMobileCompactionDrawer()
+                              ? null
+                              : threadCompaction.live()
                           }
                           hasEarlierMessages={
                             conversationHistory.hasNextPage() ||
