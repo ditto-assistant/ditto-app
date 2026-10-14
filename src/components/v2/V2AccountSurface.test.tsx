@@ -507,6 +507,8 @@ describe("V2AccountSurface", () => {
 
   it("retains same-account identity after reset fails and adopts subsequent recovery", async () => {
     mocks.settingsTab = "general"
+    mocks.profileData.planTier = 2
+    mocks.profileData.subscriptionStatus = "active"
     const [revision, setRevision] = createSignal(1)
     const [uid, setUID] = createSignal("user-1")
     mocks.authUIDRead = uid
@@ -516,6 +518,9 @@ describe("V2AccountSurface", () => {
     ))
     const identity = container.querySelector(".v2-profile-identity")!
     const before = identity.textContent
+    expect(
+      screen.getByRole("button", { name: /Manage plan/ })
+    ).toBeInTheDocument()
     mocks.profilePending = true
     mocks.profileMissing = true
     setRevision(2)
@@ -523,7 +528,15 @@ describe("V2AccountSurface", () => {
     mocks.profilePending = false
     mocks.profileError = true
     setRevision(3)
-    await waitFor(() => expect(identity.textContent).toBe(before))
+    await waitFor(() => {
+      expect(identity.textContent).toBe(before)
+      const plan = container.querySelector(".v2-account-plan") as HTMLElement
+      expect(within(plan).getByText("Plan unavailable")).toBeInTheDocument()
+      expect(within(plan).queryByText("Manage plan")).toBeNull()
+      expect(
+        within(plan).queryByText("More storage and managed inference")
+      ).toBeNull()
+    })
     mocks.profileError = false
     mocks.profileMissing = false
     mocks.profileData = { ...mocks.profileData, firstName: "Recovered" }
@@ -531,6 +544,9 @@ describe("V2AccountSurface", () => {
     await waitFor(() =>
       expect(identity.textContent).toContain("Recovered Ellis")
     )
+    expect(
+      screen.getByRole("button", { name: /Manage plan/ })
+    ).toBeInTheDocument()
     mocks.profileMissing = true
     mocks.profileError = true
     setUID("different-user")
