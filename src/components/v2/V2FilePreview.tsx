@@ -1769,6 +1769,18 @@ function V2ArtifactPreview(props: {
           props.displayKind === "html" &&
           !storedHtml() &&
           !!serviceURL() &&
+          liveURL() === undefined
+        }
+      >
+        <div class="v2-directory-state" role="status">
+          <T>Opening the live app…</T>
+        </div>
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          !!serviceURL() &&
           liveURL() === null
         }
       >
