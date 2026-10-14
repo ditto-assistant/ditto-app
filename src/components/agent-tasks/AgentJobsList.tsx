@@ -164,7 +164,6 @@ export function AgentJobsList(
           : undefined,
       (workflows) => {
         if (!workflows) return
-        if (search().trim() || statusFilter() !== "all") return
         const uid = user()?.uid ?? ""
         const graph = activeGraph()
         if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
@@ -177,6 +176,12 @@ export function AgentJobsList(
               workflowId: w.id,
             })
         )
+        if (search().trim() || statusFilter() !== "all") {
+          // Seen while filtered: count it as handled so clearing the filters
+          // does not open it on a later poll.
+          if (running) lastAutoSelectedWorkflowId = running.id
+          return
+        }
         if (
           running &&
           running.id !== selectedWorkflowId() &&
@@ -211,7 +216,6 @@ export function AgentJobsList(
         ] as const,
       ([jobs]) => {
         if (!jobs) return
-        if (search().trim() || statusFilter() !== "all") return
         const uid = user()?.uid ?? ""
         const graph = activeGraph()
         if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
@@ -226,6 +230,11 @@ export function AgentJobsList(
               jobId: j.id,
             })
         )
+        if (search().trim() || statusFilter() !== "all") {
+          // Same deferred-open guard as the workflow auto-select above.
+          if (running) lastAutoSelectedId = running.id
+          return
+        }
         if (
           running &&
           running.id !== selectedJobId() &&

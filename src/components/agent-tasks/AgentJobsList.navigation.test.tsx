@@ -282,6 +282,51 @@ describe("task detail dismissal across surface lifecycles", () => {
     }
   )
 
+  it("does not open a task first seen under a filter after the filter is cleared", () => {
+    const [jobs, setJobs] = createSignal<AgentJob[]>([
+      { id: "finished", status: "completed", title: "Launch" } as AgentJob,
+    ])
+    const [workflows, setWorkflows] = createSignal<AgentWorkflow[]>([])
+    mocks.jobs = jobs
+    mocks.workflows = workflows
+    render(() => <AgentJobsList />)
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search recent tasks" }),
+      { target: { value: "Launch" } }
+    )
+    setJobs((old) => [
+      ...old,
+      {
+        id: "background-job",
+        status: "running",
+        title: "Other",
+        kgId: "kg-a",
+      } as AgentJob,
+    ])
+    setWorkflows([
+      {
+        id: "background-workflow",
+        status: "running",
+        goal: "Other",
+        kgId: "kg-a",
+        jobIds: [],
+      } as unknown as AgentWorkflow,
+    ])
+    fireEvent.click(screen.getByRole("button", { name: "Clear task filters" }))
+    // A later poll returns the same running tasks as fresh objects.
+    setWorkflows((old) => old.map((workflow) => ({ ...workflow })))
+    setJobs((old) => old.map((job) => ({ ...job })))
+    expect(
+      screen.queryByRole("region", { name: "Job background-job" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("region", { name: "Workflow background-workflow" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("searchbox", { name: "Search recent tasks" })
+    ).toBeInTheDocument()
+  })
+
   it("finds a workflow by a child job title or prompt without crossing fields", () => {
     mocks.jobs = () => [
       {
