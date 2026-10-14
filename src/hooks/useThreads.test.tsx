@@ -292,6 +292,26 @@ describe("ThreadProvider", () => {
     }
   })
 
+  it("moves an existing chat by message activity when a local send touches it", () => {
+    const threads = renderThreadProvider()
+    threads().registerThreadMetadata({
+      ...makeSession("active-chat"),
+      lastActivityAt: "2026-07-03T00:00:00.000Z",
+    })
+
+    const before = Date.now()
+    threads().touchSession("active-chat")
+    const touched = threads()
+      .sessions()
+      .find((row) => row.id === "active-chat")
+
+    expect(touched).toBeDefined()
+    expect(touched?.lastActivityAt).toBe(touched?.updatedAt)
+    expect(Date.parse(touched?.lastActivityAt ?? "")).toBeGreaterThanOrEqual(
+      before
+    )
+  })
+
   it("publishes a successful rename to registered, selected and loaded scoped metadata without Recents", async () => {
     const row = {
       ...makeSession("child"),

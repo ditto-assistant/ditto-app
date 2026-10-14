@@ -825,6 +825,58 @@ describe("Studio sidebar live navigation", () => {
     setRows([{ ...dm, lastActivityAt: "2026-09-21T14:00:00Z" }, channel])
     expect(order()).toEqual(["slack-dm", "slack-channel"])
   })
+  it("sorts an agent's child chats by message activity instead of shell updates", async () => {
+    mocks.agents = [
+      {
+        id: "research",
+        kind: "chat",
+        name: "Research",
+        mainThreadId: "research-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 3,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    mocks.rows = () => [
+      session("research-main", {
+        title: "Research main",
+        agentId: "research",
+        threadKind: "main",
+      }),
+      session("research-active", {
+        title: "Active child",
+        agentId: "research",
+        threadKind: "normal",
+        updatedAt: "2026-09-21T11:00:00Z",
+        lastActivityAt: "2026-09-21T14:00:00Z",
+      }),
+      session("research-renamed", {
+        title: "Renamed child",
+        agentId: "research",
+        threadKind: "normal",
+        updatedAt: "2026-09-21T15:00:00Z",
+        lastActivityAt: "2026-09-21T12:00:00Z",
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    )
+    const research = screen.getByRole("region", { name: "Research threads" })
+    await fireEvent.click(
+      within(research).getByRole("button", { name: "Expand Research threads" })
+    )
+
+    expect(
+      [...research.querySelectorAll("[data-chat-thread-id]")].map((row) =>
+        row.getAttribute("data-chat-thread-id")
+      )
+    ).toEqual(["research-main", "research-active", "research-renamed"])
+  })
   it("shows Telegram DM and group photos only after expanding their app", async () => {
     const nativeUrl = URL
     // Fetch completion order is independent of row order.

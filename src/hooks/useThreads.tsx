@@ -510,7 +510,11 @@ export function ThreadProvider(props: {
   const touchSession = (sessionId: string) => {
     const uid = user()?.uid
     if (!uid) return
-    patchSidebarSession(sessionId, { updatedAt: new Date().toISOString() })
+    const activityAt = new Date().toISOString()
+    patchSidebarSession(sessionId, {
+      updatedAt: activityAt,
+      lastActivityAt: activityAt,
+    })
   }
 
   function cachedSessionById(id: string): Session | null {
