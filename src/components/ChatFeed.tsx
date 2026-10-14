@@ -469,9 +469,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Thread compaction: the history (markers in the timeline where each pass
-  // folded the conversation) and the live pass progress (indicator at the
-  // bottom of the feed).
+  // Desktop keeps compaction history in the timeline. On mobile the composer
+  // owns both its history entry and live progress in the attached bottom drawer.
   const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
@@ -1928,8 +1927,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                             )
                           }
                           isSummarizing={liveMode.isSummarizing()}
-                          compactions={threadCompaction.entries()}
-                          liveCompaction={threadCompaction.live()}
+                          compactions={
+                            isDesktop() ? threadCompaction.entries() : []
+                          }
+                          liveCompaction={
+                            isDesktop() ? threadCompaction.live() : null
+                          }
                           hasEarlierMessages={
                             conversationHistory.hasNextPage() ||
                             conversationHistory.hasUnrevealedPages()

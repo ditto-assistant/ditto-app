@@ -3,6 +3,7 @@ import { createSignal, type JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import {
+  CompactionDrawerEntry,
   CompactionLiveIndicator,
   CompactionMarker,
   CompactionSummaryDialog,
@@ -71,6 +72,70 @@ describe("formatCompactedAt", () => {
     )
     expect(formatCompactedAt("garbage", now)).toBe("")
     expect(formatCompactedAt(null, now)).toBe("")
+  })
+})
+
+describe("CompactionDrawerEntry", () => {
+  it("offers the saved summary from the composer drawer", () => {
+    const onOpen = vi.fn()
+    render(() => (
+      <CompactionDrawerEntry latest={newer} live={null} onOpen={onOpen} />
+    ))
+    const button = screen.getByRole("button", { name: "Conversation summary" })
+    expect(button).toHaveAttribute(
+      "aria-controls",
+      "v2-composer-summary-drawer"
+    )
+    fireEvent.click(button)
+    expect(onOpen).toHaveBeenCalledWith("compaction:2")
+  })
+
+  it("announces live phases from the active compact drawer entry only", () => {
+    const [live, setLive] = createSignal<
+      import("@/hooks/useThreadCompaction").LiveCompaction
+    >({ status: "running", scope: "thread", pairs: 12, at: Date.now() })
+    render(() => (
+      <>
+        <CompactionDrawerEntry
+          latest={newer}
+          live={live()}
+          compact
+          enabled
+          onOpen={() => {}}
+        />
+        <CompactionDrawerEntry
+          latest={newer}
+          live={live()}
+          compact
+          enabled={false}
+          onOpen={() => {}}
+        />
+      </>
+    ))
+    expect(screen.getAllByRole("status")).toHaveLength(1)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Compacting conversation"
+    )
+    setLive({ ...live(), status: "failed" })
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Compaction didn't finish"
+    )
+    setLive({ ...live(), status: "completed" })
+    expect(screen.getByRole("status")).toHaveTextContent("Compacted 12 turns")
+  })
+
+  it("announces compaction in the drawer before a summary exists", () => {
+    render(() => (
+      <CompactionDrawerEntry
+        latest={null}
+        live={{ status: "running", scope: "thread", pairs: 12, at: Date.now() }}
+        onOpen={() => {}}
+      />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Compacting conversation"
+    )
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })
 
@@ -365,6 +430,112 @@ describe("CompactionSummaryDialog", () => {
     expect(
       screen.queryByTestId("compaction-summary-dialog")
     ).not.toBeInTheDocument()
+  })
+
+  it("embeds summary history in the bottom drawer without a modal or moving focus", async () => {
+    const onClose = vi.fn()
+    const [activeKey, setActiveKey] = createSignal("compaction:2")
+    const composer = document.createElement("textarea")
+    document.body.append(composer)
+    composer.focus()
+    render(() => (
+      <CompactionSummaryDialog
+        open
+        presentation="drawer"
+        onOpenChange={onClose}
+        entries={entries}
+        activeKey={activeKey()}
+        onActiveKeyChange={setActiveKey}
+      />
+    ))
+    const drawer = screen.getByRole("region", { name: "Conversation summary" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(composer)
+    expect(drawer).toHaveTextContent("Book the hotel")
+    fireEvent.click(screen.getByRole("button", { name: /older compaction/i }))
+    expect(drawer).toHaveTextContent("Plan the Lisbon trip")
+    fireEvent.click(screen.getByRole("button", { name: /newer compaction/i }))
+    expect(drawer).toHaveTextContent("Book the hotel")
+    fireEvent.keyDown(drawer, { key: "Escape" })
+    expect(onClose).toHaveBeenCalledWith(false)
+    composer.remove()
+  })
+
+  it.each([
+    { fontSize: "80%", spacing: "0.25rem" },
+    { fontSize: "100%", spacing: "0.2rem" },
+  ])(
+    "keeps drawer controls at least 44 CSS pixels with $fontSize text and $spacing density",
+    ({ fontSize, spacing }) => {
+      const originalFontSize = document.documentElement.style.fontSize
+      const originalSpacing =
+        document.documentElement.style.getPropertyValue("--spacing")
+      document.documentElement.style.fontSize = fontSize
+      document.documentElement.style.setProperty("--spacing", spacing)
+      try {
+        render(() => (
+          <CompactionSummaryDialog
+            open
+            presentation="drawer"
+            onOpenChange={() => {}}
+            entries={entries}
+          />
+        ))
+        const drawer = screen.getByRole("region", {
+          name: "Conversation summary",
+        })
+        const close = screen.getByRole("button", { name: "Close" })
+        const controls = [
+          close,
+          screen.getByRole("button", { name: "Older compaction" }),
+          screen.getByRole("button", { name: "Newer compaction" }),
+        ]
+        for (const control of controls) {
+          const size = getComputedStyle(control)
+          expect(Number.parseFloat(size.width)).toBeGreaterThanOrEqual(44)
+          expect(Number.parseFloat(size.height)).toBeGreaterThanOrEqual(44)
+          expect(size.width).toMatch(/px$/)
+          expect(size.height).toMatch(/px$/)
+        }
+        const heading = drawer.querySelector<HTMLElement>(
+          '[data-slot="dialog-header"]'
+        )!
+        const clearance = Number.parseFloat(
+          getComputedStyle(heading).paddingRight
+        )
+        const closeSize = getComputedStyle(close)
+        expect(clearance).toBeGreaterThan(
+          Number.parseFloat(closeSize.width) +
+            Number.parseFloat(closeSize.right)
+        )
+      } finally {
+        document.documentElement.style.fontSize = originalFontSize
+        if (originalSpacing)
+          document.documentElement.style.setProperty(
+            "--spacing",
+            originalSpacing
+          )
+        else document.documentElement.style.removeProperty("--spacing")
+      }
+    }
+  )
+
+  it("ignores a touch compatibility click retargeted from the drawer trigger", () => {
+    const onClose = vi.fn()
+    render(() => (
+      <CompactionSummaryDialog
+        open
+        presentation="drawer"
+        onOpenChange={onClose}
+        entries={entries}
+      />
+    ))
+    const close = screen.getByRole("button", { name: "Close" })
+    fireEvent.click(close, { detail: 1 })
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.pointerDown(close, { pointerType: "touch", pointerId: 7 })
+    fireEvent.click(close, { detail: 1 })
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it("shows the requested pass and steps through the index", async () => {

@@ -29,6 +29,8 @@ import {
 import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ThreadCompactionEntry } from "@/api/threadCompaction"
+import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
@@ -84,6 +86,16 @@ vi.mock("@/components/chat-message/useTaskCards", () => ({
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
+
+const mockCompactionEntries = createSignal<ThreadCompactionEntry[]>([])
+const mockCompactionLive = createSignal<LiveCompaction | null>(null)
+vi.mock("@/hooks/useThreadCompaction", () => ({
+  useThreadCompactions: () => ({
+    entries: mockCompactionEntries[0],
+    latest: () => mockCompactionEntries[0]()[0] ?? null,
+    live: mockCompactionLive[0],
+  }),
+}))
 
 const mockMessage = createSignal("")
 const mockImages = createSignal<Array<string | File>>([])
@@ -1419,6 +1431,10 @@ vi.mock("lucide-solid", () => ({
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
   Check: () => <span data-testid="icon-check" />,
+  ChevronLeft: () => <span data-testid="icon-chevron-left" />,
+  ChevronRight: () => <span data-testid="icon-chevron-right" />,
+  Layers: () => <span data-testid="icon-layers" />,
+  XIcon: () => <span data-testid="icon-close" />,
   Coins: () => <span data-testid="icon-coins" />,
   CornerDownRight: () => <span data-testid="icon-steer" />,
   Expand: () => <span data-testid="icon-expand" />,
@@ -1577,6 +1593,8 @@ beforeEach(() => {
   // Reset signals to defaults
   mockMessage[1]("")
   mockImages[1]([])
+  mockCompactionEntries[1]([])
+  mockCompactionLive[1](null)
   mockDocuments[1]([])
   mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
@@ -4107,6 +4125,124 @@ describe("SendMessage", () => {
         })
       }
     )
+
+    it("opens the mobile conversation summary inside the bottom drawer and preserves a focused draft", async () => {
+      const originalMatchMedia = window.matchMedia
+      const originalVisualViewport = Object.getOwnPropertyDescriptor(
+        window,
+        "visualViewport"
+      )
+      const viewport = Object.assign(new EventTarget(), { height: 444 })
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: viewport,
+      })
+      window.matchMedia = vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockCompactionEntries[1]([
+        {
+          id: 2,
+          createdAt: new Date().toISOString(),
+          foldedPairs: 12,
+          anchorPairID: "pair-12",
+          anchorTimestamp: null,
+          compactedState: {
+            currentObjective: "Book the hotel",
+            knowledgeDiff: "Alfama chosen",
+            activeConstraints: "Budget under 2k",
+            summary: "Hotel shortlist narrowed to two.",
+          },
+        },
+      ])
+      try {
+        renderSendMessage()
+        const deck = document.querySelector(
+          ".v2-composer-context-deck"
+        ) as HTMLElement
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        expect(deck).toHaveAttribute("data-layout", "summary-preview")
+        expect(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        ).toBeEnabled()
+        mockMessage[1]("Keep this draft")
+        textarea.focus()
+        expect(deck).toHaveAttribute("data-layout", "context")
+        const trigger = within(deck).getByRole("button", {
+          name: "Conversation summary",
+        })
+        fireEvent.pointerDown(trigger, {
+          button: 0,
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 100,
+          clientY: 100,
+        })
+        fireEvent.pointerUp(trigger, {
+          button: 0,
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 100,
+          clientY: 100,
+        })
+        fireEvent.click(trigger, { detail: 1 })
+        expect(deck).toHaveAttribute("data-layout", "summary")
+        const frame = deck.closest<HTMLElement>(".composer-form-body")!
+        expect(
+          frame.style.getPropertyValue("--v2-picker-viewport-height")
+        ).toBe("444px")
+        viewport.height = 380
+        viewport.dispatchEvent(new Event("resize"))
+        expect(
+          frame.style.getPropertyValue("--v2-picker-viewport-height")
+        ).toBe("380px")
+        const summary = within(deck).getByRole("region", {
+          name: "Conversation summary",
+        })
+        expect(summary).toHaveTextContent("Book the hotel")
+        expect(screen.queryByRole("dialog")).toBeNull()
+        expect(textarea).toHaveFocus()
+        expect(textarea).toHaveValue("Keep this draft")
+        fireEvent.click(within(summary).getByRole("button", { name: "Close" }))
+        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+        expect(textarea).toHaveFocus()
+        viewport.height = 600
+        fireEvent.click(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        )
+        expect(
+          frame.style.getPropertyValue("--v2-picker-viewport-height")
+        ).toBe("600px")
+        const close = within(deck).getByRole("button", { name: "Close" })
+        close.focus()
+        expect(close).toHaveFocus()
+        fireEvent.keyDown(close, { key: "Escape" })
+        await waitFor(() =>
+          expect(
+            within(deck).getByRole("button", { name: "Conversation summary" })
+          ).toHaveFocus()
+        )
+        expect(textarea).toHaveValue("Keep this draft")
+      } finally {
+        window.matchMedia = originalMatchMedia
+        if (originalVisualViewport)
+          Object.defineProperty(
+            window,
+            "visualViewport",
+            originalVisualViewport
+          )
+        else Reflect.deleteProperty(window, "visualViewport")
+      }
+    })
 
     it("replaces the model context shelf with jump to latest while scrolled up", () => {
       const activate = vi.fn()

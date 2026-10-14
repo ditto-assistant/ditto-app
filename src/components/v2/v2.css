@@ -39,10 +39,11 @@
   background: var(--v2-canvas);
 }
 
-/* Android Chrome leaves the layout viewport unchanged when the IME opens.
-   App.tsx keeps --vh in sync with the visible viewport; the fixed V2 shell
-   must consume it just like the legacy .app shell does. */
+/* Android Chrome leaves the layout viewport unchanged when the IME opens
+   and may pan the visual viewport while a focused chat scrolls. Follow both
+   its height and offset so the command drawer meets the keyboard. */
 body.platform-android .v2-product-shell {
+  top: var(--android-visual-viewport-offset-top, 0px);
   bottom: auto;
   height: calc(var(--vh, 1vh) * 100);
 }
@@ -50,13 +51,14 @@ body.platform-android .v2-product-shell {
 /* Capacitor already resizes its Android WebView for the IME. During opening,
    visualViewport can briefly subtract that same keyboard a second time. */
 body.platform-native.platform-android .v2-product-shell {
+  top: 0;
   height: 100%;
 }
 
-/* The fixed iOS shell is sized against the layout viewport, while the soft
-   keyboard only shrinks the visual viewport. Keep chat and composer together
-   inside the measured visible area when an input has keyboard focus. */
-body.platform-ios.ios-keyboard-open .v2-product-shell {
+/* Safari changes the visual viewport independently of the layout viewport.
+   Follow its geometry through scroll and every stage of keyboard dismissal;
+   the keyboard-open threshold controls styling, not the dock's position. */
+body.platform-ios:not(.platform-native) .v2-product-shell {
   top: var(--ios-visual-viewport-offset-top, 0px);
   bottom: auto;
   height: var(--ios-visual-viewport-height, 100dvh);
@@ -14483,7 +14485,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   /* The keyboard covers the home indicator. Keep only the normal control
      clearance above its accessory bar, even if WebKit retains a device inset. */
-  body.platform-native.platform-ios.ios-keyboard-open
+  body.platform-ios.ios-keyboard-open
     .v2-product-shell
     .v2-mobile-command-region {
     padding-bottom: 12px;
@@ -14642,6 +14644,120 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     opacity: 1;
     transform: none;
     transition-delay: 0ms;
+  }
+
+  /* Conversation compaction stays in this attached bottom drawer. Opening
+     history grows the footer; the message list never acquires a status row. */
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="summary-preview"] {
+    min-height: 100px !important;
+    grid-template-rows: 44px auto;
+    row-gap: 8px;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="summary"] {
+    --v2-mobile-summary-height: max(
+      44px,
+      min(
+        360px,
+        calc(
+          var(--v2-picker-viewport-height, 100dvh) - 180px -
+            env(safe-area-inset-top, 0px)
+        ),
+        calc(
+          var(--native-keyboard-height, 100dvh) - 180px -
+            env(safe-area-inset-top, 0px)
+        )
+      )
+    );
+    min-height: calc(var(--v2-mobile-summary-height) + 56px) !important;
+    grid-template-rows: var(--v2-mobile-summary-height) auto;
+    row-gap: 8px;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-context-deck:is(
+      [data-layout="summary-preview"],
+      [data-layout="summary"]
+    ) {
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-context-deck[data-layout="summary"] {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .v2-composer-summary-preview,
+  .v2-composer-summary-panel {
+    display: none;
+  }
+
+  .v2-composer-summary-preview[data-active="true"] {
+    display: flex;
+  }
+
+  .v2-composer-summary-panel[data-active="true"] {
+    display: grid;
+    min-height: 0;
+    height: 100%;
+    align-items: stretch;
+  }
+
+  .v2-composer-summary-content {
+    position: relative;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 0;
+  }
+
+  .v2-composer-summary-content [data-slot="dialog-header"] {
+    flex-shrink: 0;
+    text-align: left;
+  }
+
+  .v2-composer-summary-content [data-testid="compaction-index"] {
+    flex-shrink: 0;
+  }
+
+  .v2-composer-summary-content [data-testid="compaction-summary-viewport"] {
+    min-height: 100px;
+    flex: 1 0 100px;
+  }
+
+  .v2-composer-summary-content [data-testid="compaction-summary-track"] {
+    height: 100%;
+  }
+
+  .v2-composer-summary-content [data-testid="compaction-summary-body"] {
+    height: 100%;
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+
+  .v2-composer-summary-chip {
+    min-width: 44px;
+    max-width: 100%;
+  }
+
+  .v2-composer-summary-chip.is-compact {
+    width: 44px;
+    padding: 0;
   }
 
   /* Model options grow inside the same footer. The context row remains the
