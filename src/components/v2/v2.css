@@ -21781,6 +21781,54 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   grid-column: 1 / -1;
   grid-row: 2;
 }
+/* Short feedback reads as a sentence; only the words that need room wrap. */
+#v2-top-drawer-root .v2-top-drawer-peek:not(.is-compact) {
+  --v2-feedback-heading-height: 24px;
+  --v2-feedback-close-space: 0px;
+  padding-block: 12px;
+}
+#v2-top-drawer-root .v2-top-drawer-peek.has-dismiss {
+  --v2-feedback-close-space: 44px;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .v2-top-drawer-peek.has-actions.has-dismiss {
+  --v2-feedback-close-space: 0px;
+}
+#v2-top-drawer-root
+  .v2-top-drawer-peek:not(.is-compact)
+  > .v2-top-drawer-feedback-copy {
+  position: relative;
+  align-self: center;
+  padding-inline-start: var(--v2-feedback-text-inset);
+  padding-inline-end: var(--v2-feedback-close-space);
+}
+#v2-top-drawer-root
+  .v2-top-drawer-peek:not(.is-compact)
+  :is(.v2-top-drawer-feedback-heading, .v2-top-drawer-feedback-title) {
+  display: inline;
+  min-block-size: 0;
+  padding: 0;
+}
+#v2-top-drawer-root
+  .v2-top-drawer-peek:not(.is-compact)
+  .v2-top-drawer-feedback-icon {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  inline-size: 24px;
+}
+#v2-top-drawer-root
+  .v2-top-drawer-peek:not(.is-compact)
+  .v2-top-drawer-feedback-description {
+  display: inline;
+  padding: 0;
+  margin-inline-start: 0.35em;
+}
+#v2-top-drawer-root .v2-top-drawer-peek:not(.is-compact) .v2-feedback-progress {
+  width: 100%;
+  margin-inline: 0;
+  margin-block-start: 6px;
+}
 .v2-feedback-spinner {
   animation: v2-feedback-spin 1s linear infinite;
 }

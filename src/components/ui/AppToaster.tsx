@@ -194,6 +194,7 @@ export function AppToaster(_props: {
                   </strong>
                 </div>
                 <Show when={hasDescription()}>
+                  {" "}
                   <div class="v2-top-drawer-feedback-description">
                     {description()}
                   </div>
