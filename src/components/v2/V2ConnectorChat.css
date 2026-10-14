@@ -1,3 +1,11 @@
+/* The collapsed action row cancels exactly its layout's column gap. */
+.v2-connector-chat {
+  --v2-connector-column-gap: 2px;
+}
+.v2-connector-chat[data-conversation-layout="channel"] {
+  --v2-connector-column-gap: 0px;
+}
+
 /* Native connector chat view (V2ConnectorChatSurface).
 
    DM bubbles reuse ConnectorTranscript.css; declared groups and channels use
@@ -84,50 +92,145 @@
 .v2-connector-chat[data-conversation-layout="channel"] .connector-message {
   align-items: flex-start;
   justify-content: flex-start;
+  gap: 8px;
+}
+
+/* Keep messages from the signed-in user on the right (the inline end, so the
+   left in right-to-left locales), including in channel and group
+   conversations. The class is already supplied by the message row. The
+   continuation gutters below use logical padding for the same reason. */
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own {
+  justify-content: flex-end;
+  padding-inline: 0;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
-  .connector-message:is(.is-continuation, .is-unattributed) {
-  padding-left: 36px;
+  .connector-message.is-own:not(.is-continuation)
+  .connector-avatar {
+  order: 2;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .connector-bubble-column {
+  flex: 0 1 min(78%, 44rem);
+  align-items: flex-end;
+  --v2-connector-own-actions-align: flex-end;
+  --v2-connector-own-picker-left: auto;
+  --v2-connector-own-picker-right: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own.is-continuation {
+  padding-inline: 0 36px;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:is(.is-continuation, .is-unattributed):not(.is-own) {
+  padding-inline: 36px 0;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-bubble-column {
   flex: 1;
-  max-width: calc(100% - 36px);
+  max-width: min(78%, 44rem);
   align-items: flex-start;
-  gap: 0;
+  --v2-connector-own-actions-align: flex-start;
+  --v2-connector-own-picker-left: 0;
+  --v2-connector-own-picker-right: auto;
+  --v2-connector-column-gap: 3px;
+  gap: var(--v2-connector-column-gap);
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
-  .connector-message:is(.is-continuation, .is-unattributed)
+  .connector-message.is-unattributed
   .connector-bubble-column {
   max-width: 100%;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"] .connector-speaker {
   padding-left: 0;
-  font-size: 14px;
-  line-height: 20px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   overflow-wrap: anywhere;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"] .v2-connector-time {
   padding: 0;
-  line-height: 20px;
+  line-height: 16px;
 }
 
-/* Override provider and V2 bubble skins only for declared channels/groups. */
+/* Keep group messages in the same sender-aligned bubble style as DMs. */
+.v2-connector-chat[data-conversation-layout="channel"] .connector-avatar {
+  border-radius: 50%;
+}
+
 .v2-product-shell
   .v2-connector-chat[data-conversation-layout="channel"]
   .connector-transcript[data-platform]
-  .connector-message
+  .connector-message:not(.is-unattributed)
+  .connector-bubble {
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* Service rows (no sender) stay flat text, as before channel bubbles. */
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message.is-unattributed
   .connector-bubble {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--v2-ink);
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .connector-bubble a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message:not(.is-unattributed):not(.is-own):not(.is-continuation)
+  .connector-bubble {
+  border-start-start-radius: 6px;
+}
+
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message:not(.is-unattributed).is-own:not(.is-continuation)
+  .connector-bubble {
+  border-start-end-radius: 6px;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .connector-message {
+  margin-bottom: 2px;
+}
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:not(.is-continuation) {
+  margin-top: 2px;
+}
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-continuation {
+  margin-top: -6px;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:not(.is-own):not(.is-continuation):not(.is-unattributed)
+  .connector-bubble-column {
+  max-width: min(78%, 44rem);
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
@@ -677,56 +780,60 @@ button.v2-connector-attachment-state {
   color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
 }
 
-/* The per-message action bar. Hidden until the row is hovered or something
-   inside it has focus, so a thread at rest stays a thread and not a toolbar. */
+/* The per-message action bar (copy, react, reply, more). It lives in the
+   bubble column, directly below the message, and takes no room at rest so a
+   thread stays a thread and not a toolbar. On hover or keyboard focus it
+   opens into the flow beneath the bubble (as in Ditto's agent chat), aligned
+   with the bubble: left for others, right for your own messages. */
 .v2-connector-message-actions {
   position: relative;
   display: flex;
   align-self: flex-start;
   gap: 2px;
-  margin-top: 2px;
+  margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
+  max-height: 0;
+  overflow: hidden;
   opacity: 0;
-  transition: opacity 120ms ease;
+  /* Fade only. The open state switches overflow to visible at once, so
+     animating max-height or margin-top let the 32px buttons paint over the
+     next row while the box was still growing. Height snaps; opacity fades. */
+  transition: opacity 120ms ease-out;
 }
 
 .connector-message:hover .v2-connector-message-actions,
 .connector-message:focus-within .v2-connector-message-actions,
 .v2-connector-message-actions:has([aria-expanded="true"]) {
+  max-height: 32px;
+  margin-top: 2px;
+  overflow: visible;
   opacity: 1;
 }
 
-/* Float the existing controls so even a short reply keeps its text width.
-   Touch continues to use the existing menu and swipe/tap gestures below. */
+.connector-message.is-own .v2-connector-message-actions {
+  align-self: var(--v2-connector-own-actions-align, flex-end);
+}
+
+.connector-message.is-own .v2-connector-reaction-picker {
+  left: var(--v2-connector-own-picker-left, auto);
+  right: var(--v2-connector-own-picker-right, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-connector-message-actions {
+    transition: none;
+  }
+}
+
+/* Pointer devices get the agent chat's sizing: 32px targets, 20px icons. */
 @media (hover: hover) and (pointer: fine) {
-  .v2-connector-chat-stream .connector-message {
-    position: relative;
+  .v2-connector-message-actions .v2-connector-message-action {
+    width: 32px;
+    height: 32px;
   }
 
-  .v2-connector-chat-stream .v2-connector-message-actions {
-    position: absolute;
-    top: -10px;
-    right: 0;
-    z-index: 2;
-    margin: 0;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--popover, var(--card));
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
-    pointer-events: none;
-  }
-
-  .v2-connector-chat-stream
-    .connector-message:is(:hover, :focus-within)
-    .v2-connector-message-actions,
-  .v2-connector-chat-stream
-    .v2-connector-message-actions:has([aria-expanded="true"]) {
-    pointer-events: auto;
-  }
-
-  .v2-connector-chat-stream .v2-connector-reaction-picker {
-    left: auto;
-    right: 0;
+  .v2-connector-message-actions .v2-connector-message-action svg {
+    width: 20px;
+    height: 20px;
   }
 }
 
@@ -763,13 +870,18 @@ button.v2-connector-attachment-state {
    The container itself must survive (not `display: none`): the reaction picker
    renders inside it. */
 @media (hover: none) {
-  .v2-connector-message-actions {
+  .v2-connector-message-actions,
+  .connector-message:is(:hover, :focus-within) .v2-connector-message-actions,
+  .v2-connector-message-actions:is(:has([aria-expanded="true"])) {
     opacity: 1;
     flex: 0 0 0;
     width: 0;
+    max-height: none;
+    overflow: visible;
     gap: 0;
-    /* Cancel the row's flex gap, which is reserved even for a 0-wide item. */
-    margin: 0 0 0 -8px;
+    /* Cancel the bubble column's gap, which is reserved even for a
+       0-high item. */
+    margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
     align-self: flex-end;
   }
 
