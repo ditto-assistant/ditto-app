@@ -95,12 +95,14 @@
   gap: 8px;
 }
 
-/* Keep messages from the signed-in user on the right, including in channel
-   and group conversations. The class is already supplied by the message row. */
+/* Keep messages from the signed-in user on the right (the inline end, so the
+   left in right-to-left locales), including in channel and group
+   conversations. The class is already supplied by the message row. The
+   continuation gutters below use logical padding for the same reason. */
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-message.is-own {
   justify-content: flex-end;
-  padding-left: 0;
+  padding-inline: 0;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
@@ -121,12 +123,12 @@
 
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-message.is-own.is-continuation {
-  padding-right: 36px;
+  padding-inline: 0 36px;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-message:is(.is-continuation, .is-unattributed):not(.is-own) {
-  padding-left: 36px;
+  padding-inline: 36px 0;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]
@@ -175,6 +177,19 @@
   padding: 8px 12px;
   border-radius: 18px;
   overflow-wrap: anywhere;
+}
+
+/* Service rows (no sender) stay flat text, as before channel bubbles. */
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message.is-unattributed
+  .connector-bubble {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--v2-ink);
 }
 
 .v2-connector-chat[data-conversation-layout="channel"] .connector-bubble a {

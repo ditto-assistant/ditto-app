@@ -16,7 +16,7 @@ describe("connected channel message layout", () => {
       /\.v2-connector-chat\[data-conversation-layout="channel"\]\s+\.connector-transcript\[data-platform\]\s+\.connector-message:not\(\.is-unattributed\)\s+\.connector-bubble\s*\{[^}]*padding:\s*8px 12px;[^}]*border-radius:\s*18px;/
     )
     expect(styles).not.toMatch(
-      /\.v2-product-shell\s+\.v2-connector-chat\[data-conversation-layout="channel"\][^{}]*\.connector-bubble\s*\{[^}]*background:\s*transparent;/
+      /\.v2-product-shell\s+\.v2-connector-chat\[data-conversation-layout="channel"\][^{}]*\.connector-message:not\(\.is-unattributed\)\s+\.connector-bubble\s*\{[^}]*background:\s*transparent;/
     )
   })
 })
@@ -32,6 +32,28 @@ it("caps attributed channel continuation columns while leaving service rows bare
     styles.match(
       /[^{}]+\.connector-bubble\s*\{[^}]*border-start-(?:start|end)-radius:\s*6px;[^}]*\}/g
     ) ?? []
+  expect(styles).toMatch(
+    /\.connector-message\.is-unattributed\s+\.connector-bubble\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/
+  )
   expect(corners).toHaveLength(2)
   for (const rule of corners) expect(rule).toContain(":not(.is-unattributed)")
+})
+
+it("pads channel gutters with logical sides so right-to-left mirrors them", () => {
+  const rows =
+    styles.match(
+      /\.v2-connector-chat\[data-conversation-layout="channel"\]\s+\.connector-message[^{}]*\{[^}]*\}/g
+    ) ?? []
+  // Includes the comma-bearing :is(...) gutter rule.
+  expect(rows.length).toBeGreaterThan(10)
+  for (const rule of rows) expect(rule).not.toMatch(/padding-(?:left|right):/)
+  expect(styles).toMatch(
+    /\.connector-message\.is-own\s*\{[^}]*padding-inline:\s*0;/
+  )
+  expect(styles).toMatch(
+    /\.connector-message\.is-own\.is-continuation\s*\{[^}]*padding-inline:\s*0 36px;/
+  )
+  expect(styles).toMatch(
+    /\.connector-message:is\(\.is-continuation, \.is-unattributed\):not\(\.is-own\)\s*\{[^}]*padding-inline:\s*36px 0;/
+  )
 })
