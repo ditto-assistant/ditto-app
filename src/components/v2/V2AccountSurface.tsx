@@ -439,6 +439,7 @@ function V2AccountLanding(props: {
   const billingResolving = () =>
     !resourceBilling.snapshot() && !resourceBilling.query.isError
   const plan = createMemo(() => {
+    if (profile.isError) return t(msg("Plan unavailable"))
     if (profile.isPending || profile.isLoading || billingResolving())
       return t(msg("Loading plan…"))
     const versioned = versionedPlan()
@@ -479,6 +480,7 @@ function V2AccountLanding(props: {
     return t(msg("Ready"))
   })
   const hasPaidPlan = createMemo(() => {
+    if (profile.isError) return false
     if (profile.isPending || profile.isLoading || billingResolving())
       return false
     const versioned = versionedPlan()
@@ -1054,16 +1056,22 @@ function V2AccountLanding(props: {
         >
           <span class="v2-person-copy">
             <strong>
-              {hasPaidPlan() ? t(msg("Manage plan")) : t(msg("Ditto Pro"))}
+              {profile.isError || !profileData()
+                ? t(msg("Plan"))
+                : hasPaidPlan()
+                  ? t(msg("Manage plan"))
+                  : t(msg("Ditto Pro"))}
             </strong>
-            <small>
-              {hasPaidPlan()
-                ? plan()
-                : t(msg("More storage and managed inference"))}
-            </small>
+            <Show when={!profile.isError && profileData()}>
+              <small>
+                {hasPaidPlan()
+                  ? plan()
+                  : t(msg("More storage and managed inference"))}
+              </small>
+            </Show>
           </span>
           <span class="inline-flex items-center gap-2">
-            {!profileData() || billingResolving()
+            {profile.isError || !profileData() || billingResolving()
               ? plan()
               : hasPaidPlan()
                 ? t(msg("Active"))
