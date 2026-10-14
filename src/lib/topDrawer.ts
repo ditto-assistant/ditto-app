@@ -81,12 +81,12 @@ export function observeTopDrawerGeometry(): () => void {
     const viewport = window.visualViewport
     const left = rect ? rect.left : 12
     const top = rect ? rect.bottom - 1 : (viewport?.offsetTop ?? 0) + 12
+    const width = rect?.width ?? window.innerWidth - 24
     root.style.setProperty("--drawer-left", `${left}px`)
     root.style.setProperty("--drawer-top", `${top}px`)
-    root.style.setProperty(
-      "--drawer-width",
-      `${rect?.width ?? window.innerWidth - 24}px`
-    )
+    root.style.setProperty("--drawer-width", `${width}px`)
+    // Keep a readable message column beside actions, even with a wide sidebar.
+    root.dataset.layout = width >= 720 ? "wide" : "stacked"
     root.style.setProperty(
       "--drawer-available-height",
       `${Math.max(120, (viewport?.height ?? window.innerHeight) - top - 16)}px`

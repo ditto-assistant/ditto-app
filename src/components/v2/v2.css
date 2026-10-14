@@ -21688,6 +21688,99 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .v2-top-drawer-backdrop {
   background: rgb(0 0 0 / 0.12);
 }
+/* Adapt to the measured drawer width, including the space taken by sidebars. */
+#v2-top-drawer-root[data-layout="wide"]
+  :is(
+    .v2-top-drawer-peek.has-actions,
+    .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  ) {
+  --v2-feedback-heading-height: 24px;
+  --v2-feedback-close-space: 0px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  align-items: center;
+  column-gap: 24px;
+  padding-block: 14px;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  :is(
+    .v2-top-drawer-peek.has-actions.has-dismiss,
+    .v2-feedback-dialog[data-has-close="true"]:has(> .v2-confirmation-actions)
+  ) {
+  grid-template-columns: minmax(0, 1fr) fit-content(45%) 44px;
+  column-gap: 12px;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  :is(
+    .v2-top-drawer-peek.has-actions,
+    .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  )
+  > :is(.v2-top-drawer-feedback-copy, .v2-feedback-dialog-header) {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  :is(
+    .v2-top-drawer-peek.has-actions,
+    .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  )
+  .v2-top-drawer-feedback-heading {
+  padding-inline-end: 0;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  :is(
+    .v2-top-drawer-peek.has-actions,
+    .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  )
+  .v2-top-drawer-feedback-description {
+  padding-inline-end: 0;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  :is(
+    .v2-top-drawer-peek.has-actions,
+    .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  )
+  > :is(.v2-top-drawer-feedback-actions, .v2-confirmation-actions) {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  min-width: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-inline: 0;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .v2-feedback-dialog
+  > .v2-confirmation-actions
+  > button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .v2-top-drawer-peek.has-actions
+  > .v2-top-drawer-dismiss {
+  grid-column: 3;
+  align-self: center;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  > [data-slot="dialog-close"] {
+  position: static;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  margin-inline-end: -10px;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .v2-feedback-dialog:has(> .v2-confirmation-actions)
+  > .v2-feedback-dialog-error {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
 .v2-feedback-spinner {
   animation: v2-feedback-spin 1s linear infinite;
 }
