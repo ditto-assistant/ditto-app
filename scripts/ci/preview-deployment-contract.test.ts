@@ -9,6 +9,7 @@ type Step = {
   run?: string
   if?: string
   with?: Record<string, string>
+  env?: Record<string, string>
 }
 type Job = {
   needs?: string | string[]
@@ -34,6 +35,24 @@ const workflows = Object.fromEntries(
 )
 const routeScript = (workflow: Workflow) =>
   workflow.jobs.route.steps[0].with!.script
+
+test("shared-session QA uses the controller-validated companion backlink", () => {
+  for (const workflow of Object.values(workflows)) {
+    const steps = workflow.jobs.build_and_preview.steps
+    const link = steps.find(
+      (step) => step.name === "Link ephemeral backend to this frontend"
+    )!
+    const qa = steps.find(
+      (step) => step.name === "QA shared session across app and consoles"
+    )!
+    assert.equal(link.id, "unified_link")
+    assert.equal(
+      qa.env?.PREVIEW_LINKED_APP_URL,
+      "${{ steps.unified_link.outputs.linked_app_url }}"
+    )
+    assert.ok(steps.indexOf(link) < steps.indexOf(qa))
+  }
+})
 
 // Execute the actual inline action with a mocked GitHub API. The PR's copy of
 // the switch must never influence the owner; both providers share main's copy.

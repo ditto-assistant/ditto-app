@@ -69,6 +69,7 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
+import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -1677,6 +1678,18 @@ export default function KnowledgeGraphsTabContent() {
             kg={selectedAppId}
             ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
           />
+          {/* Encryption sits under sharing on purpose: both answer "who can read
+              this graph", and sharing is the question a user arrives with.
+              It takes the graph's kg_id, NOT the app id the sharing panels
+              use: the encryption routes are /graphs/{kgID}/… and resolve
+              nothing, and the main graph has no app id at all. */}
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>

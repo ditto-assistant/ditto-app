@@ -160,7 +160,6 @@ jobs:
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
           fi
-
           if [[ -n "$DEDUPE" ]]; then
             echo "preview=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -284,6 +283,7 @@ jobs:
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
+        id: unified_link
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -294,6 +294,15 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      - name: Link companion frontend without replacing its shared backend
+        if: steps.backend_alias.outputs.kind == 'preview'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
       # The raw Firebase origin is not an allowed browser origin for an
       # isolated backend. Point the check and the deploy action's sticky comment
       # at the canonical origin previewctl just linked, so clicking "Preview"
@@ -374,6 +383,7 @@ jobs:
       - name: QA shared session across app and consoles
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
+          PREVIEW_LINKED_APP_URL: ${{ steps.unified_link.outputs.linked_app_url }}
           FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -411,7 +421,6 @@ jobs:
           name: account-switcher-qa-${{ github.event.pull_request.number }}
           path: test-results/account-switcher-preview
           if-no-files-found: ignore
-
       - name: Link compatibility staging backend on prod-2
         if: steps.backend_alias.outputs.kind == 'alias'
         env:

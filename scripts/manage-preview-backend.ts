@@ -415,6 +415,93 @@ previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
 const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
 
+// A companion owns only its Firebase frontend, never the referenced database.
+// One primary canonical frontend plus one exact linked Firebase origin is the
+// existing backend auth contract. The coordinator preserves primary routing.
+if (selection.kind === "preview") {
+  const ownerPR = Number(selection.value.slice("preview/pr-".length))
+  if (ownerPR === pr) throw new Error("A preview cannot share itself")
+  if (action === "destroy") {
+    summarize("Shared backend left intact; it belongs to PR #" + ownerPR)
+    process.exit(0)
+  }
+  const manifest = callPreviewHost({ action: "status", pr: ownerPR })
+  const api = previewAPIURL(ownerPR)
+  if (
+    manifest.status !== "ready" ||
+    manifest.api_url !== api ||
+    !/^[a-f0-9]{40}$/.test(String(manifest.sha))
+  ) {
+    throw new Error(
+      "The referenced preview must already be ready with an exact backend commit"
+    )
+  }
+  if (action === "deploy") {
+    emitSelection({
+      backend_alias: api,
+      kind: "preview",
+      api_url: api,
+      backend_label: "shared pr-" + ownerPR,
+      backend_sha: String(manifest.sha),
+      mint: "false",
+      database_mode: String(manifest.database_mode ?? "unknown"),
+    })
+    summarize(
+      "Sharing " +
+        api +
+        " without deploying or resetting it. Reuse PR #" +
+        ownerPR +
+        "'s test accounts."
+    )
+  } else if (action === "link") {
+    const url = process.env.PREVIEW_URL
+    const sha = process.env.PREVIEW_HEAD_SHA
+    if (!url || !sha || !/^[a-f0-9]{40}$/.test(sha))
+      throw new Error("Exact companion frontend artifact required")
+    const linked = callPreviewHost({
+      action: "link",
+      pr: ownerPR,
+      url,
+      secondary_app: { pr, url, sha },
+    })
+    const secondary = linked.secondary_app as
+      | { pr?: number; url?: string; sha?: string }
+      | undefined
+    if (
+      linked.api_url !== api ||
+      linked.sha !== manifest.sha ||
+      linked.database !== manifest.database ||
+      linked.generation !== manifest.generation ||
+      secondary?.pr !== pr ||
+      secondary?.sha !== sha ||
+      secondary?.url !== url
+    ) {
+      throw new Error(
+        "Companion linking did not preserve the shared backend and database"
+      )
+    }
+    summarize(
+      "Both frontends use " +
+        api +
+        ": primary https://pr-" +
+        ownerPR +
+        "-app.heyditto.ai and companion " +
+        url
+    )
+    summarize(
+      "Verified shared backend " +
+        String(linked.sha) +
+        "; isolated database " +
+        String(linked.database) +
+        "; generation " +
+        String(linked.generation)
+    )
+  } else {
+    throw new Error("Unsupported shared-preview action")
+  }
+  process.exit(0)
+}
+
 const PRODUCTION_OUTPUTS = {
   backend_alias: "prod",
   kind: "alias",
@@ -521,8 +608,10 @@ const request = {
     : {}),
 }
 const manifest = callPreviewHost(request)
-if (action === "link" && request.services)
-  verifyUnifiedLink(pr, request.services, manifest)
+if (action === "link" && request.services) {
+  const linkedAppURL = verifyUnifiedLink(pr, request.services, manifest)
+  if (process.env.GITHUB_OUTPUT) emitSelection({ linked_app_url: linkedAppURL })
+}
 if (action === "deploy") {
   const expected = previewAPIURL(pr)
   if (manifest.status !== "ready" || manifest.api_url !== expected) {
