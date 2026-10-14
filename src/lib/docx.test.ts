@@ -184,6 +184,31 @@ describe("parseDocx", () => {
     }
   )
 
+  it.each([
+    '<x:writeProtection x:hash="9oN7nWkCAyEZib1RomSJTjmPpCY="/>',
+    '<x:writeProtection x:hashValue="9oN7nWkCAyEZib1RomSJTjmPpCY="/>',
+    "<x:writeProtection/>",
+  ])("keeps write-protected documents view-only (%s)", (protection) => {
+    const bytes = fixture({
+      "word/settings.xml": strToU8(
+        `<x:settings xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${protection}</x:settings>`
+      ),
+    })
+    const model = parseDocx(bytes)
+    expect(model.editable).toBe(false)
+    expect(model.editLimitation).toMatch(/write protection/)
+    expect(() => editDocxParagraphs(bytes, [])).toThrow(/protection/)
+  })
+
+  it("allows a recommendation-only writeProtection setting", () => {
+    const bytes = fixture({
+      "word/settings.xml": strToU8(
+        '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:writeProtection w:recommended="true"/></w:settings>'
+      ),
+    })
+    expect(parseDocx(bytes).editable).toBe(true)
+  })
+
   it("makes unsupported complex content explicitly view-only", () => {
     const tracked = documentXml
       .replace("<w:body>", "<w:body><w:ins>")
@@ -293,4 +318,32 @@ it.each([
     ...(href ? { href } : {}),
   })
   expect(model.editable).toBe(false)
+})
+
+it("renders only the supported fallback of alternate inline content", () => {
+  const xml = documentXml
+    .replace(
+      /<w:body>[\s\S]*<\/w:body>/,
+      `<w:body><w:p><w:r><w:t>Before </w:t></w:r><mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:t>new</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>old</w:t></w:r></mc:Fallback></mc:AlternateContent><w:r><w:t> after</w:t></w:r></w:p></w:body>`
+    )
+    .replace(
+      "<w:document ",
+      '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+    )
+  const model = parseDocx(fixture({}, xml))
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("Before old after")
+  expect(block.paragraph.editable).toBe(false)
+})
+
+it("iteratively traverses nested inline wrappers", () => {
+  const depth = 256
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p>${"<w:smartTag>".repeat(depth)}<w:r><w:t>Deep text</w:t></w:r>${"</w:smartTag>".repeat(depth)}</w:p></w:body>`
+  )
+  const model = parseDocx(zipSync(unzipSync(fixture({}, xml)), { level: 0 }))
+  const block = model.blocks[0]
+  expect(block.type === "paragraph" && block.paragraph.text).toBe("Deep text")
 })
