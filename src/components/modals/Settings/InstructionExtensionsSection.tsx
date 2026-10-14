@@ -168,6 +168,15 @@ export default function InstructionExtensionsSection() {
       )
     }
   }
+  // Accessible name for an entry's controls. "Add instruction" gives every new
+  // entry the same title, so number entries whose title is not unique.
+  const controlName = (index: number) => {
+    const extensions = draft.view?.settings.extensions ?? []
+    const title = (i: number) => extensions[i]?.title || "Custom instruction"
+    const name = title(index)
+    const shared = extensions.filter((_, i) => title(i) === name).length > 1
+    return shared ? `${name} ${index + 1}` : name
+  }
   return (
     <section
       class="v2-instructions-editor space-y-4"
@@ -251,7 +260,7 @@ export default function InstructionExtensionsSection() {
                   <div class="flex items-center justify-between gap-3">
                     <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
                       <SettingsSwitch
-                        aria-label={`Enable ${extension.title || `custom instruction ${index() + 1}`}`}
+                        aria-label={`Enable ${controlName(index())}`}
                         checked={extension.enabled}
                         onChange={(checked) => {
                           setDraft(
@@ -297,7 +306,7 @@ export default function InstructionExtensionsSection() {
                   <textarea
                     class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
                     placeholder="For example: Keep answers concise and explain unfamiliar terms."
-                    aria-label={extension.title || "Custom instruction"}
+                    aria-label={controlName(index())}
                     maxLength={1200}
                     value={extension.text}
                     onInput={(e) => {
@@ -346,7 +355,7 @@ export default function InstructionExtensionsSection() {
                             id={`instruction-${index()}-sync-kind-name`}
                             class="sr-only"
                           >
-                            {`(${extension.title || `custom instruction ${index() + 1}`})`}
+                            {`(${controlName(index())})`}
                           </span>
                           <ThemedSelect
                             aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}

@@ -246,12 +246,14 @@ it("saves a named user-defined preference topic without rewriting its instructio
   })
 })
 
-it("gives untitled instructions unique control names", async () => {
+it("gives instructions with the same title unique control names", async () => {
   const data = initial()
-  data.settings.extensions = [0, 1].map((n) => ({
+  data.settings.extensions = [
+    { title: "", key: "custom.untitled" },
+    { title: "Custom instruction", key: "custom.added" },
+  ].map((entry) => ({
     ...data.settings.extensions[0],
-    key: `custom.untitled-${n}`,
-    title: "",
+    ...entry,
     syncQuery: "Family projects",
   }))
   mocks.data = data
@@ -259,13 +261,32 @@ it("gives untitled instructions unique control names", async () => {
   for (const n of [1, 2]) {
     expect(
       await screen.findByRole("switch", {
-        name: `Enable custom instruction ${n}`,
+        name: `Enable Custom instruction ${n}`,
       })
     ).toBeInTheDocument()
     expect(
+      screen.getByRole("textbox", { name: `Custom instruction ${n}` })
+    ).toBeInTheDocument()
+    expect(
       screen.getByRole("button", {
-        name: `Maintain as (custom instruction ${n})`,
+        name: `Maintain as (Custom instruction ${n})`,
       })
     ).toBeInTheDocument()
   }
+})
+
+it("numbers instructions added with the default title", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  const add = screen.getByRole("button", { name: "Add instruction" })
+  fireEvent.click(add)
+  fireEvent.click(add)
+  const added = await screen.findAllByRole("switch", {
+    name: /^Enable Custom instruction/,
+  })
+  expect(added.map((element) => element.getAttribute("aria-label"))).toEqual([
+    "Enable Custom instruction 2",
+    "Enable Custom instruction 3",
+  ])
+  expect(screen.getByRole("textbox", { name: "Style" })).toBeInTheDocument()
 })
