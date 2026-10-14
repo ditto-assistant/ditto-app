@@ -1,5 +1,6 @@
 import {
   Check,
+  History,
   LoaderCircle,
   Pencil,
   Plus,
@@ -20,6 +21,7 @@ import { toast } from "sonner-solid"
 import {
   FACT_ENTITY_SELF,
   type MemoryFact,
+  type MemoryFactPast,
   type MemoryFactTopic,
 } from "@/api/memoryFacts"
 import { Button } from "@/components/ui/button"
@@ -72,6 +74,13 @@ const entityLabel = (entity: string, value = ""): string => {
   return kind.charAt(0).toUpperCase() + kind.slice(1)
 }
 
+const formatMonth = (iso: string): string => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short" })
+}
+
 const formatDay = (iso: string): string => {
   const date = new Date(iso)
   return Number.isNaN(date.getTime())
@@ -94,6 +103,8 @@ const topicSectionId = (key: string) => `about-you-topic-${key}`
 interface FactGroup {
   topic: MemoryFactTopic
   facts: MemoryFact[]
+  /** What the topic's facts held before, newest first. */
+  past: MemoryFactPast[]
 }
 
 /**
@@ -117,8 +128,9 @@ const AboutYouView: Component = () => {
       .map((topic) => ({
         topic,
         facts: list.facts.filter((fact) => fact.topic === topic.key),
+        past: list.past.filter((past) => past.topic === topic.key),
       }))
-      .filter((group) => group.facts.length > 0)
+      .filter((group) => group.facts.length > 0 || group.past.length > 0)
   })
   const showShortcuts = () =>
     groups().length > 2 &&
@@ -334,7 +346,7 @@ const AboutYouView: Component = () => {
                     <h2 class="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {topicLabel(t, group.topic)}
                     </h2>
-                    <ul class="divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-card">
+                    <ul class="divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-card empty:hidden">
                       <For each={group.facts}>
                         {(fact) => (
                           <FactRow
@@ -362,6 +374,9 @@ const AboutYouView: Component = () => {
                         )}
                       </For>
                     </ul>
+                    <Show when={group.past.length > 0}>
+                      <PastFacts past={group.past} />
+                    </Show>
                   </section>
                 )}
               </For>
@@ -412,9 +427,24 @@ const FactRow: Component<{
                     date: formatDay(props.fact.since),
                   })}
                 >
-                  {t(msg("You said this on {{date}}"), {
-                    date: formatDay(props.fact.since),
-                  })}
+                  <Show
+                    when={props.fact.firstSaid}
+                    fallback={t(msg("You said this on {{date}}"), {
+                      date: formatDay(props.fact.since),
+                    })}
+                  >
+                    {(first) =>
+                      t(
+                        msg(
+                          "You first said this on {{first}}, most recently on {{date}}"
+                        ),
+                        {
+                          first: formatDay(first()),
+                          date: formatDay(props.fact.since),
+                        }
+                      )
+                    }
+                  </Show>
                   <Show when={props.fact.sourceMemoryId}>
                     {" · "}
                     <button
@@ -591,3 +621,44 @@ const AddFactForm: Component<{
 }
 
 export default AboutYouView
+
+/**
+ * What a topic's facts held before: where the person lived before they
+ * moved, a hobby they gave up. Quieter than the facts above it, with the
+ * stretch of time each held, so it reads as history and never as now.
+ */
+const PastFacts: Component<{ past: MemoryFactPast[] }> = (props) => {
+  const t = useT()
+  return (
+    <div class="mt-2 px-1" data-testid="about-you-past">
+      <p class="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <History class="h-3.5 w-3.5" aria-hidden="true" />
+        <T>Before</T>
+      </p>
+      <ul class="flex flex-col gap-1">
+        <For each={props.past}>
+          {(past) => {
+            const about = entityLabel(past.entity, past.value)
+            const range = t(msg("{{from}} to {{until}}"), {
+              from: formatMonth(past.from),
+              until: formatMonth(past.until),
+            })
+            return (
+              <li class="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                <Show when={about}>
+                  <span class="rounded bg-muted/60 px-1.5 py-0.5">{about}</span>
+                </Show>
+                <span class="text-foreground/70">{past.value}</span>
+                <span>
+                  {past.how === "ended"
+                    ? t(msg("{{range}}, then ended"), { range })
+                    : t(msg("{{range}}, then changed"), { range })}
+                </span>
+              </li>
+            )
+          }}
+        </For>
+      </ul>
+    </div>
+  )
+}

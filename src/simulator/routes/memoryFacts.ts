@@ -4,7 +4,11 @@
  * keeps its newest value, a several-values topic keeps them side by side, and
  * a removal hides the fact without touching any memory.
  */
-import type { MemoryFact, MemoryFactTopic } from "@/api/memoryFacts"
+import type {
+  MemoryFact,
+  MemoryFactPast,
+  MemoryFactTopic,
+} from "@/api/memoryFacts"
 import { simulatorFlagOn } from "../simulatorFlags"
 import { failure, noContent, reply, route, type SimulatorRoute } from "./router"
 
@@ -21,6 +25,26 @@ const TOPICS: MemoryFactTopic[] = [
   { key: "preference", label: "Preferences", multiple: false },
   { key: "health", label: "Health", multiple: true },
   { key: "hobby", label: "Hobbies", multiple: true },
+]
+
+/** What the seeded facts held before: a move and a hobby given up. */
+const PAST: MemoryFactPast[] = [
+  {
+    topic: "home",
+    entity: "self",
+    value: "Boulder",
+    from: "2025-11-04T10:00:00Z",
+    until: "2026-09-21T18:05:00Z",
+    how: "changed",
+  },
+  {
+    topic: "hobby",
+    entity: "self",
+    value: "bouldering",
+    from: "2026-02-10T08:00:00Z",
+    until: "2026-07-30T19:00:00Z",
+    how: "ended",
+  },
 ]
 
 const seed = (): MemoryFact[] => [
@@ -50,7 +74,8 @@ const seed = (): MemoryFact[] => [
     entity: "self",
     value: "Denver",
     statement: "The user lives in Denver.",
-    since: "2026-09-21T18:05:00Z",
+    since: "2026-10-02T09:12:00Z",
+    firstSaid: "2026-09-21T18:05:00Z",
     origin: "extracted",
     sourceMemoryId: "sim-pair-launch-plan",
   },
@@ -120,7 +145,11 @@ const unavailable = () =>
       )
 
 export const memoryFactRoutes: SimulatorRoute[] = [
-  route("GET", USER, () => unavailable() ?? { topics: TOPICS, facts }),
+  route(
+    "GET",
+    USER,
+    () => unavailable() ?? { topics: TOPICS, facts, past: PAST }
+  ),
 
   route("POST", USER, ({ body }) => {
     const off = unavailable()
