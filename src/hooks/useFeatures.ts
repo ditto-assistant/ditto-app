@@ -34,7 +34,7 @@ export const featuresLoaded = (query: {
 /** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
 export function useFeatureAccess() {
   return useDittoQuery({
-    queryKey: "feature-access",
+    queryKey: FEATURE_ACCESS_QUERY_KEY,
     url: "/api/v5/features",
     schema: FeaturesResponseSchema,
     staleTime: 30 * 1000,
@@ -43,6 +43,7 @@ export function useFeatureAccess() {
 }
 
 export const FEATURES_QUERY_KEY = "features"
+export const FEATURE_ACCESS_QUERY_KEY = "feature-access"
 
 /**
  * The EXACT cache key for a uid's feature map, mirroring `useDittoQuery`'s own

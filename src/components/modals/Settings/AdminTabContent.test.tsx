@@ -17,6 +17,8 @@ const authState = vi.hoisted(() => ({
   companiesEnabled: true,
   companyFlagsPending: false,
   companyFlagsError: false,
+  companyFlagsDataPresent: true,
+  companyFlagsRevisionRead: undefined as (() => number) | undefined,
   featureRefetch: vi.fn(),
 }))
 // Routes the strict queryFns (fetchTryoutLinkOrNone / fetchPublishRequestOrNone)
@@ -97,6 +99,7 @@ vi.mock("@/hooks/useAdminKeys", () => ({
 
 vi.mock("@/hooks/useCompanies", () => ({ useCompanies: vi.fn() }))
 vi.mock("@/hooks/useFeatures", () => ({
+  FEATURE_ACCESS_QUERY_KEY: "feature-access",
   useFeatureAccess: () => ({
     get isPending() {
       return authState.companyFlagsPending
@@ -106,11 +109,15 @@ vi.mock("@/hooks/useFeatures", () => ({
     },
     isLoading: false,
     isFetching: false,
-    dataUpdatedAt: 1,
+    get dataUpdatedAt() {
+      return authState.companyFlagsRevisionRead?.() ?? 1
+    },
     status: "success",
     fetchStatus: "idle",
     get data() {
-      return { features: { companies: authState.companiesEnabled } }
+      return authState.companyFlagsDataPresent
+        ? { features: { companies: authState.companiesEnabled } }
+        : undefined
     },
     refetch: authState.featureRefetch,
   }),
@@ -244,7 +251,11 @@ beforeEach(() => {
   authState.companiesEnabled = true
   authState.companyFlagsPending = false
   authState.companyFlagsError = false
+  authState.companyFlagsDataPresent = true
+  authState.companyFlagsRevisionRead = undefined
   authState.featureRefetch.mockClear()
+  vi.mocked(requestSettings).mockClear()
+  vi.mocked(setSettingsSurfaceTab).mockClear()
   const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
   vi.mocked(useCreateAdminKey).mockReturnValue(mutation as never)
   vi.mocked(useUpdateAdminKey).mockReturnValue(mutation as never)
@@ -804,8 +815,10 @@ describe("AdminTabContent company destination gating", () => {
       name: "App development needs an eligible company",
     })
     expect(
-      screen.getByText(/Your company membership is available, but/)
-    ).toBeInTheDocument()
+      screen.getByRole("heading", {
+        name: "App development needs an eligible company",
+      }).parentElement
+    ).toHaveTextContent("Your company membership is available, but")
     const openCompanies = await screen.findByRole("button", {
       name: "Open Companies",
     })
@@ -830,6 +843,7 @@ describe("AdminTabContent company destination gating", () => {
   it("distinguishes a company flag fetch failure from an authoritative disabled flag", async () => {
     authState.companiesEnabled = false
     authState.companyFlagsError = true
+    authState.companyFlagsDataPresent = false
     renderWithMembership()
     const retry = await screen.findByRole("button", {
       name: "Retry company access",
@@ -840,6 +854,37 @@ describe("AdminTabContent company destination gating", () => {
     expect(screen.queryByRole("button", { name: "Open Companies" })).toBeNull()
     fireEvent.click(retry)
     expect(authState.featureRefetch).toHaveBeenCalledOnce()
+  })
+
+  it("keeps cached enabled company access visible after a failed refetch", async () => {
+    authState.companyFlagsError = true
+    renderWithMembership()
+
+    expect(
+      await screen.findByRole("button", { name: "Open Companies" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Company access couldn't be checked.")).toBeNull()
+  })
+
+  it("removes company actions when a successful flag refetch revokes access", async () => {
+    const [revision, setRevision] = createSignal(1)
+    authState.companyFlagsRevisionRead = revision
+    renderWithMembership()
+
+    expect(
+      await screen.findByRole("button", { name: "Open Companies" })
+    ).toBeInTheDocument()
+    authState.companiesEnabled = false
+    setRevision(2)
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Open Companies" })
+      ).toBeNull()
+    )
+    expect(
+      screen.getByText("Company settings are not available for this account.")
+    ).toBeInTheDocument()
   })
 
   it("does not offer the Companies destination when its feature is disabled", async () => {

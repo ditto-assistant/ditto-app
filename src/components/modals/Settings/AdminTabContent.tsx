@@ -61,8 +61,11 @@ import {
 import type { Company } from "@/api/companies"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { useFeatureAccess } from "@/hooks/useFeatures"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { FEATURE_ACCESS_QUERY_KEY, useFeatureAccess } from "@/hooks/useFeatures"
+import {
+  untrackedQueryData,
+  useQueryCacheRevision,
+} from "@/lib/untrackedQueryData"
 import {
   useApps,
   useCreateApp,
@@ -1715,18 +1718,22 @@ const AdminTabContent: Component = () => {
   const t = useT()
   const companies = useCompanies()
   const companyFlags = useFeatureAccess()
+  const { user } = useAuth()
+  const companyFlagsRevision = useQueryCacheRevision(() => [
+    FEATURE_ACCESS_QUERY_KEY,
+    user()?.uid,
+  ])
   const companiesEnabled = () => {
     void user()?.uid
+    void companyFlagsRevision()
     return (
       !companyFlags.isPending &&
       !companyFlags.isLoading &&
-      !companyFlags.isError &&
       untrackedQueryData(companyFlags)?.features[FLAG_COMPANIES] === true
     )
   }
   const companyAccessPending = () =>
     companyFlags.isPending || companyFlags.isLoading
-  const { user } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const CompanyAccessState = (props: { unavailable: string }) => (
