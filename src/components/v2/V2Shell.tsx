@@ -1112,6 +1112,7 @@ function V2ShellHeader(props: {
         "agent-tasks": "Tasks",
         browser: "Browser",
         files: "Library",
+        studio: "Studio",
         friends: "Friends",
         memories: "Memories",
         "new-chat": "Chats",

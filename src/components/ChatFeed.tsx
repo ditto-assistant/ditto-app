@@ -177,6 +177,7 @@ import {
 } from "./skeletons/SurfaceSkeletons"
 import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
+import V2StudioEntrySurface from "@/components/v2/V2StudioEntrySurface"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
 import { V2Glyph } from "@/components/v2/V2Brand"
@@ -1362,6 +1363,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => setActiveChatFeedKey(null))
 
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
@@ -1683,6 +1685,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <Match when={showFiles()}>
             <Suspense fallback={<V2SurfaceSkeleton />}>
               <V2FilesSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={showStudio()}>
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              <V2StudioEntrySurface />
             </Suspense>
           </Match>
 

@@ -2,6 +2,7 @@ import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import { batch, createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   getNavigationSpaceDefaultTab,
@@ -17,6 +18,7 @@ export type MainSurface =
   | "friends"
   | "browser"
   | "files"
+  | "studio"
   | "temporary"
   | "settings"
   | "ai"
@@ -118,6 +120,8 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFriends = () => setMainSurface("friends")
+const requestStudio = () =>
+  studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
 const requestBrowser = () => {
   setBrowserAutoOpenSuppressed(false)
@@ -557,6 +561,7 @@ export {
   requestFileSuggestionReview,
   clearFileSuggestionReviewRequest,
   requestFriends,
+  requestStudio,
   requestHome,
   requestMainAgent,
   requestMemories,
