@@ -53,6 +53,7 @@ const OUTWARD_TOOLS = new Set(["send_email"])
 // Connected apps by their tool prefix ("slack__send_message"), as people
 // write them. Anything else is capitalized as-is.
 const APP_NAMES: Record<string, string> = {
+  ephemeris: "Cascade Ephemeris",
   slack: "Slack",
   gmail: "Gmail",
   github: "GitHub",

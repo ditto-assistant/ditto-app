@@ -19,6 +19,8 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
+  servers: [] as import("@/api/mcpServers").MCPServer[],
+  balance: vi.fn(),
   githubNeedsAuth: false,
   googleStatusError: false,
   reconnectGitHub: vi.fn(),
@@ -30,7 +32,10 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (url: string) => state.fetch(url),
-  fetchDittoAPI: () => Promise.resolve({ ok: [], err: null }),
+  fetchDittoAPI: (url: string) =>
+    url.includes("ephemeris/validate")
+      ? state.balance()
+      : Promise.resolve({ ok: [], err: null }),
 }))
 vi.mock("@/components/apps/AppCatalog", () => ({
   default: (props: {
@@ -38,12 +43,18 @@ vi.mock("@/components/apps/AppCatalog", () => ({
       slug: string
       name: string
       status?: string
+      connected: boolean
       onManage: () => void
     }[]
   }) => (
     <For each={props.nativeApps}>
       {(app) => (
-        <button type="button" data-status={app.status} onClick={app.onManage}>
+        <button
+          type="button"
+          data-status={app.status}
+          data-connected={app.connected}
+          onClick={app.onManage}
+        >
           Open {app.name}
         </button>
       )}
@@ -212,6 +223,9 @@ const google = {
 
 beforeEach(() => {
   state.pending = undefined
+  state.servers = []
+  state.balance.mockReset()
+  state.balance.mockResolvedValue({ ok: { connected: true } })
   state.githubNeedsAuth = false
   state.googleStatusError = false
   state.reconnectGitHub.mockClear()
@@ -219,7 +233,9 @@ beforeEach(() => {
   state.fetch.mockImplementation((url) =>
     url === "/api/v4/users/apps-user/google/status"
       ? (state.pending?.promise ?? Promise.resolve(google))
-      : Promise.reject(new Error(`Unexpected request ${url}`))
+      : url === "/api/v2/mcp/servers"
+        ? Promise.resolve({ servers: state.servers })
+        : Promise.reject(new Error(`Unexpected request ${url}`))
   )
 })
 afterEach(() => cleanup())
@@ -311,5 +327,81 @@ describe("Apps native Google manager query reset", () => {
       expect(nickname).toHaveValue("Focused draft")
     })
     pending.resolve(google)
+  })
+})
+
+describe("Ephemeris directory validation", () => {
+  function connectedServer() {
+    return {
+      id: "ephemeris",
+      name: "ephemeris",
+      user_id: "apps-user",
+      enabled: true,
+      transport: "streamable_http" as const,
+      config: { url: "https://ephemeris.cascade.industries/api/mcp" },
+      metadata: { integration: "ephemeris" },
+      created_at: new Date(),
+      updated_at: new Date(),
+    }
+  }
+  function mountDirectory() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    return client
+  }
+  it("keeps a validated connection connected during background validation", async () => {
+    state.servers = [connectedServer()]
+    const client = mountDirectory()
+    await screen.findByRole("button", {
+      name: "Open Cascade Ephemeris",
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open Cascade Ephemeris" })
+      ).toHaveAttribute("data-connected", "true")
+    )
+    const pending = deferred<unknown>()
+    state.balance.mockReturnValue(pending.promise)
+    void client.invalidateQueries({ queryKey: ["ephemerisValidation"] })
+    await waitFor(() => expect(state.balance).toHaveBeenCalledTimes(2))
+    expect(
+      screen.getByRole("button", { name: "Open Cascade Ephemeris" })
+    ).toHaveAttribute("data-connected", "true")
+    expect(
+      screen.getByRole("button", { name: "Open Cascade Ephemeris" })
+    ).toHaveAttribute("data-status", "connected")
+    pending.resolve({ err: new Error("revoked") })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open Cascade Ephemeris" })
+      ).toHaveAttribute("data-status", "attention")
+    )
+    expect(
+      screen.getByRole("button", { name: "Open Cascade Ephemeris" })
+    ).toHaveAttribute("data-connected", "false")
+  })
+  it("clears inactive validation errors after disabling without calling the provider", async () => {
+    state.servers = [connectedServer()]
+    state.balance.mockResolvedValue({ err: new Error("revoked") })
+    const client = mountDirectory()
+    await screen.findByText(/Some connection statuses couldn't be refreshed/)
+    expect(state.balance).toHaveBeenCalledTimes(1)
+    state.servers = [{ ...state.servers[0], enabled: false }]
+    await client.invalidateQueries({ queryKey: ["mcpServers"] })
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Some connection statuses couldn't be refreshed/)
+      ).toBeNull()
+    )
+    expect(state.balance).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole("button", { name: "Open Cascade Ephemeris" })
+    ).toHaveAttribute("data-connected", "false")
   })
 })

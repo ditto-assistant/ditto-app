@@ -74,6 +74,11 @@ function makeMCPTool(
 // ============================================================================
 
 describe("MCPServerTransportSchema", () => {
+  it("accepts the remote stateless Streamable HTTP transport", () => {
+    expect(MCPServerTransportSchema.parse("streamable_http")).toBe(
+      "streamable_http"
+    )
+  })
   it("accepts 'sse'", () => {
     expect(MCPServerTransportSchema.parse("sse")).toBe("sse")
   })

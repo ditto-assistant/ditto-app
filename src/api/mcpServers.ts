@@ -4,7 +4,7 @@ import { Result } from "@/types/common"
 
 // --- Schemas ---
 
-export const MCPServerTransportSchema = z.enum(["sse"])
+export const MCPServerTransportSchema = z.enum(["sse", "streamable_http"])
 
 export const MCPServerAuthTypeSchema = z.enum(["headers", "oauth"])
 
@@ -134,6 +134,24 @@ export function listMCPServerTools(
   return fetchDittoAPI(
     `/api/v2/mcp/servers/${id}/tools`,
     MCPServerToolsResponseSchema
+  )
+}
+
+/** Authenticated, read-only balance check; discovery alone is public. */
+export function validateEphemerisConnection(id: string) {
+  return fetchDittoAPI(
+    `/api/v2/mcp/servers/${encodeURIComponent(id)}/ephemeris/validate`,
+    z.object({ connected: z.literal(true) }),
+    { method: "POST" }
+  )
+}
+
+/** Validate a candidate without replacing a working saved key. */
+export function validateEphemerisKey(apiKey: string) {
+  return fetchDittoAPI(
+    "/api/v2/mcp/ephemeris/validate",
+    z.object({ connected: z.literal(true) }),
+    { method: "POST", body: { api_key: apiKey } }
   )
 }
 

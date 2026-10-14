@@ -33,11 +33,13 @@ function appOf(tool: string): ToolAppRef | undefined {
   const app = toolApp(tool)
   if (app) {
     const connect =
-      app.id === "github"
-        ? { kind: "github" as const }
-        : app.id === "slack"
-          ? { kind: "slack" as const }
-          : { kind: "composio" as const, toolkit: app.id }
+      app.id === "ephemeris"
+        ? { kind: "ephemeris" as const }
+        : app.id === "github"
+          ? { kind: "github" as const }
+          : app.id === "slack"
+            ? { kind: "slack" as const }
+            : { kind: "composio" as const, toolkit: app.id }
     return {
       key: `app:${app.id}`,
       requirement: { app: app.name, tools: [], connect },

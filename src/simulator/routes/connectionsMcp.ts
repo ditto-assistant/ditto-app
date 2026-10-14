@@ -22,7 +22,7 @@ export type SimulatorMcpServer = {
   user_id: string
   name: string
   description?: string
-  transport: "sse"
+  transport: "sse" | "streamable_http"
   config: McpConfig
   enabled: boolean
   created_at: string
@@ -103,7 +103,8 @@ export function createSimulatorMcpServer(
     ...(typeof input.description === "string" && input.description
       ? { description: input.description }
       : {}),
-    transport: "sse",
+    transport:
+      input.transport === "streamable_http" ? "streamable_http" : "sse",
     config: readConfig(input.config),
     enabled: input.enabled !== false,
     created_at: now,
@@ -141,6 +142,35 @@ const objectSchema = (
 ) => ({ type: "object", properties, required })
 
 const TOOLSETS: Array<{ match: RegExp; tools: McpTool[] }> = [
+  {
+    match: /ephemeris/,
+    tools: [
+      {
+        name: "forecast",
+        description: "Simulator fixture: probabilistic time-series forecast.",
+        inputSchema: objectSchema(
+          {
+            mode: {
+              type: "string",
+              description: "explicit, route or ensemble",
+            },
+            series: { type: "array", description: "Time-series observations" },
+            horizon: { type: "integer", description: "Forecast steps" },
+            idempotency_key: {
+              type: "string",
+              description: "Retained request key",
+            },
+          },
+          ["mode", "series"]
+        ),
+      },
+      ...["list_models", "get_balance", "get_usage"].map((name) => ({
+        name,
+        description: `Simulator fixture: ${name}.`,
+        inputSchema: objectSchema({}, []),
+      })),
+    ],
+  },
   {
     match: /figma/,
     tools: [
@@ -281,6 +311,26 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
 }
 
 export const mcpServerRoutes: SimulatorRoute[] = [
+  // Fixture only: no provider traffic or real credential validation.
+  route("POST", "/api/v2/mcp/ephemeris/validate", ({ body }) => {
+    if (body.api_key !== "pc_live_simulator")
+      return failure(400, "Use the simulator-only key pc_live_simulator.")
+    return { connected: true }
+  }),
+  route("POST", "/api/v2/mcp/servers/:id/ephemeris/validate", ({ params }) => {
+    const server = findServer(params.id)
+    if (!server) return notFound()
+    if (!server.enabled)
+      return failure(409, "Enable the Cascade Ephemeris server first.")
+    if (
+      server.config.url?.replace(/\/+$/, "") !==
+      "https://ephemeris.cascade.industries/api/mcp"
+    )
+      return failure(400, "This server does not point at Cascade Ephemeris.")
+    if (server.config.headers?.Authorization !== "Bearer pc_live_simulator")
+      return failure(400, "Use the simulator-only key pc_live_simulator.")
+    return { connected: true }
+  }),
   route("GET", "/api/v2/mcp/servers/:id/tools", ({ params }) => {
     const server = findServer(params.id)
     if (!server) return notFound()
