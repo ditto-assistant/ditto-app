@@ -3,10 +3,14 @@ export function normalizeCatalogDevice(value: string | null): CatalogDevice {
   return value === "desktop" || value === "mobile" ? value : "both"
 }
 export function catalogIconVariant(
-  fixture: Record<string, unknown>,
+  fixture: unknown,
   variants: readonly string[] | undefined
 ): string | undefined {
-  return [fixture.name, fixture.iconName, fixture.localComponent].find(
+  if (!fixture || typeof fixture !== "object" || Array.isArray(fixture)) {
+    return undefined
+  }
+  const fields = fixture as Record<string, unknown>
+  return [fields.name, fields.iconName, fields.localComponent].find(
     (value): value is string =>
       typeof value === "string" && !!variants?.includes(value)
   )
