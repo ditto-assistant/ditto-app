@@ -35,8 +35,8 @@ dialog and composer regressions from #2623.
 As of DITTO-843, automatic app validation and its required merge gate are
 paused for cost. The definitions below describe the retained workflows in
 `.github/workflows/ci.yml.disabled` and `.depot/workflows/ci.yml.disabled`.
-Run relevant checks locally until restoration; see [the pause and local
-commands](ci-cost-pause.md).
+Run relevant checks locally until restoration; see [the canonical cost audit
+and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 
 ### Retained workflow behavior
 

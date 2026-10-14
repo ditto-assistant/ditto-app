@@ -6,7 +6,7 @@ Automatic validation is paused; retained workflows have `.yml.disabled`
 extensions. Run the affected lint/tests locally and record their scope/results
 in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
 substitute Depot preflights for the paused jobs. See
-[local commands, optional Faircopy hook and restoration](docs/ci-cost-pause.md).
+[the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 
 
 ## Graphs & Companies — GLOSSARY (read this first)
