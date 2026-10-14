@@ -1,55 +1,44 @@
 /**
  * Deployed Ditto Code apps' access (`/api/v5/deployed-apps`, DITTO-818).
  * Every app starts public; PUT flips it to "space" and back, and open returns
- * a session URL for a space app so the Live app bar's toggle and Open app can
- * be exercised without a backend.
+ * a session URL for a space app, so the Live app bar's toggle and Open app can
+ * be exercised without a backend. The simulator user manages every app.
  */
 import { failure, route, type SimulatorRoute } from "./router"
 
 type Access = "public" | "space"
 
 const SIM_API = "https://simulator.invalid"
+const SERVICE_RE = /^ditto-app-[a-f0-9]{12}$/
 const access = new Map<string, Access>()
 
-/** A stable 12-hex service name per space + project, like the backend's. */
-function serviceName(kgId: string, projectDir: string): string {
-  let hash = 0x811c9dc5
-  for (const char of `${kgId}\u0000${projectDir}`) {
-    hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0
-  }
-  return `ditto-app-${hash.toString(16).padStart(8, "0")}0000`
-}
-
-function appRow(kgId: string, projectDir: string) {
-  const service = serviceName(kgId, projectDir)
+function appRow(service: string) {
   return {
     serviceName: service,
-    kgId,
-    projectDir,
+    kgId: "",
+    projectDir: "",
     access: access.get(service) ?? "public",
+    canManage: true,
   }
 }
 
-const text = (value: unknown) => (typeof value === "string" ? value : "")
-
 export const agentDeployedAppRoutes: SimulatorRoute[] = [
-  route("GET", "/api/v5/deployed-apps/access", ({ query }) => {
-    const projectDir = query.get("projectDir") ?? ""
-    if (!projectDir) return failure(400, "projectDir is required")
-    return appRow(query.get("kg") ?? "", projectDir)
-  }),
-  route("PUT", "/api/v5/deployed-apps/access", ({ body }) => {
-    const projectDir = text(body.projectDir)
-    const next = text(body.access)
-    if (!projectDir) return failure(400, "projectDir is required")
+  route("GET", "/api/v5/deployed-apps/:service/access", ({ params }) =>
+    SERVICE_RE.test(params.service)
+      ? appRow(params.service)
+      : failure(404, "app not found")
+  ),
+  route("PUT", "/api/v5/deployed-apps/:service/access", ({ params, body }) => {
+    if (!SERVICE_RE.test(params.service)) return failure(404, "app not found")
+    const next = body.access
     if (next !== "public" && next !== "space") {
       return failure(400, "access must be public or space")
     }
-    const row = appRow(text(body.kg), projectDir)
-    access.set(row.serviceName, next)
-    return { ...row, access: next }
+    access.set(params.service, next)
+    return appRow(params.service)
   }),
   route("POST", "/api/v5/deployed-apps/:service/open", ({ params }) => {
+    if (!SERVICE_RE.test(params.service)) return failure(404, "app not found")
     const mode = access.get(params.service) ?? "public"
     const base = `${SIM_API}/api/v2/apps/${params.service}/`
     return mode === "space"

@@ -648,6 +648,12 @@ export const reconcileArtifactEditorRead = (input: {
   }
 }
 
+/** A plain page for an app the viewer may not open (DITTO-818). */
+function privateAppNotice(text: string): string {
+  const escaped = text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  return `<!doctype html><body style="font:14px system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#555">${escaped}</body>`
+}
+
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
   return match ? match[1] : content
@@ -11929,7 +11935,7 @@ const ArtifactBody: Component<{
           // A Space-only app refuses its own URL; it loads through a session
           // the backend opens for a member (DITTO-818). Resolved in an effect
           // so this never suspends the preview.
-          const [liveSrc, setLiveSrc] = createSignal<string>()
+          const [liveSrc, setLiveSrc] = createSignal<string | null>()
           createEffect(
             on(serviceUrl, (url) => {
               setLiveSrc(undefined)
@@ -11971,7 +11977,7 @@ const ArtifactBody: Component<{
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() =>
-                            void openDeployedAppInNewTab(serviceUrl()!)
+                            void openDeployedAppInNewTab(serviceUrl()!, t)
                           }
                         >
                           <ExternalLink class="h-4 w-4" />
@@ -12020,10 +12026,14 @@ const ArtifactBody: Component<{
               <iframe
                 sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
-                src={serviceUrl() ? liveSrc() : undefined}
+                src={serviceUrl() ? (liveSrc() ?? undefined) : undefined}
                 srcdoc={
                   serviceUrl()
-                    ? undefined
+                    ? liveSrc() === null
+                      ? privateAppNotice(
+                          t(msg("This app is private to its Space."))
+                        )
+                      : undefined
                     : extractHtmlFromCodeBlock(props.content)
                 }
                 title={

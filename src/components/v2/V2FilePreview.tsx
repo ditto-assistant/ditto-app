@@ -222,33 +222,18 @@ export default function V2FilePreview(props: {
     () => detail()?.attachment
   )
   // A file of a deployed Ditto Code project: the bar above it opens the live
-  // app and sets who may open it. Compared by value so a refetch that returns
-  // the same project does not remount the bar.
-  const liveApp = createMemo(
-    () => {
-      const file = artifact()
-      const meta = file?.metadata
-      const url =
-        typeof meta?.serviceUrl === "string"
-          ? safeBrowserURL(meta.serviceUrl)
-          : undefined
-      const projectDir =
-        typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
-      if (!file || !url || !projectDir) return undefined
-      return {
-        serviceUrl: url,
-        kgId: file.kgId || activeKgID() || "",
-        projectDir,
-      }
-    },
-    undefined,
-    {
-      equals: (a, b) =>
-        a?.serviceUrl === b?.serviceUrl &&
-        a?.kgId === b?.kgId &&
-        a?.projectDir === b?.projectDir,
-    }
-  )
+  // app and sets who may open it. A string, so a refetch that returns the
+  // same project does not remount the bar.
+  const liveAppURL = createMemo(() => {
+    const meta = artifact()?.metadata
+    const projectDir =
+      typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+    const url =
+      typeof meta?.serviceUrl === "string"
+        ? safeBrowserURL(meta.serviceUrl)
+        : undefined
+    return projectDir && url ? url : undefined
+  })
   const shareURL = createMemo(() =>
     shareQuery.isPending || shareQuery.isLoading
       ? ""
@@ -1556,14 +1541,8 @@ export default function V2FilePreview(props: {
         </div>
       </Show>
 
-      <Show when={liveApp()}>
-        {(app) => (
-          <V2LiveAppBar
-            serviceUrl={app().serviceUrl}
-            kgId={app().kgId}
-            projectDir={app().projectDir}
-          />
-        )}
+      <Show when={liveAppURL()}>
+        {(url) => <V2LiveAppBar serviceUrl={url()} />}
       </Show>
 
       <div class="v2-preview-canvas">
@@ -1733,13 +1712,14 @@ function V2ArtifactPreview(props: {
   // A Space-only app refuses its own URL and loads through a session the
   // backend opens for a member (DITTO-818). Resolved in an effect so the
   // preview never suspends on it.
-  const [liveURL, setLiveURL] = createSignal<string>()
+  const [liveURL, setLiveURL] = createSignal<string | null>()
   createEffect(
     on(serviceURL, (url) => {
       setLiveURL(undefined)
       if (!url) return
       void resolveDeployedAppUrl(url).then((resolved) => {
-        if (serviceURL() === url) setLiveURL(safeBrowserURL(resolved))
+        if (serviceURL() !== url) return
+        setLiveURL(resolved === null ? null : safeBrowserURL(resolved))
       })
     })
   )
@@ -1777,6 +1757,20 @@ function V2ArtifactPreview(props: {
           sandbox="allow-forms allow-modals allow-popups allow-scripts"
           srcdoc={storedHtml()}
         />
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          !!serviceURL() &&
+          liveURL() === null
+        }
+      >
+        <div class="v2-binary-file">
+          <strong>
+            <T>This app is private to its Space.</T>
+          </strong>
+        </div>
       </Match>
       <Match
         when={

@@ -8,7 +8,8 @@ import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
  *
  * An app is "public" (anyone with its URL) or "space" (only members of its
  * space). A space app's run.app URL refuses everyone; it opens through the
- * backend proxy inside a session from `openDeployedApp`.
+ * backend proxy inside a session from `openDeployedApp`. Apps are named by
+ * their Cloud Run service (`deployedAppServiceName` of the serviceUrl).
  */
 
 const DeployedAppAccessSchema = z.object({
@@ -16,6 +17,7 @@ const DeployedAppAccessSchema = z.object({
   kgId: z.string(),
   projectDir: z.string(),
   access: z.enum(["public", "space"]),
+  canManage: z.boolean().optional().default(false),
 })
 export type DeployedAppAccess = z.infer<typeof DeployedAppAccessSchema>
 
@@ -55,28 +57,25 @@ export function openDeployedApp(
 }
 
 export function getDeployedAppAccess(
-  kgID: string,
-  projectDir: string
+  serviceName: string
 ): Promise<DeployedAppAccess> {
-  const q = new URLSearchParams({ kg: kgID, projectDir })
   return call(
-    `/api/v5/deployed-apps/access?${q}`,
+    `/api/v5/deployed-apps/${encodeURIComponent(serviceName)}/access`,
     { method: "GET" },
     DeployedAppAccessSchema
   )
 }
 
 export function setDeployedAppAccess(
-  kgID: string,
-  projectDir: string,
+  serviceName: string,
   access: "public" | "space"
 ): Promise<DeployedAppAccess> {
   return call(
-    "/api/v5/deployed-apps/access",
+    `/api/v5/deployed-apps/${encodeURIComponent(serviceName)}/access`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kg: kgID, projectDir, access }),
+      body: JSON.stringify({ access }),
     },
     DeployedAppAccessSchema
   )

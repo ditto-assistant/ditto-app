@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const openDeployedApp = vi.fn()
 vi.mock("@/api/deployedApps", () => ({
   openDeployedApp: (service: string) => openDeployedApp(service),
 }))
+const toastError = vi.fn()
+vi.mock("sonner-solid", () => ({
+  toast: { error: (m: string) => toastError(m) },
+}))
+const t = ((text: string) => text) as unknown as Parameters<
+  typeof import("./deployedAppUrl").openDeployedAppInNewTab
+>[1]
 
 const {
   deployedAppServiceName,
@@ -19,6 +27,7 @@ const SESSION =
 
 afterEach(() => {
   openDeployedApp.mockReset()
+  toastError.mockReset()
   vi.restoreAllMocks()
 })
 
@@ -52,10 +61,15 @@ describe("resolveDeployedAppUrl", () => {
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
   })
 
-  it("falls back to the stored URL when no session can be opened", async () => {
+  it("falls back to the stored URL when the session service fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
-    openDeployedApp.mockRejectedValue(new Error("403"))
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(500, "boom"))
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+  })
+
+  it("reports an app the caller may not open instead of its refusing URL", async () => {
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
   })
 
   it("does not call the backend for a URL that is not a deployed app", async () => {
@@ -73,11 +87,30 @@ describe("openDeployedAppInNewTab", () => {
     const open = vi
       .spyOn(window, "open")
       .mockReturnValue(tab as unknown as Window)
-    const pending = openDeployedAppInNewTab(RUN_APP)
+    const pending = openDeployedAppInNewTab(RUN_APP, t)
     // Synchronous: opened before the session request resolved.
     expect(open).toHaveBeenCalledWith("about:blank", "_blank")
     await pending
     expect(tab.location.href).toBe(SESSION)
     expect(tab.opener).toBeNull()
+  })
+
+  it("closes the tab and says why when the app is private to another space", async () => {
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    const tab = { close: vi.fn(), location: { href: "about:blank" } }
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
+    await openDeployedAppInNewTab(RUN_APP, t)
+    expect(tab.close).toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledWith("This app is private to its Space.")
+  })
+
+  it("asks for pop-ups instead of opening outside the click", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    await openDeployedAppInNewTab(RUN_APP, t)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(openDeployedApp).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledWith(
+      "Allow pop-ups for Ditto to open the app in a new tab."
+    )
   })
 })

@@ -1,4 +1,7 @@
+import { toast } from "sonner-solid"
 import { openDeployedApp } from "@/api/deployedApps"
+import { msg, type TranslateFn } from "@/i18n"
+import { hasErrorStatus } from "@/types/errors"
 
 const SERVICE_RE = /\b(ditto-app-[a-f0-9]{12})\b/
 
@@ -10,19 +13,21 @@ export function deployedAppServiceName(url?: string): string | undefined {
 /**
  * The URL to load a deployed app from. A public app keeps its own URL; a
  * space app (private to its space's members) refuses its run.app URL and is
- * opened through a session the backend mints for a member. Falls back to the
- * stored URL when the session cannot be resolved, which for a space app shows
- * the platform's own refusal rather than nothing.
+ * opened through a session the backend mints for a member. null means the
+ * caller may not open it (the app is private to a space they are not in).
+ * Any other failure falls back to the stored URL, so a public app keeps
+ * working when the session service is unavailable.
  */
 export async function resolveDeployedAppUrl(
   serviceUrl: string
-): Promise<string> {
+): Promise<string | null> {
   const service = deployedAppServiceName(serviceUrl)
   if (!service) return serviceUrl
   try {
     const session = await openDeployedApp(service)
     return session.access === "space" ? session.url : serviceUrl
   } catch (error) {
+    if (hasErrorStatus(error, 404) || hasErrorStatus(error, 403)) return null
     console.warn("[deployed-app] could not open a session", error)
     return serviceUrl
   }
@@ -33,14 +38,20 @@ export async function resolveDeployedAppUrl(
  * the click) so popup blockers allow it, then pointed at the resolved URL.
  */
 export async function openDeployedAppInNewTab(
-  serviceUrl: string
+  serviceUrl: string,
+  t: TranslateFn
 ): Promise<void> {
   const tab = window.open("about:blank", "_blank")
-  const url = await resolveDeployedAppUrl(serviceUrl)
-  if (tab) {
-    tab.opener = null
-    tab.location.href = url
+  if (!tab) {
+    toast.error(t(msg("Allow pop-ups for Ditto to open the app in a new tab.")))
     return
   }
-  window.open(url, "_blank", "noopener,noreferrer")
+  const url = await resolveDeployedAppUrl(serviceUrl)
+  if (!url) {
+    tab.close()
+    toast.error(t(msg("This app is private to its Space.")))
+    return
+  }
+  tab.opener = null
+  tab.location.href = url
 }
