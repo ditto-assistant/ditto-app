@@ -425,6 +425,7 @@ function V2AccountLanding(props: {
   const description = createMemo(() => profileData()?.profileDescription || "")
   const profileLinks = createMemo(() => profileData()?.profileLinks ?? [])
   const plan = createMemo(() => {
+    if (profile.isError) return t(msg("Plan unavailable"))
     const data = profileData()
     if (!data)
       return profile.isPending || profile.isLoading || !user()?.uid
@@ -456,6 +457,7 @@ function V2AccountLanding(props: {
     return t(msg("Ready"))
   })
   const hasPaidPlan = createMemo(() => {
+    if (profile.isError) return false
     return (
       profileData()?.subscriptionStatus === "active" ||
       (profileData()?.planTier ?? 0) > 0
@@ -1024,16 +1026,22 @@ function V2AccountLanding(props: {
         >
           <span class="v2-person-copy">
             <strong>
-              {hasPaidPlan() ? t(msg("Manage plan")) : t(msg("Ditto Pro"))}
+              {profile.isError || !profileData()
+                ? t(msg("Plan"))
+                : hasPaidPlan()
+                  ? t(msg("Manage plan"))
+                  : t(msg("Ditto Pro"))}
             </strong>
-            <small>
-              {hasPaidPlan()
-                ? plan()
-                : t(msg("More storage and managed inference"))}
-            </small>
+            <Show when={!profile.isError && profileData()}>
+              <small>
+                {hasPaidPlan()
+                  ? plan()
+                  : t(msg("More storage and managed inference"))}
+              </small>
+            </Show>
           </span>
           <span>
-            {!profileData()
+            {profile.isError || !profileData()
               ? plan()
               : hasPaidPlan()
                 ? t(msg("Active"))
