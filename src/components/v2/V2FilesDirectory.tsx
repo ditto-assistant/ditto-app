@@ -209,7 +209,17 @@ export interface V2FilePreviewTarget {
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
 
-let untitledDocumentSequence = 0
+let documentPathSequence = 0
+const newDocumentPathId = () => {
+  const webCrypto = globalThis.crypto
+  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID()
+  if (typeof webCrypto?.getRandomValues === "function")
+    return Array.from(webCrypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("")
+  documentPathSequence += 1
+  return `${Date.now().toString(36)}-${documentPathSequence.toString(36)}-${Math.random().toString(36).slice(2)}`
+}
 
 const GOOGLE_FILE_HOSTS = new Set([
   "docs.google.com",
@@ -1147,10 +1157,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: "main",
       kg: kgID,
       title: "Untitled document",
-      path: `Untitled document ${
-        globalThis.crypto?.randomUUID?.() ??
-        `${Date.now().toString(36)}-${(++untitledDocumentSequence).toString(36)}-${Math.random().toString(36).slice(2, 12)}`
-      }.md`,
+      path: `Untitled document ${newDocumentPathId()}.md`,
       artifactType: "markdown",
       fileType: "md",
       contentType: "text/markdown",
