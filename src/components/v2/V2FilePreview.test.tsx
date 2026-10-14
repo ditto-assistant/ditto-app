@@ -42,6 +42,8 @@ const artifact = {
 
 const mocks = vi.hoisted(() => ({
   rename: vi.fn(),
+  downloading: vi.fn(),
+  download: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
@@ -69,6 +71,13 @@ const mocks = vi.hoisted(() => ({
       isError: boolean
     }
   >(),
+}))
+
+vi.mock("@/hooks/useArtifactFileDownload", () => ({
+  useArtifactFileDownload: () => ({
+    downloading: mocks.downloading,
+    download: mocks.download,
+  }),
 }))
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
@@ -208,6 +217,7 @@ describe("V2FilePreview", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.downloading.mockReturnValue(false)
     localStorage.clear()
     mocks.userAccessor.mockReturnValue({ uid: "user-1" })
     mocks.read = {
@@ -271,6 +281,30 @@ describe("V2FilePreview", () => {
     ).toHaveClass("v2-preview-overflow")
   })
 
+  it("closes file actions from the trigger when initial menu focus fails", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    trigger.focus()
+    const focus = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(() => {})
+    await fireEvent.click(trigger)
+    await Promise.resolve()
+    expect(trigger).toHaveAttribute(
+      "aria-controls",
+      screen.getByRole("menu", { name: "File actions" }).id
+    )
+    expect(document.activeElement).toBe(trigger)
+    focus.mockRestore()
+    await fireEvent.keyDown(trigger, { key: "Escape" })
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it.each([759, 760, 761])(
     "keeps every secondary file action reachable at %ipx",
     async (width) => {
@@ -323,6 +357,270 @@ describe("V2FilePreview", () => {
       }
     }
   )
+
+  it("disables an in-flight Download and skips it in drawer keyboard navigation", async () => {
+    mocks.downloading.mockReturnValue(true)
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+    )
+    const download = screen.getByRole("menuitem", { name: "Download" })
+    expect(download).toBeDisabled()
+    await fireEvent.click(download)
+    expect(mocks.download).not.toHaveBeenCalled()
+    const path = screen.getByRole("menuitem", { name: "Copy path" })
+    path.focus()
+    await fireEvent.keyDown(path, { key: "ArrowDown" })
+    expect(document.activeElement).not.toBe(download)
+  })
+
+  it("returns focus to the actions button and closes the drawer when focus leaves", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    const details = await screen.findByRole("menuitem", { name: "Details" })
+    // Tabbing out of the drawer closes it.
+    await fireEvent.focusOut(details, { relatedTarget: document.body })
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+
+    // Shift+Tab back to the button closes it too.
+    await fireEvent.click(trigger)
+    await fireEvent.focusOut(
+      await screen.findByRole("menuitem", { name: "Details" }),
+      { relatedTarget: trigger }
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+    // Clicking the button again to close returns focus to it.
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.click(trigger)
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    // Choosing an action closes the drawer and returns focus to the button.
+    await fireEvent.click(trigger)
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Copy path" })
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  it.each([
+    ["touch", 0],
+    ["touch", 1],
+    ["pen", 0],
+    ["pen", 1],
+  ] as const)(
+    "keeps a %s detail=%s trigger tap closed after pointer focus dismissal",
+    async (pointerType, detail) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.click(trigger)
+      const item = await screen.findByRole("menuitem", { name: "Details" })
+      item.focus()
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType })
+      trigger.focus()
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      await fireEvent.pointerUp(trigger, { button: 0, pointerType })
+      await fireEvent.click(trigger, { detail })
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+      expect(trigger).toHaveFocus()
+
+      // The next complete pointer activation still opens normally.
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType })
+      await fireEvent.pointerUp(trigger, { button: 0, pointerType })
+      await fireEvent.click(trigger, { detail })
+      expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+    }
+  )
+
+  it("assigns distinct stable drawer identities to mounted preview instances", async () => {
+    render(() => (
+      <>
+        <V2FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+        />
+        <V2FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+        />
+      </>
+    ))
+    const triggers = screen.getAllByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    expect(triggers).toHaveLength(2)
+    const ids: string[] = []
+    for (const trigger of triggers) {
+      await fireEvent.click(trigger)
+      const menu = await screen.findByRole("menu", { name: "File actions" })
+      ids.push(menu.id)
+      expect(trigger).toHaveAttribute("aria-controls", menu.id)
+      await fireEvent.keyDown(trigger, { key: "Escape" })
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    }
+    expect(new Set(ids).size).toBe(2)
+  })
+  it("clears abandoned pointer intent before a keyboard activation", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    trigger.focus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.keyDown(trigger, { key: "Enter" })
+    await fireEvent.click(trigger, { detail: 0 })
+    expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+  })
+
+  it("does not reuse cancelled pointer intent for keyboard activation", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    trigger.focus()
+    await fireEvent.pointerCancel(trigger)
+    await fireEvent.click(trigger, { detail: 0 })
+    expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+  })
+
+  it.each(["iframe", "input"])(
+    "preserves settled %s focus after null-relatedTarget drawer dismissal",
+    async (tag) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.click(trigger)
+      const item = await screen.findByRole("menuitem", { name: "Details" })
+      const outside = document.createElement(tag)
+      document.querySelector(".v2-file-preview")!.append(outside)
+      const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true)
+      const active = vi.spyOn(document, "activeElement", "get")
+      active.mockReturnValue(item)
+      const restore = vi.spyOn(trigger, "focus")
+      // Cross-document focus can omit relatedTarget; the microtask must use
+      // the settled active element without pulling focus back to the trigger.
+      fireEvent.focusOut(item, { relatedTarget: null })
+      active.mockReturnValue(outside)
+      await waitFor(() =>
+        expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+      )
+      expect(document.activeElement).toBe(outside)
+      expect(restore).not.toHaveBeenCalled()
+      active.mockRestore()
+      focused.mockRestore()
+      outside.remove()
+    }
+  )
+
+  it("restores drawer focus after an unfocusable outside click without stealing input focus", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(document.body)
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+
+    const input = document.createElement("input")
+    document.body.append(input)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(input)
+    input.focus()
+    expect(input).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    input.remove()
+  })
+
+  it.each(["true", "", "plaintext-only"])(
+    "leaves focus to an outside contenteditable=%j target",
+    async (value) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      const editable = document.createElement("div")
+      editable.setAttribute("contenteditable", value)
+      document.querySelector(".v2-file-preview")!.append(editable)
+      await fireEvent.click(trigger)
+      await screen.findByRole("menuitem", { name: "Details" })
+      const restore = vi.spyOn(trigger, "focus")
+      await fireEvent.pointerDown(editable)
+      expect(restore).not.toHaveBeenCalled()
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    }
+  )
+
+  it("restores drawer focus after a press on an invalid contenteditable value", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    const inert = document.createElement("div")
+    inert.setAttribute("contenteditable", "typo")
+    document.querySelector(".v2-file-preview")!.append(inert)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(inert)
+    expect(trigger).toHaveFocus()
+  })
+
+  it("restores drawer focus after an outside button click that browsers may not focus", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    const outside = document.createElement("button")
+    document.querySelector(".v2-file-preview")!.append(outside)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(outside)
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+  })
+
+  it("dismisses the drawer when null-relatedTarget focus leaves the document", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    const details = await screen.findByRole("menuitem", { name: "Details" })
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    await fireEvent.focusOut(details, { relatedTarget: null })
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    )
+    focused.mockRestore()
+  })
 
   it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
@@ -1195,12 +1493,12 @@ describe("V2FilePreview", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename Project brief" })
     )
-    await fireEvent.keyDown(
-      screen.getByRole("textbox", { name: "File path" }),
-      {
-        key: "Escape",
-      }
-    )
+    const input = screen.getByRole("textbox", { name: "File path" })
+    await fireEvent.input(input, { target: { value: "docs/Other.md" } })
+    await fireEvent.keyDown(input, { key: "Escape" })
+    // Browsers can blur the field as Escape removes it; that blur must not
+    // commit the abandoned edit.
+    await fireEvent.blur(input)
 
     expect(mocks.rename).not.toHaveBeenCalled()
     expect(
