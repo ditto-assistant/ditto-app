@@ -1669,11 +1669,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         let imageScrollSnapshot: ReturnType<typeof captureChatScrollState> =
           null
         let imageScrollContainer: HTMLElement | null = null
-        let imageElement: HTMLImageElement | undefined
+        const [imageElement, setImageElement] = createSignal<HTMLImageElement>()
+        // Image content can mount again after its disclosure is reopened.
+        // Track both the open state and the mounted element so a late load
+        // captures the reader's current feed, not a stale earlier position.
+        const getImageOpen = () =>
+          collapsedStates()[imageToolResultKey] !== undefined
+            ? collapsedStates()[imageToolResultKey]
+            : true
         createEffect(() => {
-          if (!props.compactAssistant || !imageURL()) return
+          const image = imageElement()
+          if (!props.compactAssistant || !getImageOpen() || !imageURL()) return
           imageScrollContainer =
-            imageElement?.closest<HTMLElement>(".messages-scroll-view") ?? null
+            image?.closest<HTMLElement>(".messages-scroll-view") ?? null
           imageScrollSnapshot = imageScrollContainer
             ? captureChatScrollState(imageScrollContainer)
             : null
@@ -1702,12 +1710,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
         const imageTitle = metadata?.title || t(msg("Generated image"))
 
-        // Image blocks should default to open (expanded)
-        // Use getter function to maintain reactivity when accessing signal
-        const getImageOpen = () =>
-          collapsedStates()[imageToolResultKey] !== undefined
-            ? collapsedStates()[imageToolResultKey]
-            : true
         return (
           <Collapsible
             class="chat-generated-image-disclosure"
@@ -1785,7 +1787,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 >
                   <img
                     ref={(element) => {
-                      imageElement = element
+                      setImageElement(element)
                     }}
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
