@@ -2,7 +2,6 @@
 
 .v2-auth-shell {
   /* Authentication inherits the same selected palette as the application. */
-  color-scheme: inherit;
   background: var(--background) !important;
   color: var(--foreground);
   padding-top: calc(
@@ -62,7 +61,7 @@
   min-height: 46px;
   border-color: var(--border) !important;
   border-radius: 10px !important;
-  background: var(--input) !important;
+  background: var(--secondary) !important;
   color: var(--foreground) !important;
   font-size: 1rem;
   box-shadow: none !important;
