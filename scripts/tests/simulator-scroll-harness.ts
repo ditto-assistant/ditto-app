@@ -11782,16 +11782,20 @@ async function main() {
           try {
             for (const [provider, threadId] of providers) {
               await openConnectorThread(page, threadId)
-              // Destination choices are intentionally disclosed by composer focus.
-              await page.locator(CONNECTOR_FIELD).focus()
-              const transcript = page.locator(CONNECTOR_SCROLLER)
-              const before = await transcript.boundingBox()
-              const threadComposer = await page
-                .locator(".v2-connector-composer-row")
-                .boundingBox()
+              // The previous provider leaves focus on the shelf; measure the
+              // undisclosed resting dock (#3274) before focus discloses it.
+              await page.evaluate(() =>
+                (document.activeElement as HTMLElement | null)?.blur()
+              )
+              await page.waitForTimeout(200)
               const idleDock = await page
                 .locator(".v2-connector-composer")
                 .evaluate((element) => {
+                  if (
+                    element.matches('[data-composer-disabled="true"]') ||
+                    element.querySelector(".is-action-needed")
+                  )
+                    return { blankAbove: 0, disclosed: true }
                   const row = element.querySelector(
                     ".v2-connector-composer-row"
                   )!
@@ -11810,6 +11814,13 @@ async function main() {
                 throw new Error(
                   `${provider} leaves ${idleDock.blankAbove}px of empty space above the input`
                 )
+              // Destination choices are intentionally disclosed by composer focus.
+              await page.locator(CONNECTOR_FIELD).focus()
+              const transcript = page.locator(CONNECTOR_SCROLLER)
+              const before = await transcript.boundingBox()
+              const threadComposer = await page
+                .locator(".v2-connector-composer-row")
+                .boundingBox()
               const toggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()

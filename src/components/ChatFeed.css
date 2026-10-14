@@ -32,7 +32,7 @@
   pointer-events: none;
   transition:
     opacity 120ms ease,
-    visibility 120ms ease;
+    visibility 0s linear 120ms;
 }
 
 @supports selector(:has(*)) {
@@ -53,6 +53,8 @@
   .connector-destination-shelf {
   opacity: 1;
   visibility: visible;
+  /* Reveal is immediate so Tab can land on a choice; hiding waits for the fade. */
+  transition-delay: 0s;
 }
 
 .chat-feed-container.has-inline-connector:not(
@@ -77,6 +79,9 @@
   > .v2-mobile-command-region:not(.is-composer-hidden) {
   min-height: 0;
   padding-bottom: env(safe-area-inset-bottom);
+  /* min-height: 0 lets a flex item shrink below its content; keep the idle
+     private caption and input inside the region instead of over the transcript. */
+  flex-shrink: 0;
 }
 
 /* Both focused destinations need the private context row's full dock. A
