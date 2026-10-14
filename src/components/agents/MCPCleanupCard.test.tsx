@@ -11,6 +11,7 @@ import MCPCleanupCard from "./MCPCleanupCard"
 
 const mocks = vi.hoisted(() => ({
   enabled: true,
+  kg: "app-team",
   decide: vi.fn(),
   scan: vi.fn(),
   rows: [] as unknown[],
@@ -22,7 +23,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "owner" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "app-team",
+  useActiveGraphKgID: () => () => mocks.kg,
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
@@ -55,6 +56,7 @@ const show = () =>
   ))
 beforeEach(() => {
   mocks.enabled = true
+  mocks.kg = "app-team"
   mocks.rows = [proposal]
   mocks.decide.mockReset().mockResolvedValue({ status: "ok" })
   mocks.scan.mockReset().mockResolvedValue({ nextCursor: "", proposals: [] })
@@ -97,4 +99,12 @@ it("keeps the feature hidden outside rollout", () => {
   mocks.enabled = false
   show()
   expect(screen.queryByText("MCP thread cleanup")).toBeNull()
+})
+it("keeps a queued approval scoped to the graph shown when clicked", async () => {
+  show()
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  mocks.kg = "app-other"
+  await waitFor(() =>
+    expect(mocks.decide).toHaveBeenCalledWith("app-team", "proposal", "approve")
+  )
 })

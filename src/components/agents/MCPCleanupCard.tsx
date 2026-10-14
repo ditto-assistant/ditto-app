@@ -97,25 +97,36 @@ function CleanupReview() {
       setScanned(true)
       await refresh()
     },
-    onError: (error: unknown) =>
+    onError: (error: unknown, input) => {
+      if (kg() !== input.kg || user()?.uid !== input.uid) return
       notifyError(error, t, {
         operation: msg("Couldn't scan MCP history"),
         where: "mcp-cleanup-scan",
-      }),
+      })
+    },
   }))
   const decide = createMutation(() => ({
     mutationFn: (input: {
       id: string
       decision: "approve" | "dismiss" | "undo"
-    }) => decideMCPCleanup(kg(), input.id, input.decision),
-    onSuccess: refresh,
-    onError: (error: unknown) =>
+      kg: string | undefined
+      uid: string | undefined
+    }) => decideMCPCleanup(input.kg, input.id, input.decision),
+    onSuccess: async (_result, input) => {
+      if (kg() !== input.kg || user()?.uid !== input.uid) return
+      await refresh()
+    },
+    onError: (error: unknown, input) => {
+      if (kg() !== input.kg || user()?.uid !== input.uid) return
       notifyError(error, t, {
         operation: msg("Couldn't change the MCP session"),
         where: "mcp-cleanup-decision",
-      }),
+      })
+    },
   }))
   const busy = () => scan.isPending || decide.isPending
+  const decideInScope = () =>
+    decide.variables?.kg === kg() && decide.variables?.uid === user()?.uid
   return (
     <V2SettingsGroup
       title={<T>MCP thread cleanup</T>}
@@ -163,7 +174,11 @@ function CleanupReview() {
           <T>No cleanup suggestions are waiting for approval.</T>
         </p>
       </Show>
-      <Show when={decide.isError && hasErrorStatus(decide.error, 409)}>
+      <Show
+        when={
+          decide.isError && decideInScope() && hasErrorStatus(decide.error, 409)
+        }
+      >
         <p role="alert" class="text-sm">
           <Show
             when={decide.variables?.decision === "undo"}
@@ -220,14 +235,28 @@ function CleanupReview() {
             <div class="flex flex-wrap gap-2">
               <Button
                 disabled={busy()}
-                onClick={() => decide.mutate({ id: p.id, decision: "approve" })}
+                onClick={() =>
+                  decide.mutate({
+                    id: p.id,
+                    decision: "approve",
+                    kg: kg(),
+                    uid: user()?.uid,
+                  })
+                }
               >
                 <T>Approve</T>
               </Button>
               <Button
                 variant="outline"
                 disabled={busy()}
-                onClick={() => decide.mutate({ id: p.id, decision: "dismiss" })}
+                onClick={() =>
+                  decide.mutate({
+                    id: p.id,
+                    decision: "dismiss",
+                    kg: kg(),
+                    uid: user()?.uid,
+                  })
+                }
               >
                 <T>Dismiss</T>
               </Button>
@@ -244,7 +273,14 @@ function CleanupReview() {
             <Button
               variant="outline"
               disabled={busy()}
-              onClick={() => decide.mutate({ id: p.id, decision: "undo" })}
+              onClick={() =>
+                decide.mutate({
+                  id: p.id,
+                  decision: "undo",
+                  kg: kg(),
+                  uid: user()?.uid,
+                })
+              }
             >
               <T>Undo</T>
             </Button>
