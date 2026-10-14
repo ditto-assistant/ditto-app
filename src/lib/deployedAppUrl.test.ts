@@ -133,6 +133,20 @@ describe("openDeployedAppInNewTab", () => {
     expect(toastError).toHaveBeenCalledWith("This app is private to its Space.")
   })
 
+  it("still navigates the tab when a shared lookup rejects", async () => {
+    const tab = { opener: {} as unknown, location: { href: "about:blank" } }
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
+    // The preview started the lookup; this click joins it.
+    let fail: (e: unknown) => void = () => {}
+    openDeployedApp.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    const first = resolveDeployedAppUrl(RUN_APP)
+    const pending = openDeployedAppInNewTab(RUN_APP, t)
+    fail(new Error("network"))
+    await first
+    await pending
+    expect(tab.location.href).toBe(RUN_APP)
+  })
+
   it("asks for pop-ups instead of opening outside the click", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     await openDeployedAppInNewTab(RUN_APP, t)

@@ -12021,23 +12021,38 @@ const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-                class="flex-1 border-0 bg-white"
-                src={serviceUrl() ? (liveSrc() ?? undefined) : undefined}
-                srcdoc={
-                  serviceUrl()
-                    ? liveSrc() === null
-                      ? privateAppNotice(
-                          t(msg("This app is private to its Space."))
-                        )
-                      : undefined
-                    : extractHtmlFromCodeBlock(props.content)
+              {/* While a live app's address resolves there is nothing to
+                  load yet: say so rather than show an empty frame. */}
+              <Show
+                when={!serviceUrl() || liveSrc() !== undefined}
+                fallback={
+                  <div
+                    class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                    role="status"
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                    <T>Opening the live app…</T>
+                  </div>
                 }
-                title={
-                  serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
-                }
-              />
+              >
+                <iframe
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
+                  class="flex-1 border-0 bg-white"
+                  src={serviceUrl() ? (liveSrc() ?? undefined) : undefined}
+                  srcdoc={
+                    serviceUrl()
+                      ? liveSrc() === null
+                        ? privateAppNotice(
+                            t(msg("This app is private to its Space."))
+                          )
+                        : undefined
+                      : extractHtmlFromCodeBlock(props.content)
+                  }
+                  title={
+                    serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
+                  }
+                />
+              </Show>
             </div>
           )
         })()}

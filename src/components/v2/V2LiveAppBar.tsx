@@ -99,6 +99,9 @@ export default function V2LiveAppBar(props: { serviceUrl: string }) {
       if (service() === name) setState({ kind: "ready", app })
     } catch (error) {
       console.warn("[deployed-app] could not re-read access", error)
+      // The mode shown may no longer be the saved one; don't present it as
+      // current.
+      if (service() === name) setState({ kind: "error" })
     }
   }
 

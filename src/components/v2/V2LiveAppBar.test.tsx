@@ -118,6 +118,24 @@ describe("V2LiveAppBar", () => {
     expect(mocks.notifyError).not.toHaveBeenCalled()
   })
 
+  it("does not show the old mode as current when the re-read fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    mocks.getAccess
+      .mockResolvedValueOnce(row("public"))
+      .mockRejectedValueOnce(new Error("500"))
+    mocks.setAccess.mockRejectedValue(
+      new DittoHTTPError(503, "pending", {
+        payload: { code: "deployed_app_access_pending" },
+      })
+    )
+    renderBar()
+    fireEvent.click(await screen.findByText("Make private to space"))
+    expect(
+      await screen.findByText("Couldn't load who can open this app")
+    ).toBeTruthy()
+    expect(screen.queryByText("Anyone with the link")).toBeNull()
+  })
+
   it("opens the live app without waiting for the access read", () => {
     mocks.getAccess.mockReturnValue(new Promise(() => {}))
     renderBar()
