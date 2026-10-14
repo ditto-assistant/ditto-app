@@ -251,16 +251,36 @@ describe("document formatting persistence", () => {
       }
     }
   )
-  it("keeps a typed exclamation mark before a link as text after saving", () => {
+  it.each(["", "\n\n> # Heading"])(
+    "keeps a typed exclamation mark before a link as text after saving%s",
+    (suffix) => {
+      let root = host(
+        markdownToEditableHtml(`[Launch](https://example.com)${suffix}`)
+      )
+      root.querySelector("a")!.before(document.createTextNode("!"))
+
+      for (let round = 0; round < 3; round += 1) {
+        const { source, restored } = roundtrip(root)
+        expect(source).toContain(String.raw`\![Launch](https://example.com)`)
+        expect(restored.querySelector("a")?.textContent).toBe("Launch")
+        expect(restored.querySelector("img")).toBeNull()
+        expect(restored.querySelector("p")?.textContent).toBe("!Launch")
+        root = restored
+      }
+    }
+  )
+  it("preserves a literal backslash before an exclamation and link", () => {
     let root = host(markdownToEditableHtml("[Launch](https://example.com)"))
-    root.querySelector("a")!.before(document.createTextNode("!"))
+    root.querySelector("a")!.before(document.createTextNode(String.raw`\!`))
 
     for (let round = 0; round < 3; round += 1) {
       const { source, restored } = roundtrip(root)
-      expect(source).toBe(String.raw`\![Launch](https://example.com)`)
+      expect(source).toBe(String.raw`\\\![Launch](https://example.com)`)
+      expect(restored.querySelector("p")?.textContent).toBe(
+        String.raw`\!Launch`
+      )
       expect(restored.querySelector("a")?.textContent).toBe("Launch")
       expect(restored.querySelector("img")).toBeNull()
-      expect(restored.querySelector("p")?.textContent).toBe("!Launch")
       root = restored
     }
   })
