@@ -270,6 +270,24 @@ describe("AboutYouView", () => {
     ).toBeTruthy()
   })
 
+  it("still shows a list saved before history existed", () => {
+    // The persisted query cache hands back what an older app version saved,
+    // without the fields added since.
+    const saved = {
+      topics: TOPICS,
+      facts: [fact({})],
+    } as unknown as MemoryFactList
+    const [list] = createSignal<MemoryFactList | undefined>(saved)
+    mount([fact({})])
+    cleanup()
+    state.controller = { ...(state.controller as object), list }
+    render(() => <AboutYouView />)
+    expect(screen.getByRole("region", { name: "Home" }).textContent).toContain(
+      "Denver"
+    )
+    expect(screen.queryByTestId("about-you-past")).toBeNull()
+  })
+
   it("says when a fact was first said, and shows what came before", () => {
     mount(
       [
