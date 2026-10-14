@@ -128,7 +128,9 @@ const AboutYouView: Component = () => {
       .map((topic) => ({
         topic,
         facts: list.facts.filter((fact) => fact.topic === topic.key),
-        past: list.past.filter((past) => past.topic === topic.key),
+        // A list saved in the browser before history existed has no `past`:
+        // the persisted query cache is not re-validated against the schema.
+        past: (list.past ?? []).filter((past) => past.topic === topic.key),
       }))
       .filter((group) => group.facts.length > 0 || group.past.length > 0)
   })
