@@ -634,7 +634,7 @@ export const markdownToEditableHtml = (
     )
   if (
     compoundMarkdown &&
-    !/(?<!\\)(?:\\\\)*<[A-Za-z/!]|&lt;[A-Za-z/!]|^\s*\||ditto:\/\/|!\[|^\s*[-*+] \[([ xX])\]/m.test(
+    !/(?<!\\)(?:\\\\)*<[A-Za-z/!]|&lt;[A-Za-z/!]|^\s*\||ditto:\/\/|(?<!\\)(?:\\\\)*!\[|^\s*[-*+] \[([ xX])\]/m.test(
       markdown
     )
   ) {
@@ -811,12 +811,22 @@ const markdownTextFromNode = (node: Node): string => {
     const text = (node.textContent ?? "")
       .replace(/\u00a0/g, " ")
       .replaceAll(inlineCaretBoundaryText, "")
-    if (
-      !node.parentElement?.closest("[data-markdown-standard]") ||
-      node.parentElement?.closest("code,pre,[data-markdown-escaped]")
-    )
+    if (node.parentElement?.closest("code,pre,[data-markdown-escaped]"))
       return text
-    return text.replace(/([\\`*_#![\]<>+()~=.-])/g, "\\$1")
+    if (node.parentElement?.closest("[data-markdown-standard]"))
+      return text.replace(/([\\`*_#![\]<>+()~=.-])/g, "\\$1")
+    if (
+      node.nextSibling instanceof HTMLElement &&
+      node.nextSibling.matches("a[href],[data-markdown-link]")
+    ) {
+      // A literal ! immediately before an atomic link otherwise saves as an
+      // image. Double any literal backslashes before escaping its final !.
+      return text.replace(
+        /(\\*)!$/,
+        (_match, slashes: string) => `${"\\".repeat(slashes.length * 2 + 1)}!`
+      )
+    }
+    return text
   }
   if (!(node instanceof Element)) return ""
 
