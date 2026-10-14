@@ -40,17 +40,25 @@ function signedInUID(): string {
   return getAuth().currentUser?.uid ?? ""
 }
 
-/** Drops what is known about a service's address (its access changed). */
+// Watchers to tell when a service's address may have changed.
+const changeListeners = new Set<(service: string) => void>()
+
+/**
+ * Drops what is known about a service's address (its access changed) and
+ * has every open preview of it resolve its address again.
+ */
 export function forgetDeployedApp(serviceUrlOrName: string): void {
   const service = deployedAppServiceName(serviceUrlOrName) ?? serviceUrlOrName
   for (const key of cache.keys()) {
     if (key.endsWith("\n" + service)) cache.delete(key)
   }
+  for (const listener of [...changeListeners]) listener(service)
 }
 
-/** Test seam: forget every cached address. */
+/** Test seam: forget every cached address and every watcher. */
 export function forgetAllDeployedApps(): void {
   cache.clear()
+  changeListeners.clear()
 }
 
 async function lookup(
@@ -121,25 +129,39 @@ export async function resolveDeployedAppUrl(
 }
 
 /**
- * Resolves an embedded deployed app's address once and hands it to onUrl
- * (null when the caller may not open it). The page is never reloaded onto a
- * new session: the backend slides a session forward while it is in use.
- * Returns a stop function; nothing is delivered after it is called.
+ * Resolves an embedded deployed app's address and hands it to onUrl (null
+ * when the caller may not open it). It is resolved again only when the app's
+ * access changes (forgetDeployedApp): a session URL is wrong for an app made
+ * public, and a public URL refuses everyone once it is Space-only. Otherwise
+ * the page is never reloaded onto a new session: the backend slides a session
+ * forward while it is in use. Returns a stop function; nothing is delivered
+ * after it is called.
  */
 export function watchDeployedAppUrl(
   serviceUrl: string,
   onUrl: (url: string | null) => void
 ): () => void {
   let stopped = false
-  resolveDeployedAppUrl(serviceUrl)
-    .then((url) => {
-      if (!stopped) onUrl(url)
-    })
-    .catch(() => {
-      if (!stopped) onUrl(serviceUrl)
-    })
+  // Only the latest resolution is delivered.
+  let generation = 0
+  const resolve = () => {
+    const mine = ++generation
+    const deliver = (url: string | null) => {
+      if (!stopped && mine === generation) onUrl(url)
+    }
+    resolveDeployedAppUrl(serviceUrl)
+      .then(deliver)
+      .catch(() => deliver(serviceUrl))
+  }
+  const service = deployedAppServiceName(serviceUrl)
+  const listener = (changed: string) => {
+    if (changed === service) resolve()
+  }
+  if (service) changeListeners.add(listener)
+  resolve()
   return () => {
     stopped = true
+    changeListeners.delete(listener)
   }
 }
 

@@ -237,6 +237,29 @@ describe("watchDeployedAppUrl", () => {
     expect(urls).toEqual([SESSION])
   })
 
+  it("resolves again when the app's access changes", async () => {
+    openDeployedApp.mockResolvedValue({
+      url: SESSION,
+      access: "space",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const urls: (string | null)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // Made public: the session URL would hand the app its token.
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await new Promise((r) => setTimeout(r, 0))
+    // Another app's change is not this preview's business.
+    forgetDeployedApp("ditto-app-ffffffffffff")
+    await new Promise((r) => setTimeout(r, 0))
+    stop()
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, RUN_APP])
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+  })
+
   it("delivers nothing after it is stopped", async () => {
     let release: (v: unknown) => void = () => {}
     openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
