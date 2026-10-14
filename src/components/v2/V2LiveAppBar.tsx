@@ -11,11 +11,15 @@ import {
   openDeployedAppInNewTab,
 } from "@/lib/deployedAppUrl"
 import { notifyError } from "@/lib/errors"
+import { hasErrorStatus } from "@/types/errors"
 
 type Access = DeployedAppAccess["access"]
 type State =
   | { kind: "loading" }
   | { kind: "error" }
+  // Published before apps were registered, or a space the viewer only
+  // subscribes to: nothing to show or manage until it is published again.
+  | { kind: "unmanaged" }
   | { kind: "ready"; app: DeployedAppAccess }
 
 /**
@@ -40,8 +44,13 @@ export default function V2LiveAppBar(props: { serviceUrl: string }) {
           if (service() === name) setState({ kind: "ready", app })
         })
         .catch((error: unknown) => {
+          if (service() !== name) return
+          if (hasErrorStatus(error, 404)) {
+            setState({ kind: "unmanaged" })
+            return
+          }
           console.warn("[deployed-app] could not read access", error)
-          if (service() === name) setState({ kind: "error" })
+          setState({ kind: "error" })
         })
     })
   )

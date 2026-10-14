@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   getAccess: vi.fn(),
@@ -53,6 +54,16 @@ describe("V2LiveAppBar", () => {
     renderBar()
     expect(await screen.findByText("Space members only")).toBeTruthy()
     expect(screen.queryByText("Make public")).toBeNull()
+  })
+
+  it("shows only Open app for an app it cannot manage or read", async () => {
+    mocks.getAccess.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    renderBar()
+    await vi.waitFor(() => expect(mocks.getAccess).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText("Couldn't load who can open this app")).toBeNull()
+    expect(screen.queryByText("Anyone with the link")).toBeNull()
+    expect(screen.getByText("Open app")).toBeTruthy()
   })
 
   it("says so when the access cannot be read", async () => {
