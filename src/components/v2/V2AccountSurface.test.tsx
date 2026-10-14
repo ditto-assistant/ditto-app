@@ -540,8 +540,8 @@ describe("V2AccountSurface", () => {
     setRevision(3)
     await waitFor(() => {
       expect(identity.textContent).toBe(before)
-      const plan = container.querySelector(".v2-account-plan") as HTMLElement
-      expect(within(plan).getByText("Plan unavailable")).toBeInTheDocument()
+      const plan = screen.getByRole("button", { name: /Plan unavailable/ })
+      expect(plan).toHaveTextContent("Plan unavailable")
       expect(within(plan).queryByText("Manage plan")).toBeNull()
       expect(
         within(plan).queryByText("More storage and managed inference")
