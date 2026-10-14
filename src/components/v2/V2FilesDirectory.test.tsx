@@ -1194,6 +1194,27 @@ describe("V2FilesDirectory", () => {
     expect(screen.queryByText("Projects could not be loaded.")).toBeNull()
   })
 
+  it("shows the Projects retry instead of paging when Projects fail under a filter", async () => {
+    mocks.projectsError = true
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = Array.from({ length: 25 }, () => ({ items: [] }))
+    mocks.feed.bump()
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+        <V2FileDirectoryList variant="main" />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Generated" }))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Projects could not be loaded."
+    )
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+    expect(screen.queryByText(/^Searching/)).toBeNull()
+    expect(mocks.feed.fetches).toBe(0)
+  })
+
   it("includes legacy standalone HTML apps in Projects", async () => {
     mocks.chatAgents = [financialAdviceAgent]
     mocks.feed.loaded = [{ items: [artifact, legacyTaxApp] }]

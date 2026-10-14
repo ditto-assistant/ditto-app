@@ -819,6 +819,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     clientSideFilterActive() &&
     !artifactsQuery.isError &&
     !(driveListingActive() && library.isError()) &&
+    !(category() === "projects" && projectsQuery.isError) &&
     // Drive is the whole answer to a Google Drive source filter; paging
     // Ditto's feed cannot add anything to it.
     sourceFilter() !== "google-drive" &&
