@@ -105,7 +105,11 @@ async function resolveDeployedAppTarget(
   const key = cacheKey(uid, service)
   const now = Date.now()
   const hit = cache.get(key)
-  if (hit && hit.until > now) return hit.target
+  // A later caller gets the same fallback as the first: a shared lookup that
+  // rejects must not reach a caller without one.
+  if (hit && hit.until > now) {
+    return hit.target.catch(() => ({ url: serviceUrl }))
+  }
   const target = lookup(service, serviceUrl)
   const entry = { until: now + SETTLED_TTL_MS, target }
   cache.set(key, entry)
@@ -203,7 +207,8 @@ export async function openDeployedAppInNewTab(
     toast.error(t(msg("Allow pop-ups for Ditto to open the app in a new tab.")))
     return
   }
-  const url = await resolveDeployedAppUrl(serviceUrl)
+  // Whatever happens, the tab this opened goes somewhere.
+  const url = await resolveDeployedAppUrl(serviceUrl).catch(() => serviceUrl)
   if (!url) {
     tab.close()
     toast.error(t(msg("This app is private to its Space.")))

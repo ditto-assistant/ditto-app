@@ -30,7 +30,7 @@ export const agentDeployedAppRoutes: SimulatorRoute[] = [
   ),
   route("PUT", "/api/v5/deployed-apps/:service/access", ({ params, body }) => {
     if (!SERVICE_RE.test(params.service)) return failure(404, "app not found")
-    const next = body.access
+    const next = body?.access
     if (next !== "public" && next !== "space") {
       return failure(400, "access must be public or space")
     }
