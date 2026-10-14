@@ -78,13 +78,13 @@ function graph(overrides: Partial<GraphEncryption> = {}): GraphEncryption {
 const mount = (kg: () => string = () => KG) =>
   render(() => <GraphEncryptionPanel kg={kg} />)
 const begin = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Encrypt" }))
+  fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
 const typePass = () =>
-  fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+  fireEvent.input(screen.getByLabelText("Your passphrase"), {
     target: { value: pass },
   })
 const confirm = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Confirm encryption" }))
+  fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
 function setupVault() {
   mocks.setup.mockImplementation(
     (
@@ -104,7 +104,7 @@ function setupVault() {
   fireEvent.input(screen.getByLabelText("Confirm passphrase"), {
     target: { value: pass },
   })
-  fireEvent.click(screen.getByRole("button", { name: "Create vault" }))
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 }
 const saveKit = () => {
   fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
@@ -128,15 +128,65 @@ afterEach(() => {
 })
 
 describe("one Memory encryption flow", () => {
+  it("starts with one plain-language action, no settings choices or automatic enrollment", () => {
+    setServer(graph())
+    mount()
+    const panel = screen.getByTestId("memory-encryption-settings")
+    expect(screen.getByRole("heading").textContent).toBe(
+      "Protect your memories"
+    )
+    expect(screen.getAllByRole("button")).toHaveLength(1)
+    expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByLabelText("Your passphrase")).toBeNull()
+    expect(panel.querySelector("details")?.open).toBe(false)
+    const visibleCopy = [...panel.children]
+      .filter((node) => node.tagName !== "DETAILS")
+      .map((node) => node.textContent)
+      .join(" ")
+    expect(visibleCopy).not.toMatch(
+      /search data|vectors|embeddings|concept|tier|vault/i
+    )
+    expect(mocks.enable).not.toHaveBeenCalled()
+    expect(mocks.setup).not.toHaveBeenCalled()
+  })
+  it("does not print internal conversion errors or secrets", () => {
+    setServer(
+      graph({
+        enrolled: true,
+        backfillState: "failed",
+        backfillError: "internal error with SYNTHETIC-SENSITIVE-DETAIL",
+      })
+    )
+    mount()
+    expect(screen.getByRole("status").textContent).toBe("Needs attention")
+    expect(screen.queryByText(/SYNTHETIC-SENSITIVE-DETAIL/)).toBeNull()
+    expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
+  })
+  it("keeps first-time Memory setup free of vault terminology", () => {
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    mount()
+    begin()
+    expect(screen.getByText("Create your passphrase")).toBeTruthy()
+    expect(screen.queryByText("Set up your secrets vault")).toBeNull()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy()
+    expect(mocks.setup).not.toHaveBeenCalled()
+  })
   it("has one action and submits only the atomic endpoint, including above 10,000 memories", () => {
     setServer(graph())
     mount()
-    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryByLabelText("Your passphrase")).toBeNull()
     expect(screen.queryByText("Hide search data too")).toBeNull()
     begin()
     typePass()
     expect(
-      screen.getByLabelText("Vault passphrase").getAttribute("autocomplete")
+      screen.getByLabelText("Your passphrase").getAttribute("autocomplete")
     ).toBe("current-password")
     expect(screen.getByText(/Keyword search will be unavailable/)).toBeTruthy()
     expect(screen.getByText(/Encryption can't be turned off/)).toBeTruthy()
@@ -149,14 +199,14 @@ describe("one Memory encryption flow", () => {
     expect(mocks.confirm).not.toHaveBeenCalled()
     mocks.enable.mock.calls[0][1].onSettled()
     expect(
-      (screen.getByLabelText("Vault passphrase") as HTMLInputElement).value
+      (screen.getByLabelText("Your passphrase") as HTMLInputElement).value
     ).toBe("")
   })
   it("upgrades partial encryption using the same action and existing passphrase", () => {
     setServer(graph({ enrolled: true, backfillState: "done" }))
     mount()
-    expect(screen.getByRole("status").textContent).toBe("Encryption incomplete")
-    fireEvent.click(screen.getByRole("button", { name: "Complete encryption" }))
+    expect(screen.getByRole("status").textContent).toBe("Not fully encrypted")
+    begin()
     typePass()
     confirm()
     expect(mocks.enable.mock.calls[0][0]).toEqual({
@@ -172,7 +222,9 @@ describe("one Memory encryption flow", () => {
       })
     )
     mount()
-    expect(screen.queryByRole("button", { name: "Encrypt" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Encrypt my memories" })
+    ).toBeNull()
     expect(screen.getByText(/updated encryption backend/)).toBeTruthy()
     expect(mocks.enable).not.toHaveBeenCalled()
   })
@@ -191,7 +243,9 @@ describe("one Memory encryption flow", () => {
       })
     )
     mount()
-    expect(screen.queryByRole("button", { name: "Encrypt" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Encrypt my memories" })
+    ).toBeNull()
     expect(screen.queryByLabelText("Choose a passphrase")).toBeNull()
   })
   it("starts first-time setup only after Encrypt and continues only after saving the kit", () => {
@@ -226,10 +280,10 @@ describe("one Memory encryption flow", () => {
     typePass()
     setKG("another-memory")
     setServer(graph({ kgId: "another-memory" }))
-    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryByLabelText("Your passphrase")).toBeNull()
     begin()
     expect(
-      (screen.getByLabelText("Vault passphrase") as HTMLInputElement).value
+      (screen.getByLabelText("Your passphrase") as HTMLInputElement).value
     ).toBe("")
     expect(mocks.enable).not.toHaveBeenCalled()
   })
@@ -269,7 +323,7 @@ describe("one Memory encryption flow", () => {
     fireEvent.input(screen.getByLabelText("Confirm passphrase"), {
       target: { value: pass },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Create vault" }))
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     const options = mocks.setup.mock.calls[0][1]
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     setKG("another-memory")
@@ -324,7 +378,9 @@ describe("truthful completion", () => {
     setServer(complete)
     mount()
     expect(screen.getByRole("status").textContent).toBe("Encrypted")
-    expect(screen.queryByRole("button", { name: "Encrypt" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Encrypt my memories" })
+    ).toBeNull()
   })
   it("offers an authenticated retry on a parked conversion", () => {
     setServer(
@@ -336,7 +392,7 @@ describe("truthful completion", () => {
       })
     )
     mount()
-    fireEvent.click(screen.getByRole("button", { name: "Retry encryption" }))
+    begin()
     typePass()
     confirm()
     expect(mocks.enable).toHaveBeenCalledOnce()

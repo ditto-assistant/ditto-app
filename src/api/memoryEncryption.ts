@@ -5,8 +5,9 @@ import { Result } from "@/types/common"
 /**
  * Memory content encryption (backend roadmap 2026-09-memory-encryption).
  *
- * A graph is enrolled once, and then has independent dimensions, each with a
- * cost the user is meant to see before choosing it:
+ * The public UI offers one policy: encrypt memories AND their search data
+ * together through /enable. The separate modes remain in the wire contract
+ * so older, partially encrypted graphs can be detected and completed:
  *
  *   subjectTextMode   plaintext | encrypted  — seals the concept layer, costs
  *                                              indexed substring search over it

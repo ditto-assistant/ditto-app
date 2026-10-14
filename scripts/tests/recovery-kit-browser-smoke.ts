@@ -1,7 +1,8 @@
+import { strict as assert } from "node:assert"
 import { readFileSync } from "node:fs"
 import jsQR from "jsqr"
 import { PDFDocument } from "pdf-lib"
-import { chromium, type Download } from "playwright"
+import { chromium, type Download, type Page } from "playwright"
 import { PNG } from "pngjs"
 
 const simulatorURL = process.env.SIMULATOR_URL
@@ -18,6 +19,47 @@ async function bytes(download: Download) {
   if (!path || (await download.failure()))
     throw new Error("Recovery download failed")
   return readFileSync(path)
+}
+
+/** Real rendered boxes, never a zero-match or hidden-element pass. */
+async function measureEncryptionPanel(page: Page) {
+  return page.getByTestId("memory-encryption-settings").evaluate((panel) => {
+    const bounds = panel.getBoundingClientRect()
+    const controls = [
+      ...panel.querySelectorAll("button, input, summary"),
+    ].filter((el) => el.getClientRects().length > 0)
+    const failures: string[] = []
+    if (!bounds.width || !bounds.height || controls.length === 0)
+      failures.push("missing rendered panel or controls")
+    for (const control of controls) {
+      const r = control.getBoundingClientRect()
+      const label =
+        control.textContent?.trim() ||
+        control.getAttribute("aria-label") ||
+        control.tagName
+      if (r.width === 0 || r.height < 44) failures.push(`undersized: ${label}`)
+      if (r.left < bounds.left || r.right > bounds.right + 1)
+        failures.push(`overflow: ${label}`)
+      if (control.tagName === "BUTTON") {
+        const text = document.createRange()
+        text.selectNodeContents(control)
+        const t = text.getBoundingClientRect()
+        if (t.left < r.left || t.right > r.right + 1)
+          failures.push(`text overflow: ${label}`)
+      }
+    }
+    if (bounds.left < 0 || bounds.right > innerWidth + 1)
+      failures.push("panel overflow")
+    return { controls: controls.length, failures }
+  })
+}
+
+async function assertPanel(page: Page, state: string, width: number) {
+  const measurement = await measureEncryptionPanel(page)
+  assert.deepEqual(measurement.failures, [], `${state} at ${width}px`)
+  console.log(
+    `PASS encryption ${state} at ${width}px: ${measurement.controls} rendered controls, 0 layout failures`
+  )
 }
 
 const browser = await chromium.launch({ headless: true })
@@ -38,21 +80,59 @@ try {
     await page.evaluate(() =>
       window.__dittoSimulator!.openSettingsTab("groups")
     )
+    const panel = page.getByTestId("memory-encryption-settings")
+    const encrypt = panel.getByRole("button", {
+      name: "Encrypt my memories",
+      exact: true,
+    })
+    await encrypt.waitFor()
+    assert.equal(await panel.getByRole("button").count(), 1)
+    assert.equal(await panel.getByRole("checkbox").count(), 0)
+    assert.equal(
+      await panel
+        .locator("details")
+        .evaluate((el: HTMLDetailsElement) => el.open),
+      false
+    )
+    await assertPanel(page, "not encrypted", width)
+    // Negative control: the old 32px action must fail the actual geometry probe.
+    const previousStyle = await encrypt.getAttribute("style")
+    await encrypt.evaluate((el) =>
+      el.style.setProperty("height", "32px", "important")
+    )
+    await encrypt.evaluate((el) =>
+      el.style.setProperty("min-height", "32px", "important")
+    )
+    assert(
+      (await measureEncryptionPanel(page)).failures.some((f) =>
+        f.startsWith("undersized:")
+      )
+    )
+    await encrypt.evaluate(
+      (el, style) =>
+        style === null
+          ? el.removeAttribute("style")
+          : el.setAttribute("style", style),
+      previousStyle
+    )
+    await assertPanel(page, "restored negative control", width)
     // A fresh account creates its vault only after choosing Encrypt. Exercise
     // the actual first-time journey rather than the old automatic setup panel.
     await page
       .getByTestId("memory-encryption-settings")
-      .getByRole("button", { name: "Encrypt", exact: true })
+      .getByRole("button", { name: "Encrypt my memories", exact: true })
       .click()
+    await page
+      .getByRole("heading", { name: "Create your passphrase", exact: true })
+      .waitFor()
+    await assertPanel(page, "create passphrase", width)
     await page
       .getByLabel("Choose a passphrase", { exact: true })
       .fill("Synthetic recovery smoke only")
     await page
       .getByLabel("Confirm passphrase", { exact: true })
       .fill("Synthetic recovery smoke only")
-    await page
-      .getByRole("button", { name: "Create vault", exact: true })
-      .click()
+    await page.getByRole("button", { name: "Continue", exact: true }).click()
     const pdfButton = page.getByRole("button", {
       name: "Download recovery kit (PDF)",
       exact: true,
@@ -94,6 +174,19 @@ try {
     })
     if (!fits)
       throw new Error("Recovery download control must fit and be touch-sized")
+    // Keep the one-time kit gated, then continue through the same full policy.
+    await page.getByTestId("secrets-recovery-ack").check()
+    await page.getByTestId("secrets-recovery-loss-ack").check()
+    await page.getByRole("button", { name: "Continue", exact: true }).click()
+    await panel.getByRole("status").filter({ hasText: "Encrypting…" }).waitFor()
+    await assertPanel(page, "encrypting", width)
+    assert.equal(await panel.getByRole("button").count(), 0)
+    await panel
+      .getByRole("status")
+      .filter({ hasText: /^Encrypted$/ })
+      .waitFor({ timeout: 45_000 })
+    await assertPanel(page, "encrypted", width)
+    assert.equal(await panel.getByRole("button").count(), 0)
     console.log(
       `PASS recovery-kit browser downloads, QR round-trip and acknowledgements at ${width}px`
     )

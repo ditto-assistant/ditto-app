@@ -11,6 +11,8 @@ import RecoveryKit from "./RecoveryKit"
 const MIN_PASSPHRASE_LENGTH = 12
 
 interface VaultSetupCardProps {
+  /** Memory setup uses plain-language copy; the secrets page keeps its own labels. */
+  purpose?: "memories"
   onCreated: () => void
   /** Optional one-time continuation; kept only in this mounted card until the kit is saved. */
   onCreatedWithPassphrase?: (passphrase: string) => void
@@ -124,23 +126,45 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
     <Show
       when={recoveryCode()}
       fallback={
-        <div class="mx-auto max-w-lg rounded-lg border bg-card p-6">
+        <div
+          class={
+            props.purpose === "memories"
+              ? "space-y-3"
+              : "mx-auto max-w-lg rounded-lg border bg-card p-6"
+          }
+        >
           <h3 class="flex items-center gap-2 text-base font-semibold">
             <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
-            <T>Set up your secrets vault</T>
+            <Show
+              when={props.purpose === "memories"}
+              fallback={<T>Set up your secrets vault</T>}
+            >
+              <T>Create your passphrase</T>
+            </Show>
           </h3>
           <p class="mt-2 text-sm text-muted-foreground">
-            <T>
-              Choose a separate passphrase for your vault. Save it in your
-              password manager. You'll also get a recovery kit in case you
-              forget it.
-            </T>
+            <Show
+              when={props.purpose === "memories"}
+              fallback={
+                <T>
+                  Choose a separate passphrase for your vault. Save it in your
+                  password manager. You'll also get a recovery kit in case you
+                  forget it.
+                </T>
+              }
+            >
+              <T>
+                Save it in your password manager. You'll get a recovery kit
+                next.
+              </T>
+            </Show>
           </p>
           <form onSubmit={create} class="mt-5 space-y-3">
             <div>
               <Input
                 type="password"
                 autocomplete="new-password"
+                class="min-h-11"
                 placeholder={t(msg("Choose a passphrase"))}
                 aria-label={t(msg("Choose a passphrase"))}
                 value={passphrase()}
@@ -149,10 +173,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               />
               <Show when={tooShort()}>
                 <p class="mt-1 text-xs text-destructive">
-                  <T>
-                    Use at least 12 characters. There's no attempt limit on this
-                    passphrase, so length is what protects it.
-                  </T>
+                  <T>Use at least 12 characters.</T>
                 </p>
               </Show>
             </div>
@@ -160,6 +181,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               <Input
                 type="password"
                 autocomplete="new-password"
+                class="min-h-11"
                 placeholder={t(msg("Confirm passphrase"))}
                 aria-label={t(msg("Confirm passphrase"))}
                 value={confirm()}
@@ -174,11 +196,16 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             </div>
             <Button
               type="submit"
-              class="w-full"
+              class="min-h-11 w-full"
               disabled={!canSubmit()}
               aria-busy={setup.isPending}
             >
-              <T>Create vault</T>
+              <Show
+                when={props.purpose === "memories"}
+                fallback={<T>Create vault</T>}
+              >
+                <T>Continue</T>
+              </Show>
             </Button>
           </form>
           <p class="mt-3 text-xs text-muted-foreground">

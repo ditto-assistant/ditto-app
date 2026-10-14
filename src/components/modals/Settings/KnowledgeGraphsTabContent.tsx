@@ -1641,6 +1641,15 @@ export default function KnowledgeGraphsTabContent() {
             </div>
           }
         >
+          {/* Put protection first after the Memory picker. Encryption routes
+              require the actual kg_id, not the app id used for sharing. */}
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           {/* Personal and company child graphs use their authoritative graph
               slug. Only a company main graph is addressed by the company handle. */}
           <Show
@@ -1673,18 +1682,6 @@ export default function KnowledgeGraphsTabContent() {
             kg={selectedAppId}
             ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
           />
-          {/* Encryption sits under sharing on purpose: both answer "who can read
-              this graph", and sharing is the question a user arrives with.
-              It takes the graph's kg_id, NOT the app id the sharing panels
-              use: the encryption routes are /graphs/{kgID}/… and resolve
-              nothing, and the main graph has no app id at all. */}
-          <Show when={user()?.uid} keyed>
-            {(_uid) => (
-              <GraphEncryptionPanel
-                kg={() => activeAccessGraph()?.kgID ?? ""}
-              />
-            )}
-          </Show>
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>

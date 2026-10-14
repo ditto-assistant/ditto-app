@@ -1,4 +1,4 @@
-import { Loader2, Lock, ShieldCheck } from "lucide-solid"
+import { ChevronDown, Loader2, Lock, ShieldCheck } from "lucide-solid"
 import {
   type Accessor,
   createEffect,
@@ -86,16 +86,11 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const canStart = (s: GraphEncryption) =>
     s.unifiedEncryptionAvailable === true &&
     (s.canEnableEncryption === true || needsVault(s))
-  const actionLabel = () =>
-    status() === "partial"
-      ? t(msg("Complete encryption"))
-      : status() === "attention"
-        ? t(msg("Retry encryption"))
-        : t(msg("Encrypt"))
+  const actionLabel = () => t(msg("Encrypt my memories"))
   const statusLabel = () =>
     ({
       off: t(msg("Not encrypted")),
-      partial: t(msg("Encryption incomplete")),
+      partial: t(msg("Not fully encrypted")),
       working: t(msg("Encrypting…")),
       attention: t(msg("Needs attention")),
       decrypting: t(msg("Decrypting…")),
@@ -129,21 +124,21 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   return (
     <section
       aria-labelledby={headingID}
-      class="space-y-3"
+      class="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5"
       data-testid="memory-encryption-settings"
     >
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <h3
           id={headingID}
           class="flex items-center gap-2 text-base font-semibold"
         >
           <Lock class="size-4" aria-hidden="true" />
-          <T>Encryption</T>
+          <T>Protect your memories</T>
         </h3>
         <Show when={state() && !query.isError}>
           <span
             role="status"
-            class="flex items-center gap-1.5 text-sm"
+            class="flex shrink-0 items-center gap-1.5 text-sm"
             classList={{
               "text-emerald-600 dark:text-emerald-500": status() === "done",
               "text-muted-foreground": status() !== "done",
@@ -160,10 +155,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
         </Show>
       </div>
       <p class="text-sm text-muted-foreground">
-        <T>
-          Protect this Memory and its search data from a database leak. Ditto
-          still decrypts them to help you; this isn't end-to-end encryption.
-        </T>
+        <T>Keep your saved memories protected with a passphrase.</T>
       </p>
       <Show when={query.isError}>
         <div role="alert" class="space-y-2">
@@ -172,7 +164,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
           </p>
           <Button
             variant="outline"
-            size="sm"
+            class="min-h-11"
             onClick={() => void query.refetch()}
           >
             <T>Try again</T>
@@ -184,10 +176,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
           <>
             <Show when={status() === "working"}>
               <p class="text-sm text-muted-foreground">
-                <T>
-                  You can keep using this Memory while existing content is
-                  encrypted.
-                </T>{" "}
+                <T>You can keep using Ditto while we encrypt your memories.</T>{" "}
                 <Show when={s().unencryptedMemories > 0}>
                   <T>
                     <span>
@@ -201,16 +190,15 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             <Show when={status() === "partial"}>
               <p class="text-sm text-muted-foreground">
                 <T>
-                  Earlier encryption didn't include all search data. Complete it
-                  using your existing vault passphrase.
+                  Finish protecting your memories with your existing passphrase.
                 </T>
               </p>
             </Show>
             <Show when={status() === "attention"}>
               <p class="text-sm text-destructive">
                 <T>
-                  Some existing content hasn't finished converting. Retry with
-                  your vault passphrase, or contact support if it stops again.
+                  Encryption needs another try. Enter your passphrase to
+                  continue, or contact support if it stops again.
                 </T>
               </p>
             </Show>
@@ -237,29 +225,42 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   </p>
                 }
               >
-                <Button size="sm" onClick={begin}>
+                <Button
+                  class="min-h-11 w-full sm:w-auto"
+                  onClick={begin}
+                  disabled={enable.isPending}
+                >
                   {actionLabel()}
                 </Button>
               </Show>
             </Show>
-            <details class="text-xs text-muted-foreground">
-              <summary class="cursor-pointer py-2">
-                <T>What this covers</T>
+            <details class="group text-xs text-muted-foreground">
+              <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-2">
+                <T>About encryption</T>
+                <ChevronDown
+                  class="size-4 shrink-0 transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
               </summary>
               <p class="mt-1">
                 <T>
-                  Includes this Memory's stored content, topic names and search
-                  vectors, plus graph-scoped chat and tool records supported by
-                  Ditto. Search by meaning and topics remains available without
-                  a memory-count cutoff, but may take longer as your Memory
-                  grows.
+                  Protects saved memories and the information used to find them.
+                  Ditto can still read them to answer you. This protects against
+                  a database leak; it isn't end-to-end encryption.
                 </T>
               </p>
               <p class="mt-2">
                 <T>
-                  Keyword search is unavailable after encryption. AI providers
-                  still process plaintext to answer you. Encrypting one Memory
-                  does not enroll account-wide retained AI traffic.
+                  Search by meaning still works, but may take longer for large
+                  Memories. Keyword search is unavailable. AI providers still
+                  receive readable text to answer you.
+                </T>
+              </p>
+              <p class="mt-2">
+                <T>
+                  This protects the selected Memory, not every copy of your
+                  chats or files. Account-wide AI request storage is managed
+                  separately.
                 </T>
               </p>
               <Show when={(s().notYetProtected ?? []).length > 0}>
@@ -272,22 +273,15 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   </For>
                 </ul>
               </Show>
-              <Show when={s().backfillError}>
-                <p class="mt-2 break-words">
-                  <T>Conversion detail:</T> {s().backfillError}
-                </p>
-              </Show>
               <Show when={s().tier === "sealed" && s().canManage}>
                 <p class="mt-2">
                   <T>
-                    This legacy Memory is sealed. Background access must be
-                    restored before completing encryption.
+                    Restore background access to finish protecting this Memory.
                   </T>
                 </p>
                 <Button
                   variant="outline"
-                  size="sm"
-                  class="mt-2"
+                  class="mt-2 min-h-11"
                   disabled={unseal.isPending}
                   onClick={() => {
                     const kgID = props.kg()
@@ -316,30 +310,29 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
           <div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
             <p id={consentID} class="text-sm text-muted-foreground">
               <T>
-                Encrypt this Memory and its search data. Keyword search will be
-                unavailable; search by meaning and topics stays available.
-                Encryption can't be turned off from the app.
+                Search by meaning still works. Keyword search will be
+                unavailable. Encryption can't be turned off from the app.
               </T>
             </p>
             <Show
               when={d().needsVault}
               fallback={
                 <form
-                  class="flex flex-wrap items-center gap-2"
+                  class="space-y-3"
                   onSubmit={(e) => {
                     e.preventDefault()
                     submit(passphrase(), d().kgID)
                   }}
                 >
-                  <label class="sr-only" for={passphraseID}>
-                    <T>Vault passphrase</T>
+                  <label class="block text-sm font-medium" for={passphraseID}>
+                    <T>Your passphrase</T>
                   </label>
                   <Input
                     id={passphraseID}
-                    class="min-w-0 flex-1"
+                    class="min-h-11 w-full"
                     type="password"
                     autocomplete="current-password"
-                    placeholder={t(msg("Vault passphrase"))}
+                    placeholder={t(msg("Enter your passphrase"))}
                     aria-describedby={consentID}
                     value={passphrase()}
                     onInput={(e) => setPassphrase(e.currentTarget.value)}
@@ -347,16 +340,17 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   />
                   <Button
                     type="submit"
-                    size="sm"
+                    class="min-h-11 w-full sm:w-auto"
                     disabled={!passphrase() || enable.isPending}
                     aria-busy={enable.isPending}
                   >
-                    <T>Confirm encryption</T>
+                    <T>Encrypt my memories</T>
                   </Button>
                 </form>
               }
             >
               <VaultSetupCard
+                purpose="memories"
                 onSetupStarted={() => setHoldRecovery(true)}
                 onSetupFailed={() => {
                   setHoldRecovery(false)
@@ -381,7 +375,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             <Show when={!holdRecovery()}>
               <Button
                 variant="ghost"
-                size="sm"
+                class="min-h-11"
                 disabled={enable.isPending}
                 onClick={() => {
                   setPassphrase("")
