@@ -5,8 +5,8 @@ import {
   normalizeEditableMarkdownDOM,
 } from "./MarkdownWysiwygEditor"
 import {
-  editorTableHTML,
   editorFontFamilyCSS,
+  editorTableHTML,
   moveEditorTableCell,
   normalizeNativeFontElements,
 } from "./markdownEditorFormatting"
@@ -251,6 +251,19 @@ describe("document formatting persistence", () => {
       }
     }
   )
+  it("keeps a typed exclamation mark before a link as text after saving", () => {
+    let root = host(markdownToEditableHtml("[Launch](https://example.com)"))
+    root.querySelector("a")!.before(document.createTextNode("!"))
+
+    for (let round = 0; round < 3; round += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toBe(String.raw`\![Launch](https://example.com)`)
+      expect(restored.querySelector("a")?.textContent).toBe("Launch")
+      expect(restored.querySelector("img")).toBeNull()
+      expect(restored.querySelector("p")?.textContent).toBe("!Launch")
+      root = restored
+    }
+  })
   it("keeps code literal, strike semantic and removes unsafe HTML attributes", () => {
     const markdown = "~~Old~~\n```ts\nconst value = `<span>literal</span>`\n```"
     const root = host(markdownToEditableHtml(markdown))
