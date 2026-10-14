@@ -12,7 +12,108 @@ const appShell = readFileSync(
   "utf8"
 )
 
+const fullWidthPages = [
+  "settings-apps-content",
+  "v2-settings-groups-page",
+  "v2-storage-settings-page",
+  "v2-teleport-settings-page",
+  "v2-settings-mcp-page",
+]
+
 describe("V2 shared settings panel styles", () => {
+  it.each(fullWidthPages)(
+    "does not apply bounded form row rules to the %s page",
+    (pageClass) => {
+      const studio = readFileSync(
+        resolve("src/components/v2/V2StudioSettings.css"),
+        "utf8"
+      )
+      const formRules = studio.slice(
+        studio.indexOf("/* The same bounded form rhythm"),
+        studio.indexOf(".v2-studio-shell .v2-instructions-page")
+      )
+      const root = document.createElement("div")
+      root.className = "v2-studio-shell"
+      root.innerHTML = `<div class="v2-studio-settings-content"><div class="v2-settings-page"><div class="v2-settings-group-heading"><h3>Heading</h3></div><div class="v2-settings-row-copy"></div><div class="v2-settings-row-title"></div><div class="v2-settings-row-description"></div><div class="v2-settings-row-action"><button role="switch"></button></div></div></div>`
+      const page = root.querySelector(".v2-settings-page")!
+      const selectors = [...formRules.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+        .map((match) => match[1].trim())
+        .filter((selector) => !selector.includes(".v2-settings-page:not"))
+      expect(selectors).toHaveLength(6)
+      document.body.append(root)
+      try {
+        for (const selector of selectors) {
+          expect(document.querySelector(selector), selector).not.toBeNull()
+        }
+        page.classList.add(pageClass)
+        for (const selector of selectors) {
+          expect(document.querySelector(selector), selector).toBeNull()
+        }
+      } finally {
+        root.remove()
+      }
+    }
+  )
+
+  it.each(fullWidthPages)(
+    "keeps the wide heading and gutter rules off the %s page",
+    (pageClass) => {
+      const studio = readFileSync(
+        resolve("src/components/v2/V2StudioSettings.css"),
+        "utf8"
+      )
+      const comment = studio.indexOf("/* AI and connection forms center")
+      const wideRules = studio.slice(
+        studio.indexOf("@media (min-width: 1024px)", comment),
+        studio.indexOf(
+          ".v2-instructions-editor .v2-instructions-save-bar",
+          comment
+        )
+      )
+      const root = document.createElement("div")
+      root.className = "v2-studio-shell"
+      root.innerHTML = `<div class="v2-studio-settings-layout" data-space="ai"><div class="v2-studio-settings-content"><div class="v2-studio-configuration-heading"></div><div class="v2-settings-route"><div class="v2-settings-page"></div></div></div></div>`
+      const page = root.querySelector(".v2-settings-page")!
+      const selectors = [...wideRules.matchAll(/([^{}]+)\{[^{}]*\}/g)].map(
+        (match) => match[1].trim()
+      )
+      expect(selectors).toHaveLength(2)
+      document.body.append(root)
+      try {
+        for (const selector of selectors) {
+          expect(document.querySelector(selector), selector).not.toBeNull()
+        }
+        page.classList.add(pageClass)
+        for (const selector of selectors) {
+          expect(document.querySelector(selector), selector).toBeNull()
+        }
+      } finally {
+        root.remove()
+      }
+    }
+  )
+
+  it("keeps full-width AI and Connections compositions outside the new form cap", () => {
+    const studio = readFileSync(
+      resolve("src/components/v2/V2StudioSettings.css"),
+      "utf8"
+    )
+    const rule = studio.match(
+      /\.v2-settings-page:not\(([^}]+?)\)\s*\{\s*width:\s*100%;\s*max-width:\s*760px;/
+    )
+    expect(rule).not.toBeNull()
+    for (const name of [
+      "settings-apps-content",
+      "v2-settings-groups-page",
+      "v2-storage-settings-page",
+      "v2-teleport-settings-page",
+      "v2-settings-mcp-page",
+    ]) {
+      expect(rule![1]).toContain(`.${name}`)
+    }
+    expect(rule![1]).not.toContain("v2-settings-dev-page")
+  })
+
   it("uses explicit V2 page, group, row, and empty-state primitives", () => {
     expect(primitives).toContain('cn("v2-settings-page"')
     expect(primitives).toContain('cn("v2-settings-group"')
