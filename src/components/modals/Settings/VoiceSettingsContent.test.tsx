@@ -160,3 +160,17 @@ it("matches a male gender search without including female voices", () => {
   expect(screen.getByRole("button", { name: /^Charon/ })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /^Leda/ })).toBeNull()
 })
+
+it("matches partial gender searches without matching the other gender", () => {
+  mocks.supported = true
+  render(() => <VoiceSettingsContent />)
+  const search = screen.getByRole("searchbox", { name: "Search voices" })
+
+  fireEvent.input(search, { target: { value: "fem" } })
+  expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
+
+  fireEvent.input(search, { target: { value: "mal" } })
+  expect(screen.getByRole("button", { name: /^Charon/ })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Leda/ })).toBeNull()
+})

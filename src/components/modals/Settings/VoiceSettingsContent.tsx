@@ -225,7 +225,10 @@ const VoiceSettingsContent: Component = () => {
           meta?.label ?? "",
           meta ? t(meta.description) : "",
         ].some((value) => value.toLocaleLowerCase().includes(queryText)) ||
-        t(genderLabel(voice.ssmlGender)).toLocaleLowerCase() === queryText
+        t(genderLabel(voice.ssmlGender))
+          .toLocaleLowerCase()
+          .startsWith(queryText) ||
+        voice.ssmlGender.toLocaleLowerCase().startsWith(queryText)
       )
     })
     const groups: Record<string, Voice[]> = { Female: [], Male: [] }
