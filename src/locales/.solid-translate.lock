@@ -606,6 +606,10 @@
       "hash": "c0cb9e209ac3e2d3",
       "source": "All friends"
     },
+    "All memories": {
+      "hash": "ee1eacb4fa0d8c42",
+      "source": "All memories"
+    },
     "All my apps (broad)": {
       "hash": "5b35172790636e12",
       "source": "All my apps (broad)"
@@ -29913,6 +29917,34 @@
     "Your workflow draft is ready": {
       "hash": "d4ae4ea8ee962197",
       "source": "Your workflow draft is ready"
+    },
+    "All statuses": {
+      "hash": "8ee57323a6f24cc7",
+      "source": "All statuses"
+    },
+    "Clear task filters": {
+      "hash": "266e50c025f8039d",
+      "source": "Clear task filters"
+    },
+    "Find tasks": {
+      "hash": "a28fc610ebecbda2",
+      "source": "Find tasks"
+    },
+    "No matching recent tasks": {
+      "hash": "0bae28136c4864a7",
+      "source": "No matching recent tasks"
+    },
+    "Search covers only the task data currently loaded.": {
+      "hash": "7a15ba9c544970ee",
+      "source": "Search covers only the task data currently loaded."
+    },
+    "Search recent tasks": {
+      "hash": "0f5680fdfb585be7",
+      "source": "Search recent tasks"
+    },
+    "Task status": {
+      "hash": "3fd71308f760678b",
+      "source": "Task status"
     }
   }
 }

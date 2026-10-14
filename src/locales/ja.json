@@ -710,6 +710,7 @@
   "All files": "すべてのファイル",
   "All friends": "すべての友達",
   "All languages": "すべての言語",
+  "All memories": "すべての記憶",
   "All models": "すべてのモデル",
   "All my apps (broad)": "すべてのアプリ（広範囲）",
   "All sign-up options": "すべてのサインアップオプション",
@@ -7476,5 +7477,12 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "All statuses": "すべてのステータス",
+  "Clear task filters": "タスクのフィルターをクリア",
+  "Find tasks": "タスクを探す",
+  "No matching recent tasks": "一致する最近のタスクはありません",
+  "Search covers only the task data currently loaded.": "検索対象は現在読み込まれているタスクのデータのみです。",
+  "Search recent tasks": "最近のタスクを検索",
+  "Task status": "タスクのステータス"
 }

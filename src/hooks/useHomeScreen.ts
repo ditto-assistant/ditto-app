@@ -236,7 +236,15 @@ const returnFromAgentTasks = () => {
 const requestAutomations = () => {
   requestAI("workflows")
 }
-const requestMemories = () => setMainSurface("memories")
+// Entering Memories from another primary surface starts at its requested tab.
+// In-surface tab changes and Settings return preserve the subject being read.
+const requestMemories = () => {
+  if (deferSurfaceLeave(requestMemories)) return
+  batch(() => {
+    if (mainSurface() !== "memories") setActiveSubjectData(null)
+    setMainSurface("memories")
+  })
+}
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -309,6 +317,7 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "preferences"
+  | "instructions"
   | "keyboard"
   | "notifications"
   | "friends"
@@ -342,6 +351,7 @@ export const normalizeSettingsSurfaceTab = (
   switch (value) {
     case "general":
     case "preferences":
+    case "instructions":
     case "keyboard":
     case "notifications":
     case "friends":
@@ -461,12 +471,17 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights"
+export type MemoriesTab = "map" | "subjects" | "insights" | "facts"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
 ): MemoriesTab | null =>
-  value === "map" || value === "subjects" || value === "insights" ? value : null
+  value === "map" ||
+  value === "subjects" ||
+  value === "insights" ||
+  value === "facts"
+    ? value
+    : null
 
 const readMemoriesTab = (): MemoriesTab => {
   if (typeof window === "undefined") return "map"

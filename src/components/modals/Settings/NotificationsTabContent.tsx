@@ -104,6 +104,32 @@ const notificationCopy = {
   },
 } as const
 
+const notificationGroups = [
+  { title: msg("Chat"), kinds: ["turn_completed"] },
+  {
+    title: msg("Tasks and workflows"),
+    kinds: [
+      "agent_job_awaiting_approval",
+      "agent_job_completed",
+      "agent_job_failed",
+      "workflow_run_finished",
+      "workflow_needs_you",
+      "workflow_draft_ready",
+      "tool_approval_requested",
+    ],
+  },
+  { title: msg("People"), kinds: ["friend_request", "friend_accepted"] },
+  {
+    title: msg("Files and memory"),
+    kinds: ["file_shared", "folder_merge_suggested", "memory_merge_pending"],
+  },
+  {
+    title: msg("Workspace access"),
+    kinds: ["graph_transfer_requested", "agent_transfer_requested"],
+  },
+  { title: msg("Errors"), kinds: ["error"] },
+]
+
 function nativeDeviceName(t: ReturnType<typeof useT>): string {
   if (isNativeIOSPlatform()) return t(msg("iPhone"))
   if (isNativeAndroidPlatform()) return t(msg("Android device"))
@@ -249,6 +275,7 @@ const NotificationsTabContent: Component = () => {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={nativeNotificationPermission() === "granted"}
                     onClick={() => {
                       if (nativeNotificationPermission() === "denied") {
                         void openNativeAppSettings()
@@ -353,20 +380,34 @@ const NotificationsTabContent: Component = () => {
               />
             </Match>
             <Match when={true}>
-              <For each={NOTIFICATION_KINDS}>
-                {(item) => (
-                  <V2SettingsRow
-                    title={t(notificationCopy[item.kind].label)}
-                    description={t(notificationCopy[item.kind].hint)}
-                    action={
-                      <SettingsSwitch
-                        checked={isEnabled(item.kind)}
-                        aria-label={t(notificationCopy[item.kind].label)}
-                        onChange={(next) => toggle(item.kind, next)}
-                        disabled={update.isPending}
-                      />
-                    }
-                  />
+              <For each={notificationGroups}>
+                {(group) => (
+                  <section
+                    class="v2-notification-category"
+                    aria-label={t(group.title)}
+                  >
+                    <h3>{t(group.title)}</h3>
+                    <For
+                      each={NOTIFICATION_KINDS.filter((item) =>
+                        group.kinds.includes(item.kind)
+                      )}
+                    >
+                      {(item) => (
+                        <V2SettingsRow
+                          title={t(notificationCopy[item.kind].label)}
+                          description={t(notificationCopy[item.kind].hint)}
+                          action={
+                            <SettingsSwitch
+                              checked={isEnabled(item.kind)}
+                              aria-label={t(notificationCopy[item.kind].label)}
+                              onChange={(next) => toggle(item.kind, next)}
+                              disabled={update.isPending}
+                            />
+                          }
+                        />
+                      )}
+                    </For>
+                  </section>
                 )}
               </For>
             </Match>

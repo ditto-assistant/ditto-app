@@ -710,6 +710,7 @@
   "All files": "All files",
   "All friends": "All friends",
   "All languages": "All languages",
+  "All memories": "All memories",
   "All models": "All models",
   "All my apps (broad)": "All my apps (broad)",
   "All sign-up options": "All sign-up options",
@@ -7476,5 +7477,12 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "All statuses": "All statuses",
+  "Clear task filters": "Clear task filters",
+  "Find tasks": "Find tasks",
+  "No matching recent tasks": "No matching recent tasks",
+  "Search covers only the task data currently loaded.": "Search covers only the task data currently loaded.",
+  "Search recent tasks": "Search recent tasks",
+  "Task status": "Task status"
 }

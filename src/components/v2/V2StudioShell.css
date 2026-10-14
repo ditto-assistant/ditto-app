@@ -16,6 +16,24 @@
   border-radius: 0;
   background: var(--v2-canvas);
 }
+/* At 760px and below, surface-coloured pages (Library, Friends, Agent Tasks)
+   run full width directly under the header, so the header's rounded bottom
+   corners would show the darker canvas as a notch. Paint the stage in the
+   surface colour there; the page covers the rest of the stage, so only the
+   corners change. Pages that sit on the canvas (home, Code, Settings) keep
+   it; Settings shares the main-surface-shell element, hence the qualifier.
+   Wider panes keep canvas gutters beside the 760px surface, which already
+   match the corners. */
+@media (max-width: 760px) {
+  .v2-studio-shell
+    .v2-shell-stage:has(
+      .v2-files-surface,
+      .v2-friends-surface,
+      .main-surface-shell[data-main-surface="agent-tasks"]
+    ) {
+    background: var(--v2-surface);
+  }
+}
 /* Keep the mounted conversation in the same cell as its narrow inspector. */
 .v2-studio-shell .v2-shell-stage > .v2-shell-header,
 .v2-studio-shell .v2-shell-stage > .v2-main-content {
@@ -451,10 +469,19 @@
 .v2-studio-agent-group {
   min-width: 0;
 }
+/* The whole row (toggle + "…") highlights as one, so the menu never floats
+   outside the hovered row. */
 .v2-studio-agent-head {
   display: flex;
   align-items: center;
   min-width: 0;
+  border-radius: 7px;
+}
+.v2-studio-agent-head:is(:hover, :focus-within) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-agent-head .v2-studio-agent-toggle:is(:hover, :focus-visible) {
+  background: transparent;
 }
 .v2-studio-agent-toggle {
   display: flex;
@@ -509,8 +536,74 @@
   width: 16px;
   height: 16px;
 }
+/* Rail cleanup: one chevron style on every row (14px, muted, like the app
+   groups), one chevron column (Ditto's "…" sits beside its chevron instead
+   of taking that column), and row menus that appear on hover or keyboard
+   focus rather than sitting on every row. Touch keeps them visible. */
+/* Agent rows put the chevron on the right like the app groups; the "…"
+   overlays just left of it (shown on hover/focus), so the chevron keeps one
+   column whether or not the menu is visible. */
+.v2-studio-agent-head:has(.v2-agent-row-menu) {
+  position: relative;
+}
+.v2-studio-agent-head .v2-agent-row-menu {
+  position: absolute;
+  top: 50%;
+  right: 38px;
+  z-index: 1;
+  transform: translateY(-50%);
+}
+/* Reserve the menu's label space even while it is transparent, including
+   its wider touch target, without moving the trailing chevron. */
+.v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle span {
+  padding-right: 48px;
+}
+.v2-studio-agent-toggle .v2-icon {
+  order: 2;
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  color: var(--v2-muted);
+}
+/* With the chevron on the right, each level starts under its parent's label:
+   agent names under "Ditto" (16px icon + 8px gap = 24px), thread icons under
+   the agent names. Nested chevrons sit 12px in from the top-level chevron
+   column so the nesting shows on the right edge too. */
+.v2-studio-agents .v2-studio-agent-toggle {
+  padding-left: 24px;
+  padding-right: 20px;
+}
+.v2-studio-group-label:has(.v2-studio-app-group-toggle):has(
+    .v2-studio-group-actions
+  ) {
+  position: relative;
+}
+.v2-studio-group-label:has(.v2-studio-app-group-toggle)
+  .v2-studio-group-actions {
+  position: absolute;
+  top: 50%;
+  right: 30px;
+  z-index: 1;
+  transform: translateY(-50%);
+}
+.v2-studio-group-label:has(.v2-studio-group-actions) .v2-studio-group-title {
+  padding-right: 48px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .v2-studio-group-label .v2-studio-group-actions,
+  .v2-agent-row-menu {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .v2-studio-group-label:is(:hover, :focus-within) .v2-studio-group-actions,
+  .v2-studio-group-actions:has([data-expanded]),
+  .v2-studio-agent-head:is(:hover, :focus-within) .v2-agent-row-menu,
+  .v2-agent-row-menu[data-expanded] {
+    opacity: 1;
+  }
+}
 .v2-studio-agent-threads {
-  padding-left: 12px;
+  padding-left: 16px;
 }
 .v2-studio-pending-thread-title {
   font-style: italic;
@@ -2188,6 +2281,35 @@ html[data-interface-input="keyboard"]
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only
     .v2-shell-header[data-device] {
     padding-left: 92px;
+  }
+  /* Native iPad draws the web view under the status bar. The rail, the
+     panel title row, the floating sidebar toggle and the top bar share one
+     48px band, so each grows by the same inset: backgrounds still reach the
+     screen edge and every control keeps the band's centre line. */
+  body.platform-native.platform-ios .v2-studio-shell.v2-product-shell {
+    --v2-desktop-safe-top: env(safe-area-inset-top, 0px);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-shell-header[data-device] {
+    height: calc(var(--v2-desktop-header-height) + var(--v2-desktop-safe-top));
+    min-height: calc(
+      var(--v2-desktop-header-height) + var(--v2-desktop-safe-top)
+    );
+    padding-top: var(--v2-desktop-safe-top);
+  }
+  body.platform-native.platform-ios .v2-studio-shell .v2-studio-rail {
+    padding-top: calc(4px + var(--v2-desktop-safe-top));
+  }
+  body.platform-native.platform-ios .v2-studio-shell .v2-studio-panel {
+    padding-top: var(--v2-desktop-safe-top);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell
+    .v2-shell-sidebar-controls {
+    top: calc(
+      (var(--v2-desktop-header-height) - 36px) / 2 + var(--v2-desktop-safe-top)
+    );
   }
 }
 @media (min-width: 1024px) {

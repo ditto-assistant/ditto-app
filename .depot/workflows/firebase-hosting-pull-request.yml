@@ -128,6 +128,9 @@ jobs:
               return '';
             }
 
+      - name: Exercise event commit comparison
+        run: bash scripts/ci/comparison-files.test.sh
+
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
@@ -140,7 +143,18 @@ jobs:
           set -euo pipefail
 
           # Account-switching surfaces get the two-account consent QA below.
-          account_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          if ! changed_files="$(bash scripts/ci/comparison-files.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"; then
+            echo "account_switcher=true" >> "$GITHUB_OUTPUT"
+            if [[ -n "$DEDUPE" ]]; then
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$PR_ACTION" == "edited" && -z "$PREVIOUS_PR_TITLE" ]]; then
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "preview=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          account_files="$changed_files"
           if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
@@ -162,8 +176,6 @@ jobs:
             fi
             exit 0
           fi
-
-          changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
           if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase(\.v2)?\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.(github|depot)/workflows/firebase-hosting-pull-request\.yml|\.github/preview-deployer\.json)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
@@ -346,6 +358,10 @@ jobs:
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_ROSTER_OUT: ${{ runner.temp }}/preview-roster.json
+          # Written by "Resolve exact service preview builds" earlier in this
+          # job (branch lanes only). A linked [backroom:<ref>] adds the
+          # Backroom staff accounts to this lane's roster.
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed

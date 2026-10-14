@@ -32,6 +32,9 @@ jobs:
           clean: true
           persist-credentials: false
 
+      - name: Exercise event commit comparison
+        run: bash scripts/ci/comparison-files.test.sh
+
       - name: Detect app-impacting changes
         id: changed
         shell: bash
@@ -58,7 +61,12 @@ jobs:
             exit 0
           fi
 
-          changed_files="$(git diff --name-only "$base" "$head")"
+          if ! changed_files="$(bash scripts/ci/comparison-files.sh "$base" "$head")"; then
+            echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
+            echo "keyboard=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
           printf '%s\n' "$changed_files" | bash scripts/ci/keyboard-change-scope.sh >> "$GITHUB_OUTPUT"
@@ -246,7 +254,7 @@ jobs:
         run: bun run test:lint-rules
 
       - name: Verify CI gates and mutation evidence handling
-        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts
+        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts
 
   friend-search-layout:
     needs: changes

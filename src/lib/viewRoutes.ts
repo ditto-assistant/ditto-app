@@ -31,6 +31,7 @@ import {
  *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
  *   /files/insights      memory insights
+ *   /files/about-you     what Ditto knows about you
  *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
@@ -131,6 +132,14 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           threadId: null,
           settingsTab: null,
           memoriesTab: "insights",
+        }
+      }
+      if (sub === "about-you") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "facts",
         }
       }
       return {
@@ -304,6 +313,8 @@ export function buildViewPath(args: {
           return "/files/memories"
         case "insights":
           return "/files/insights"
+        case "facts":
+          return "/files/about-you"
         case "map":
         default:
           return "/files/graph"

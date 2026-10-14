@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FilterValues } from "@/hooks/useAllServices"
 import type { LLMModel } from "@/api/services"
 import type { ModelCurationResponse } from "@/api/modelCuration"
+import { DEFAULT_PREFERENCES } from "@/constants"
+import type { ModelPreferences } from "@/types/llm"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 interface CatalogState {
@@ -45,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   } as FilterValues,
   readFilters: undefined as undefined | (() => FilterValues),
   writeFilters: undefined as undefined | ((filters: FilterValues) => void),
+  readPreferences: undefined as undefined | (() => ModelPreferences),
+  updatePreferences: vi.fn(),
   readFusion: (): boolean => false,
   desktop: false,
   setEnabled: vi.fn(),
@@ -88,6 +92,15 @@ vi.mock("@/hooks/useAllServices", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    get preferences() {
+      return mocks.readPreferences!()
+    },
+    updatePreferences: mocks.updatePreferences,
+  }),
+}))
+
 vi.mock("@/hooks/useFusionModels", () => ({
   useFusionModels: () => ({
     enabled: () => mocks.readFusion(),
@@ -109,6 +122,8 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 vi.mock("@/hooks/useRegionStatus", () => ({
   useRegionStatus: () => ({ regionNotice: null }),
 }))
+
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: 10 },
@@ -240,6 +255,14 @@ describe("Models settings controls", () => {
   beforeEach(() => {
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
+    const [preferences, setPreferences] = createSignal<ModelPreferences>({
+      ...DEFAULT_PREFERENCES,
+    })
+    mocks.readPreferences = preferences
+    mocks.updatePreferences.mockImplementation(
+      (next: Partial<ModelPreferences>) =>
+        setPreferences((current) => ({ ...current, ...next }))
+    )
     mocks.filters = {
       search: "",
       speed: null,
@@ -332,7 +355,91 @@ describe("Models settings controls", () => {
     }
   )
 
+  it.each([false, true])(
+    "keeps Auto available outside Options through catalog and view changes (desktop=%s)",
+    (desktop) => {
+      mocks.desktop = desktop
+      render(() => <ModelPreferencesModal />)
+      const auto = screen.getByRole("switch", { name: "Auto" })
+      const options = screen.getByRole("button", { name: "Model options" })
+      expect(auto).toBeVisible()
+      expect(auto).toHaveAttribute("aria-checked", "false")
+      expect(options).toHaveAttribute("aria-expanded", "false")
+      expect(auto.closest("#model-setup-options")).toBeNull()
+
+      fireEvent.click(options)
+      fireEvent.click(options)
+      fireEvent.click(screen.getByRole("button", { name: "Card view" }))
+      mocks.writeFilters!({
+        ...mocks.filters,
+        search: "no matches",
+        catalogProvider: "engy",
+      })
+      mocks.writeCatalog!({
+        models: [],
+        loading: true,
+        error: false,
+        hasNext: false,
+        fetchingNext: false,
+      })
+      expect(screen.getByRole("switch", { name: "Auto" })).toBe(auto)
+      expect(auto).toBeVisible()
+      mocks.writeCatalog!({
+        models: [],
+        loading: false,
+        error: true,
+        hasNext: false,
+        fetchingNext: false,
+      })
+      expect(screen.getByRole("switch", { name: "Auto" })).toBe(auto)
+      expect(auto).toBeVisible()
+    }
+  )
+
+  it("saves Auto levels, restores the choice on remount, and turns it off", () => {
+    const view = render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto",
+      reasoningEffort: "",
+    })
+    fireEvent.click(screen.getByRole("radio", { name: "Balanced" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto-balanced",
+      reasoningEffort: "",
+    })
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto-thorough",
+      reasoningEffort: "",
+    })
+
+    view.unmount()
+    render(() => <ModelPreferencesModal />)
+    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: DEFAULT_PREFERENCES.mainModel,
+      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+    })
+    expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    )
+    expect(
+      screen.queryByRole("radiogroup", { name: "How Auto chooses" })
+    ).toBeNull()
+  })
+
   it("renders each named action as one semantic button without nested buttons", () => {
+    mocks.desktop = true
     const { container } = render(() => <ModelPreferencesModal />)
 
     const listView = screen.getByRole("button", { name: "List view" })
@@ -342,8 +449,14 @@ describe("Models settings controls", () => {
       name: "What is Fusion?",
     })
     const moreFilters = screen.getByRole("button", {
-      name: "Filters",
+      name: "Filters: filter and sort models",
     })
+    // WCAG 2.5.3: the accessible name starts with the visible label.
+    expect(moreFilters.getAttribute("aria-label")).toMatch(
+      new RegExp(
+        `^${moreFilters.querySelector(".model-browser-filter-label")!.textContent}`
+      )
+    )
     fireEvent.click(moreFilters)
 
     expect(container.querySelectorAll("button button")).toHaveLength(0)
@@ -367,6 +480,7 @@ describe("Models settings controls", () => {
     expect(moreFilters).toHaveAttribute("aria-expanded", "false")
   })
   it("keeps the catalog and search mounted while filters are disclosed", () => {
+    mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const catalog = screen.getByTestId("model-list")
     const search = screen.getByRole("searchbox", { name: "Search models" })
@@ -377,7 +491,9 @@ describe("Models settings controls", () => {
       screen.queryByRole("switch", { name: "Toggle Fusion mode" })
     ).toBeNull()
     fireEvent.input(search, { target: { value: "Claude" } })
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
+    )
     expect(screen.getByRole("heading", { name: "Filter models" })).toBeVisible()
     expect(screen.getByTestId("model-list")).toBe(catalog)
     expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
@@ -388,8 +504,48 @@ describe("Models settings controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }))
     expect(mocks.filters.pricing).toBeNull()
     expect(mocks.filters.search).toBe("Claude")
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
+    )
     expect(screen.getByTestId("model-list")).toBe(catalog)
+  })
+
+  it("shows mobile filters in a dialog without replacing the catalog or search", async () => {
+    render(() => <ModelPreferencesModal />)
+    const list = screen.getByTestId("model-list")
+    const search = screen.getByRole("searchbox", { name: "Search models" })
+    fireEvent.input(search, { target: { value: "Claude" } })
+    const trigger = screen.getByRole("button", {
+      name: "Filters: filter and sort models",
+    })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
+    makeVisibleForFocus(trigger)
+    trigger.focus()
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("dialog", {
+      name: "Filter and sort models",
+    })
+    expect(trigger).toHaveAttribute("aria-controls", "model-filter-panel")
+    expect(document.getElementById("model-filter-panel")).toBe(dialog)
+    expect(list.isConnected).toBe(true)
+    expect(search.isConnected).toBe(true)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Free" }))
+    expect(mocks.filters.pricing).toBe("free")
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reset filters" })
+    )
+    expect(mocks.filters.pricing).toBeNull()
+    expect(mocks.filters.search).toBe("Claude")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show models" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
+    expect(screen.getByTestId("model-list")).toBe(list)
+    expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
+      search
+    )
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it("opens the themed connection menu with the keyboard and preserves filters when selecting", async () => {
@@ -461,6 +617,7 @@ describe("Models settings controls", () => {
   })
 
   it("keeps release sorting separate from filters and preserves it on reset", () => {
+    mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
     const initialKey = list.getAttribute("data-pagination-key")
@@ -468,7 +625,9 @@ describe("Models settings controls", () => {
     fireEvent.change(sort, { target: { value: "release_asc" } })
     expect(mocks.filters.releaseSort).toBe("release_asc")
     expect(list.getAttribute("data-pagination-key")).not.toBe(initialKey)
-    const filters = screen.getByRole("button", { name: "Filters" })
+    const filters = screen.getByRole("button", {
+      name: "Filters: filter and sort models",
+    })
     expect(filters.textContent).toBe("Filters")
     expect(screen.queryByRole("button", { name: /Clear filters/ })).toBeNull()
 
@@ -493,11 +652,20 @@ describe("Models settings controls", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
+    const trigger = screen.getByRole("button", {
+      name: "Filters: filter and sort models",
+    })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
     ).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
+    )
     const panel = screen.getByRole("complementary", { name: "Model filters" })
+    expect(trigger).toHaveAttribute("aria-controls", "model-filter-panel")
+    expect(document.getElementById("model-filter-panel")).toBe(panel)
     expect(panel).toBeVisible()
     expect(
       within(panel).queryByRole("button", { name: /Oldest|Newest/ })
@@ -513,11 +681,15 @@ describe("Models settings controls", () => {
       capability: "reasoning",
       inputModality: "image",
     })
-    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
+    )
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
     ).not.toBeInTheDocument()
     expect(screen.getByTestId("model-list")).toBe(list)
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.getElementById("model-filter-panel")).toBeNull()
   })
 
   it("keeps Fusion in list view and disables incompatible catalog choices", async () => {
@@ -550,6 +722,7 @@ describe("Models settings controls", () => {
   })
 
   it("combines Ditto picks with Reasoning and preserves the capability when returning to All models", () => {
+    mocks.desktop = true
     setCatalog({
       models: [
         model("Picked reasoning", { recommended: true, maxReasoningLevel: 3 }),
@@ -567,7 +740,9 @@ describe("Models settings controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ditto picks" }))
     expect(screen.getByText("Picked basic")).toBeVisible()
     expect(screen.queryByText("Other reasoning")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
+    )
     fireEvent.click(screen.getByRole("button", { name: /^Reasoning/ }))
 
     expect(mocks.filters.capability).toBe("reasoning")

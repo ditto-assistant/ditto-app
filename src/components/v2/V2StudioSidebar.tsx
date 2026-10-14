@@ -1023,6 +1023,9 @@ function V2StudioRecentChats(props: {
   const Section = (section: {
     id: string
     label: string
+    /** Renders the head as a rail row (icon, label, chevron at the right
+     * edge) matching the app groups below it, instead of a quiet heading. */
+    icon?: JSX.Element
     actions?: JSX.Element
     children: JSX.Element
     renaming?: boolean
@@ -1036,32 +1039,52 @@ function V2StudioRecentChats(props: {
         aria-label={section.label}
         data-section-id={section.id}
       >
-        <div class="v2-studio-section-head">
-          <Show
-            when={section.renaming}
-            fallback={
-              <button
-                type="button"
-                class="v2-studio-section-toggle"
-                aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
-                aria-expanded={!collapsed()}
-                aria-controls={bodyId}
-                onClick={() => toggleSection(section.id)}
+        <Show
+          when={section.icon}
+          fallback={
+            <div class="v2-studio-section-head">
+              <Show
+                when={section.renaming}
+                fallback={
+                  <button
+                    type="button"
+                    class="v2-studio-section-toggle"
+                    aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+                    aria-expanded={!collapsed()}
+                    aria-controls={bodyId}
+                    onClick={() => toggleSection(section.id)}
+                  >
+                    <span>{section.label}</span>
+                    <V2Icon name="down" size={12} />
+                  </button>
+                }
               >
-                <span>{section.label}</span>
-                <V2Icon name="down" size={12} />
-              </button>
-            }
-          >
-            <SectionNameInput
-              value={section.label}
-              onDone={(name) => section.onRename?.(name)}
-            />
-          </Show>
-          <Show when={section.actions}>
-            <span class="v2-studio-section-actions">{section.actions}</span>
-          </Show>
-        </div>
+                <SectionNameInput
+                  value={section.label}
+                  onDone={(name) => section.onRename?.(name)}
+                />
+              </Show>
+              <Show when={section.actions}>
+                <span class="v2-studio-section-actions">{section.actions}</span>
+              </Show>
+            </div>
+          }
+        >
+          <div class="v2-studio-group-label">
+            <button
+              type="button"
+              class="v2-studio-group-name v2-studio-app-group-toggle"
+              aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+              aria-expanded={!collapsed()}
+              aria-controls={bodyId}
+              onClick={() => toggleSection(section.id)}
+            >
+              {section.icon}
+              <span class="v2-studio-group-title">{section.label}</span>
+              <V2Icon name="down" size={14} />
+            </button>
+          </div>
+        </Show>
         <div id={bodyId} class="v2-studio-section-body" hidden={collapsed()}>
           {section.children}
         </div>
@@ -1664,7 +1687,11 @@ function V2StudioRecentChats(props: {
   return (
     <>
       <Show when={pinned().length > 0}>
-        <Section id="pinned" label="Pinned">
+        <Section
+          id="pinned"
+          label="Pinned"
+          icon={<V2Icon name="pin" size={16} />}
+        >
           <Key each={sortRows(pinned())} by="id">
             {(session) => <ThreadRow session={session} />}
           </Key>

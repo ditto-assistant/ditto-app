@@ -710,6 +710,7 @@
   "All files": "Todos los archivos",
   "All friends": "Todos los amigos",
   "All languages": "Todos los idiomas",
+  "All memories": "Todos los recuerdos",
   "All models": "Todos los modelos",
   "All my apps (broad)": "Todas mis aplicaciones (amplio)",
   "All sign-up options": "Todas las opciones de registro",
@@ -7476,5 +7477,12 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "All statuses": "Todos los estados",
+  "Clear task filters": "Borrar filtros de tareas",
+  "Find tasks": "Buscar tareas",
+  "No matching recent tasks": "No hay tareas recientes que coincidan",
+  "Search covers only the task data currently loaded.": "La búsqueda solo incluye los datos de tareas cargados actualmente.",
+  "Search recent tasks": "Buscar tareas recientes",
+  "Task status": "Estado de la tarea"
 }

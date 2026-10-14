@@ -1242,6 +1242,9 @@ const Login = () => {
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <SignedInAccountsList
               disabled={isSubmitting() || socialProviderLoading() !== null}
+              onSessionEnded={(account) => {
+                if (account.email) setEmail(account.email)
+              }}
             />
           </Show>
           <Switch>

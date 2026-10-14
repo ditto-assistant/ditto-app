@@ -17,7 +17,12 @@ import { Lexer, Marked, type Token } from "marked"
  * in its own bubble, the way it looked on the platform it came from.
  */
 
-export type ConnectorPlatform = "slack" | "telegram" | "discord" | "unknown"
+export type ConnectorPlatform =
+  | "slack"
+  | "telegram"
+  | "discord"
+  | "whatsapp"
+  | "unknown"
 
 export interface ConnectorSource {
   platform: ConnectorPlatform
@@ -38,7 +43,12 @@ export interface TranscriptMessage {
   continuation: boolean
 }
 
-const PLATFORMS: readonly ConnectorPlatform[] = ["slack", "telegram", "discord"]
+const PLATFORMS: readonly ConnectorPlatform[] = [
+  "slack",
+  "telegram",
+  "discord",
+  "whatsapp",
+]
 
 /**
  * Parse a connector source tag like `chat:slack:channel`.

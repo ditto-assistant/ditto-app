@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, onCleanup } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import type { ServerDraft } from "@/lib/composerDrafts"
@@ -267,6 +267,7 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 }))
 
 vi.mock("@/components/v2/V2Brand", () => ({
+  V2AppMark: () => <svg data-testid="ditto-app-mark" />,
   V2Glyph: () => <svg data-testid="ditto-glyph" />,
   V2Icon: (props: { name: string }) => (
     <svg aria-hidden="true" data-v2-icon={props.name} />
@@ -970,6 +971,36 @@ describe("V2ConnectorChatSurface WhatsApp history recovery", () => {
     render(() => <V2ConnectorChatSurface session={selected} />)
     await waitFor(() => expect(mocks.threadRefresh).toHaveBeenCalledTimes(1))
   })
+
+  it("requests older WhatsApp history after the local pages are exhausted", async () => {
+    const selected = whatsappSession()
+    mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 2 } })
+    render(() => <V2ConnectorChatSurface session={selected} />)
+    expect(mocks.backfillWhatsAppThread).not.toHaveBeenCalled()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load older messages" })
+    )
+    await waitFor(() =>
+      expect(mocks.backfillWhatsAppThread).toHaveBeenCalledWith(
+        selected.id,
+        "15551234567@s.whatsapp.net"
+      )
+    )
+    await waitFor(() => expect(mocks.threadRefresh).toHaveBeenCalledTimes(1))
+  })
+
+  it("stops offering older history after WhatsApp returns no messages", async () => {
+    const selected = whatsappSession()
+    render(() => <V2ConnectorChatSurface session={selected} />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load older messages" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Load older messages" })
+      ).toBeNull()
+    )
+  })
 })
 
 describe("V2ConnectorChatSurface mode toggle is always visible", () => {
@@ -1033,6 +1064,29 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     // Disabled, never hidden: the user must still see where Thread went.
     expect(threadToggle.disabled).toBe(true)
     expect(threadToggle.title).toBe("Reconnect Telegram to enable sending")
+  })
+
+  it("only exposes disabled native dock state in the native destination", () => {
+    mocks.connection.capabilities = {
+      canSend: false,
+      sendHint: "Reconnect Telegram to enable sending",
+      sendMode: "read_only",
+    }
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface session={session()} privateMode={privateMode()} />
+    ))
+    const native = screen.getByTestId("v2-connector-composer")
+    expect(native).toHaveAttribute("data-composer-disabled", "true")
+    setPrivateMode(true)
+    expect(native).not.toBeVisible()
+    expect(native).not.toHaveAttribute("data-composer-disabled")
+    setPrivateMode(false)
+    expect(native).toBeVisible()
+    expect(native).toHaveAttribute("data-composer-disabled", "true")
+    expect(
+      screen.getByText("Reconnect Telegram to enable sending")
+    ).toBeVisible()
   })
 
   it("renders mid-stream while a platform send is in flight", () => {
@@ -1529,7 +1583,13 @@ describe("V2ConnectorChatSurface thread attachments", () => {
         chat: "#general",
       },
     })
-    render(() => <V2ConnectorChatSurface session={discordSession} />)
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface
+        session={discordSession}
+        privateMode={privateMode()}
+      />
+    ))
 
     const action = mocks.threadOnSendError?.(
       "hello",
@@ -1552,6 +1612,14 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(
       screen.getByRole("button", { name: "Copy Discord invite link" })
     ).toBeTruthy()
+    const disclosure = screen.getByTestId("thread-send-disclosure")
+    expect(disclosure).toHaveClass("is-action-needed")
+    setPrivateMode(true)
+    expect(disclosure).not.toBeVisible()
+    expect(disclosure).not.toHaveClass("is-action-needed")
+    setPrivateMode(false)
+    expect(disclosure).toBeVisible()
+    expect(disclosure).toHaveClass("is-action-needed")
   })
 })
 
@@ -1580,6 +1648,184 @@ describe("V2ConnectorChatSurface message actions", () => {
     text: "I do",
     isFromSelf: true,
   }
+
+  it("puts a Copy button in the action bar below the message", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard"
+    )
+    onTestFinished(() => {
+      if (clipboardDescriptor) {
+        Object.defineProperty(navigator, "clipboard", clipboardDescriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard")
+      }
+    })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    const bar = row.querySelector<HTMLElement>(
+      '[data-testid="message-actions"]'
+    )!
+    // Below the message: last child of the bubble column, after the bubble.
+    expect(bar.parentElement).toHaveClass("connector-bubble-column")
+    expect(bar.parentElement?.lastElementChild).toBe(bar)
+    const copy = bar.querySelector<HTMLElement>(
+      '[data-testid="action-copy-inline"]'
+    )!
+    expect(copy).toHaveAttribute("aria-label", "Copy message")
+    fireEvent.click(copy)
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("who owns the status page?")
+    )
+    await waitFor(() => expect(copy).toHaveAttribute("aria-label", "Copied!"))
+  })
+
+  it("confirms a pending copy after an equivalent message refresh", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    onTestFinished(() => {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    })
+    let finish!: () => void
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      theirMessage,
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    render(() => <V2ConnectorChatSurface session={currentSession} />)
+    const copy = screen.getByTestId("action-copy-inline")
+    fireEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    setMessages([{ ...theirMessage }])
+    await waitFor(() =>
+      expect(screen.getByTestId("action-copy-inline")).toBe(copy)
+    )
+    expect(screen.getByTestId("action-copy-inline")).toBe(copy)
+    finish()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(copy).toHaveAttribute("aria-label", "Copied!")
+  })
+
+  it("ignores a pending copy after the retained row changes its message", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    onTestFinished(() => {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    })
+    let finish!: () => void
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      theirMessage,
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    render(() => <V2ConnectorChatSurface session={currentSession} />)
+    const copy = screen.getByTestId("action-copy-inline")
+    fireEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    setMessages([{ ...theirMessage, text: "different message contents" }])
+    await waitFor(() =>
+      expect(screen.getByText("different message contents")).toBeInTheDocument()
+    )
+    expect(screen.getByTestId("action-copy-inline")).toBe(copy)
+    finish()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(copy).toHaveAttribute("aria-label", "Copy message")
+  })
+
+  it("keeps the newest copy confirmation when an older same-message write fails", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    const previousExecCommand = document.execCommand
+    onTestFinished(() => {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+      document.execCommand = previousExecCommand
+    })
+    let rejectFirst!: (error: Error) => void
+    const writeText = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirst = reject
+          })
+      )
+      .mockResolvedValueOnce(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    document.execCommand = vi.fn().mockReturnValue(false)
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const copy = screen.getByTestId("action-copy-inline")
+    fireEvent.click(copy)
+    fireEvent.click(copy)
+    await waitFor(() => expect(copy).toHaveAttribute("aria-label", "Copied!"))
+    rejectFirst(new Error("older write failed"))
+    await waitFor(() => expect(document.execCommand).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(copy).toHaveAttribute("aria-label", "Copied!")
+  })
+
+  it("does not confirm a copy the clipboard rejected", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard"
+    )
+    onTestFinished(() => {
+      if (clipboardDescriptor) {
+        Object.defineProperty(navigator, "clipboard", clipboardDescriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard")
+      }
+    })
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"))
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    const execCommand = document.execCommand
+    document.execCommand = vi.fn().mockReturnValue(false)
+    onTestFinished(() => {
+      document.execCommand = execCommand
+    })
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const copy = document.querySelector<HTMLElement>(
+      '[data-message-id="500"] [data-testid="action-copy-inline"]'
+    )!
+    fireEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(copy).toHaveAttribute("aria-label", "Copy message")
+  })
 
   it.each([
     [

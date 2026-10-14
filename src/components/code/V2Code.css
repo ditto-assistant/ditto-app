@@ -165,6 +165,115 @@
   width: min(380px, calc(100vw - 32px));
   padding: 6px;
 }
+.v2-code-repo-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+}
+.v2-code-repo-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: rgb(0 0 0 / 0.58);
+}
+.v2-code-repo-sheet {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  width: min(560px, 100%);
+  height: min(84dvh, 48rem);
+  max-height: calc(100dvh - 56px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-bottom: 0;
+  border-radius: var(--v2-radius-shell) var(--v2-radius-shell) 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--v2-surface);
+  box-shadow: var(--v2-elevation-float);
+  color: var(--v2-ink);
+  transform: translate3d(-50%, 0, 0);
+  animation: v2-code-repo-sheet-in var(--v2-motion-surface)
+    var(--v2-ease-out-expo) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-code-repo-sheet {
+    animation: none;
+  }
+}
+@keyframes v2-code-repo-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 18px, 0);
+  }
+}
+.v2-code-repo-sheet-handle {
+  display: flex;
+  min-height: 24px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+.v2-code-repo-sheet-handle > span {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--v2-line-strong, var(--v2-line));
+}
+.v2-code-repo-sheet-header {
+  display: flex;
+  min-height: 52px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px 12px;
+}
+.v2-code-repo-sheet-header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.v2-code-repo-sheet-close {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+.v2-code-repo-sheet-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding: 0 16px 12px;
+}
+.v2-code-repo-sheet-body > .v2-code-repo-search {
+  height: 44px;
+  flex: none;
+  border-radius: 11px;
+  font-size: 16px;
+}
+.v2-code-repo-sheet-body > .v2-code-repo-list {
+  min-height: 0;
+  max-height: none;
+  flex: 1;
+  margin-top: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 8px;
+}
 .v2-code-repo-heading {
   margin: 0;
   padding: 4px 8px 8px;

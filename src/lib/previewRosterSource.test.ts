@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest"
 import backroomRoster from "../../scripts/preview-test-accounts.backroom.json"
 import defaultRoster from "../../scripts/preview-test-accounts.json"
 import {
+  appLaneLinksBackroom,
+  deriveAccounts,
   fetchServerRoster,
   loadRoster,
   normalizeServerRoster,
+  parseRoster,
   renderComment,
   ROSTER_PATH,
   rosterCleanupUIDs,
+  withBackroomStaffAccounts,
 } from "../../scripts/preview-test-accounts"
 
 const served = {
@@ -244,5 +248,250 @@ describe("renderComment provenance", () => {
     const text = renderComment(base)
     expect(text).not.toMatch(/^Roster:/m)
     expect(text).not.toMatch(/^Database:/m)
+  })
+})
+
+// DITTO-702: an app lane that links Backroom has to mint someone who can pass
+// Backroom's staff gate at pr-N-backroom.
+describe("Backroom staff accounts on app lanes", () => {
+  const secret = "unit-test-secret-that-is-long-enough"
+  // Shape written by scripts/resolve-preview-services.ts.
+  const artifact = (worker: string) => ({
+    url: `https://0123abcd-${worker}.omni-aura.workers.dev`,
+    sha: "a".repeat(40),
+  })
+  const withBackroom = {
+    platform: artifact("console-platform"),
+    admin: artifact("console-admin"),
+    backroom: artifact("backroom"),
+  }
+  const withoutBackroom = {
+    platform: artifact("console-platform"),
+    admin: artifact("console-admin"),
+  }
+  const served = {
+    accounts: [
+      { handle: "hero", planTier: 3, memories: [] },
+      { handle: "friend", planTier: 1, memories: [] },
+    ],
+  }
+  const lookup = (over: Record<string, unknown> = {}) => ({
+    scope: "pr3260",
+    apiURL: "https://pr-3260-api.heyditto.ai",
+    defaultRoster: () => defaultRoster,
+    fetchImpl: async () => new Response(JSON.stringify(served)),
+    ...over,
+  })
+  const handles = (roster: { accounts: { handle: string }[] }) =>
+    roster.accounts.map((account) => account.handle)
+
+  it("reads the link from the resolved services manifest", () => {
+    expect(appLaneLinksBackroom("pr3260", { services: withBackroom })).toBe(
+      true
+    )
+    expect(appLaneLinksBackroom("pr3260", { services: withoutBackroom })).toBe(
+      false
+    )
+    // The resolve step only runs for branch lanes; a path with no file means
+    // nothing was linked, whatever the title says.
+    expect(
+      appLaneLinksBackroom("pr3260", {
+        services: null,
+        prTitle: "feat: x [backend:b] [backroom:main]",
+      })
+    ).toBe(false)
+  })
+
+  it("falls back to the title marker only without a services file", () => {
+    expect(
+      appLaneLinksBackroom("pr3260", {
+        prTitle: "feat: x [backend:b] [backroom:feat/gate]",
+      })
+    ).toBe(true)
+    expect(
+      appLaneLinksBackroom("pr3260", { prTitle: "feat: x [backend:b]" })
+    ).toBe(false)
+    expect(
+      appLaneLinksBackroom("pr3260", { prTitle: "[backroom:a] [backroom:b]" })
+    ).toBe(false)
+  })
+
+  it("never applies to br, be or local scopes", () => {
+    for (const scope of ["br147", "be2548", "local-peyton"])
+      expect(appLaneLinksBackroom(scope, { services: withBackroom })).toBe(
+        false
+      )
+  })
+
+  it("cleans up the onboarding fixture an unlinked app lane minted", async () => {
+    const eleven = {
+      accounts: Array.from({ length: 11 }, (_, i) => ({
+        handle: `persona-${i}`,
+        planTier: 1,
+        memories: [],
+      })),
+    }
+    const fetchImpl = async () => new Response(JSON.stringify(eleven))
+    // Mint on a lane with no Backroom link: the fixture takes the free slot.
+    const minted = await loadRoster(lookup({ fetchImpl }))
+    expect(handles(minted.roster)).toContain("onboarding-fresh")
+    // Teardown always passes the staff roster for app lanes.
+    const cleanup = await rosterCleanupUIDs(
+      lookup({ fetchImpl, backroomStaffRoster: () => backroomRoster }),
+      secret
+    )
+    expect(cleanup.uids).toContain("preview-pr3260-onboarding-fresh")
+    expect(cleanup.uids).toContain("preview-pr3260-staff-admin")
+  })
+
+  it("keeps a staff slot ahead of the onboarding fixture on a full roster", async () => {
+    const eleven = {
+      accounts: Array.from({ length: 11 }, (_, i) => ({
+        handle: `persona-${i}`,
+        planTier: 1,
+        memories: [],
+      })),
+    }
+    const full = (over: Record<string, unknown>) =>
+      lookup({
+        fetchImpl: async () => new Response(JSON.stringify(eleven)),
+        ...over,
+      })
+    const withStaff = await loadRoster(
+      full({ backroomStaffRoster: () => backroomRoster })
+    )
+    expect(handles(withStaff.roster)).toContain("staff-admin")
+    expect(handles(withStaff.roster)).not.toContain("onboarding-fresh")
+    expect(withStaff.roster.accounts.length).toBeLessThanOrEqual(12)
+    // Without a linked Backroom the fixture still takes the free slot.
+    const plain = await loadRoster(full({}))
+    expect(handles(plain.roster)).toContain("onboarding-fresh")
+  })
+
+  it("adds staff-admin and staff-viewer to an app lane with Backroom", async () => {
+    const minted = await loadRoster(
+      lookup({ backroomStaffRoster: () => backroomRoster })
+    )
+    expect(minted.source).toBe("backroom")
+    expect(handles(minted.roster)).toEqual([
+      "hero",
+      "friend",
+      "onboarding-fresh",
+      "staff-admin",
+      "staff-viewer",
+    ])
+    const staff = minted.roster.accounts.filter((a) => a.backroomRole)
+    expect(staff.map((a) => [a.handle, a.backroomRole])).toEqual([
+      ["staff-admin", "admin"],
+      ["staff-viewer", "viewer"],
+    ])
+    // The lane's normal handle scheme, not the br-N one.
+    const emails = deriveAccounts(minted.roster, "pr3260", secret)
+      .filter((a) => a.backroomRole)
+      .map((a) => [a.email, a.uid])
+    expect(emails).toEqual([
+      [
+        "pr3260-staff-admin@preview-test.heyditto.ai",
+        "preview-pr3260-staff-admin",
+      ],
+      [
+        "pr3260-staff-viewer@preview-test.heyditto.ai",
+        "preview-pr3260-staff-viewer",
+      ],
+    ])
+    // The member account stays on Backroom lanes only.
+    expect(handles(minted.roster)).not.toContain("member")
+  })
+
+  it("adds them to a PR-body roster and the repo file too", async () => {
+    const body = await loadRoster(
+      lookup({
+        prBody: '<!-- preview-accounts {"accounts":[{"handle":"qa"}]} -->',
+        backroomStaffRoster: () => backroomRoster,
+      })
+    )
+    expect(body.source).toBe("pr-body")
+    expect(handles(body.roster)).toEqual(["qa", "staff-admin", "staff-viewer"])
+    const repo = await loadRoster(
+      lookup({ apiURL: "", backroomStaffRoster: () => backroomRoster })
+    )
+    expect(repo.source).toBe("repo")
+    expect(handles(repo.roster)).toEqual([
+      ...parseRoster(defaultRoster).accounts.map((a) => a.handle),
+      "staff-admin",
+      "staff-viewer",
+    ])
+  })
+
+  it("leaves an app lane without Backroom unchanged", async () => {
+    const plain = await loadRoster(lookup())
+    expect(handles(plain.roster)).toEqual([
+      "hero",
+      "friend",
+      "onboarding-fresh",
+    ])
+    expect(plain.roster.accounts.some((a) => a.backroomRole)).toBe(false)
+  })
+
+  it("leaves a br lane on its own staff roster", async () => {
+    const br = await loadRoster(
+      lookup({
+        scope: "br147",
+        defaultRoster: () => backroomRoster,
+        backroomStaffRoster: () => backroomRoster,
+      })
+    )
+    expect(br.source).toBe("repo")
+    expect(handles(br.roster)).toEqual([
+      "staff-admin",
+      "staff-viewer",
+      "member",
+    ])
+  })
+
+  it("does not duplicate a staff handle the roster already has", async () => {
+    const own = await loadRoster(
+      lookup({
+        prBody:
+          '<!-- preview-accounts {"accounts":[{"handle":"staff-admin","planTier":"free","backroomRole":"viewer"},{"handle":"qa"}]} -->',
+        backroomStaffRoster: () => backroomRoster,
+      })
+    )
+    expect(handles(own.roster)).toEqual(["staff-admin", "qa", "staff-viewer"])
+    // The roster's own entry wins over the staff file's.
+    expect(own.roster.accounts[0]).toMatchObject({
+      planTier: "free",
+      backroomRole: "viewer",
+    })
+    // The result is still a valid roster for the smokes that re-parse it.
+    expect(() => parseRoster(own.roster)).not.toThrow()
+  })
+
+  it("keeps an opted-out roster empty and respects the account cap", async () => {
+    const none = await loadRoster(
+      lookup({
+        prBody: "<!-- preview-accounts none -->",
+        backroomStaffRoster: () => backroomRoster,
+      })
+    )
+    expect(none.roster.accounts).toEqual([])
+    const eleven = parseRoster({
+      accounts: Array.from({ length: 11 }, (_, i) => ({ handle: "u" + i })),
+    })
+    const capped = withBackroomStaffAccounts(
+      eleven,
+      parseRoster(backroomRoster)
+    )
+    expect(handles(capped)).toEqual([...handles(eleven), "staff-admin"])
+    expect(() => parseRoster(capped)).not.toThrow()
+  })
+
+  it("sweeps the staff uids when an app lane is torn down", async () => {
+    const cleanup = await rosterCleanupUIDs(
+      lookup({ backroomStaffRoster: () => backroomRoster }),
+      secret
+    )
+    expect(cleanup.uids).toContain("preview-pr3260-staff-admin")
+    expect(cleanup.uids).toContain("preview-pr3260-staff-viewer")
   })
 })

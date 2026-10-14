@@ -27,6 +27,8 @@ export const WORKFLOW_FLAGS_ON = {
 export const featuresMock = {
   FEATURES_QUERY_KEY: "features",
   featuresQueryKey: (uid: string | undefined) => ["features", uid],
+  // The double never fails to load: whatever is set is the answer.
+  featuresLoaded: () => true,
   useFeature: (key: string) => () => flags()[key] === true,
   useFeatures: () => ({
     isSuccess: true,

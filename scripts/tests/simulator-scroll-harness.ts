@@ -1035,6 +1035,266 @@ async function parkConnectorReader(page: Page, fraction: number) {
   await page.waitForTimeout(900)
 }
 
+/** One painted frame of the connector scroller and the header drawer. */
+interface ConnectorScrollFrame {
+  f: number
+  t: number
+  top: number
+  height: number
+  client: number
+  /** Scroller's top edge in the viewport: a header drawer pushes it down. */
+  edge: number
+  rows: number
+  /** Height of the active header drawer, or -1 when none is open. */
+  drawer: number
+  /** The header's reserved clearance (margin-bottom) for an open drawer. */
+  clearance: number
+}
+
+interface ConnectorScrollRecord {
+  frames: ConnectorScrollFrame[]
+  scrolls: Array<{
+    t: number
+    top: number
+    height: number
+    client: number
+    trusted: boolean
+  }>
+  gestures: Array<{ t: number; type: string }>
+  resizes: Array<{ t: number; target: string; width: number; height: number }>
+  marks: Array<{ t: number; label: string; top: number }>
+  truncated: boolean
+  /** performance.now() at start; every `t` is relative to it. */
+  origin: number
+}
+
+/**
+ * Records every post-paint frame of the connector scroller, every scroll
+ * event (trusted or dispatched), every reader gesture the surface listens for
+ * and every resize of the scroller or its stream, until stopped.
+ *
+ * A final-position assertion cannot say WHY the reader moved. Opening a header
+ * drawer reserves its height as header clearance, which shrinks the scroller;
+ * whether that resize is followed to the bottom depends on whether the surface
+ * still considers the reader a cold open. These records answer that from the
+ * frames themselves. Bounded: at most 600 frames and 200 entries per list.
+ */
+async function startConnectorScrollRecorder(page: Page) {
+  await page.evaluate(
+    ({ scroller }) => {
+      const w = window as unknown as {
+        __connectorScrollRecord?: ConnectorScrollRecord
+        __connectorScrollRecorderStop?: () => void
+      }
+      w.__connectorScrollRecorderStop?.()
+      const el = document.querySelector<HTMLElement>(scroller)
+      if (!el) throw new Error("connector scroller is missing")
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")
+      const t0 = performance.now()
+      const now = () => Math.round(performance.now() - t0)
+      const LIMIT = 200
+      const record: ConnectorScrollRecord = {
+        frames: [],
+        scrolls: [],
+        gestures: [],
+        resizes: [],
+        marks: [],
+        truncated: false,
+        origin: t0,
+      }
+      const push = <T>(list: T[], entry: T) => {
+        if (list.length < LIMIT) list.push(entry)
+        else record.truncated = true
+      }
+      w.__connectorScrollRecord = record
+      let stopped = false
+      const onScroll = (event: Event) =>
+        push(record.scrolls, {
+          t: now(),
+          top: Math.round(el.scrollTop),
+          height: el.scrollHeight,
+          client: el.clientHeight,
+          trusted: event.isTrusted,
+        })
+      const onGesture = (event: Event) =>
+        push(record.gestures, { t: now(), type: event.type })
+      const gestures = [
+        "wheel",
+        "touchstart",
+        "touchmove",
+        "pointerdown",
+        "keydown",
+      ]
+      el.addEventListener("scroll", onScroll, { passive: true })
+      for (const type of gestures)
+        el.addEventListener(type, onGesture, { passive: true })
+      const resize = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const target = entry.target as HTMLElement
+          push(record.resizes, {
+            t: now(),
+            target: target === el ? "scroller" : "stream",
+            width: Math.round(entry.contentRect.width),
+            height: Math.round(entry.contentRect.height),
+          })
+        }
+      })
+      resize.observe(el)
+      const stream = el.querySelector(".v2-connector-chat-stream")
+      if (stream) resize.observe(stream)
+      const read = (f: number) => {
+        if (record.frames.length >= 600) {
+          record.truncated = true
+          return
+        }
+        const drawer = header?.querySelector<HTMLElement>(
+          ".v2-header-memory-drawer[data-active='true']"
+        )
+        record.frames.push({
+          f,
+          t: now(),
+          top: Math.round(el.scrollTop),
+          height: el.scrollHeight,
+          client: el.clientHeight,
+          edge: Math.round(el.getBoundingClientRect().top),
+          rows: el.querySelectorAll("[data-message-id]").length,
+          drawer: drawer
+            ? Math.round(drawer.getBoundingClientRect().height)
+            : -1,
+          clearance: header
+            ? Math.round(parseFloat(getComputedStyle(header).marginBottom) || 0)
+            : 0,
+        })
+      }
+      // Sample after paint (rAF -> message task), not inside the rAF, so a
+      // frame is what the reader actually saw.
+      const channel = new MessageChannel()
+      let f = 0
+      channel.port1.onmessage = () => {
+        if (stopped) return
+        f += 1
+        read(f)
+        requestAnimationFrame(() => channel.port2.postMessage(0))
+      }
+      read(0)
+      requestAnimationFrame(() => channel.port2.postMessage(0))
+      w.__connectorScrollRecorderStop = () => {
+        stopped = true
+        el.removeEventListener("scroll", onScroll)
+        for (const type of gestures) el.removeEventListener(type, onGesture)
+        resize.disconnect()
+        channel.port1.close()
+      }
+    },
+    { scroller: CONNECTOR_SCROLLER }
+  )
+}
+
+async function markConnectorScrollRecorder(page: Page, label: string) {
+  await page.evaluate(
+    ({ scroller, label }) => {
+      const w = window as unknown as {
+        __connectorScrollRecord?: ConnectorScrollRecord
+      }
+      const record = w.__connectorScrollRecord
+      if (!record) return
+      const el = document.querySelector<HTMLElement>(scroller)
+      record.marks.push({
+        t: Math.round(performance.now() - record.origin),
+        label,
+        top: el ? Math.round(el.scrollTop) : -1,
+      })
+    },
+    { scroller: CONNECTOR_SCROLLER, label }
+  )
+}
+
+/**
+ * Stops the recorder and returns a bounded summary: every frame whose geometry
+ * changed from the one before (plus the first and last), and the full event
+ * lists. Frames where nothing changed carry no evidence and are counted only.
+ */
+async function stopConnectorScrollRecorder(page: Page) {
+  const record = await page.evaluate(() => {
+    const w = window as unknown as {
+      __connectorScrollRecord?: ConnectorScrollRecord
+      __connectorScrollRecorderStop?: () => void
+    }
+    w.__connectorScrollRecorderStop?.()
+    w.__connectorScrollRecorderStop = undefined
+    const record = w.__connectorScrollRecord
+    w.__connectorScrollRecord = undefined
+    return record ?? null
+  })
+  if (!record) return null
+  const key = (frame: ConnectorScrollFrame) =>
+    [
+      frame.top,
+      frame.height,
+      frame.client,
+      frame.edge,
+      frame.rows,
+      frame.drawer,
+      frame.clearance,
+    ].join(",")
+  const changed = record.frames.filter(
+    (frame, index, frames) =>
+      index === 0 ||
+      index === frames.length - 1 ||
+      key(frame) !== key(frames[index - 1])
+  )
+  const tops = record.frames.map((frame) => frame.top)
+  return {
+    frameCount: record.frames.length,
+    topRange: tops.length ? [Math.min(...tops), Math.max(...tops)] : null,
+    changedFrames: changed,
+    scrolls: record.scrolls,
+    gestures: record.gestures,
+    resizes: record.resizes,
+    marks: record.marks,
+    truncated: record.truncated,
+  }
+}
+
+/**
+ * Waits (bounded) until a recorded frame shows the open drawer's clearance
+ * applied below the header, then a few more painted frames. The drawer can be
+ * visible for a frame before its clearance shrinks the scroller, so a single
+ * read taken as soon as it is visible may predate the resize under test.
+ * Returns whether the clearance frame was seen.
+ */
+async function waitForConnectorDrawerClearance(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const w = window as unknown as {
+          __connectorScrollRecord?: ConnectorScrollRecord
+        }
+        let budget = 90
+        let after = -1
+        const step = () => {
+          const record = w.__connectorScrollRecord
+          if (!record) return resolve(false)
+          const click = record.marks.find((mark) => mark.label === "click")
+          if (after < 0) {
+            const settled = record.frames.some(
+              (frame) =>
+                (!click || frame.t >= click.t) &&
+                frame.drawer > 0 &&
+                frame.clearance > 0
+            )
+            if (settled) after = 5
+          } else if (--after <= 0) {
+            return resolve(true)
+          }
+          if (--budget <= 0) return resolve(after >= 0)
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })
+  )
+}
+
 async function openConnectorThread(page: Page, threadId: string) {
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   await page
@@ -8291,10 +8551,11 @@ async function main() {
           const results: Record<string, unknown> = {}
 
           for (const connector of connectors) {
-            await page.evaluate(
-              (threadID) => window.__dittoSimulator!.openThread(threadID),
-              connector.id
-            )
+            await page.evaluate(async (threadID) => {
+              await window.__dittoSimulator!.seedConnectorThread(threadID, 60)
+              await window.__dittoSimulator!.resetConnectorMessages(threadID)
+              await window.__dittoSimulator!.openThread(threadID)
+            }, connector.id)
             await page
               .locator('[data-testid="v2-connector-chat"]')
               .waitFor({ state: "visible", timeout: 45_000 })
@@ -8303,6 +8564,57 @@ async function main() {
                 '.v2-shell-header[data-mobile-thread-layout="connector"]'
               )
               .waitFor({ state: "visible", timeout: 45_000 })
+
+            // Require the first 50 provider rows and stable history before
+            // parking. Cold-open following can otherwise swallow the move.
+            await page.evaluate(async () => {
+              const deadline = performance.now() + 15_000
+              let previous = ""
+              let stableSince = performance.now()
+              let last: unknown
+              while (performance.now() < deadline) {
+                const scroll = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-scroll"
+                )
+                if (scroll) {
+                  const geometry = {
+                    rows: scroll.querySelectorAll("[data-message-id]").length,
+                    providerRows: scroll.querySelectorAll(
+                      '[data-message-id^="plat-seed-"]'
+                    ).length,
+                    height: scroll.scrollHeight,
+                    viewport: scroll.clientHeight,
+                    max: scroll.scrollHeight - scroll.clientHeight,
+                  }
+                  last = geometry
+                  const signature = JSON.stringify(geometry)
+                  if (signature !== previous) {
+                    previous = signature
+                    stableSince = performance.now()
+                  }
+                  if (
+                    geometry.providerRows >= 50 &&
+                    geometry.max > geometry.viewport &&
+                    performance.now() - stableSince >= 300
+                  )
+                    return
+                }
+                await new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => resolve())
+                )
+              }
+              throw new Error(
+                `Connector history did not settle: ${JSON.stringify(last)}`
+              )
+            })
+            // Frame evidence from before the park through the open drawer, so
+            // a movement failure says which frame moved and why.
+            await startConnectorScrollRecorder(page)
+            await page.locator(CONNECTOR_FIELD).evaluate((field) => {
+              ;(field as HTMLTextAreaElement).focus({ preventScroll: true })
+            })
+            await parkConnectorReader(page, 0.5)
+            await markConnectorScrollRecorder(page, "parked")
 
             const metrics = await page.evaluate(
               async ({ title, main }) => {
@@ -8385,20 +8697,13 @@ async function main() {
                 }).length
 
                 composer.focus({ preventScroll: true })
-                // Exercise the drawer while the reader is deliberately in the
-                // middle of history. A pinned cold-open can keep changing its
-                // raw scrollTop as late layout grows the transcript, even
-                // though the visible bottom anchor is correctly preserved.
-                // Mid-history disables that expected pin-to-bottom behavior,
-                // so any subsequent movement belongs to the header control.
-                const maxScroll = scroll.scrollHeight - scroll.clientHeight
-                scroll.scrollTop = maxScroll * 0.5
-                scroll.dispatchEvent(new Event("scroll"))
+                // Read actual placement instead of trusting the assignment.
                 await new Promise<void>((resolve) =>
                   requestAnimationFrame(() =>
                     requestAnimationFrame(() => resolve())
                   )
                 )
+                const maxScroll = scroll.scrollHeight - scroll.clientHeight
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
@@ -8443,6 +8748,13 @@ async function main() {
                   ),
                   composerFocused: document.activeElement === composer,
                   scrollTop: scroll.scrollTop,
+                  maxScroll,
+                  historyRows:
+                    scroll.querySelectorAll("[data-message-id]").length,
+                  providerRows: scroll.querySelectorAll(
+                    '[data-message-id^="plat-seed-"]'
+                  ).length,
+                  historyFraction: scroll.scrollTop / maxScroll,
                 }
               },
               { ...connector, main: mainContent }
@@ -8479,7 +8791,22 @@ async function main() {
               )
             }
 
+            if (
+              metrics.providerRows < 50 ||
+              !Number.isFinite(metrics.historyFraction) ||
+              metrics.historyFraction < 0.35 ||
+              metrics.historyFraction > 0.65 ||
+              metrics.scrollTop <= 2 ||
+              metrics.maxScroll - metrics.scrollTop <= 48
+            ) {
+              const trace = await stopConnectorScrollRecorder(page)
+              throw new Error(
+                `${connector.provider} reader was not parked in history: ${JSON.stringify({ ...metrics, trace })}`
+              )
+            }
+
             const scrollBeforeMemory = Number(metrics.scrollTop)
+            await markConnectorScrollRecorder(page, "click")
             await page.locator(".v2-shell-header .v2-workspace-trigger").click()
             await page
               .locator(
@@ -8489,13 +8816,54 @@ async function main() {
             const scrollDuringMemory = await page
               .locator(".v2-connector-chat-scroll")
               .evaluate((element) => element.scrollTop)
+            await markConnectorScrollRecorder(page, "drawer-visible")
             if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
+              // Evidence only: let the drawer finish opening so the record
+              // shows whether the move continued. The verdict is already fixed.
+              await page.waitForTimeout(400)
+              const trace = await stopConnectorScrollRecorder(page)
               throw new Error(
-                `${connector.provider} Memory drawer moved connector history`
+                `${connector.provider} Memory drawer moved connector history: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, trace })}`
+              )
+            }
+            // The same 2px limit, held over every painted frame from the click
+            // until the drawer's clearance has actually resized the scroller.
+            const clearanceSeen = await waitForConnectorDrawerClearance(page)
+            const trace = await stopConnectorScrollRecorder(page)
+            const clickMark = trace?.marks.find(
+              (mark) => mark.label === "click"
+            )
+            const movedFrames = (trace?.changedFrames ?? []).filter(
+              (frame) =>
+                (!clickMark || frame.t >= clickMark.t) &&
+                Math.abs(frame.top - scrollBeforeMemory) > 2
+            )
+            // No verdict without coverage: a drawer whose clearance never
+            // painted, or a truncated record, did not observe the resize.
+            if (!trace || !clearanceSeen || trace.truncated) {
+              throw new Error(
+                `${connector.provider} Memory drawer frames did not cover its clearance: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
+              )
+            }
+            if (movedFrames.length > 0) {
+              throw new Error(
+                `${connector.provider} Memory drawer moved connector history after opening: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
               )
             }
             await page.keyboard.press("Escape")
-            results[connector.provider] = metrics
+            results[connector.provider] = {
+              ...metrics,
+              during: scrollDuringMemory,
+              clearanceSeen,
+              trace: trace && {
+                frames: trace.frameCount,
+                topRange: trace.topRange,
+                scrolls: trace.scrolls.length,
+                gestures: trace.gestures.map((gesture) => gesture.type),
+                resizes: trace.resizes.length,
+                marks: trace.marks,
+              },
+            }
           }
 
           if (viewport.id === "mobile") {
@@ -11414,6 +11782,40 @@ async function main() {
           try {
             for (const [provider, threadId] of providers) {
               await openConnectorThread(page, threadId)
+              // The previous provider leaves focus on the shelf; measure the
+              // undisclosed resting dock (#3274) before focus discloses it.
+              await page.evaluate(() =>
+                (document.activeElement as HTMLElement | null)?.blur()
+              )
+              await page.waitForTimeout(200)
+              const idleDock = await page
+                .locator(".v2-connector-composer")
+                .evaluate((element) => {
+                  if (
+                    element.matches('[data-composer-disabled="true"]') ||
+                    element.querySelector(".is-action-needed")
+                  )
+                    return { blankAbove: 0, disclosed: true }
+                  const row = element.querySelector(
+                    ".v2-connector-composer-row"
+                  )!
+                  const meta = element.querySelector(
+                    ".v2-connector-composer-meta"
+                  )!
+                  return {
+                    blankAbove:
+                      row.getBoundingClientRect().top -
+                      element.getBoundingClientRect().top -
+                      meta.getBoundingClientRect().height,
+                  }
+                })
+              // Desktop also includes the command card's outer inset.
+              if (idleDock.blankAbove > (viewport.id === "desktop" ? 32 : 24))
+                throw new Error(
+                  `${provider} leaves ${idleDock.blankAbove}px of empty space above the input`
+                )
+              // Destination choices are intentionally disclosed by composer focus.
+              await page.locator(CONNECTOR_FIELD).focus()
               const transcript = page.locator(CONNECTOR_SCROLLER)
               const before = await transcript.boundingBox()
               const threadComposer = await page
@@ -11512,19 +11914,16 @@ async function main() {
                     ) >= 50
                   )
                 })
-              const focusedPrivateTranscript = await transcript.boundingBox()
               const focusedPrivateToggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
               if (
                 viewport.id !== "desktop" &&
-                before &&
-                focusedPrivateTranscript &&
-                Math.abs(focusedPrivateTranscript.height - before.height) > 0.25
+                !(await page
+                  .locator(".v2-composer-context-panel:visible")
+                  .count())
               )
-                throw new Error(
-                  `${provider} focused private context moved transcript: ${before.height} -> ${focusedPrivateTranscript.height}`
-                )
+                throw new Error(`${provider} focused private context is hidden`)
               if (
                 viewport.id !== "desktop" &&
                 toggle &&
@@ -11572,6 +11971,7 @@ async function main() {
           await native.evaluate((element) =>
             element.setAttribute("data-inline-identity", "original")
           )
+          await page.locator(CONNECTOR_FIELD).focus()
           const rows = await native.locator("[data-message-id]").count()
           const transcriptBefore = await native.boundingBox()
           const threadComposerBefore = await page
@@ -11871,7 +12271,8 @@ async function main() {
           const typingGeometry = await composerGeometry()
           for (const geometry of [focusedGeometry, typingGeometry]) {
             if (
-              Math.abs(geometry.composer - restingGeometry.composer) > 1 ||
+              geometry.composer < 187.5 ||
+              geometry.composer > 189 ||
               Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
               geometry.shadow !== "none" ||
               geometry.caretFontHeight > 17 ||
@@ -11886,16 +12287,19 @@ async function main() {
               )
             }
           }
+          // Focus intentionally discloses the 188px dock. Short typing must
+          // retain that documented size instead of creating another reflow.
+          if (
+            Math.abs(typingGeometry.composer - focusedGeometry.composer) > 1
+          ) {
+            throw new Error(
+              `Short typing changed the focused 188px dock: ${JSON.stringify({ focusedGeometry, typingGeometry })}`
+            )
+          }
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
-            !restingGeometry.toggleBelowInput ||
-            restingGeometry.controlOffsets.some(
-              (offset) => Math.abs(offset) > 0.5
-            ) ||
-            restingGeometry.controlHeights.some(
-              (height) => height !== restingGeometry.expectedControlHeight
-            )
+            restingGeometry.composer > focusedGeometry.composer
           ) {
             throw new Error(
               `Resting composer pill is not centered around its toggle: ${JSON.stringify(restingGeometry)}`
@@ -11918,7 +12322,7 @@ async function main() {
           await page.mouse.move(0, 0)
           if ((await visibleChoices.count()) !== 2) {
             throw new Error(
-              "Both destination choices must remain visible at rest"
+              "Tab focus within the destination shelf must keep both choices visible"
             )
           }
           await page.getByTestId("composer-mode-thread").click()

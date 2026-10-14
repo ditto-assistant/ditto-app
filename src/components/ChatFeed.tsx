@@ -1524,6 +1524,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     let privateHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
+      // Private context drawers can grow while focused. Returning to the
+      // provider must reclaim that space rather than leave an empty shelf.
+      if (!connectorDittoSession()) privateHeight = 0
       const bottom = root.getBoundingClientRect().bottom
       const destination = root.querySelector<HTMLElement>(
         ".connector-destination-shelf"
@@ -1541,10 +1544,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       let nativeContent = 0
       let privateContent = 0
       const regions = root.querySelectorAll<HTMLElement>(
-        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body"
+        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body, .v2-primary-compose-shell .connector-private-context-label"
       )
       for (const region of regions) {
-        const isPrivate = region.classList.contains("composer-form-body")
+        const isPrivate = !!region.closest(".v2-primary-compose-shell")
         if (isPrivate !== !!connectorDittoSession()) continue
         if (!measured.has(region)) {
           measured.add(region)
@@ -1564,7 +1567,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             ? deck.getBoundingClientRect().height + 8
             : 8
         const height = Math.ceil(bottom - rect.top + deckSpace)
-        if (isPrivate) privateContent = height
+        if (isPrivate) privateContent = Math.max(privateContent, height)
         else nativeContent = Math.max(nativeContent, height)
       }
       // Retain the hidden destination's natural height, not the largest draft
@@ -1996,6 +1999,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               classList={{ hidden: !showComposer() }}
               aria-hidden={showComposer() ? undefined : "true"}
             >
+              <Show when={connectorDittoSession()}>
+                <span class="connector-private-context-label">
+                  {t(msg("Private · thread included as context"))}
+                </span>
+              </Show>
               <Suspense
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
@@ -2016,11 +2024,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               onThread={closeConnectorDittoChat}
               onDitto={() => openConnectorDittoChat(session().id)}
             />
-            <Show when={connectorDittoSession()}>
-              <span class="connector-private-context-label">
-                {t(msg("Private · thread included as context"))}
-              </span>
-            </Show>
           </div>
         )}
       </Show>

@@ -710,6 +710,7 @@
   "All files": "모든 파일",
   "All friends": "모든 친구",
   "All languages": "모든 언어",
+  "All memories": "모든 기억",
   "All models": "모든 모델",
   "All my apps (broad)": "내 모든 앱 (광범위)",
   "All sign-up options": "모든 가입 옵션",
@@ -7476,5 +7477,12 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "All statuses": "모든 상태",
+  "Clear task filters": "작업 필터 지우기",
+  "Find tasks": "작업 찾기",
+  "No matching recent tasks": "일치하는 최근 작업이 없습니다",
+  "Search covers only the task data currently loaded.": "검색은 현재 불러온 작업 데이터만 대상으로 합니다.",
+  "Search recent tasks": "최근 작업 검색",
+  "Task status": "작업 상태"
 }

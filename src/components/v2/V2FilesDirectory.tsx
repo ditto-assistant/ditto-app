@@ -131,6 +131,7 @@ interface V2FilesDirectory {
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
+  retryListing: () => void
   categoryEmpty: Accessor<boolean>
   /**
    * Pages are still being pulled to satisfy a client-side (agent/source)
@@ -807,9 +808,18 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       ? libraryEntries().length
       : artifacts().length + projects().length
 
+  const driveListingActive = () =>
+    isLibraryListing() &&
+    agentFilter() === null &&
+    folderFilter() === null &&
+    (sourceFilter() === "all" || sourceFilter() === "google-drive")
+
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     clientSideFilterActive() &&
+    !artifactsQuery.isError &&
+    !(driveListingActive() && library.isError()) &&
+    !(category() === "projects" && projectsQuery.isError) &&
     // Drive is the whole answer to a Google Drive source filter; paging
     // Ditto's feed cannot add anything to it.
     sourceFilter() !== "google-drive" &&
@@ -835,7 +845,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const categoryError = () =>
     category() === "projects"
       ? projectsQuery.isError || artifactsQuery.isError
-      : artifactsQuery.isError
+      : artifactsQuery.isError || (driveListingActive() && library.isError())
   const categoryEmpty = () =>
     category() === "projects"
       ? projects().length === 0 && artifacts().length === 0
@@ -968,6 +978,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             ? [
                 {
                   url,
+                  thumbnailURL: safeBrowserURL(file.previewURL) || url,
                   filename: v2PreviewDownloadName(file),
                   contentType: file.contentType,
                   sizeBytes: file.sizeBytes,
@@ -1246,6 +1257,12 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         categoryLabel,
         categoryPending,
         categoryError,
+        retryListing: () => {
+          setDrainedPages(0)
+          void artifactsQuery.refetch()
+          if (driveListingActive()) void library.refetch()
+          if (category() === "projects") void projectsQuery.refetch()
+        },
         categoryEmpty,
         filterDraining,
         openingProject,
