@@ -37,6 +37,11 @@ export type MemoryFact = z.infer<typeof MemoryFactSchema>
 export const MemoryFactListSchema = z.object({
   topics: z.array(MemoryFactTopicSchema),
   facts: z.array(MemoryFactSchema),
+  /**
+   * Conversations from before Ditto kept facts are still being read, so the
+   * list is not yet everything it will know. Absent on an older backend.
+   */
+  historyPending: z.boolean().optional(),
 })
 export type MemoryFactList = z.infer<typeof MemoryFactListSchema>
 

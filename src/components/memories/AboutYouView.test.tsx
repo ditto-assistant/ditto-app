@@ -250,6 +250,21 @@ describe("AboutYouView", () => {
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
   })
 
+  it("says so while earlier conversations are still being read", () => {
+    mount([fact({})])
+    expect(screen.queryByTestId("about-you-history-pending")).toBeNull()
+    cleanup()
+
+    const [list] = createSignal<MemoryFactList | undefined>({
+      topics: TOPICS,
+      facts: [],
+      historyPending: true,
+    })
+    state.controller = { ...(state.controller as object), list }
+    render(() => <AboutYouView />)
+    expect(screen.getByTestId("about-you-history-pending")).toBeTruthy()
+  })
+
   it("offers topic shortcuts once the list is long, and not before", () => {
     const short = mount([fact({})])
     expect(
