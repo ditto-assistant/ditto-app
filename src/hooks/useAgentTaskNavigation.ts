@@ -122,15 +122,17 @@ export function rememberSelectedAgentTask(
 ) {
   if (!userId) return
   const request = requestedTask()
-  if (jobId) {
-    setRequestedTask({ jobId, userId, kgID })
-  } else if (request?.userId === userId && request.kgID === kgID) {
-    setRequestedTask(null)
-  }
   try {
     if (jobId) sessionStorage.setItem(storageKey(userId, kgID), jobId)
     else sessionStorage.removeItem(storageKey(userId, kgID))
   } catch {
     // Selection persistence is progressive enhancement.
+  }
+  // Observers run when the request changes. Clear the persisted selection
+  // first so Back cannot immediately restore the task it just dismissed.
+  if (jobId) {
+    setRequestedTask({ jobId, userId, kgID })
+  } else if (request?.userId === userId && request.kgID === kgID) {
+    setRequestedTask(null)
   }
 }
