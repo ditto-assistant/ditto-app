@@ -1493,12 +1493,12 @@ describe("V2FilePreview", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename Project brief" })
     )
-    await fireEvent.keyDown(
-      screen.getByRole("textbox", { name: "File path" }),
-      {
-        key: "Escape",
-      }
-    )
+    const input = screen.getByRole("textbox", { name: "File path" })
+    await fireEvent.input(input, { target: { value: "docs/Other.md" } })
+    await fireEvent.keyDown(input, { key: "Escape" })
+    // Browsers can blur the field as Escape removes it; that blur must not
+    // commit the abandoned edit.
+    await fireEvent.blur(input)
 
     expect(mocks.rename).not.toHaveBeenCalled()
     expect(
