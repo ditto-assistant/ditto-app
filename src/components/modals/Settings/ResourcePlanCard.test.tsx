@@ -84,7 +84,7 @@ function renderCard(
   return { ...view, client }
 }
 // Free and Flex (pay-as-you-go) are presented as one tier.
-const FREE_TIER = "Free → Pay as you go"
+const FREE_TIER = "Pay as you go"
 async function choosePlan(name: "Flex" | "Plus" | "Pro") {
   const label = name === "Flex" ? FREE_TIER : name
   const choices = await screen.findByRole("radiogroup", {
