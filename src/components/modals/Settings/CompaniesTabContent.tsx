@@ -202,6 +202,8 @@ function CompanyPanel(props: {
   company: Company
   mergeTargets: Company[]
   atCompanyLimit: boolean
+  // The caller's plan (or the creation whitelist) grants team companies.
+  canCreateCompanies: boolean
 }) {
   const t = useT()
   const companyId = () => props.company.id
@@ -290,25 +292,12 @@ function CompanyPanel(props: {
   // 402 server-side (requireTeamCompany), so the UI hides them and offers in-place
   // promotion instead.
   const isTeam = () => props.company.kind === "company"
-  const user = useUser()
-  const profile = createRetainedQueryValue(
-    user,
-    () => "profile",
-    (data) => data,
-    undefined
-  )
   const { user: authUser } = useAuth()
   const tierName = useCompanyTierName()
-  const hasCompanyCreationWhitelist = useFeature(
-    FLAG_COMPANY_CREATION_WHITELIST
-  )
   const promote = usePromoteCompanyToTeam(companyId)
-  // Promotion consumes a team-company slot, so it needs the company-creating plan
-  // tier or the temporary per-user whitelist.
-  const canPromote = () =>
-    !props.atCompanyLimit &&
-    (hasCompanyCreationWhitelist() ||
-      effectivePlanTier(profile()) >= COMPANY_TIER)
+  // Promotion consumes a team-company slot, so it needs a plan that grants
+  // companies or the temporary per-user whitelist.
+  const canPromote = () => !props.atCompanyLimit && props.canCreateCompanies
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -2016,13 +2005,20 @@ export default function CompaniesTabContent() {
   const memberCompanies = (): Company[] =>
     companyList.filter((c) => c.role !== "owner" && c.role !== "admin")
 
-  // Create normally requires Hero, with a temporary per-user whitelist, and is
-  // limited to one real company (the personal dev-org doesn't count).
+  // Create requires a plan that grants companies, or a temporary per-user
+  // whitelist, and is limited by the plan (the personal dev-org doesn't count).
+  // A versioned plan grants companies through its entitlement (Pro), not the
+  // legacy numeric tier a subscriber may still carry; the tier only decides
+  // until entitlements have loaded.
   const isHero = () => effectivePlanTier(profile()) >= COMPANY_TIER
+  const planAllowsCompanies = () => {
+    const usage = companyUsage()
+    return usage ? usage.limit !== 0 : isHero()
+  }
   const ownsCompany = () =>
     companyList.some((c) => c.kind === "company" && c.role === "owner")
   const hasCompanyCreationAccess = () =>
-    isHero() || hasCompanyCreationWhitelist()
+    planAllowsCompanies() || hasCompanyCreationWhitelist()
   const canCreate = () => hasCompanyCreationAccess() && !companiesAtLimit()
 
   // Keep the resolved quota hint through a transient reset. Reading the query
@@ -2089,6 +2085,7 @@ export default function CompaniesTabContent() {
         <CompanyPanel
           company={c}
           atCompanyLimit={companiesAtLimit()}
+          canCreateCompanies={hasCompanyCreationAccess()}
           mergeTargets={managedCompanies().filter(
             (target) =>
               target.id !== c.id &&
