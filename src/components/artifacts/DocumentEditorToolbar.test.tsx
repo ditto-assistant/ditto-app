@@ -110,6 +110,8 @@ describe("document formatting toolbar", () => {
 
     fireEvent.keyDown(editor.view.dom, { key: "b", ctrlKey: true })
     expect(editor.isActive("bold")).toBe(true)
+    fireEvent.keyDown(editor.view.dom, { key: "u", ctrlKey: true })
+    expect(editor.isActive("underline")).toBe(true)
 
     press(screen.getByRole("button", { name: "Keyboard shortcuts" }))
     const help = await screen.findByRole("dialog", {
