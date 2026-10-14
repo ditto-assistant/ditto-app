@@ -1,4 +1,12 @@
-import { Check, Pencil, Plus, Trash2, UserRound, X } from "lucide-solid"
+import {
+  Check,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-solid"
 import {
   type Component,
   createMemo,
@@ -219,6 +227,20 @@ const AboutYouView: Component = () => {
                 </Button>
               </Show>
             </div>
+
+            <Show when={facts.list()?.historyPending}>
+              <p
+                role="status"
+                data-testid="about-you-history-pending"
+                class="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+              >
+                <LoaderCircle class="h-4 w-4 shrink-0 animate-spin" />
+                <T>
+                  Ditto is reading your earlier conversations. What it finds
+                  will show up here in a few minutes.
+                </T>
+              </p>
+            </Show>
 
             <Show when={adding()}>
               <AddFactForm

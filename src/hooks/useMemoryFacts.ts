@@ -16,6 +16,8 @@ import { featuresLoaded, useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const QUERY_KEY = "memory-facts"
+/** How often to look for facts while earlier conversations are being read. */
+const HISTORY_POLL_MS = 15_000
 
 export interface MemoryFactsController {
   /** The memory_facts flag: closed until it is known to be on. */
@@ -61,6 +63,10 @@ export function useMemoryFacts(): MemoryFactsController {
     enabled,
     staleTime: 30_000,
     retry: false,
+    // What the history holds arrives all at once when it has been read, so
+    // look again while that is under way.
+    refetchInterval: (q) =>
+      q.state.data?.historyPending ? HISTORY_POLL_MS : false,
   })
 
   const uid = (): string => {
