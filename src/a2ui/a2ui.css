@@ -1403,6 +1403,10 @@
 }
 
 .ditto-a2ui.dt-view .table :is(th, td) {
+  /* Set here, not left to Basecoat: in the production bundle the preflight
+     reset (padding: 0) wins, and the rows collapsed onto their text. */
+  height: auto;
+  padding: 10px 12px;
   min-width: 8ch;
   white-space: normal;
   overflow-wrap: break-word;
@@ -1435,12 +1439,7 @@
 
 @container (max-width: 480px) {
   .ditto-a2ui.dt-view .table :is(th, td) {
-    padding-inline: var(--ditto-sp-sm);
-  }
-
-  .ditto-a2ui.dt-view .table th {
-    height: auto;
-    padding-block: var(--ditto-sp-sm);
+    padding: var(--ditto-sp-sm);
   }
 }
 
