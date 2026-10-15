@@ -135,7 +135,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             href={props.result.url}
             target="_blank"
             rel="noopener noreferrer"
-            class="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 flex-1 break-all"
+            class="text-xs text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 flex-1 break-all"
           >
             {props.result.title || props.result.url}
             <ExternalLink size={10} class="flex-shrink-0" />

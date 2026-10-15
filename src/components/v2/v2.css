@@ -7996,8 +7996,9 @@ button.v2-search-result {
 }
 
 .v2-preview-title {
-  /* A rename trigger is a real control, so it carries a real touch target
-     even though it reads as a title. */
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   min-height: var(--v2-target-min, 44px);
   max-width: 100%;
@@ -8011,6 +8012,27 @@ button.v2-search-result {
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.v2-preview-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-preview-title-pencil {
+  flex: none;
+}
+
+.v2-preview-title:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.v2-preview-title:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 
 .v2-preview-title:disabled {
@@ -15558,14 +15580,27 @@ html:has(.v2-product-shell) .solid-grab-badge {
 .v2-profile-section-heading button {
   min-width: 44px;
   min-height: 44px;
-  border: 0;
-  padding: 0 6px;
-  background: transparent;
-  color: var(--v2-muted);
+  border: 1px solid color-mix(in oklch, var(--v2-ink) 50%, transparent);
+  border-radius: 8px;
+  padding: 0 12px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
   font-weight: 680;
+}
+
+.v2-directory-section-header button:is(:hover, :focus-visible),
+.v2-profile-section-heading button:is(:hover, :focus-visible) {
+  border-color: var(--v2-ink);
+  background: color-mix(in oklch, var(--v2-ink) 8%, var(--v2-surface));
+}
+
+.v2-directory-section-header button:focus-visible,
+.v2-profile-section-heading button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 3px;
 }
 
 .v2-person-meta {
@@ -18468,13 +18503,13 @@ html.dark
 .v2-temporary-clear {
   display: block;
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   margin-top: 8px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid color-mix(in oklch, var(--v2-ink) 50%, transparent);
   border-radius: 10px;
-  background: transparent;
-  color: var(--v2-muted);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
   cursor: pointer;
   font-size: var(--v2-font-meta);
   font-weight: 600;
@@ -18485,6 +18520,11 @@ html.dark
 .v2-temporary-clear:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-danger, var(--v2-ink));
+}
+
+.v2-temporary-clear:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 3px;
 }
 
 @media (pointer: coarse) {

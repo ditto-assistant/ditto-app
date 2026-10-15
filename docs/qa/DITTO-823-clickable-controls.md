@@ -60,3 +60,86 @@ purchase or notification. Auto-top-up was disabled, the dummy card detached,
 the wallet restored to $1 and the original disabled $25 cap restored.
 Real test-payment audit history remains ($50 this month). Production untouched.
 Review and infra#257 remain deferred/inactive.
+
+
+## Follow-up app-wide pass (2026-10-15)
+
+The original control work merged as #3297 (`388001a0`) into the launch branch.
+Its Depot preview deployment completed for pr-3260. A guarded before/after
+fingerprint was identical except observation time: backend `78dadb39`, generation
+`916474b3`, DB/OID, ten accounts, credential digests, subscriptions, wallets,
+feature flags, newsletter suppression and organization funding all survived.
+The preview remains deliberately pinned to `codex/ditto823-billing-final-qa`;
+repointing it to the older backend launch commit would invalidate preservation.
+Account re-minting was suppressed only during this deploy, then the original
+PR body was restored. No production deployment or mutation was performed.
+
+Independent source audit inspected 27 files plus raw-control searches. It found
+two remaining confusion families: file title rename triggers resembled static
+headings, and Settings overview Manage/View all actions were transparent muted
+text. The follow-up adds a persistent pencil and underline to editable titles,
+with a truncating filename span; read-only titles retain static styling.
+Settings/directory heading actions now have an ink-derived boundary, opaque fill,
+44px targets and keyboard outline. Backend behavior is unaffected.
+
+Affected existing suites: V2FilePreview, V2FilePreviewStyle, V2AccountSurface and
+V2HomeSurface, 132 tests passing. Typecheck and development build pass. Lint
+reports zero errors and 17 baseline warnings. Checks ran locally, one heavy
+suite at a time, as required by the repository's DITTO-843 cost-pause guidance;
+paused automatic validation and Ditto Review were not activated.
+
+Follow-up hosted UI proof and independent audit rounds are recorded in the PR
+and DITTO-823 comment. Source fixes alone do not establish deployed behavior.
+
+A second independent audit found text-only shared ghost actions (for example,
+"Email me a reset link instead"). Ghost labels now retain an underline at rest;
+icon-only controls keep their icon affordance. This repairs the shared family
+without adding boxes around navigation icons.
+
+The second source round also found three plain-text Chat details image/resource
+retry and pagination buttons. They now use the shared outline Button.
+
+The blind hosted browser pass reached eight routes on current app assets
+`main-DtWIeXDS.js`. Billing's numbered refill setup and controls were clear in
+light/dark. Profile Manage independently reproduced the source finding.
+New > Document failed live (HTTP 400, ref `db867jonsvoe4k72ha70`): the UI sent
+`artifactType: "document"`, which the backend rejects. New documents now send
+`markdown`; text uploads leave the type unset so the existing backend resolver
+selects markdown/HTML/CSV from filename and MIME instead of rejecting them all
+as `document`. Existing binary handling is unchanged. Two regression assertions
+exercise actual creation/upload calls. Preview log evidence establishes the
+failure; API-selected creation alone is not proof of the UI repair.
+
+Profile's storage and plan rows now also display forward chevrons, addressing
+the blind tester's hesitation that their status text could be static.
+
+The artifact-contract audit caught a second-layer problem: arbitrary text paths
+must end in .md; HTML requires .html. Text imports now explicitly select
+markdown/HTML/CSV and add the corresponding suffix when needed, retaining the
+original name as title and announcing the imported path. Markdown/HTML/CSV files
+already using their native suffix keep it. Tests cover TXT, JSON and HTM as well
+as CSV. Untitled paths use independent UUIDs, so a second document does not
+collide with the first one on the same day; a two-create regression covers it.
+
+Live contract smoke against exact pr-3260 backend 78dadb39: six payloads (two
+empty markdown docs, TXT and JSON imports as markdown, HTM as HTML, CSV) each
+created HTTP201, read HTTP200 and cleaned up HTTP204. This proves API acceptance,
+not hosted UI execution. Negative control with original launch Library source:
+all six new contract/collision tests failed; restored fixed source passes64
+Library cases. An additional no-MIME HTM case covers extension-based detection.
+
+
+### Standalone links and batch controls
+
+The broader raw-control sweep found Tool picker All/None, Readable threads Clear
+all and Space transfer cancellation using hover-only underlines. Corrected that
+self-declared link/action pattern systematically: 35 class sites in 27 components
+now show an underline at rest and thicken it on hover. Existing permanently
+underlined classes were skipped. All/None also have explicit 44px targets.
+Temporary-chat bulk deletion has a filled boundary and keyboard outline, with
+its Studio override retaining 44px height. Standard hover/focus row-overflow
+menus remain standard row-overflow menus.
+
+This final styling delta changes class strings only. Changed-file formatting,
+typecheck, lint (zero errors/17 baseline warnings) and development build pass.
+No automatic validation, Review or production activation was performed.

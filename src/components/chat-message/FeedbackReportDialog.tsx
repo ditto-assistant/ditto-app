@@ -131,7 +131,7 @@ export const FeedbackAttachmentList: Component<{
                   href={att.url}
                   target="_blank"
                   rel="noreferrer noopener"
-                  class="min-w-0 flex-1 truncate underline-offset-2 hover:underline"
+                  class="min-w-0 flex-1 truncate underline-offset-2 underline hover:decoration-2"
                 >
                   {att.filename || t(msg("Attachment"))}
                 </a>

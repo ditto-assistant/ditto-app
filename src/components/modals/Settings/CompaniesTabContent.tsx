@@ -927,7 +927,7 @@ function CompanyPanel(props: {
                     <button
                       type="button"
                       onClick={goToUsage}
-                      class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground hover:underline"
+                      class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground underline hover:decoration-2"
                     >
                       <Lock size={12} />{" "}
                       <Show
@@ -2238,7 +2238,7 @@ export default function CompaniesTabContent() {
                 <button
                   type="button"
                   onClick={goToUsage}
-                  class="text-amber-600 hover:underline dark:text-amber-500"
+                  class="text-amber-600 underline hover:decoration-2 dark:text-amber-500"
                 >
                   <T>
                     Upgrade to the <Var>{tierName()}</Var> plan to create a team

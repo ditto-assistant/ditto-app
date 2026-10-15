@@ -209,6 +209,8 @@ export interface V2FilePreviewTarget {
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
 
+let untitledDocumentSequence = 0
+
 const GOOGLE_FILE_HOSTS = new Set([
   "docs.google.com",
   "drive.google.com",
@@ -1145,8 +1147,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: "main",
       kg: kgID,
       title: "Untitled document",
-      path: `Untitled document ${new Date().toISOString().slice(0, 10)}.md`,
-      artifactType: "document",
+      path: `Untitled document ${
+        globalThis.crypto?.randomUUID?.() ??
+        `${Date.now().toString(36)}-${(++untitledDocumentSequence).toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+      }.md`,
+      artifactType: "markdown",
       fileType: "md",
       contentType: "text/markdown",
       content: "",
@@ -1168,9 +1173,24 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         : ""
       const isTextFile =
         file.type.startsWith("text/") ||
-        ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
+        ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
           extension?.toLowerCase() ?? ""
         )
+      const textArtifactType =
+        file.type === "text/html" ||
+        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
+          ? "html"
+          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
+            ? "csv"
+            : "markdown"
+      const textSuffix =
+        textArtifactType === "markdown" ? "md" : textArtifactType
+      // Text imports become editable documents. The backend requires a suffix
+      // matching that document kind; retain the original name as the title.
+      const uploadPath =
+        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
+          ? `${file.name}.${textSuffix}`
+          : file.name
       const content = isTextFile
         ? { content: await file.text() }
         : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
@@ -1179,11 +1199,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         kg: kgID,
         agentId: "main",
         title: file.name,
-        path: file.name,
+        path: uploadPath,
         artifactType: file.type.startsWith("image/")
           ? "image"
           : isTextFile
-            ? "document"
+            ? textArtifactType
             : "attachment",
         fileType: extension || file.type,
         contentType: file.type || "application/octet-stream",
@@ -1191,6 +1211,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         ...content,
       })
       if (!sameScope()) return
+      if (uploadPath !== file.name) {
+        toast.success(`Imported ${file.name} as ${uploadPath}`)
+      }
       if (V2_FOLDER_CATEGORIES.has(category())) {
         // Inside a folder, follow the file to the folder that shows it.
         if (file.type.startsWith("image/")) nextCategory = "images"

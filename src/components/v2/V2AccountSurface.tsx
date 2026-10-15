@@ -1029,7 +1029,10 @@ function V2AccountLanding(props: {
             <strong>DittoStorage</strong>
             <small>{storageDetail()}</small>
           </span>
-          <span>{storageState()}</span>
+          <span class="inline-flex items-center gap-2">
+            {storageState()}
+            <V2Icon name="forward" />
+          </span>
         </button>
 
         <button
@@ -1047,12 +1050,13 @@ function V2AccountLanding(props: {
                 : t(msg("More storage and managed inference"))}
             </small>
           </span>
-          <span>
+          <span class="inline-flex items-center gap-2">
             {profile.isPending || profile.isLoading
               ? "…"
               : hasPaidPlan()
                 ? t(msg("Active"))
                 : t(msg("Plans"))}
+            <V2Icon name="forward" />
           </span>
         </button>
 
