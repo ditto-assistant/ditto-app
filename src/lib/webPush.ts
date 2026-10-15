@@ -70,8 +70,16 @@ export async function getWebPushToken(): Promise<string> {
 }
 
 export async function deleteWebPushToken(): Promise<void> {
-  const { deleteToken } = await import("firebase/messaging")
-  await deleteToken(await messaging())
+  const serviceWorkerRegistration = await navigator.serviceWorker.ready
+  // Nothing to delete when this install never subscribed.
+  if (!(await serviceWorkerRegistration.pushManager.getSubscription())) return
+  const { deleteToken, getToken } = await import("firebase/messaging")
+  const instance = await messaging()
+  // Firebase only learns which worker holds the subscription from getToken;
+  // without it deleteToken registers its own /firebase-messaging-sw.js, which
+  // this app does not serve. For an existing token this returns the cached one.
+  await getToken(instance, { vapidKey: vapidKey(), serviceWorkerRegistration })
+  await deleteToken(instance)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

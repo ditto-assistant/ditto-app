@@ -154,6 +154,16 @@ describe("installed web app push", () => {
     expect(await probe()).toEqual({ installed: true })
   })
 
+  it("keeps the token when auth restores on launch", async () => {
+    // Every launch starts signed out until Firebase Auth restores the user.
+    setUID("")
+    mount()
+    await Promise.resolve()
+    setUID("qa")
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+    expect(mocks.deleteToken).not.toHaveBeenCalled()
+  })
+
   it("drops the previous account's token before registering the next one", async () => {
     mount()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))

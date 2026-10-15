@@ -111,7 +111,11 @@ export default function WebPushNotificationsController() {
       on(
         () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
         ([uid, permission], previous) => {
-          const identityChanged = Boolean(previous && previous[0] !== uid)
+          // Auth restoring on launch goes from no user to the user; only a
+          // previously signed-in account changing is an identity change.
+          const identityChanged = Boolean(
+            previous && previous[0] !== "" && previous[0] !== uid
+          )
           if (identityChanged) {
             forgetRegistration()
             // A new account must never inherit the previous account's token.
@@ -121,8 +125,8 @@ export default function WebPushNotificationsController() {
             }
             return
           }
-          // Signing out is an identity change above; an empty uid on the first
-          // run is only auth still restoring, which must not churn the token.
+          // Signing out is an identity change above; an empty uid otherwise is
+          // only auth still restoring, which must not churn the token.
           if (!uid) return
           if (permission !== "granted") {
             forgetRegistration()
