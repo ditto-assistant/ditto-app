@@ -18503,13 +18503,13 @@ html.dark
 .v2-temporary-clear {
   display: block;
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   margin-top: 8px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid color-mix(in oklch, var(--v2-ink) 50%, transparent);
   border-radius: 10px;
-  background: transparent;
-  color: var(--v2-muted);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
   cursor: pointer;
   font-size: var(--v2-font-meta);
   font-weight: 600;
@@ -18520,6 +18520,11 @@ html.dark
 .v2-temporary-clear:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-danger, var(--v2-ink));
+}
+
+.v2-temporary-clear:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 3px;
 }
 
 @media (pointer: coarse) {
