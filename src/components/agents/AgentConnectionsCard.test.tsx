@@ -91,6 +91,23 @@ const failed = {
 describe("MCP connections loading and recovery", () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it.each(["partner:guide offline_access", "partner:guide memory:read"])(
+    "classifies partner-only grants narrowly (%s)",
+    (scope) => {
+      const { setGrants } = setup()
+      setGrants({ data: { grants: [{ ...grant, scope }] } })
+      render(() => <AgentConnectionsCard />)
+      const partnerOnly = scope === "partner:guide offline_access"
+      expect(!!screen.queryByText(/Partner guides and workflows/)).toBe(
+        partnerOnly
+      )
+      expect(
+        !!screen.queryByRole("button", { name: "Edit Claude Desktop" })
+      ).toBe(!partnerOnly)
+      expect(!!screen.queryByText(/Writes into/)).toBe(!partnerOnly)
+    }
+  )
+
   it("shows setup advice only after both sources succeed empty", () => {
     setup()
     render(() => <AgentConnectionsCard />)
