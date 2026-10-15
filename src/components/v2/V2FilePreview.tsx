@@ -59,8 +59,8 @@ import type {
 import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
 import {
   canAutoApplyDocumentProposal,
-  documentInstructionAllowsFormatting,
   type DocumentAssistantSubmission,
+  documentInstructionAllowsFormatting,
 } from "@/lib/documentAssistant"
 import { Button } from "@/components/ui/button"
 import {
@@ -145,6 +145,11 @@ const artifactImageURLCacheKey = (
  * workspace with a live outline and the same guarded editor used elsewhere.
  */
 const WorkbookEditor = lazy(() => import("./WorkbookEditor"))
+const WorkbookLoading = () => (
+  <div class="v2-directory-state" role="status">
+    Opening workbook…
+  </div>
+)
 
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
@@ -160,13 +165,15 @@ export default function V2FilePreview(props: {
     new URLSearchParams(window.location.search).get("workbook-preview") === "1"
   ) {
     return (
-      <WorkbookEditor
-        onBack={() => {
-          const url = new URL(window.location.href)
-          url.searchParams.delete("workbook-preview")
-          window.location.assign(url.href)
-        }}
-      />
+      <Suspense fallback={<WorkbookLoading />}>
+        <WorkbookEditor
+          onBack={() => {
+            const url = new URL(window.location.href)
+            url.searchParams.delete("workbook-preview")
+            window.location.assign(url.href)
+          }}
+        />
+      </Suspense>
     )
   }
   const t = useT()
@@ -1875,31 +1882,33 @@ export default function V2FilePreview(props: {
             />
           </Match>
           <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
-            <WorkbookEditor
-              initialContent={artifact()?.content}
-              artifactId={artifact()?.id}
-              artifactAgentId={artifact()?.agentId}
-              artifactRevision={artifact()?.revision}
-              canSave={canEditContent()}
-              initialURL={
-                safeBrowserURL(
-                  artifact()?.content?.match(
-                    /^\[workbook-source\]: (https?:\/\/\S+)$/m
-                  )?.[1]
-                ) ||
-                (typeof artifact()?.metadata?.workbookFileURL === "string"
-                  ? safeBrowserURL(
-                      artifact()!.metadata!.workbookFileURL as string
-                    )
-                  : undefined)
-              }
-              initialFilename={String(
-                artifact()?.metadata?.workbookFilename ||
-                  artifact()?.title ||
-                  "Untitled.xlsx"
-              )}
-              onBack={props.onBack}
-            />
+            <Suspense fallback={<WorkbookLoading />}>
+              <WorkbookEditor
+                initialContent={artifact()?.content}
+                artifactId={artifact()?.id}
+                artifactAgentId={artifact()?.agentId}
+                artifactRevision={artifact()?.revision}
+                canSave={canEditContent()}
+                initialURL={
+                  safeBrowserURL(
+                    artifact()?.content?.match(
+                      /^\[workbook-source\]: (https?:\/\/\S+)$/m
+                    )?.[1]
+                  ) ||
+                  (typeof artifact()?.metadata?.workbookFileURL === "string"
+                    ? safeBrowserURL(
+                        artifact()!.metadata!.workbookFileURL as string
+                      )
+                    : undefined)
+                }
+                initialFilename={String(
+                  artifact()?.metadata?.workbookFilename ||
+                    artifact()?.title ||
+                    "Untitled.xlsx"
+                )}
+                onBack={props.onBack}
+              />
+            </Suspense>
           </Match>
           <Match when={displayKind() === "markdown"}>
             <V2DocumentWorkspace controlsHost={documentOutlineHost()}>
@@ -2116,22 +2125,24 @@ function V2ArtifactPreview(props: {
           ) && !!openURL()
         }
       >
-        <WorkbookEditor
-          initialURL={safeBrowserURL(
-            props.artifact.fileURL ||
-              props.attachment?.fileURL ||
-              props.artifact.downloadURL ||
-              props.attachment?.url ||
-              openURL()
-          )}
-          initialFilename={
-            props.artifact.originalFilename || props.artifact.title
-          }
-          onBack={() => {
-            if (props.onBack) props.onBack()
-            else window.history.back()
-          }}
-        />
+        <Suspense fallback={<WorkbookLoading />}>
+          <WorkbookEditor
+            initialURL={safeBrowserURL(
+              props.artifact.fileURL ||
+                props.attachment?.fileURL ||
+                props.artifact.downloadURL ||
+                props.attachment?.url ||
+                openURL()
+            )}
+            initialFilename={
+              props.artifact.originalFilename || props.artifact.title
+            }
+            onBack={() => {
+              if (props.onBack) props.onBack()
+              else window.history.back()
+            }}
+          />
+        </Suspense>
       </Match>
       <Match when={props.displayKind === "html" && !!storedHtml()}>
         <iframe

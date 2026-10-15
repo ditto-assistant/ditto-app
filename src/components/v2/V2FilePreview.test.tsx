@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
   viewMemory: vi.fn(),
@@ -73,6 +74,13 @@ const mocks = vi.hoisted(() => ({
     }
   >(),
 }))
+
+vi.mock("./WorkbookEditor", async () => {
+  await new Promise<void>((resolve) => {
+    mocks.releaseWorkbook = resolve
+  })
+  return { default: () => <div data-testid="workbook-ready" /> }
+})
 
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
@@ -306,6 +314,34 @@ describe("V2FilePreview", () => {
       )
     )
     expect(document.querySelector(".v2-preview-bar")).toBeInTheDocument()
+  })
+  it("shows a workbook loading state until the editor chunk resolves", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Budget.xlsx",
+      metadata: { workbookFormat: "xlsx" },
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    try {
+      await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+      expect(screen.getByText("Opening workbook…")).toHaveAttribute(
+        "role",
+        "status"
+      )
+    } finally {
+      mocks.releaseWorkbook?.()
+    }
+    expect(await screen.findByTestId("workbook-ready")).toBeInTheDocument()
   })
   it("spends a single bar on chrome", () => {
     renderPreview()
