@@ -406,6 +406,14 @@ const toolStatusParts: ContentV2[] = [
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
+const makeGeneratedImageReaderMemory = (number: number) =>
+  makeSimulatorMemory(
+    `sim-generated-image-reader-${number}`,
+    `Follow-up ${number}: review the generated memory map.`,
+    `Keep the sketch in context while I read the notes below it. ${"This paragraph gives the reader a stable message anchor after the generated image. ".repeat(6)}`,
+    `2026-04-30T01:${String(12 + number).padStart(2, "0")}:00.000Z`
+  )
+
 export const simulatorSessions: Session[] = [
   ...Array.from(
     { length: 12 },
@@ -1433,6 +1441,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "sim-generated-image-qa",
     [
+      ...[6, 5, 4].map(makeGeneratedImageReaderMemory),
       makeSimulatorPartsMemory(
         "sim-generated-image-qa-1",
         [makeText("Create a memory map sketch I can inspect in Files.")],
@@ -1453,8 +1462,9 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
             },
           },
         ],
-        "2026-04-30T01:12:00.000Z"
+        "2026-04-30T01:15:30.000Z"
       ),
+      ...[3, 2, 1].map(makeGeneratedImageReaderMemory),
     ],
   ],
   [

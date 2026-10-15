@@ -1670,6 +1670,49 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           null
         let imageScrollContainer: HTMLElement | null = null
         const [imageElement, setImageElement] = createSignal<HTMLImageElement>()
+        const captureImageReaderState = (
+          container: HTMLElement,
+          image: HTMLImageElement
+        ) => {
+          const snapshot = captureChatScrollState(container)
+          const imageRow = image.closest<HTMLElement>(
+            ".message-pair[data-message-id]"
+          )
+          if (
+            !snapshot?.anchor ||
+            !imageRow ||
+            snapshot.anchor.messageId !== imageRow.dataset.messageId
+          )
+            return snapshot
+
+          // The image row may still touch the viewport while the reader has
+          // moved to the next row. Anchor that nearby row before image decode.
+          const rows = Array.from(
+            container.querySelectorAll<HTMLElement>(
+              ".message-pair[data-message-id]"
+            )
+          )
+          const containerTop = container.getBoundingClientRect().top
+          const imageRowIndex = rows.indexOf(imageRow)
+          if (
+            imageRowIndex < 0 ||
+            imageRow.getBoundingClientRect().top >= containerTop + 4
+          )
+            return snapshot
+          const nearbyTopLimit = Math.min(240, container.clientHeight / 3)
+          const nextReader = rows.slice(imageRowIndex + 1).find((row) => {
+            const offsetTop = row.getBoundingClientRect().top - containerTop
+            return offsetTop >= 4 && offsetTop <= nearbyTopLimit
+          })
+          if (!nextReader?.dataset.messageId) return snapshot
+          return {
+            ...snapshot,
+            anchor: {
+              messageId: nextReader.dataset.messageId,
+              offsetTop: nextReader.getBoundingClientRect().top - containerTop,
+            },
+          }
+        }
         // Image content can mount again after its disclosure is reopened.
         // Track both the open state and the mounted element so a late load
         // captures the reader's current feed, not a stale earlier position.
@@ -1679,13 +1722,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             : true
         createEffect(() => {
           const image = imageElement()
-          if (!props.compactAssistant || !getImageOpen() || !imageURL()) return
-          imageScrollContainer =
-            image?.closest<HTMLElement>(".messages-scroll-view") ?? null
-          imageScrollSnapshot = imageScrollContainer
-            ? captureChatScrollState(imageScrollContainer)
-            : null
+          if (
+            !props.compactAssistant ||
+            !getImageOpen() ||
+            !imageURL() ||
+            !image
+          )
+            return
+          const container = image.closest<HTMLElement>(".messages-scroll-view")
+          if (!container) return
+          const refreshSnapshot = () => {
+            if (!image.complete) {
+              imageScrollSnapshot = captureImageReaderState(container, image)
+            }
+          }
+          imageScrollContainer = container
+          refreshSnapshot()
+          container.addEventListener("scroll", refreshSnapshot, {
+            passive: true,
+          })
           onCleanup(() => {
+            container.removeEventListener("scroll", refreshSnapshot)
             imageScrollSnapshot = null
             imageScrollContainer = null
           })
@@ -1792,24 +1849,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       const image = event.currentTarget
                       imageScrollSnapshot = null
                       if (!snapshot || !container) return
-                      // Lazy images may finish after the reader has moved or
-                      // changed conversations. Keep that newer reading intent,
-                      // including movement between load and the layout frames.
-                      requestAnimationFrame(() =>
-                        requestAnimationFrame(() => {
-                          if (
-                            !image.isConnected ||
-                            !container.contains(image) ||
-                            Math.abs(container.scrollTop - snapshot.scrollTop) >
-                              2
-                          )
-                            return
-                          restoreReaderScrollAfterLayout(snapshot, {
-                            container,
-                            frames: 0,
-                          })
-                        })
-                      )
+                      // Load changes image geometry before the next paint. A
+                      // current anchor preserves the reader even when the
+                      // browser provides no native scroll anchoring.
+                      if (!image.isConnected || !container.contains(image))
+                        return
+                      restoreReaderScrollAfterLayout(snapshot, {
+                        container,
+                        frames: 0,
+                      })
                     }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
@@ -3342,14 +3390,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               !displayItems().some((item) => item.type === "activity")
             }
           >
-            <Show
-              when={
-                props.compactAssistant &&
-                imageResultActions().some((image) => !!image.artifactId)
-              }
-              fallback={footer()}
-            >
-              <div class="chat-response-utility-row not-prose">
+            {/* Keep footer nodes under one parent when an artifact id arrives mid-stream. */}
+            <Show when={props.compactAssistant} fallback={footer()}>
+              <div
+                class={
+                  imageResultActions().some((image) => !!image.artifactId)
+                    ? "chat-response-utility-row not-prose"
+                    : undefined
+                }
+              >
                 {footer()}
                 {renderImageResultActions()}
               </div>

@@ -2118,10 +2118,13 @@ it.each(["unchanged", "before-load", "between-frames", "detached"])(
     )
     const image = screen.getByAltText("Delayed image")
     layoutShift = 300
-    if (intent === "before-load") scroll.scrollTop = 700
+    if (intent === "before-load") {
+      scroll.scrollTop = 700
+      fireEvent.scroll(scroll)
+    }
+    if (intent === "detached") host.remove()
     fireEvent.load(image)
     if (intent === "between-frames") scroll.scrollTop = 700
-    if (intent === "detached") host.remove()
     while (callbacks.length) callbacks.shift()!(0)
     expect(scroll.scrollTop).toBe(
       intent === "unchanged" ? 800 : intent === "detached" ? 500 : 700
@@ -2197,6 +2200,67 @@ it("keeps the reading anchor when a collapsed generated image loads after reopen
   rendered.unmount()
   scroll.remove()
   frame.mockRestore()
+})
+
+it("uses the latest reader anchor when a generated image loads after scrolling", () => {
+  const scroll = document.createElement("div")
+  scroll.className = "messages-scroll-view"
+  scroll.scrollTop = 500
+  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
+  Object.defineProperty(scroll, "clientHeight", { value: 600 })
+  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+  let layoutShift = 0
+  const imageRow = document.createElement("div")
+  imageRow.className = "message-pair"
+  imageRow.dataset.messageId = "image-row"
+  imageRow.getBoundingClientRect = () =>
+    ({
+      top: 520 - scroll.scrollTop,
+      bottom: 950 + layoutShift - scroll.scrollTop,
+    }) as DOMRect
+  scroll.appendChild(imageRow)
+  const readerRow = document.createElement("div")
+  readerRow.className = "message-pair"
+  readerRow.dataset.messageId = "later-anchor"
+  readerRow.getBoundingClientRect = () =>
+    ({
+      top: 950 + layoutShift - scroll.scrollTop,
+      bottom: 1130 + layoutShift - scroll.scrollTop,
+    }) as DOMRect
+  scroll.appendChild(readerRow)
+  document.body.appendChild(scroll)
+  const host = document.createElement("div")
+  imageRow.appendChild(host)
+  const rendered = render(
+    () => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix="reader-moved-before-image-load"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/delayed-reader.png",
+            toolCallResponse: {
+              id: "delayed-reader-image",
+              output: JSON.stringify({ title: "Delayed reader image" }),
+            },
+          },
+        ]}
+      />
+    ),
+    { container: host }
+  )
+  const image = screen.getByAltText("Delayed reader image")
+  Object.defineProperty(image, "complete", { value: false, configurable: true })
+
+  scroll.scrollTop = 800
+  scroll.dispatchEvent(new Event("scroll"))
+  layoutShift = 300
+  fireEvent.load(image)
+
+  expect(scroll.scrollTop).toBe(1100)
+  rendered.unmount()
+  scroll.remove()
 })
 
 it("places generated-image artifact actions in the message utility row", () => {
@@ -2288,6 +2352,45 @@ it("keeps the ordinary footer layout when an image has no artifact action", () =
   ))
   expect(screen.getByRole("button", { name: "Copy answer" })).toBeVisible()
   expect(container.querySelector(".chat-response-utility-row")).toBeNull()
+})
+
+it("keeps the generated-image footer mounted as artifact metadata arrives and disappears", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  const imagePart = (id?: string): ContentV2 => ({
+    type: "tool_result_image",
+    content: "https://images.example/streaming.png",
+    toolCallResponse: {
+      id: "streaming-image",
+      output: JSON.stringify({ title: "Streaming image", artifactId: id }),
+    },
+  })
+  const [parts, setParts] = createSignal<ContentV2[]>([imagePart()])
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="streaming-image-footer"
+      compactAssistant
+      parts={parts()}
+      footer={<button>Copy answer</button>}
+    />
+  ))
+
+  const footer = screen.getByRole("button", { name: "Copy answer" })
+  expect(container.querySelector(".chat-response-utility-row")).toBeNull()
+
+  setParts([imagePart(artifactId)])
+  const utilityRow = container.querySelector(".chat-response-utility-row")
+  expect(utilityRow).toContainElement(footer)
+  expect(utilityRow).toContainElement(
+    screen.getByRole("button", { name: "Open artifact Streaming image" })
+  )
+  expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
+
+  setParts([imagePart()])
+  expect(container.querySelector(".chat-response-utility-row")).toBeNull()
+  expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
+  expect(
+    screen.queryByRole("button", { name: "Open artifact Streaming image" })
+  ).toBeNull()
 })
 
 it("keeps the keyboard-accessible artifact card outside compact assistant mode", () => {
