@@ -19,6 +19,7 @@ import {
 import DOMPurify from "dompurify"
 import { msg, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { parseDittoLink } from "@/lib/ditto-links"
 import type { PreparedDocumentAssistantProposal } from "./documentAssistantEditor"
 import { hydrateDocumentEditorPreviewImages } from "./documentEditorEngine"
 import type {
@@ -26,6 +27,35 @@ import type {
   ArtifactImageURLResolver,
 } from "./MarkdownWysiwygEditor"
 import "./DocumentAssistantSheet.css"
+
+const previewDocument = document.implementation.createHTMLDocument("")
+
+/** Review content stays inert until a Ditto-owned image is explicitly resolved. */
+const assistantPreviewHTML = (html: string): string => {
+  const root = previewDocument.createElement("div")
+  root.innerHTML = DOMPurify.sanitize(html, {
+    FORBID_ATTR: ["src", "srcset", "poster"],
+  })
+  for (const image of root.querySelectorAll("img")) {
+    const source = image.getAttribute("data-markdown-src") ?? ""
+    if (parseDittoLink(source)) continue
+    const placeholder = previewDocument.createElement("span")
+    placeholder.className = "v2-document-assistant-image-placeholder"
+    placeholder.setAttribute("role", "img")
+    const host = (() => {
+      try {
+        return new URL(source).hostname
+      } catch {
+        return ""
+      }
+    })()
+    const label = host ? `External image from ${host} hidden` : "Image hidden"
+    placeholder.setAttribute("aria-label", label)
+    placeholder.textContent = label
+    image.replaceWith(placeholder)
+  }
+  return root.innerHTML
+}
 
 export interface DocumentAssistantReviewVariant {
   id: string
@@ -90,10 +120,10 @@ export default function DocumentAssistantSheet(props: {
   )
   // Both strings are serialized by the editor schema. Sanitize once more at the HTML sink.
   const beforeHTML = createMemo(() =>
-    DOMPurify.sanitize(selected()?.prepared.beforeHTML ?? "")
+    assistantPreviewHTML(selected()?.prepared.beforeHTML ?? "")
   )
   const afterHTML = createMemo(() =>
-    DOMPurify.sanitize(selected()?.prepared.afterHTML ?? "")
+    assistantPreviewHTML(selected()?.prepared.afterHTML ?? "")
   )
   createEffect(() => {
     beforeHTML()
