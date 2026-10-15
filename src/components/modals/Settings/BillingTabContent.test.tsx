@@ -14,6 +14,7 @@ vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({
   billingSnapshot: { status: "legacy" } as Record<string, unknown> | undefined,
+  billingSnapshotError: false,
   monthlyAmount: 10,
   resourceSubscription: undefined as Record<string, unknown> | undefined,
   resourceCatalogEnabled: undefined as boolean | undefined,
@@ -120,7 +121,11 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () => mocks.billingSnapshot,
-    query: { isError: false },
+    query: {
+      get isError() {
+        return mocks.billingSnapshotError
+      },
+    },
   }),
 }))
 
@@ -173,6 +178,7 @@ describe("BillingTabContent", () => {
     mocks.resourceCatalogEnabled = false
     mocks.resourceSubscription = undefined
     mocks.billingSnapshot = { status: "legacy" }
+    mocks.billingSnapshotError = false
     mocks.readPending = undefined
     mocks.userPending = false
     mocks.additionalTiers = []
@@ -273,6 +279,25 @@ describe("BillingTabContent", () => {
     mocks.resourceCatalogEnabled = false
     mocks.billingSnapshot = undefined
     render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+  })
+  it("treats a legacy-status snapshot as legacy whatever its plan version", () => {
+    mocks.resourceCatalogEnabled = false
+    mocks.billingSnapshot = { status: "legacy", planVersion: "2025-legacy-v4" }
+    render(() => <BillingTabContent />)
+    expect(
+      screen.getByRole("button", { name: "Set up Ditto billing for $10/mo" })
+    ).toBeEnabled()
+  })
+  it("keeps status and balance, without checkout, when the billing snapshot fails", () => {
+    mocks.resourceCatalogEnabled = false
+    mocks.billingSnapshot = undefined
+    mocks.billingSnapshotError = true
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("Status")).toBeTruthy()
+    expect(screen.getByText("Balance")).toBeTruthy()
     expect(
       screen.queryByRole("button", { name: /Set up Ditto billing/ })
     ).toBeNull()

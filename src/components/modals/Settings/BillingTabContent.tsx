@@ -146,13 +146,17 @@ const WebBillingTabContent: Component<{
   // The legacy plans are offered only while the v5 catalogue is closed AND
   // the payer has no v5 contract: closed sales leave unenrolled payers as
   // they were, but an enrolled (campaign, Flex, Plus, Pro) account must not
-  // be sold a legacy plan under the paused notice (DITTO-823 F3). Unknown
-  // until the snapshot loads, and then nothing is offered.
+  // be sold a legacy plan under the paused notice (DITTO-823 F3). A legacy
+  // contract is marked by status or plan version. Unknown until the snapshot
+  // loads, and then nothing is offered.
   const legacyAcquisition = () => {
     if (hasResourceCatalog()) return false
     const snapshot = personalBilling.snapshot()
     return (
-      !!snapshot && (!snapshot.planVersion || snapshot.planVersion === "legacy")
+      !!snapshot &&
+      (snapshot.status === "legacy" ||
+        !snapshot.planVersion ||
+        snapshot.planVersion === "legacy")
     )
   }
   const [billingAction, setBillingAction] = createSignal<
@@ -363,6 +367,9 @@ const WebBillingTabContent: Component<{
       <Show
         when={
           legacyAcquisition() ||
+          // A failed snapshot still shows status and balance, with no
+          // checkout (legacyAcquisition fails closed).
+          (!hasResourceCatalog() && personalBilling.query.isError) ||
           canManageStripeSubscription() ||
           isRevenueCatManagedSubscription() ||
           showTestFlightFields() ||
