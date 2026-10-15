@@ -7967,8 +7967,8 @@ async function main() {
                 'button[title="Token usage and billing for this message"]'
               ).length,
               footerIsLast:
-                children.length > 0 &&
-                !!children.at(-1)?.matches(".chat-token-usage"),
+                !!children.at(-1)?.matches(".chat-response-billing-row") &&
+                !!children.at(-1)?.querySelector(".chat-token-usage"),
               answerBeforePricing: (() => {
                 const answer = pair.querySelector(".markdown-content")
                 const pricing = pair.querySelector(".chat-token-usage")
