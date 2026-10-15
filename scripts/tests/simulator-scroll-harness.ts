@@ -10985,6 +10985,160 @@ async function main() {
         },
       },
       {
+        id: "generated-image-lazy-load-preserves-reader-without-native-anchoring",
+        run: async () => {
+          const imageURL = /\/slow-portrait\.svg\?variant=generated-image-qa$/
+          let releaseImage!: () => void
+          const heldImage = new Promise<void>((resolve) => {
+            releaseImage = resolve
+          })
+          let markRequested!: () => void
+          const requestedImage = new Promise<void>((resolve) => {
+            markRequested = resolve
+          })
+          await page.route(imageURL, async (route) => {
+            markRequested()
+            await heldImage
+            // Cleanup can release an already-aborted route after a failed assertion.
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await page.evaluate(() => {
+              window.__dittoSimulator!.openThread("sim-generated-image-qa")
+            })
+            const imageRow = page.locator(
+              '[data-message-id="sim-generated-image-qa-1"]'
+            )
+            await imageRow
+              .waitFor({ state: "attached", timeout: 10_000 })
+              .catch(async (error) => {
+                const state = await page.evaluate(() => ({
+                  rows: Array.from(
+                    document.querySelectorAll<HTMLElement>(
+                      ".message-pair[data-message-id]"
+                    )
+                  ).map((row) => row.dataset.messageId),
+                  images: Array.from(document.querySelectorAll("img")).map(
+                    (image) => ({ alt: image.alt, src: image.src })
+                  ),
+                }))
+                throw new Error(
+                  `generated image row did not mount: ${JSON.stringify(state)}; ${String(error)}`
+                )
+              })
+            const image = imageRow.getByAltText("Generated memory map sketch")
+            await image.scrollIntoViewIfNeeded()
+            let requestTimeout: ReturnType<typeof setTimeout> | undefined
+            try {
+              await Promise.race([
+                requestedImage,
+                new Promise<void>((_, reject) => {
+                  requestTimeout = setTimeout(
+                    () => reject(new Error("image request timed out")),
+                    15_000
+                  )
+                }),
+              ])
+            } catch (error) {
+              const state = await image.evaluate((element) => ({
+                src: (element as HTMLImageElement).src,
+                complete: (element as HTMLImageElement).complete,
+                naturalWidth: (element as HTMLImageElement).naturalWidth,
+              }))
+              throw new Error(
+                `generated image request was not intercepted: ${JSON.stringify(state)}; ${String(error)}`
+              )
+            } finally {
+              clearTimeout(requestTimeout)
+            }
+            if (
+              await image.evaluate(
+                (element) => (element as HTMLImageElement).naturalWidth > 0
+              )
+            ) {
+              throw new Error(
+                "generated image loaded before the delayed response was released"
+              )
+            }
+
+            const anchorId = "sim-generated-image-reader-4"
+            await page.evaluate((id) => {
+              const container = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              const row = document.querySelector<HTMLElement>(
+                `.message-pair[data-message-id="${id}"]`
+              )
+              if (!container || !row) throw new Error("missing reader anchor")
+              container.style.overflowAnchor = "none"
+              container.scrollTop +=
+                row.getBoundingClientRect().top -
+                container.getBoundingClientRect().top -
+                80
+            }, anchorId)
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+            )
+            const before = await readScroll(page)
+            if (
+              before.wasAtBottom ||
+              before.wasAtTop ||
+              before.maxScroll < 300
+            ) {
+              throw new Error(
+                `reader was not mid-history: ${JSON.stringify(before)}`
+              )
+            }
+            const offset = () =>
+              page
+                .locator(`[data-message-id="${anchorId}"]`)
+                .evaluate((row) => {
+                  const container = row.closest(".messages-scroll-view")!
+                  return (
+                    row.getBoundingClientRect().top -
+                    container.getBoundingClientRect().top
+                  )
+                })
+            const beforeOffset = await offset()
+
+            releaseImage()
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                'img[alt="Generated memory map sketch"]'
+              )
+              return !!image?.complete && image.naturalWidth > 0
+            })
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+            )
+            const afterOffset = await offset()
+            if (Math.abs(afterOffset - beforeOffset) > 8) {
+              throw new Error(
+                `generated image moved reader anchor ${anchorId} by ${(afterOffset - beforeOffset).toFixed(1)}px without native anchoring; before=${JSON.stringify(before)}; after=${JSON.stringify(await readScroll(page))}`
+              )
+            }
+            return {
+              beforeOffset,
+              afterOffset,
+              scrollTop: (await readScroll(page)).scrollTop,
+            }
+          } finally {
+            releaseImage()
+            await page.unroute(imageURL)
+          }
+        },
+      },
+      {
         id: "image-mutation-mid-scroll",
         run: async () => {
           await openImageGalleryThread(page)
