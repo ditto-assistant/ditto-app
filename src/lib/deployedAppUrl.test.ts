@@ -15,10 +15,24 @@ vi.mock("sonner-solid", () => ({
     success: (m: string) => toastSuccess(m),
   },
 }))
-const auth = vi.hoisted(() => ({ uid: "member-a" as string | null }))
-vi.mock("firebase/auth", () => ({
-  getAuth: () => ({ currentUser: auth.uid ? { uid: auth.uid } : null }),
+const auth = vi.hoisted(() => ({
+  uid: "member-a" as string | null,
+  listeners: new Set<(user: { uid: string } | null) => void>(),
 }))
+vi.mock("firebase/auth", () => ({
+  getAuth: () => ({
+    currentUser: auth.uid ? { uid: auth.uid } : null,
+    onAuthStateChanged: (cb: (user: { uid: string } | null) => void) => {
+      auth.listeners.add(cb)
+      return () => auth.listeners.delete(cb)
+    },
+  }),
+}))
+/** Signs in as uid (null: signs out) and tells every auth listener. */
+function switchAccount(uid: string | null) {
+  auth.uid = uid
+  for (const cb of [...auth.listeners]) cb(uid ? { uid } : null)
+}
 const copyText = vi.fn()
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: (text: string) => copyText(text),
@@ -51,6 +65,7 @@ afterEach(() => {
   copyText.mockReset()
   forgetAllDeployedApps()
   auth.uid = "member-a"
+  auth.listeners.clear()
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -274,6 +289,30 @@ describe("watchDeployedAppUrl", () => {
     expect(openDeployedApp).toHaveBeenCalledTimes(2)
   })
 
+  it("clears a mounted session at once when the account changes", async () => {
+    openDeployedApp.mockResolvedValue({
+      url: SESSION,
+      access: "space",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const urls: (string | null)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // Firebase reports the same account again (token refresh): nothing moves.
+    switchAccount("member-a")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION])
+    // Another account that is not a member: member-a's session goes first.
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    switchAccount("member-b")
+    expect(urls).toEqual([SESSION, null])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, null, null])
+    expect(openDeployedApp).toHaveBeenCalledTimes(2)
+    stop()
+    expect(auth.listeners.size).toBe(0)
+  })
+
   it("delivers nothing after it is stopped", async () => {
     let release: (v: unknown) => void = () => {}
     openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
@@ -293,6 +332,14 @@ describe("copyDeployedAppLink", () => {
     await copyDeployedAppLink(RUN_APP, t)
     expect(copyText).toHaveBeenCalledWith(RUN_APP)
     expect(toastSuccess).toHaveBeenCalled()
+  })
+
+  it("says so when the clipboard refuses", async () => {
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    copyText.mockResolvedValue(false)
+    await copyDeployedAppLink(RUN_APP, t)
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalled()
   })
 
   it("does not copy a space app's refusing link", async () => {

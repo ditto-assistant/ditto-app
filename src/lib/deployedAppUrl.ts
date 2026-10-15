@@ -138,7 +138,8 @@ export async function resolveDeployedAppUrl(
  * access changes (forgetDeployedApp): a session URL is wrong for an app made
  * public, and a public URL refuses everyone once it is Space-only. Otherwise
  * the page is never reloaded onto a new session: the backend slides a session
- * forward while it is in use. Returns a stop function; nothing is delivered
+ * forward while it is in use. A change of signed-in account delivers null at
+ * once, then the new account's address. Returns a stop function; nothing is delivered
  * after it is called.
  */
 export function watchDeployedAppUrl(
@@ -162,9 +163,21 @@ export function watchDeployedAppUrl(
     if (changed === service) resolve()
   }
   if (service) changeListeners.add(listener)
+  // A space session is the signed-in member's. When the account changes, the
+  // page already holding the old one is cleared at once, then resolved again
+  // for the new account.
+  let uid = signedInUID()
+  const unsubscribeAuth = getAuth().onAuthStateChanged((user) => {
+    const next = user?.uid ?? ""
+    if (next === uid) return
+    uid = next
+    if (!stopped) onUrl(null)
+    resolve()
+  })
   resolve()
   return () => {
     stopped = true
+    unsubscribeAuth()
     changeListeners.delete(listener)
   }
 }
@@ -191,6 +204,8 @@ export async function copyDeployedAppLink(
   }
   if (await copyTextToClipboard(serviceUrl)) {
     toast.success(t(msg("App link copied")))
+  } else {
+    toast.error(t(msg("Couldn't copy the app link.")))
   }
 }
 
