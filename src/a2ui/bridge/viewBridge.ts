@@ -26,6 +26,13 @@ import type { ViewValue } from "@/components/chat-message/viewProtocol"
 import type { A2UIComponent } from "../runtime/types"
 import type { BridgeResult } from "./genUIBridge"
 
+/**
+ * Class a host puts on a view's surface. `a2ui.css` keys the view-only layout
+ * rules to it (wrapping table cells, a pinned first column, follow-ups that
+ * can run two lines), so other surfaces' tables and buttons are unchanged.
+ */
+export const VIEW_SURFACE_CLASS = "dt-view"
+
 /** Local function the "next" buttons call; the host puts the text in the composer. */
 export const VIEW_FILL_COMPOSER = "fillComposer"
 

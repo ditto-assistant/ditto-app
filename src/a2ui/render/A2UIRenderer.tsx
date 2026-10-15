@@ -54,6 +54,9 @@ import type {
 import MediaPlayer from "./MediaPlayer"
 import "../a2ui.css"
 
+/** Longest table cell, in characters, that is kept on one line. */
+const SHORT_CELL = 12
+
 /** Icons chosen so status never depends on colour alone. */
 const STATUS_ICON: Record<StatusValue, IconName> = {
   idle: "clock",
@@ -1554,24 +1557,35 @@ function ComponentSwitch(props: SwitchProps) {
                   {(_row, i) => (
                     <tr data-flagged={flagged(i()) ? "" : undefined}>
                       <For each={cols()}>
-                        {(col, c) => (
-                          <td style={{ "text-align": col.align ?? "start" }}>
-                            {String(
+                        {(col, c) => {
+                          const cell = () =>
+                            String(
                               props.surface.getData(
                                 col.key,
                                 `${rowsPath()}/${i()}`
                               ) ?? ""
-                            )}
-                            {/* In the first cell, so it stays in view when a
+                            )
+                          return (
+                            <td
+                              style={{ "text-align": col.align ?? "start" }}
+                              // A single short value (a time, a price, a code)
+                              // reads wrong broken over two lines.
+                              data-short={
+                                cell().length <= SHORT_CELL ? "" : undefined
+                              }
+                            >
+                              {cell()}
+                              {/* In the first cell, so it stays in view when a
                                 narrow table scrolls sideways. */}
-                            <Show when={c() === 0 && flagged(i())}>
-                              <span class="dt-table-flag">
-                                <A2UIIcon name="flag" size={12} />
-                                {str(flag()?.label)}
-                              </span>
-                            </Show>
-                          </td>
-                        )}
+                              <Show when={c() === 0 && flagged(i())}>
+                                <span class="dt-table-flag">
+                                  <A2UIIcon name="flag" size={12} />
+                                  {str(flag()?.label)}
+                                </span>
+                              </Show>
+                            </td>
+                          )
+                        }}
                       </For>
                     </tr>
                   )}
@@ -1662,7 +1676,18 @@ function ComponentSwitch(props: SwitchProps) {
       const itemsPath = () => (n().items as { path: string })?.path ?? ""
       const items = createMemo(() => {
         const value = props.surface.getData(itemsPath(), props.scope)
-        return Array.isArray(value) ? (value as TimelineItem[]) : []
+        // An event without its date words, machine date and title would draw
+        // a blank row, so it is left out (and an all-blank list is empty).
+        return Array.isArray(value)
+          ? value.filter(
+              (item): item is TimelineItem =>
+                typeof item === "object" &&
+                item !== null &&
+                typeof item.when === "string" &&
+                typeof item.datetime === "string" &&
+                typeof item.title === "string"
+            )
+          : []
       })
       return (
         <Show when={items().length > 0} fallback={child(n().emptyState)}>

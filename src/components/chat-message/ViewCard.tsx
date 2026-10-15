@@ -1,6 +1,10 @@
 import { type Component, createMemo } from "solid-js"
 import { A2UISurface, createSurface, DITTO_CATALOG_ID } from "@/a2ui"
-import { VIEW_FILL_COMPOSER, viewToA2UI } from "@/a2ui/bridge/viewBridge"
+import {
+  VIEW_FILL_COMPOSER,
+  VIEW_SURFACE_CLASS,
+  viewToA2UI,
+} from "@/a2ui/bridge/viewBridge"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { track } from "@/lib/analytics"
 import type { ViewValue } from "./viewProtocol"
@@ -48,7 +52,12 @@ export const ViewCard: Component<{ view: ViewValue }> = (props) => {
 
   return (
     <div data-testid="view-card" data-view-type={props.view.type}>
-      <A2UISurface surface={surface()} conversation inShell />
+      <A2UISurface
+        surface={surface()}
+        conversation
+        inShell
+        class={VIEW_SURFACE_CLASS}
+      />
     </div>
   )
 }

@@ -109,6 +109,55 @@ describe("view rendering", () => {
     expect(times[0]?.getAttribute("datetime")).toBe("2026-10-06T07:05")
   })
 
+  it("keeps short table cells whole and lets long ones wrap", () => {
+    const { container } = mount({
+      ...byType("table"),
+      table: {
+        columns: ["Flight", "Stops"],
+        rows: [["TP 1351", "1 stop (Porto, 2h 10m)"]],
+      },
+    })
+    const [short, long] = [...container.querySelectorAll("tbody td")]
+    expect(short).toHaveAttribute("data-short")
+    expect(long).not.toHaveAttribute("data-short")
+  })
+
+  it("leaves out timeline events it cannot draw", () => {
+    const surface = createSurface({})
+    surface.apply({
+      version: "v0.9",
+      createSurface: { surfaceId: "v", catalogId: "c" },
+    })
+    surface.apply({
+      version: "v0.9",
+      updateDataModel: {
+        surfaceId: "v",
+        path: "/events",
+        value: [{ when: "Sat, Oct 10" }, null],
+      },
+    })
+    surface.apply({
+      version: "v0.9",
+      updateComponents: {
+        surfaceId: "v",
+        components: [
+          {
+            id: "root",
+            component: "Timeline",
+            items: { path: "/events" },
+            emptyState: "empty",
+          },
+          { id: "empty", component: "Text", text: "Nothing to show." },
+        ],
+      },
+    })
+    const { container } = render(() => (
+      <A2UISurface surface={surface} conversation />
+    ))
+    expect(container.querySelector("li")).toBeNull()
+    expect(container.textContent).toContain("Nothing to show.")
+  })
+
   it("numbers a ranked list and shows tone as a word", () => {
     const { container } = mount(byType("list"))
     expect(container.textContent).toContain("1")

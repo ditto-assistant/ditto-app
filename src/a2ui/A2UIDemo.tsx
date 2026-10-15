@@ -14,7 +14,7 @@ import { A2UISurface } from "./render/A2UIRenderer"
 import { createSurface } from "./runtime/surface"
 import type { A2UIComponent } from "./runtime/types"
 import { type GenUICardValue, genUIToA2UI } from "./bridge/genUIBridge"
-import { viewToA2UI } from "./bridge/viewBridge"
+import { VIEW_SURFACE_CLASS, viewToA2UI } from "./bridge/viewBridge"
 import servedViews from "@/components/chat-message/served-views.json"
 import { ViewSchema } from "@/components/chat-message/viewProtocol"
 import { DITTO_CATALOG_ID } from "./index"
@@ -24,6 +24,8 @@ interface Scene {
   note: string
   /** Rendered inside a conversation → V2 light chat-card material. */
   conversation?: boolean
+  /** A show_* view, which gets the view-only layout rules. */
+  view?: boolean
   data: Record<string, unknown>
   components: A2UIComponent[]
 }
@@ -209,6 +211,7 @@ const viewScenes: Scene[] = (servedViews as unknown[]).map((raw) => {
   return {
     title: `View: ${view.type}`,
     conversation: true,
+    view: true,
     note: "A show_* tool result from the backend fixture. The model chose the kind and the data; the backend wrote which rows differ, the date words and the trend; the bridge chose every component.",
     data,
     components,
@@ -1363,7 +1366,9 @@ function ScenePanel(props: { scene: Scene }) {
       <A2UISurface
         surface={surface}
         conversation={props.scene.conversation}
-        class="dt-pad-md"
+        class={
+          props.scene.view ? `dt-pad-md ${VIEW_SURFACE_CLASS}` : "dt-pad-md"
+        }
       />
       <div class="ditto-a2ui v2-portal-scope">
         <div

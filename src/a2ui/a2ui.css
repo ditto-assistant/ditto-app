@@ -1390,3 +1390,55 @@
 .ditto-a2ui tr[data-flagged] > td {
   font-weight: 600;
 }
+
+/* --- Views on a phone ---------------------------------------------------
+   Basecoat keeps table cells on one line, so a three-way comparison on a
+   phone showed one option and scrolled sideways for the rest. In a view the
+   cells wrap down to a readable minimum, which fits a comparison; a wider
+   table still scrolls, with its first column (the row's name and its
+   "Differs" mark) pinned so a row never loses what it is. */
+
+.ditto-a2ui.dt-view {
+  container-type: inline-size;
+}
+
+.ditto-a2ui.dt-view .table :is(th, td) {
+  min-width: 8ch;
+  white-space: normal;
+  overflow-wrap: break-word;
+  vertical-align: top;
+}
+
+/* A time, a price or a code stays whole; the renderer marks such cells. */
+.ditto-a2ui.dt-view .table td[data-short] {
+  white-space: nowrap;
+}
+
+.ditto-a2ui.dt-view .table :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ditto-surface);
+  /* An edge, so cells scrolling under it never read as part of it. */
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+@container (max-width: 480px) {
+  .ditto-a2ui.dt-view .table :is(th, td) {
+    padding-inline: var(--ditto-sp-sm);
+  }
+
+  .ditto-a2ui.dt-view .table th {
+    height: auto;
+    padding-block: var(--ditto-sp-sm);
+  }
+}
+
+/* A follow-up is a question as the person would type it, so it can run to
+   two lines; the button grows instead of letting the words spill out. */
+.ditto-a2ui.dt-view .btn {
+  height: auto;
+  min-height: 44px;
+  padding-block: var(--ditto-sp-sm);
+  text-align: start;
+}
