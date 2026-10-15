@@ -1717,41 +1717,39 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onOpenChange={(isOpen) => setOpenState(imageToolResultKey, isOpen)}
           >
             <div class="chat-generated-image-disclosure-inner space-y-2">
-              <CollapsibleTrigger asChild>
-                <button type="button" class="chat-generated-image-toggle">
-                  <ImageIcon
-                    size={16}
-                    class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
-                  />
-                  <span class="chat-generated-image-toggle-copy">
-                    <span class="chat-image-result-title" title={imageTitle}>
-                      {imageTitle}
-                    </span>{" "}
-                    <span class="chat-image-result-status">
-                      {isCompleted() ? (
-                        <T>Image generation completed</T>
-                      ) : (
-                        <T>Generating image...</T>
-                      )}
-                    </span>
+              <CollapsibleTrigger class="chat-generated-image-toggle">
+                <ImageIcon
+                  size={16}
+                  class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
+                />
+                <span class="chat-generated-image-toggle-copy">
+                  <span class="chat-image-result-title" title={imageTitle}>
+                    {imageTitle}
+                  </span>{" "}
+                  <span class="chat-image-result-status">
+                    {isCompleted() ? (
+                      <T>Image generation completed</T>
+                    ) : (
+                      <T>Generating image...</T>
+                    )}
                   </span>
-                  <Show
-                    when={getImageOpen()}
-                    fallback={
-                      <ChevronRight
-                        size={16}
-                        class="chat-generated-image-chevron"
-                        aria-hidden="true"
-                      />
-                    }
-                  >
-                    <ChevronDown
+                </span>
+                <Show
+                  when={getImageOpen()}
+                  fallback={
+                    <ChevronRight
                       size={16}
                       class="chat-generated-image-chevron"
                       aria-hidden="true"
                     />
-                  </Show>
-                </button>
+                  }
+                >
+                  <ChevronDown
+                    size={16}
+                    class="chat-generated-image-chevron"
+                    aria-hidden="true"
+                  />
+                </Show>
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <Show
