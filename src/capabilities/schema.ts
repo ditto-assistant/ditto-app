@@ -92,6 +92,8 @@ export const CapabilitySchema = z.object({
   keywords: z.array(z.string()).default([]),
   /** Gating, e.g. ["authenticated"], ["plan:pro"], ["github-connected"]. */
   requires: z.array(z.string()).default([]),
+  /** At least one of these gates must be enabled (Settings uses OR semantics). */
+  requiresAny: z.array(z.string()).default([]),
   /** Platforms where the capability is available. */
   platforms: z.array(Platform).default(["web", "ios", "android"]),
   /** Provenance for the drift check: "settingsNav" | "curated". */

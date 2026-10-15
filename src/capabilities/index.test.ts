@@ -26,7 +26,7 @@ describe("capability manifest", () => {
     expect(getCapability("integration.calendar")?.requires).toContain(
       "calendar-connected"
     )
-    expect(getCapability("settings.apps")?.requires).toEqual([
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([
       "feature:apps",
       "feature:chat_connectors",
     ])

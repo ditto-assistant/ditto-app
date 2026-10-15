@@ -109,16 +109,15 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
       )
       continue
     }
-    const requires = uniq([
-      ...(p.requires ?? []),
-      ...(SETTINGS_TAB_FEATURE_FLAGS[p.tab] ?? []).map(
-        (flag) => `feature:${flag}`
-      ),
-    ])
+    const requires = p.requires ?? []
+    const requiresAny = (SETTINGS_TAB_FEATURE_FLAGS[p.tab] ?? []).map(
+      (flag) => `feature:${flag}`
+    )
     capabilities.push(
       CapabilitySchema.parse({
         availability:
-          p.availability ?? (requires.length ? "conditional" : "shipped"),
+          p.availability ??
+          (requires.length || requiresAny.length ? "conditional" : "shipped"),
         constraints: p.constraints ?? [],
         id: `settings.${p.tab}`,
         title: navItem.pageTitle ?? navItem.label,
@@ -135,6 +134,7 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
           ...(p.keywords ?? []),
         ]),
         requires,
+        requiresAny,
         platforms: p.platforms ?? ["web", "ios", "android"],
         source: "settingsNav",
       })
