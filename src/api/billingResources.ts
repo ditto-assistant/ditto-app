@@ -155,6 +155,9 @@ export function flexiblePlanRestricts(
   feature: "manualModels" | "paidChatConnections"
 ): boolean {
   if (!snapshot) return true
+  // An org with no owner Pro plan reports no billing model, but the server
+  // still refuses manual models there; offering them breaks every turn.
+  if (feature === "manualModels" && snapshot.status === "unfunded") return true
   if (
     feature === "manualModels" &&
     snapshot.billingModel === "flexible_credits" &&
