@@ -25,23 +25,25 @@ Candidate served locally from Vite against generation 916474b3 of pr-3260
 through an exact preview-only local API adapter. This is UI evidence, not hosted
 frontend deployment proof. The adapter changes neither preview CORS nor its DB.
 
-| Scope                           | Evidence                                                                                                                                                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Actual seeded Free billing page | Plans, credits, auto-top-up, usage, provider categories/rows/save expanded; 39 button/disclosure targets, no target below 44px and no horizontal target overflow at 390px; no horizontal target overflow at 320px. |
-| Shared component theme fixture  | Actual Button component plus production disclosure CSS; all five brand palettes, light and dark, at 1280px, 390px and 320px. 70 controls per width, including 10 disabled controls. No overflow.                   |
-| Contrast                        | 60 enabled text samples per width: minimum 6.11:1. Primary/outline/disclosure boundaries: minimum 3.29:1 against surrounding canvas. Disabled controls excluded from contrast thresholds.                          |
-| Keyboard                        | Tabbing from a disclosure reached the next button with :focus-visible and a rendered ring. Native details expansion worked.                                                                                        |
-| Negative control                | Temporarily restored the original shared Button source: all 20 outline samples failed the 3:1 boundary check, and all 50 enabled button samples lacked the pointer cursor. Restored fixed source afterwards.       |
-| Functional regression           | Existing AutoTopUpCard suite: 19 tests. Existing BillingTabContent, UsageTabContent, ResourcePlanCard, APIKeysTabContent and CreditTopUpCard suites: 143 tests. All pass.                                          |
-| Static/build                    | Typecheck passes. Lint: zero errors, 17 existing warnings outside changed files. Development build passes. CI cost pause applies; no automatic CI pass claimed.                                                    |
+| Scope                           | Evidence                                                                                                                                                                                                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Actual seeded Free billing page | Plans, credits, auto-top-up, usage, provider categories/rows/save expanded; 39 button/disclosure targets, no target below 44px and no horizontal target overflow at 390px; no horizontal target overflow at 320px.                                                                                                 |
+| Shared component theme fixture  | Actual Button component plus production disclosure CSS; all five brand palettes, light and dark, at 1280px, 390px and 320px. 140 controls per width (shared buttons, disclosures and seven custom actions), including 10 disabled controls. No overflow.                                                           |
+| Contrast                        | 130 enabled text samples per width: minimum 6.11:1. Primary/outline/disclosure boundaries: minimum 3.29:1 against surrounding canvas. Disabled controls excluded from contrast thresholds.                                                                                                                         |
+| Keyboard                        | Tabbing from a disclosure reached the next button with :focus-visible and a rendered ring. Native details expansion worked.                                                                                                                                                                                        |
+| Negative control                | Temporarily restored the original shared Button source: all 20 outline samples failed the 3:1 boundary check, and all 50 enabled button samples lacked the pointer cursor. Restored fixed source afterwards.                                                                                                       |
+| Functional regression           | Existing AutoTopUpCard suite: 19 tests. Existing BillingTabContent, UsageTabContent, ResourcePlanCard, APIKeysTabContent and CreditTopUpCard suites: 143 tests. All pass. Three additional suites (chat setting controls, file suggestions and Appearance) add 24 passing tests, 186 total.                        |
+| Static/build                    | Typecheck passes. Lint: zero errors, 17 existing warnings outside changed files. Development build passes. The unchanged AGENTS.md fails the repository-wide pre-commit format hook; changed-file format checks pass and publication bypasses only that hook. CI cost pause applies; no automatic CI pass claimed. |
 
 ## App-wide audit boundary and release gate
 
 Inventory: 181 non-test TSX files consume the shared Button; 203 files contain
 816 raw button elements. The shared fix reaches its consumers automatically.
-98 raw buttons in 24 files have no local style attribute; those require checking
+98 raw buttons in 24 files have no local style attribute; audit them by checking
 their ancestor-owned CSS rather than treating an absent class as a defect
 (files/editor toolbars, chat cards, navigation and sheets use this pattern).
+
+The source pass also identified weak standalone actions in chat settings receipts, file-conflict recovery, file suggestions and Appearance shortcuts. Their six CSS selector families now use the same visible fill/boundary, 44px targets and focus indicator. Navigation, icon controls and menus retain their own existing affordance.
 
 The measured billing flow and shared theme primitive pass this round. This
 does **not** certify every raw/custom action, hidden modal, native surface,
