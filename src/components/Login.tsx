@@ -74,6 +74,7 @@ import {
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
+import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
@@ -676,6 +677,7 @@ const Login = () => {
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
     setSocialProviderLoading(method)
     try {
+      makePopupOriginValidationRetryable(auth)
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
