@@ -21,6 +21,13 @@ import {
 
 const mocks = vi.hoisted(() => ({
   getToken: vi.fn(),
+  activeGraph: vi.fn(() => ({
+    ready: true,
+    canWrite: true,
+    status: "main",
+    kgID: "",
+    label: "Personal",
+  })),
   activeThreadId: vi.fn(),
   audio: {
     startCapture: vi.fn(),
@@ -91,6 +98,10 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mocks.activeThreadId,
   }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => mocks.activeGraph,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -182,6 +193,13 @@ function mockWakeLock() {
 }
 
 beforeEach(() => {
+  mocks.activeGraph.mockReturnValue({
+    ready: true,
+    canWrite: true,
+    status: "main",
+    kgID: "",
+    label: "Personal",
+  })
   Reflect.deleteProperty(navigator, "wakeLock")
   queryClient = new QueryClient({
     defaultOptions: {
@@ -1123,6 +1141,112 @@ describe("LiveModeProvider websocket setup", () => {
 
     receiveMessage(socket, { type: "session_ended" })
     expect(socket.close).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the starting thread and graph through navigation and returns a durable save receipt", async () => {
+    const live = renderLiveModeProvider()
+    mocks.activeThreadId.mockReturnValue("starting-thread")
+    mocks.activeGraph.mockReturnValue({
+      ready: true,
+      canWrite: true,
+      status: "resolved",
+      kgID: "app_starting_owner",
+      label: "Team",
+    })
+    await live().startMeetingMode()
+    const socket = openSocket()
+    expect(new URL(socket.url).searchParams.get("kg")).toBe(
+      "app_starting_owner"
+    )
+    expect(new URL(socket.url).searchParams.get("session_id")).toBe(
+      "starting-thread"
+    )
+    mocks.activeThreadId.mockReturnValue("elsewhere")
+    mocks.activeGraph.mockReturnValue({
+      ready: true,
+      canWrite: true,
+      status: "main",
+      kgID: "",
+      label: "Personal",
+    })
+    live().stopLiveMode()
+    expect(live().meetingSave()?.status).toBe("saving")
+    receiveMessage(socket, {
+      type: "session_ended",
+      saveStatus: "saved",
+      savedSession: {
+        pairId: "meeting-pair",
+        threadId: "starting-thread",
+        kgId: "app_starting_owner",
+        title: "Planning",
+      },
+    })
+    expect(live().meetingSave()).toMatchObject({
+      status: "saved",
+      pairId: "meeting-pair",
+      threadId: "starting-thread",
+      kgId: "app_starting_owner",
+      title: "Planning",
+    })
+    expect(live().isSummarizing()).toBe(false)
+    live().dismissMeetingSave()
+    expect(live().meetingSave()).toBeNull()
+  })
+
+  it.each(["failed", "empty"] as const)(
+    "shows the backend %s save outcome without a success receipt",
+    async (status) => {
+      const live = renderLiveModeProvider()
+      await live().startMeetingMode()
+      const socket = openSocket()
+      live().stopLiveMode()
+      receiveMessage(socket, { type: "session_ended", saveStatus: status })
+      expect(live().meetingSave()?.status).toBe(status)
+      expect(live().meetingSave()?.pairId).toBeUndefined()
+      expect(live().isSummarizing()).toBe(false)
+    }
+  )
+
+  it("does not present a receipt for the wrong destination as success", async () => {
+    const live = renderLiveModeProvider()
+    await live().startMeetingMode()
+    const socket = openSocket()
+    live().stopLiveMode()
+    receiveMessage(socket, {
+      type: "session_ended",
+      saveStatus: "saved",
+      savedSession: {
+        pairId: "wrong",
+        threadId: "another-thread",
+        kgId: "",
+        title: "Wrong",
+      },
+    })
+    expect(live().meetingSave()?.status).toBe("unconfirmed")
+    expect(live().meetingSave()?.pairId).toBeUndefined()
+  })
+
+  it("keeps a disconnected save unconfirmed instead of silently clearing it", async () => {
+    const live = renderLiveModeProvider()
+    await live().startMeetingMode()
+    const socket = openSocket()
+    live().stopLiveMode()
+    socket.onclose?.(new CloseEvent("close"))
+    expect(live().meetingSave()?.status).toBe("unconfirmed")
+  })
+
+  it("rejects meeting startup while the selected graph is unresolved", async () => {
+    const live = renderLiveModeProvider()
+    mocks.activeGraph.mockReturnValue({
+      ready: false,
+      canWrite: false,
+      status: "loading",
+      kgID: "",
+      label: "Loading",
+    })
+    await live().startMeetingMode()
+    expect(webSockets).toHaveLength(0)
+    expect(mocks.audio.startCapture).not.toHaveBeenCalled()
   })
 
   it("declines approval requests without interrupting a meeting", async () => {

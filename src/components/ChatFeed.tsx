@@ -1,3 +1,4 @@
+import { MeetingSaveNotice } from "@/components/MeetingSaveNotice"
 import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -1617,6 +1618,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           ""
         )}
       </div>
+      <MeetingSaveNotice />
       <div class="chat-feed-surface-stack">
         <Switch>
           {/*
