@@ -288,6 +288,50 @@ describe("ComposeProvider graph-scoped drafts", () => {
     ).toBeNull()
   })
 
+  it("keeps an existing draft and discards a blocked report starter", async () => {
+    promptStorageMock.hydration = {
+      prompt: "My unfinished request",
+      updatedAt: 1,
+      source: "local",
+    }
+    queueComposerPrefill("user-a", "main", "Report starter", {
+      onBlocked: "discard",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("My unfinished request")
+    )
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Report starter"
+    )
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+
+    cleanup()
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    const emptyDestination = renderComposeProvider()
+    await waitFor(() => expect(emptyDestination().message()).toBe(""))
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Report starter"
+    )
+  })
+
+  it("uses a report starter once when the destination draft is empty", async () => {
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    queueComposerPrefill("user-a", "main", "Report starter", {
+      onBlocked: "discard",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() => expect(compose().message()).toBe("Report starter"))
+    expect(promptStorageMock.savePrompt).toHaveBeenCalledWith("Report starter")
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+  })
+
   it("replaces a same-agent draft when the canonical graph changes", async () => {
     const [scopeKey, setScopeKey] = createSignal('["main",""]')
     promptStorageMock.scopeKey = scopeKey

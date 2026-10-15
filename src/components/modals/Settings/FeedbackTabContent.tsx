@@ -104,7 +104,9 @@ const FeedbackTabContent: Component = () => {
       )
       const switchingFromThread = !!threads.activeThreadId()
       if (switchingFromThread) {
-        queueComposerPrefill(uid, MAIN_SESSION_ID, prompt)
+        queueComposerPrefill(uid, MAIN_SESSION_ID, prompt, {
+          onBlocked: "discard",
+        })
         threads.setActiveThreadId(null)
         requestNewChat()
       } else {
