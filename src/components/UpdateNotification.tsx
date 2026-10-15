@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { NoticeCard } from "@/components/ui/NoticeCard"
 import { msg, T, useT } from "@/i18n"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo } from "@/lib/platform"
@@ -124,35 +125,55 @@ const UpdateNotification = () => {
       : sendMessageHeight + spacingMargin
   }
 
+  // While this card shows, bottom-right toasts (the "Added to …" notice) sit
+  // just above it instead of on top of it: global.css adds this height.
+  const stackAbove = (el: HTMLDivElement) => {
+    const root = document.documentElement
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty(
+        "--ditto-corner-stack",
+        `${Math.round(el.getBoundingClientRect().height) + 12}px`
+      )
+    })
+    observer.observe(el)
+    onCleanup(() => {
+      observer.disconnect()
+      root.style.removeProperty("--ditto-corner-stack")
+    })
+  }
+
   return (
     <Show when={visible() && updateState().needsRefresh}>
       <div
+        ref={stackAbove}
         class={cn(
-          "fixed z-150 rounded-lg shadow-lg transition-all",
+          "fixed z-150",
           updateState().status === "outdated"
-            ? "inset-x-4 bg-background/95 backdrop-blur-md"
-            : "right-4 bg-background max-w-md"
+            ? "inset-x-4"
+            : "right-4 max-sm:left-4"
         )}
         style={{
           bottom: `${getBottomOffset()}px`,
         }}
       >
-        <div class="flex items-center justify-between px-4 py-3 space-x-4">
-          <div class="text-xl">
-            {updateState().status === "outdated" ? "⚠️" : "🔄"}
-          </div>
-          <div class="flex-1 text-sm">{getMessage()}</div>
-          <div class="flex items-center space-x-2">
-            <Button onClick={handleUpdate}>
-              <T>Update Now</T>
+        <NoticeCard
+          icon={updateState().status === "outdated" ? "⚠️" : "🔄"}
+          message={getMessage()}
+          class={
+            updateState().status === "outdated"
+              ? "max-w-none bg-background/95 backdrop-blur-md"
+              : undefined
+          }
+        >
+          <Button onClick={handleUpdate}>
+            <T>Update Now</T>
+          </Button>
+          <Show when={updateState().status !== "outdated"}>
+            <Button variant="outline" onClick={handleDismiss}>
+              <T>Later</T>
             </Button>
-            <Show when={updateState().status !== "outdated"}>
-              <Button variant="outline" onClick={handleDismiss}>
-                <T>Later</T>
-              </Button>
-            </Show>
-          </div>
-        </div>
+          </Show>
+        </NoticeCard>
       </div>
     </Show>
   )

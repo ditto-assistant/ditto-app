@@ -49,6 +49,34 @@
   }
 }
 
+/* Bottom-right toasts are corner notices drawn with NoticeCard (the "Added
+   to …" notice). They sit where the app update card sits (UpdateNotification):
+   16px from the right, clear of the composer below 1280px, 24px from the
+   bottom on a wide screen, and as wide as their content up to 28rem. These
+   outrank Sonner's own bottom and 600px rules, which put a bottom toast 20px
+   from the bottom, on top of the composer. While the update card shows, they
+   stack above it (--ditto-corner-stack, set by UpdateNotification). */
+[data-sonner-toaster][data-y-position="bottom"][data-x-position="right"] {
+  right: 16px;
+  left: auto;
+  width: min(28rem, calc(100vw - 32px));
+  bottom: calc(
+    156px + env(safe-area-inset-bottom, 0px) + var(--ditto-corner-stack, 0px)
+  );
+}
+[data-sonner-toaster][data-y-position="bottom"][data-x-position="right"]
+  [data-sonner-toast] {
+  left: auto;
+  right: 0;
+  width: auto;
+  max-width: 100%;
+}
+@media (min-width: 1280px) {
+  [data-sonner-toaster][data-y-position="bottom"][data-x-position="right"] {
+    bottom: calc(24px + var(--ditto-corner-stack, 0px));
+  }
+}
+
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
