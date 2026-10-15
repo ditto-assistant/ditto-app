@@ -9,6 +9,7 @@ import {
 import { isNewUserScenario } from "./simulatorScenario"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
+import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -273,6 +274,29 @@ const workflowEditParts: ContentV2[] = [
   },
 ]
 
+/**
+ * One turn per served view (the backend's own show_<kind> output, from
+ * served-views.json): a lead-in sentence, the call, and its result. The view
+ * call rows should disappear and each card should stand as the reply.
+ */
+const viewTurnParts = (raw: unknown, i: number): ContentV2[] => {
+  const view = raw as { type: string }
+  const id = `sim-view-call-${i}`
+  return [
+    { type: "text", content: `Here is the ${view.type} view.` },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: `show_${view.type}`, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: JSON.stringify(raw) },
+    },
+  ]
+}
+
 /** The workflow proposal card's tool call and result, under a call id. */
 export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
   {
@@ -460,6 +484,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:25:00.000Z",
     updatedAt: "2026-04-30T01:25:00.000Z",
+  },
+  {
+    id: "sim-views",
+    type: "chat",
+    title: "Views QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:27:00.000Z",
+    updatedAt: "2026-04-30T01:27:00.000Z",
   },
   {
     id: "sim-workflow-edit",
@@ -1231,6 +1265,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         "2026-04-30T01:25:00.000Z"
       ),
     ],
+  ],
+  [
+    "sim-views",
+    (servedViews as unknown[]).map((raw, i) =>
+      makeSimulatorPartsMemory(
+        `sim-views-memory-${i}`,
+        [makeText(`Show me a ${(raw as { type: string }).type} view.`)],
+        viewTurnParts(raw, i),
+        `2026-04-30T01:27:${String(10 + i).padStart(2, "0")}.000Z`
+      )
+    ),
   ],
   [
     "sim-workflow-edit",

@@ -1291,3 +1291,102 @@
     box-shadow: 0 0 0 2px var(--ditto-ink);
   }
 }
+
+/* --- Views: metric tiles, timelines, flagged table rows ----------------- */
+
+.ditto-a2ui .dt-metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ditto-sp-xs);
+  min-width: 140px;
+}
+
+.ditto-a2ui .dt-metric-value {
+  font-size: var(--ditto-font-title);
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-metric-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--ditto-font-meta);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+/* Monochrome on purpose: the direction is written beside the bars. */
+.ditto-a2ui .dt-metric-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 36px;
+}
+
+.ditto-a2ui .dt-metric-bars > span {
+  flex: 1 1 0;
+  max-width: 14px;
+  min-height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--foreground) 32%, transparent);
+}
+
+.ditto-a2ui .dt-metric-bars > span:last-child {
+  background: var(--foreground);
+}
+
+.ditto-a2ui .dt-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ditto-a2ui .dt-timeline > li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 var(--ditto-sp-md) var(--ditto-sp-md);
+  border-left: 1px solid var(--border);
+}
+
+.ditto-a2ui .dt-timeline > li:last-child {
+  padding-bottom: 0;
+  border-left-color: transparent;
+}
+
+.ditto-a2ui .dt-timeline > li::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ditto-r-full);
+  background: var(--foreground);
+}
+
+.ditto-a2ui .dt-timeline-title {
+  margin: 0;
+  font-size: var(--ditto-font-control);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-table-flag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: var(--ditto-font-meta);
+  font-weight: 600;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.ditto-a2ui tr[data-flagged] > td {
+  font-weight: 600;
+}

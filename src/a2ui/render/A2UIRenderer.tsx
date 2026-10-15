@@ -107,6 +107,28 @@ function A2UIIcon(props: { name: IconName; size?: number; class?: string }) {
   )
 }
 
+/** Tone as a glyph and a word, never colour alone. */
+const TONE_CHIP = {
+  positive: { icon: "check", label: "Good", status: "done" },
+  caution: { icon: "info", label: "Check", status: "needs-approval" },
+  negative: { icon: "flag", label: "Problem", status: "failed" },
+} as const satisfies Record<
+  string,
+  { icon: IconName; label: string; status: StatusValue }
+>
+
+function ToneChip(props: { tone: keyof typeof TONE_CHIP }) {
+  const chip = () => TONE_CHIP[props.tone]
+  return (
+    <Show when={chip()}>
+      <span class="dt-chip" data-status={chip().status}>
+        <A2UIIcon name={chip().icon} size={14} />
+        {chip().label}
+      </span>
+    </Show>
+  )
+}
+
 function RenderError(props: { message: string }) {
   return <div class="dt-render-error">A2UI: {props.message}</div>
 }
@@ -1501,6 +1523,15 @@ function ComponentSwitch(props: SwitchProps) {
         const value = props.surface.getData(rowsPath(), props.scope)
         return Array.isArray(value) ? value : []
       })
+      // A labelled chip on rows whose flag field is true, so the mark is
+      // never colour or position alone.
+      const flag = () => n().flag as { key: string; label: unknown } | undefined
+      const flagged = (i: number) => {
+        const f = flag()
+        return f
+          ? props.surface.getData(f.key, `${rowsPath()}/${i}`) === true
+          : false
+      }
       return (
         <Show when={rows().length > 0} fallback={child(n().emptyState)}>
           {/* Overflow is contained to the table, never the page. */}
@@ -1521,9 +1552,9 @@ function ComponentSwitch(props: SwitchProps) {
               <tbody>
                 <For each={rows()}>
                   {(_row, i) => (
-                    <tr>
+                    <tr data-flagged={flagged(i()) ? "" : undefined}>
                       <For each={cols()}>
-                        {(col) => (
+                        {(col, c) => (
                           <td style={{ "text-align": col.align ?? "start" }}>
                             {String(
                               props.surface.getData(
@@ -1531,6 +1562,14 @@ function ComponentSwitch(props: SwitchProps) {
                                 `${rowsPath()}/${i()}`
                               ) ?? ""
                             )}
+                            {/* In the first cell, so it stays in view when a
+                                narrow table scrolls sideways. */}
+                            <Show when={c() === 0 && flagged(i())}>
+                              <span class="dt-table-flag">
+                                <A2UIIcon name="flag" size={12} />
+                                {str(flag()?.label)}
+                              </span>
+                            </Show>
                           </td>
                         )}
                       </For>
@@ -1540,6 +1579,113 @@ function ComponentSwitch(props: SwitchProps) {
               </tbody>
             </table>
           </div>
+        </Show>
+      )
+    }
+
+    case "Metric": {
+      const series = createMemo(() => {
+        const binding = n().series as { path: string } | undefined
+        const value = binding
+          ? props.surface.getData(binding.path, props.scope)
+          : undefined
+        return Array.isArray(value)
+          ? value.filter((v): v is number => typeof v === "number")
+          : []
+      })
+      // Bars start at zero when every value is positive, so a bar half as
+      // tall is half as much. A series that crosses zero is scaled between its
+      // own low and high instead. Either way a sliver keeps the smallest value
+      // visible.
+      const heights = createMemo(() => {
+        const values = series()
+        if (values.length === 0) return []
+        const hi = Math.max(...values)
+        const lo = Math.min(...values)
+        if (lo >= 0) {
+          return values.map((v) =>
+            hi === 0 ? 4 : Math.max(4, Math.round((v / hi) * 100))
+          )
+        }
+        return values.map((v) =>
+          hi === lo ? 60 : 8 + Math.round(((v - lo) / (hi - lo)) * 92)
+        )
+      })
+      const trend = () => n().trend as "up" | "down" | "flat" | undefined
+      const trendWord = () =>
+        trend() === "up" ? "Up" : trend() === "down" ? "Down" : "Flat"
+      const trendIcon = (): IconName =>
+        trend() === "up" ? "up" : trend() === "down" ? "down" : "minus"
+      return (
+        <div class="dt-metric" data-testid={n().testId} style={style()}>
+          <p class="dt-label dt-muted">{str(n().label)}</p>
+          <p class="dt-metric-value">{str(n().value)}</p>
+          <div class="dt-row-flex dt-gap-sm items-center flex-wrap">
+            <Show when={trend()}>
+              <span class="dt-metric-trend">
+                <A2UIIcon name={trendIcon()} size={14} />
+                {trendWord()}
+              </span>
+            </Show>
+            <Show when={bool(n().estimate)}>
+              <span class="badge" data-variant="outline">
+                Estimate
+              </span>
+            </Show>
+          </div>
+          <Show when={heights().length > 0}>
+            <div
+              class="dt-metric-bars"
+              role="img"
+              aria-label={`${str(n().label)}: ${series().join(", ")}`}
+            >
+              <For each={heights()}>
+                {(h) => <span style={{ height: `${h}%` }} />}
+              </For>
+            </div>
+          </Show>
+          <Show when={n().detail}>
+            <p class="dt-caption dt-muted">{str(n().detail)}</p>
+          </Show>
+        </div>
+      )
+    }
+
+    case "Timeline": {
+      type TimelineItem = {
+        when: string
+        datetime: string
+        title: string
+        detail?: string
+        tone?: "positive" | "caution" | "negative"
+      }
+      const itemsPath = () => (n().items as { path: string })?.path ?? ""
+      const items = createMemo(() => {
+        const value = props.surface.getData(itemsPath(), props.scope)
+        return Array.isArray(value) ? (value as TimelineItem[]) : []
+      })
+      return (
+        <Show when={items().length > 0} fallback={child(n().emptyState)}>
+          <ol class="dt-timeline" data-testid={n().testId} style={style()}>
+            <For each={items()}>
+              {(item) => (
+                <li data-tone={item.tone}>
+                  <time class="dt-caption dt-muted" datetime={item.datetime}>
+                    {item.when}
+                  </time>
+                  <div class="dt-row-flex dt-gap-sm items-center">
+                    <h4 class="dt-timeline-title">{item.title}</h4>
+                    <Show when={item.tone}>
+                      {(tone) => <ToneChip tone={tone()} />}
+                    </Show>
+                  </div>
+                  <Show when={item.detail}>
+                    <p class="dt-caption">{item.detail}</p>
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ol>
         </Show>
       )
     }
@@ -1841,6 +1987,14 @@ export interface A2UISurfaceProps {
    *   receipt  — a record of something already done, so it recedes
    */
   presentation?: "review" | "choice" | "status" | "receipt"
+  /**
+   * The surface renders inside the V2 shell, which already supplies the --v2-*
+   * tokens. The portal scope is then left off: under a brand-kit theme it
+   * makes `--v2-ink` read `--ditto-ink` on the same element where this
+   * surface defines `--ditto-ink` from `--v2-ink`, a cycle that empties every
+   * token derived from them (foreground, muted, chip fills).
+   */
+  inShell?: boolean
 }
 
 /** Root of an A2UI surface. A V2 portal surface that owns its theme scope. */
@@ -1853,6 +2007,7 @@ export function A2UISurface(props: A2UISurfaceProps) {
     "files",
     "placement",
     "presentation",
+    "inShell",
   ])
   // A function, not a value: Solid resolves context at creation time, so the
   // tree must be built INSIDE the provider below to see the file host.
@@ -1861,7 +2016,8 @@ export function A2UISurface(props: A2UISurfaceProps) {
       // `v2-portal-scope` resolves the --v2-* tokens when this renders
       // outside the shell (portals, docs, exports).
       class={cn(
-        "ditto-a2ui v2-portal-scope",
+        "ditto-a2ui",
+        !local.inShell && "v2-portal-scope",
         local.theme === "dark" && "dark",
         local.class
       )}
