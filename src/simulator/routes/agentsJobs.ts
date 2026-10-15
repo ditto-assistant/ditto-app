@@ -35,6 +35,7 @@ import {
   simulatorCodeRouterEnabled,
 } from "../simulatorCodeRouter"
 import { resolveSimulatorProject } from "./agentsProjects"
+import { serviceSuffix } from "./deployedServiceName"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -171,17 +172,6 @@ function workflowPlan(goal: string): WorkflowPlan {
     },
     plannerCost: { inputTokens: 2_100, outputTokens: 640, costMillicents: 90 },
   }
-}
-
-/** Stable eight-hex service suffix, so the Unpublish path can parse it back. */
-function serviceSuffix(projectDir: string): string {
-  let hash = 0x811c9dc5
-  for (const char of projectDir) {
-    hash ^= char.charCodeAt(0)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  // Real service names carry 12 hex digits (agentjobs.AppServiceName).
-  return hash.toString(16).padStart(8, "0") + "0000"
 }
 
 const projectDirOf = (metadata: Record<string, unknown> | undefined) =>

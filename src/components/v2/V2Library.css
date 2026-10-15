@@ -1252,6 +1252,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .v2-app-template-spinner {
-    animation-duration: 3s;
+    animation: none;
   }
 }

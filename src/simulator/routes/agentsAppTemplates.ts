@@ -3,6 +3,7 @@
  * creating an app answers like the backend (a folder can be used once), so
  * New → App from template can be exercised without a backend.
  */
+import { serviceSuffix } from "./deployedServiceName"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const CRM = {
@@ -45,7 +46,9 @@ export const agentAppTemplateRoutes: SimulatorRoute[] = [
       }
       used.add(dir)
       const access = body.access === "public" ? "public" : "space"
-      const serviceName = "ditto-app-" + "c".repeat(12)
+      // Named from the folder like a Ditto Code deploy, so two instances are
+      // two apps (their access is set per service).
+      const serviceName = `ditto-app-${serviceSuffix(dir)}`
       return {
         handled: true as const,
         status: 201,

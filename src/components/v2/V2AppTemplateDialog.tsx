@@ -83,11 +83,14 @@ export default function V2AppTemplateDialog(props: {
   }
 
   const create = async (template: AppTemplate) => {
-    if (!validAppFolder(folder())) return
+    // undefined is a Space still resolving; "" would be Personal Main, so the
+    // app would land in the wrong graph.
+    const kg = kgID()
+    if (kg === undefined || !validAppFolder(folder())) return
     setStep({ kind: "creating", template })
     try {
       const app = await createAppFromTemplate(template.id, {
-        kg: kgID() ?? "",
+        kg,
         projectDir: folder(),
         access: access(),
       })
@@ -133,6 +136,11 @@ export default function V2AppTemplateDialog(props: {
               <Match when={!templates()}>
                 <p role="status" class="v2-app-templates-note">
                   <T>Loading templates…</T>
+                </p>
+              </Match>
+              <Match when={templates()?.length === 0}>
+                <p role="status" class="v2-app-templates-note">
+                  <T>No app templates are available right now.</T>
                 </p>
               </Match>
               <Match when={templates()}>
@@ -271,7 +279,10 @@ export default function V2AppTemplateDialog(props: {
                   >
                     {t(msg("Back"))}
                   </Button>
-                  <Button type="submit" disabled={!validAppFolder(folder())}>
+                  <Button
+                    type="submit"
+                    disabled={kgID() === undefined || !validAppFolder(folder())}
+                  >
                     {t(msg("Create app"))}
                   </Button>
                 </DialogFooter>

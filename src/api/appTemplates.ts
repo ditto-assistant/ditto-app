@@ -90,9 +90,11 @@ export function validAppFolder(name: string): boolean {
 
 /** Turns a display name into a folder name ("Sales CRM" -> "sales-crm"). */
 export function appFolderFromName(name: string): string {
+  // Trailing separators go after the cut, which can end on one.
   return name
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
+    .replace(/^[-_]+/, "")
     .slice(0, 63)
+    .replace(/[-_]+$/, "")
 }

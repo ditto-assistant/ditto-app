@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   openInNewTab: vi.fn(),
   notifyError: vi.fn(),
+  kgID: vi.fn<() => string | undefined>(() => "app_team_owner"),
 }))
 
 vi.mock("@/api/appTemplates", async (importOriginal) => ({
@@ -17,7 +18,7 @@ vi.mock("@/api/appTemplates", async (importOriginal) => ({
   createAppFromTemplate: mocks.create,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "app_team_owner",
+  useActiveGraphKgID: () => mocks.kgID,
 }))
 vi.mock("@/lib/deployedAppUrl", () => ({
   openDeployedAppInNewTab: mocks.openInNewTab,
@@ -54,6 +55,7 @@ const instance = {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mocks.kgID.mockImplementation(() => "app_team_owner")
 })
 
 const renderDialog = () =>
@@ -121,5 +123,36 @@ describe("V2AppTemplateDialog", () => {
         "Couldn't load the templates. Try again in a moment."
       )
     ).toBeTruthy()
+  })
+
+  it("says so when there are no templates", async () => {
+    mocks.list.mockResolvedValue([])
+    renderDialog()
+    expect(
+      await screen.findByText("No app templates are available right now.")
+    ).toBeTruthy()
+  })
+
+  it("does not create an app while the space is still resolving", async () => {
+    // undefined is an unresolved Space; "" would be Personal Main.
+    mocks.kgID.mockImplementation(() => undefined)
+    mocks.list.mockResolvedValue([CRM])
+    renderDialog()
+    fireEvent.click(await screen.findByText("Ditto CRM"))
+    const submit = screen.getByText("Create app").closest("button")!
+    expect(submit).toBeDisabled()
+    fireEvent.submit(submit.closest("form")!)
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it("creates in Personal Main when that is the active graph", async () => {
+    mocks.kgID.mockImplementation(() => "")
+    mocks.list.mockResolvedValue([CRM])
+    mocks.create.mockResolvedValue(instance)
+    renderDialog()
+    fireEvent.click(await screen.findByText("Ditto CRM"))
+    fireEvent.click(screen.getByText("Create app"))
+    await screen.findByText("Ditto CRM is ready")
+    expect(mocks.create.mock.calls[0][1].kg).toBe("")
   })
 })
