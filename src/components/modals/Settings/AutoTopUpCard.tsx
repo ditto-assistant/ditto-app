@@ -42,6 +42,8 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const [dirty, setDirty] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [failure, setFailure] = createSignal("")
+  // Turned off here while sales were paused: keep the card to confirm it.
+  const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
   createEffect(() => {
     const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
@@ -56,6 +58,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       setDirty(false)
       setFailure("")
       setBusy(false)
+      setTurnedOff(false)
     }
   })
   const adopt = (next: AutoTopUp) => {
@@ -106,12 +109,14 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       next.monthlyBudgetCents
     )
   }
-  const actionReady = () =>
-    !!config() &&
-    config()?.status !== "unavailable" &&
-    !query.isError &&
-    !query.isPending &&
-    !busy()
+  // "unavailable": billing sales are paused. No new refill starts, but the
+  // stored consent is kept, so a payer who opted in must still see that and
+  // be able to turn it off (the backend accepts enabled:false while paused;
+  // DITTO-823 F2). Enabling, editing and payment setup wait for sales.
+  const paused = () => config()?.status === "unavailable"
+  const disableReady = () =>
+    !!config() && !query.isError && !query.isPending && !busy()
+  const actionReady = () => disableReady() && !paused()
   const report = (error: unknown) => {
     const displayed = notifyError(error, t, {
       operation: t(msg("Unable to update auto-top-up")),
@@ -120,7 +125,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     setFailure(displayed.message)
   }
   const save = async (enable: boolean) => {
-    if (!actionReady()) return
+    if (enable ? !actionReady() : !disableReady()) return
     const snapshot = identity
     const queryKey = ["autoTopUp", user()?.uid, props.companyId ?? "personal"]
     const next = limits()
@@ -131,10 +136,11 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
         (!config()?.enabled && !consent()))
     )
       return
+    const wasPaused = paused()
     setBusy(true)
     setFailure("")
     try {
-      const updated = await updateAutoTopUp(
+      const response = await updateAutoTopUp(
         enable
           ? {
               enabled: true,
@@ -145,11 +151,16 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
           : { enabled: false },
         props.companyId
       )
+      // The update response does not report the sales pause the settings
+      // read did; keep it, so paused-only actions stay hidden.
+      const updated: AutoTopUp =
+        wasPaused && !enable ? { ...response, status: "unavailable" } : response
       // Keep the authoritative response with the payer that authorized it.
       queryClient.setQueryData(queryKey, updated)
       if (snapshot !== identity) return
       setDirty(false)
       setConsent(false)
+      if (wasPaused && !updated.enabled) setTurnedOff(true)
       // The mutation response is authoritative; polling can refresh it later.
       adopt(updated)
     } catch (error) {
@@ -174,7 +185,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   }
   const prefix = () => `auto-top-up-${props.companyId ?? "personal"}`
   return (
-    <Show when={query.isError || config()?.status !== "unavailable"}>
+    <Show when={query.isError || !paused() || config()?.enabled || turnedOff()}>
       <V2SettingsGroup
         title={<T>Automatic credit top-ups</T>}
         description={
@@ -201,7 +212,40 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
               <T>Try again</T>
             </Button>
           </Show>
-          <Show when={config()?.status !== "unavailable" && config()}>
+          <Show when={paused() && config()}>
+            {(current) => (
+              <Show
+                when={current().enabled}
+                fallback={
+                  <p role="status" class="text-sm">
+                    <T>
+                      Auto-top-up is off. No automatic charges will be made.
+                    </T>
+                  </p>
+                }
+              >
+                <p role="status" class="text-sm">
+                  <T>
+                    Auto-top-up is paused while new billing purchases are
+                    unavailable. No new automatic charges start; a payment
+                    already in progress may still complete. Your setting stays
+                    on and refills resume when purchases reopen. Turn it off to
+                    stop them.
+                  </T>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="min-h-11"
+                  disabled={!disableReady()}
+                  onClick={() => void save(false)}
+                >
+                  <T>Disable auto-top-up</T>
+                </Button>
+              </Show>
+            )}
+          </Show>
+          <Show when={!paused() && config()}>
             {(current) => (
               <>
                 <p role="status" class="text-sm">
