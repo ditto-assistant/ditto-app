@@ -303,6 +303,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   getArtifactKindLabel,
+  htmlFrameSandbox,
   OPAQUE_HTML_FRAME_SANDBOX,
 } from "@/lib/artifactTypes"
 import {
@@ -12000,10 +12001,13 @@ export const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              {/* Neither frame gets allow-same-origin. A srcdoc frame would
-                  share the app's origin, and the live URL comes from metadata
-                  any Space writer can set. One frame per mode, so a stale
-                  srcdoc never covers a live URL. */}
+              {/* A srcdoc frame would share the app's origin, so inline HTML
+                  never gets allow-same-origin. serviceUrl has already passed
+                  deployedAppFrameURL, so the live frame is always an https
+                  run.app page on another origin: allow-same-origin gives it
+                  only its own origin, which its relative fetches, storage and
+                  cookies need. One frame per mode, so a stale srcdoc never
+                  covers a live URL. */}
               <Show
                 when={serviceUrl()}
                 keyed
@@ -12018,7 +12022,7 @@ export const ArtifactBody: Component<{
               >
                 {(url) => (
                   <iframe
-                    sandbox={OPAQUE_HTML_FRAME_SANDBOX}
+                    sandbox={htmlFrameSandbox(url)}
                     class="flex-1 border-0 bg-white"
                     src={url}
                     title={t(msg("Live App"))}
