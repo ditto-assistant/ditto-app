@@ -1564,6 +1564,82 @@ describe("V2FilePreview", () => {
     ).toBeInTheDocument()
   })
 
+  // A file preview must never run artifact HTML as the app: with
+  // allow-scripts, allow-same-origin on an app-origin frame would let the file
+  // read the app's storage, including the Firebase refresh token.
+  describe("HTML frame origin (DITTO-400)", () => {
+    const htmlFile = (previewURL: string, content = "") =>
+      ({
+        ...artifact,
+        title: "page.html",
+        path: "site/page.html",
+        artifactType: "html",
+        fileType: "html",
+        contentType: "text/html",
+        content,
+        previewURL,
+      }) as AgentArtifact
+
+    const showHtmlFile = async (file: AgentArtifact) => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: file, content: file.content, revision: 3 },
+      }
+      render(() => (
+        <V2FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      return waitFor(() => {
+        const frames = document.querySelectorAll("iframe.v2-html-preview")
+        expect(frames).toHaveLength(1)
+        return frames[0]!
+      })
+    }
+    const sandboxTokens = (frame: Element) =>
+      (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
+
+    it("renders stored HTML without the app's origin", async () => {
+      const frame = await showHtmlFile(
+        htmlFile("", "<script>void parent.localStorage.length</script>")
+      )
+      expect(frame.hasAttribute("srcdoc")).toBe(true)
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    it.each([
+      ["an app-origin URL", `${window.location.origin}/files/page.html`],
+      ["a relative path", "/files/page.html"],
+      ["a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
+    ])("never gives %s the app's origin", async (_label, previewURL) => {
+      const frame = await showHtmlFile(htmlFile(previewURL))
+      expect(frame.getAttribute("src")).toBe(
+        new URL(previewURL, window.location.href).href
+      )
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    it("lets a file on another origin keep its own origin", async () => {
+      const frame = await showHtmlFile(
+        htmlFile("https://files.example/site/page.html")
+      )
+      expect(frame).toHaveAttribute(
+        "src",
+        "https://files.example/site/page.html"
+      )
+      expect(sandboxTokens(frame)).toEqual(
+        expect.arrayContaining(["allow-scripts", "allow-same-origin"])
+      )
+    })
+  })
+
   it("tells the directory which file resolved, so Recents can record it", () => {
     const onArtifactResolved = vi.fn()
     render(() => (

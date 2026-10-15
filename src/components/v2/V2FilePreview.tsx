@@ -97,6 +97,8 @@ import {
   artifactDisplayKind,
   artifactOpenURL,
   getArtifactKindLabel,
+  htmlFrameSandbox,
+  OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
 import { track } from "@/lib/analytics"
@@ -1721,7 +1723,7 @@ function V2ArtifactPreview(props: {
         <iframe
           class="v2-html-preview"
           title={props.artifact.title || "HTML preview"}
-          sandbox="allow-forms allow-modals allow-popups allow-scripts"
+          sandbox={OPAQUE_HTML_FRAME_SANDBOX}
           srcdoc={storedHtml()}
         />
       </Match>
@@ -1733,12 +1735,19 @@ function V2ArtifactPreview(props: {
         }
       >
         {(url) => (
-          <iframe
-            class="v2-html-preview"
-            title={props.artifact.title || "HTML preview"}
-            sandbox="allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
-            src={url()}
-          />
+          // Only another origin may keep `allow-same-origin`. Keyed so each
+          // address gets a fresh frame: a changed sandbox applies only from
+          // the next navigation (DITTO-400).
+          <Show when={url()} keyed>
+            {(src) => (
+              <iframe
+                class="v2-html-preview"
+                title={props.artifact.title || "HTML preview"}
+                sandbox={htmlFrameSandbox(src)}
+                src={src}
+              />
+            )}
+          </Show>
         )}
       </Match>
       <Match when={props.displayKind === "markdown"}>

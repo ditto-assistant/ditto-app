@@ -278,6 +278,65 @@ export const safeBrowserURL = (value: string | undefined): string => {
 }
 
 /**
+ * Sandbox that runs artifact HTML in an opaque origin. Use it for inline
+ * `srcdoc` content, a URL on the app's own origin, and any URL taken from
+ * artifact metadata that a Space writer can set. Without it a frame could run
+ * as the app: with `allow-scripts` the artifact could then read the app's
+ * storage (including the Firebase refresh token) and remove its own sandbox
+ * (DITTO-400).
+ */
+export const OPAQUE_HTML_FRAME_SANDBOX =
+  "allow-forms allow-modals allow-popups allow-scripts"
+
+/**
+ * Sandbox for a page served from another origin, such as a deployed app. Here
+ * `allow-same-origin` grants only that page's own origin.
+ */
+export const CROSS_ORIGIN_HTML_FRAME_SANDBOX =
+  "allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
+
+/**
+ * `value` when it is an http(s) URL on a different origin from the app, so a
+ * frame may load it with `allow-same-origin`; "" otherwise. `javascript:`,
+ * `data:` and `blob:` URLs, relative paths and app-origin URLs are refused.
+ */
+export const crossOriginFrameURL = (value: string | undefined): string => {
+  const safe = safeBrowserURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  if (url.protocol !== "http:" && url.protocol !== "https:") return ""
+  if (typeof window !== "undefined" && url.origin === window.location.origin) {
+    return ""
+  }
+  return url.href
+}
+
+/** The sandbox for an artifact HTML frame that loads `src`. */
+export const htmlFrameSandbox = (src: string): string =>
+  crossOriginFrameURL(src)
+    ? CROSS_ORIGIN_HTML_FRAME_SANDBOX
+    : OPAQUE_HTML_FRAME_SANDBOX
+
+// Cloud Run's URL for a Ditto Code deployment: the backend names each service
+// `ditto-app-<12 hex>`. run.app is a shared domain, so this check only keeps
+// metadata from pointing a live-app frame somewhere arbitrary. It does not
+// prove that Ditto deployed the app; the opaque-origin sandbox protects the app.
+const DEPLOYED_APP_HOST =
+  /^ditto-app-[a-f0-9]{12}(?:-[a-z0-9-]+)?\.(?:[a-z0-9-]+\.)*run\.app$/
+
+/**
+ * `value` when it is the https URL of a deployed Ditto Code app; "" otherwise.
+ */
+export const deployedAppFrameURL = (value: string | undefined): string => {
+  const safe = crossOriginFrameURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  return url.protocol === "https:" && DEPLOYED_APP_HOST.test(url.hostname)
+    ? url.href
+    : ""
+}
+
+/**
  * The best URL for showing or downloading a file, preferring a render-ready
  * preview over the raw original.
  */
