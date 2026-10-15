@@ -28,7 +28,10 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
-import { ImageViewerProvider } from "@/hooks/useImageViewer"
+import {
+  ImageViewerProvider,
+  MediaViewerModalScope,
+} from "@/hooks/useImageViewer"
 import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
@@ -155,12 +158,14 @@ const ArtifactsSkeletonModal = () => {
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/ImageViewer")}
-        fallback={<ImageViewerSkeletonModal />}
-      >
-        {(ImageViewer) => <ImageViewer />}
-      </LazyShow>
+      <MediaViewerModalScope>
+        <LazyShow
+          load={() => import("@/components/modals/ImageViewer")}
+          fallback={<ImageViewerSkeletonModal />}
+        >
+          {(ImageViewer) => <ImageViewer />}
+        </LazyShow>
+      </MediaViewerModalScope>
     ),
   },
   [ModalId.memoryNodeViewer]: {
