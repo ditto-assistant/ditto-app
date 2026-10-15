@@ -29,26 +29,66 @@ const LEGACY_LANE_COOKIE =
 const PARENT_DOMAIN = ".heyditto.ai"
 
 /**
- * Whether the lane's backend is the DITTO-325 generation, which writes
- * __Host-session_ cookies; the older one never does. Such a lane's share host
- * keeps its own sessions and no longer sees the API's, so the smoke reaches
- * share through its "Continue as" bridge.
+ * Which backend generation wrote a lane's session cookies, which decides how
+ * the smoke reaches share:
+ * - "host-only": the DITTO-325 backend's __Host-session_ cookies. The share
+ *   host keeps its own sessions and no longer sees the API's, so the smoke
+ *   goes through its "Continue as" bridge.
+ * - "legacy": the old lane names on .heyditto.ai, from a backend before
+ *   DITTO-325. The share host reads the same cookies and renders its roster.
+ * - "legacy-guarded": only the old lane names, none on .heyditto.ai. A
+ *   backend before DITTO-325 behind the lane routes' Caddy guard, which
+ *   strips Domain from every cookie it passes, so the cookies stay on the
+ *   host that set them. Its share host cannot see the API's sign-in and has
+ *   no bridge either, so share cannot pass until the backend branch is
+ *   rebased onto DITTO-325.
+ * - "unknown": neither shape, including an empty jar.
  */
+export type LaneCookieGeneration =
+  | "host-only"
+  | "legacy"
+  | "legacy-guarded"
+  | "unknown"
+
+export function laneCookieGeneration(
+  jar: readonly JarCookie[]
+): LaneCookieGeneration {
+  if (jar.some((cookie) => cookie.name.startsWith(HOST_ONLY_LANE_PREFIX)))
+    return "host-only"
+  const legacy = jar.filter((cookie) => LEGACY_LANE_COOKIE.test(cookie.name))
+  if (!legacy.length) return "unknown"
+  return legacy.some((cookie) => cookie.domain.startsWith("."))
+    ? "legacy"
+    : "legacy-guarded"
+}
+
+/** Whether the lane is the DITTO-325 generation (see laneCookieGeneration). */
 export function laneWritesHostOnlyCookies(jar: readonly JarCookie[]): boolean {
-  return jar.some((cookie) => cookie.name.startsWith(HOST_ONLY_LANE_PREFIX))
+  return laneCookieGeneration(jar) === "host-only"
 }
 
 /**
+ * The share stage's explanation for a "legacy-guarded" lane, so its failure
+ * names the cause instead of a bare roster assertion.
+ */
+export const LEGACY_GUARDED_SHARE =
+  "pre-DITTO-325 lane backend behind the host-only cookie guard: its " +
+  "old-named session cookies now stay on the API host, so the share host " +
+  "cannot see this sign-in and has no Continue-as bridge. Rebase the pinned " +
+  "backend branch onto the DITTO-325 change"
+
+/**
  * Every session cookie must sit host-only on one of the lane's hosts, and at
- * least one on its API host, or nothing was checked. A lane that writes only
- * legacy names on the parent domain gets a warning instead of a failure, so
- * every PR pinned to an older backend branch does not go red until that
- * branch is rebased. Once the lane writes __Host-session_ cookies, any
- * session cookie off its hosts fails.
+ * least one on requiredHost (the API host for the lane row, the share host
+ * for the share row), or nothing was checked. A lane that writes only legacy
+ * names on the parent domain gets a warning instead of a failure, so every PR
+ * pinned to an older backend branch does not go red until that branch is
+ * rebased. Once the lane writes __Host-session_ cookies, any session cookie
+ * off its hosts fails.
  */
 export function sessionCookieScope(
   jar: readonly JarCookie[],
-  apiHost: string,
+  requiredHost: string,
   laneHosts: ReadonlySet<string>
 ): CookieScopeVerdict {
   const sessions = jar.filter((cookie) => SESSION_COOKIE.test(cookie.name))
@@ -85,13 +125,19 @@ export function sessionCookieScope(
           detail: `${escaped.length} of ${sessions.length} session cookies leave the lane (${bytes} B): ${where}`,
         }
   }
-  if (!sessions.some((cookie) => cookie.domain === apiHost))
+  if (!sessions.some((cookie) => cookie.domain === requiredHost))
     return {
       status: "fail",
-      detail: `no session cookie on ${apiHost}, so nothing was checked`,
+      detail: `no session cookie on ${requiredHost}, so nothing was checked`,
     }
+  // Host-only old names pass: nothing rides on .heyditto.ai. Say which
+  // generation it is, because its share stage cannot pass.
+  const guarded =
+    laneCookieGeneration(sessions) === "legacy-guarded"
+      ? "; old __session_ lane names, so a pre-DITTO-325 backend behind the host-only cookie guard"
+      : ""
   return {
     status: "pass",
-    detail: `${sessions.length} session cookies, all host-only on ${[...new Set(sessions.map((cookie) => cookie.domain))].join(", ")}`,
+    detail: `${sessions.length} session cookies, all host-only on ${[...new Set(sessions.map((cookie) => cookie.domain))].join(", ")}${guarded}`,
   }
 }

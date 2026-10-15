@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert"
 import { test } from "node:test"
 import {
   type JarCookie,
+  laneCookieGeneration,
   laneWritesHostOnlyCookies,
   sessionCookieScope,
 } from "./sessionCookieScope"
@@ -10,7 +11,8 @@ import {
 // generation leaves behind, so every branch of the row is decided here.
 
 const apiHost = "pr-7-api.heyditto.ai"
-const laneHosts = new Set([apiHost, "pr-7-share.heyditto.ai"])
+const shareHost = "pr-7-share.heyditto.ai"
+const laneHosts = new Set([apiHost, shareHost])
 const secret = "eyJhbGciOiJSUzI1NiJ9.secret-cookie-value"
 const cookie = (name: string, domain: string): JarCookie => ({
   name,
@@ -115,4 +117,63 @@ test("tells the cookie generations apart for the share stage", () => {
     [],
   ])
     assert.equal(laneWritesHostOnlyCookies(jar), false)
+})
+
+test("tells a pre-DITTO-325 lane behind the host-only guard apart", () => {
+  // The lane routes' Caddy guard strips Domain from an older backend's
+  // cookies, so its old names stay on the API host. The row passes, since
+  // nothing rides on .heyditto.ai, but says which generation this is.
+  const guarded = [
+    cookie("__session_pr_7", apiHost),
+    cookie("__session_pr_7_a_0123456789abcdef", apiHost),
+    cookie("theme", ".heyditto.ai"),
+  ]
+  assert.equal(laneCookieGeneration(guarded), "legacy-guarded")
+  assert.equal(laneWritesHostOnlyCookies(guarded), false)
+  const verdict = scope(guarded)
+  assert.equal(verdict.status, "pass")
+  assert.match(
+    verdict.detail,
+    /pre-DITTO-325 backend behind the host-only cookie guard$/
+  )
+  assert.ok(!verdict.detail.includes(secret))
+
+  assert.equal(
+    laneCookieGeneration([cookie("__Host-session_pr_7", apiHost)]),
+    "host-only"
+  )
+  assert.equal(
+    laneCookieGeneration([
+      cookie("__session_pr_7", ".heyditto.ai"),
+      cookie("__session_pr_7_a_0123456789abcdef", ".heyditto.ai"),
+    ]),
+    "legacy"
+  )
+  for (const jar of [[cookie("__session", ".heyditto.ai")], []])
+    assert.equal(laneCookieGeneration(jar), "unknown")
+  // A current lane's pass carries no generation note.
+  assert.doesNotMatch(
+    scope([cookie("__Host-session_pr_7", apiHost)]).detail,
+    /guard/
+  )
+})
+
+test("requires the share row's own session on the share host", () => {
+  // After the bridge the share host must hold a session of its own; the API
+  // host's cookies alone do not show that it issued one.
+  const apiOnly = [
+    cookie("__Host-session_pr_7", apiHost),
+    cookie("__Host-session_pr_7_a_0123456789abcdef", apiHost),
+  ]
+  const shareRow = sessionCookieScope(apiOnly, shareHost, laneHosts)
+  assert.equal(shareRow.status, "fail")
+  assert.match(shareRow.detail, /no session cookie on pr-7-share\.heyditto\.ai/)
+  assert.equal(
+    sessionCookieScope(
+      [...apiOnly, cookie("__Host-session_pr_7", shareHost)],
+      shareHost,
+      laneHosts
+    ).status,
+    "pass"
+  )
 })
