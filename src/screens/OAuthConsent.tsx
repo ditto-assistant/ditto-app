@@ -113,6 +113,7 @@ export function skipsConsent(
     context.trusted &&
     context.member &&
     !context.external &&
+    !consentScopes(scope).includes("partner:guide") &&
     !usesAgentConnection(scope) &&
     !requestsSpending(scope)
   )
@@ -171,6 +172,10 @@ export function oauthClientDisplayName(
  */
 export function consentScopeLabel(scope: string): string {
   switch (scope) {
+    case "partner:guide":
+      return msg(
+        "Use your Ditto account to access partner guides and workflows"
+      )
     case "openid":
       return msg("Confirm who you are (your Ditto account id)")
     case "email":
@@ -219,6 +224,7 @@ export function orgScopeNarrowedTo(
 /** Requested scopes in a stable, user-meaningful order. */
 export function consentScopes(scope?: string): string[] {
   const order = [
+    "partner:guide",
     "openid",
     "email",
     "profile",
@@ -269,6 +275,7 @@ export function usesAgentConnection(scope?: string): boolean {
           "org",
           "operator",
           "credits:spend",
+          "partner:guide",
         ].includes(value)
     )
   )
@@ -388,6 +395,7 @@ export default function OAuthConsent() {
   // nothing else, so the client decides what its users see by the scopes it
   // requests.
   const signInOnly = () => !usesAgentConnection(scope())
+  const partnerConsent = () => consentScopes(scope()).includes("partner:guide")
 
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
@@ -684,12 +692,19 @@ export default function OAuthConsent() {
           </div>
           <CardTitle class="text-2xl [overflow-wrap:anywhere]">
             <Show
-              when={profile() || signInOnly()}
-              fallback={<T>Authorize Application</T>}
+              when={partnerConsent()}
+              fallback={
+                <Show
+                  when={profile() || signInOnly()}
+                  fallback={<T>Authorize Application</T>}
+                >
+                  <T>
+                    Sign in to <Var>{appName()}</Var> with Ditto
+                  </T>
+                </Show>
+              }
             >
-              <T>
-                Sign in to <Var>{appName()}</Var> with Ditto
-              </T>
+              <T>Connect to Ditto Partners</T>
             </Show>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
@@ -712,6 +727,15 @@ export default function OAuthConsent() {
               </Show>
             </Show>
           </p>
+          <Show when={partnerConsent()}>
+            <p class="mt-2 text-sm text-muted-foreground">
+              <T>
+                Access the partner playbook and guided sales flows. This does
+                not grant access to your memories, spend credits or enroll you
+                as an approved partner.
+              </T>
+            </p>
+          </Show>
           <Show when={profile()?.ownerName || profile()?.description}>
             <p class="mt-1 text-xs text-muted-foreground">
               <Show when={profile()?.ownerName}>
@@ -1269,7 +1293,7 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={!signInOnly()}>
+                    <Show when={!signInOnly() || partnerConsent()}>
                       <fieldset disabled={busy()}>
                         <AgentConnectionForm
                           idPrefix="oauth-consent"
@@ -1291,9 +1315,20 @@ export default function OAuthConsent() {
                       <Show
                         when={usesAgentConnection(scope())}
                         fallback={
-                          <T>
-                            You can revoke access any time from Settings → Apps.
-                          </T>
+                          <Show
+                            when={partnerConsent()}
+                            fallback={
+                              <T>
+                                You can revoke access any time from Settings →
+                                Apps.
+                              </T>
+                            }
+                          >
+                            <T>
+                              You can revoke access any time from Settings →
+                              Agents.
+                            </T>
+                          </Show>
                         }
                       >
                         <T>
