@@ -837,7 +837,11 @@ const markdownTextFromNode = (node: Node): string => {
     if (node.parentElement?.closest("code,pre,[data-markdown-escaped]"))
       return text
     if (node.parentElement?.closest("[data-markdown-standard]"))
-      return text.replace(/([\\`*_#![\]<>+()~=.-])/g, "\\$1")
+      // Marked decodes entities when this source is reopened. Encode literal
+      // ampersands once so text such as &lt; cannot change on each save.
+      return text
+        .replace(/&/g, "&amp;")
+        .replace(/([\\`*_#![\]<>+()~=.-])/g, "\\$1")
     if (
       node.nextSibling instanceof HTMLElement &&
       node.nextSibling.matches("a[href],[data-markdown-link]") &&
