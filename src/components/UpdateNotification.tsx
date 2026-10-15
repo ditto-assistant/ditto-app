@@ -2,8 +2,6 @@ import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { NoticeCard } from "@/components/ui/NoticeCard"
 import { msg, T, useT } from "@/i18n"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { getPlatformInfo } from "@/lib/platform"
 import {
   applyUpdate,
   getUpdateState,
@@ -19,8 +17,6 @@ const UpdateNotification = () => {
   const [updateState, setUpdateState] =
     createSignal<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = createSignal<boolean>(false)
-  const { isPWA, safeAreaBottom } = getPlatformInfo()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   createEffect(() => {
     // Listen for update events
@@ -96,9 +92,7 @@ const UpdateNotification = () => {
   const getMessage = () => {
     switch (updateState().status) {
       case "update-ready":
-        return t(
-          msg("A new version is available. Update now for the latest features.")
-        )
+        return t(msg("A new version of Ditto is ready."))
       case "outdated":
         return t(
           msg(
@@ -110,21 +104,6 @@ const UpdateNotification = () => {
     }
   }
 
-  // Calculate bottom position based on layout context
-  // On mobile: sits above the fixed SendMessage component
-  // On desktop (widescreen): SendMessage is sticky inside scroll container,
-  // so the notification just needs a small offset from the viewport bottom
-  const getBottomOffset = () => {
-    if (isWidescreen()) {
-      return 24 // Small margin from viewport bottom on desktop
-    }
-    const sendMessageHeight = 140
-    const spacingMargin = 16
-    return isPWA
-      ? sendMessageHeight + safeAreaBottom + spacingMargin
-      : sendMessageHeight + spacingMargin
-  }
-
   // While this card shows, bottom-right toasts (the "Added to …" notice) sit
   // just above it instead of on top of it: global.css adds this height.
   const stackAbove = (el: HTMLDivElement) => {
@@ -132,7 +111,7 @@ const UpdateNotification = () => {
     const observer = new ResizeObserver(() => {
       root.style.setProperty(
         "--ditto-corner-stack",
-        `${Math.round(el.getBoundingClientRect().height) + 12}px`
+        `${Math.round(el.getBoundingClientRect().height) + 8}px`
       )
     })
     observer.observe(el)
@@ -150,11 +129,11 @@ const UpdateNotification = () => {
           "fixed z-150",
           updateState().status === "outdated"
             ? "inset-x-4"
-            : "right-4 max-sm:left-4"
+            : "right-4 w-[min(24rem,calc(100vw-2rem))]"
         )}
-        style={{
-          bottom: `${getBottomOffset()}px`,
-        }}
+        // Docked just above the composer when it reaches under the corner
+        // (NoticeCard measures it), 24px from the bottom otherwise.
+        style={{ bottom: "var(--ditto-composer-clearance, 24px)" }}
       >
         <NoticeCard
           icon={updateState().status === "outdated" ? "⚠️" : "🔄"}
@@ -164,15 +143,14 @@ const UpdateNotification = () => {
               ? "max-w-none bg-background/95 backdrop-blur-md"
               : undefined
           }
+          onClose={
+            updateState().status === "outdated" ? undefined : handleDismiss
+          }
+          closeLabel={t(msg("Later"))}
         >
-          <Button onClick={handleUpdate}>
-            <T>Update Now</T>
+          <Button size="sm" onClick={handleUpdate}>
+            <T>Update</T>
           </Button>
-          <Show when={updateState().status !== "outdated"}>
-            <Button variant="outline" onClick={handleDismiss}>
-              <T>Later</T>
-            </Button>
-          </Show>
         </NoticeCard>
       </div>
     </Show>

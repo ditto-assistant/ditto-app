@@ -72,4 +72,20 @@ describe("NoticeCard", () => {
     swipe(card, 120)
     expect(card.style.transform).toBe("")
   })
+
+  it("closes from its × with the label it is given", () => {
+    const close = vi.fn()
+    render(() => (
+      <NoticeCard
+        icon="🔄"
+        message="Update ready"
+        onClose={close}
+        closeLabel="Later"
+      >
+        <button>Update</button>
+      </NoticeCard>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Later" }))
+    expect(close).toHaveBeenCalledOnce()
+  })
 })

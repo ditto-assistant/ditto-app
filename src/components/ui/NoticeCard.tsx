@@ -1,4 +1,5 @@
-import { createSignal, type JSX, Show } from "solid-js"
+import { X } from "lucide-solid"
+import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js"
 import { cn } from "@/lib/utils"
 
 /** How far, in px, a card must travel sideways before letting go dismisses it. */
@@ -8,11 +9,106 @@ const SWIPE_DISMISS_VELOCITY = 0.5
 /** Movement below this is a tap, so the buttons inside still click. */
 const SWIPE_START = 8
 
+/** Space kept between a docked card and the top of the composer. */
+const DOCK_GAP = 8
+/** The corner cards sit this far from the right edge of the screen. */
+const CORNER_INSET = 16
+
+let docked = 0
+let stopDocking: (() => void) | undefined
+
+/**
+ * While any corner card shows, publish how far the composer's top edge sits
+ * above the bottom of the screen (--ditto-composer-clearance), so the cards
+ * dock right on top of it at whatever height it has: one line, a long draft,
+ * or the context row. global.css and UpdateNotification read it. Without a
+ * composer on screen the variable is unset and the cards use their fallback.
+ */
+function dockAboveComposer(): () => void {
+  docked++
+  if (docked === 1) {
+    const root = document.documentElement
+    let observed: Element | null = null
+    // Coalesced to one layout read a frame: a streaming reply mutates the
+    // DOM many times a second.
+    let frame = 0
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        measure()
+      })
+    }
+    // Absent in some test DOMs; window resizes and DOM changes still re-dock.
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(schedule)
+    const measure = () => {
+      // The shell gives the composer's top edge (including the row of
+      // controls above the input on a phone); its frame, the visible box,
+      // gives how far right it reaches. The shell spans the whole column.
+      const composer = document.querySelector(".composer-shell-root")
+      if (composer !== observed) {
+        if (observed) resize?.unobserve(observed)
+        if (composer) resize?.observe(composer)
+        observed = composer
+      }
+      const shell = composer?.getBoundingClientRect()
+      const frame = composer
+        ?.querySelector(".v2-composer-frame")
+        ?.getBoundingClientRect()
+      const rect = shell && {
+        top: shell.top,
+        right: frame?.right ?? shell.right,
+      }
+      // The corner cards' column: 16px from the right, up to 24rem wide.
+      const cardLeft =
+        window.innerWidth - CORNER_INSET - Math.min(384, window.innerWidth - 32)
+      // No composer, or one that ends left of the cards' column (a wide
+      // screen): the cards keep to the corner.
+      if (!rect || rect.top <= 0 || rect.right <= cardLeft - DOCK_GAP) {
+        root.style.removeProperty("--ditto-composer-clearance")
+        return
+      }
+      root.style.setProperty(
+        "--ditto-composer-clearance",
+        `${Math.round(window.innerHeight - rect.top + DOCK_GAP)}px`
+      )
+    }
+    // The composer can mount, unmount or move (keyboard, surface change)
+    // while a card shows; a cheap re-measure on each of those keeps it docked.
+    const mutations = new MutationObserver(schedule)
+    mutations.observe(document.body, { childList: true, subtree: true })
+    window.addEventListener("resize", schedule)
+    window.visualViewport?.addEventListener("resize", schedule)
+    measure()
+    stopDocking = () => {
+      resize?.disconnect()
+      mutations.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener("resize", schedule)
+      window.visualViewport?.removeEventListener("resize", schedule)
+      root.style.removeProperty("--ditto-composer-clearance")
+    }
+  }
+  return () => {
+    docked--
+    if (docked === 0) {
+      stopDocking?.()
+      stopDocking = undefined
+    }
+  }
+}
+
 type NoticeCardProps = {
   icon: JSX.Element
   message: JSX.Element
-  /** The card's buttons, primary first. */
-  children: JSX.Element
+  /** The card's one action, a small (size="sm") button. */
+  children?: JSX.Element
+  /** Draws a × that closes the card; its label names what closing means. */
+  onClose?: () => void
+  closeLabel?: string
   class?: string
   /**
    * When set, the card can be swiped sideways (right, or left) to dismiss.
@@ -24,10 +120,13 @@ type NoticeCardProps = {
 }
 
 /**
- * The corner card the app update prompt uses: icon, one line of text, then
- * its buttons. Shared so every corner notice looks the same.
+ * The corner card shared by the app update prompt and the "Added to …" notice:
+ * one compact row (icon, up to two lines of text, one action, a ×), docked
+ * just above the composer, so it covers as little of the conversation as it
+ * can. Shared so every corner notice looks the same.
  */
 export function NoticeCard(props: NoticeCardProps) {
+  onMount(() => onCleanup(dockAboveComposer()))
   const [dx, setDx] = createSignal(0)
   const [dragging, setDragging] = createSignal(false)
   const [leaving, setLeaving] = createSignal(0)
@@ -86,7 +185,7 @@ export function NoticeCard(props: NoticeCardProps) {
       data-testid={props.testId}
       data-swiping={dragging() ? "" : undefined}
       class={cn(
-        "max-w-md rounded-lg border border-border bg-background shadow-lg",
+        "w-full rounded-lg border border-border bg-background shadow-md",
         props.onSwipeDismiss && "touch-pan-y select-none",
         !dragging() && "transition-[transform,opacity] duration-200",
         props.class
@@ -112,18 +211,26 @@ export function NoticeCard(props: NoticeCardProps) {
         setDx(0)
       }}
     >
-      {/* One row while it fits. When it does not (a phone), the buttons wrap
-          to a row of their own, each half the width, rather than squeezing
-          the message into a column a word wide. */}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
-        <div class="text-xl" aria-hidden="true">
+      <div class="flex items-center gap-2.5 py-1.5 pr-1.5 pl-3">
+        <div class="flex shrink-0 text-base leading-none" aria-hidden="true">
           {props.icon}
         </div>
-        <div class="min-w-48 flex-1 text-sm">{props.message}</div>
+        <div class="line-clamp-2 min-w-0 flex-1 text-[13px] leading-snug">
+          {props.message}
+        </div>
         <Show when={props.children}>
-          <div class="flex grow items-center gap-2 sm:grow-0 max-sm:*:flex-1">
-            {props.children}
-          </div>
+          <div class="flex shrink-0 items-center">{props.children}</div>
+        </Show>
+        <Show when={props.onClose}>
+          {/* 32px to look at, 44px to hit: the ::after reaches past it. */}
+          <button
+            type="button"
+            aria-label={props.closeLabel ?? "Dismiss"}
+            class="relative flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground after:absolute after:-inset-1.5 after:content-['']"
+            onClick={() => props.onClose?.()}
+          >
+            <X size={16} />
+          </button>
         </Show>
       </div>
     </div>

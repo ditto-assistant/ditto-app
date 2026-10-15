@@ -5413,26 +5413,26 @@ export default function SendMessage(props: SendMessageProps) {
             }
           })
         }
-        // A corner card like the app update prompt, bottom right and out of
-        // the way of the reply above. Swipe it away, or wait out the 10s.
+        // A compact corner card like the app update prompt, docked above the
+        // composer. Close it, swipe it away, or wait out the 10s.
         placementNotice = toast.custom(
           (id) => (
             <NoticeCard
               testId="home-placement-notice"
-              icon={<MessageSquarePlus size={20} />}
+              icon={<MessageSquarePlus size={16} />}
               message={message}
               onSwipeDismiss={() => toast.dismiss(id)}
+              onClose={() => toast.dismiss(id)}
+              closeLabel={t(msg("Keep it here"))}
             >
               <Button
+                size="sm"
                 onClick={() => {
                   moveToNewChat()
                   toast.dismiss(id)
                 }}
               >
                 <T>Move to new chat</T>
-              </Button>
-              <Button variant="outline" onClick={() => toast.dismiss(id)}>
-                <T>Keep here</T>
               </Button>
             </NoticeCard>
           ),
