@@ -8,31 +8,24 @@ import SignupEmailChoices, {
 
 afterEach(cleanup)
 
-it("starts with no optional permissions and changes only the chosen topic", () => {
+it("includes welcome emails and leaves only marketing topics optional", () => {
   const [value, setValue] = createSignal(initialSignupEmailChoices())
   render(() => <SignupEmailChoices value={value()} onChange={setValue} />)
   const controls = screen.getAllByRole("checkbox") as HTMLInputElement[]
-  expect(controls.map((control) => control.checked)).toEqual([
-    false,
-    false,
-    false,
-  ])
+  expect(controls.map((control) => control.checked)).toEqual([false, false])
+  expect(screen.queryByLabelText(/welcome and getting-started/)).toBeNull()
+  expect(
+    screen.getByText(/We'll email you a welcome and setup sequence/)
+  ).toBeTruthy()
   fireEvent.click(screen.getByLabelText("Email me the Ditto newsletter."))
   expect(value()).toEqual({
-    noticeVersion: "signup-email-2026-10-06-v1",
-    onboarding: false,
+    noticeVersion: "signup-email-2026-10-14-v2",
+    onboarding: true,
     newsletter: true,
     productUpdates: false,
   })
-  expect(controls.map((control) => control.checked)).toEqual([
-    false,
-    true,
-    false,
-  ])
+  expect(controls.map((control) => control.checked)).toEqual([true, false])
   fireEvent.click(screen.getByLabelText("Email me the Ditto newsletter."))
-  expect(controls.map((control) => control.checked)).toEqual([
-    false,
-    false,
-    false,
-  ])
+  expect(controls.map((control) => control.checked)).toEqual([false, false])
+  expect(value().onboarding).toBe(true)
 })
