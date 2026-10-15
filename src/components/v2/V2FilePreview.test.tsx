@@ -1568,7 +1568,11 @@ describe("V2FilePreview", () => {
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.
   describe("HTML frame origin (DITTO-400)", () => {
-    const htmlFile = (previewURL: string, content = "") =>
+    const htmlFile = (
+      previewURL: string,
+      content = "",
+      metadata?: Record<string, unknown>
+    ) =>
       ({
         ...artifact,
         title: "page.html",
@@ -1578,6 +1582,7 @@ describe("V2FilePreview", () => {
         contentType: "text/html",
         content,
         previewURL,
+        ...(metadata ? { metadata } : {}),
       }) as AgentArtifact
 
     const showHtmlFile = async (file: AgentArtifact) => {
@@ -1634,6 +1639,41 @@ describe("V2FilePreview", () => {
         "src",
         "https://files.example/site/page.html"
       )
+      expect(sandboxTokens(frame)).toEqual(
+        expect.arrayContaining(["allow-scripts", "allow-same-origin"])
+      )
+    })
+
+    // metadata.serviceUrl is client-writable and wins over the file's own
+    // preview URL, so it must go through the same origin check. The preview
+    // URL here is on another origin: a frame that took its sandbox from it, or
+    // that special-cased the service URL, would keep allow-same-origin.
+    const OTHER_ORIGIN_PREVIEW = "https://files.example/site/page.html"
+    it.each([
+      ["serviceUrl", "an app-origin URL", `${window.location.origin}/app/`],
+      ["serviceUrl", "a relative path", "/__/auth/handler"],
+      ["serviceUrl", "a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
+      ["serviceURL", "an app-origin URL", `${window.location.origin}/app/`],
+    ])(
+      "never gives metadata.%s set to %s the app's origin",
+      async (key, _label, serviceUrl) => {
+        const frame = await showHtmlFile(
+          htmlFile(OTHER_ORIGIN_PREVIEW, "", { [key]: serviceUrl })
+        )
+        expect(frame.getAttribute("src")).toBe(
+          new URL(serviceUrl, window.location.href).href
+        )
+        expect(sandboxTokens(frame)).toContain("allow-scripts")
+        expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+      }
+    )
+
+    it("lets a deployed app in metadata.serviceUrl keep its own origin", async () => {
+      const live = "https://ditto-app-0123456789ab-uc.a.run.app/"
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", { serviceUrl: live })
+      )
+      expect(frame).toHaveAttribute("src", live)
       expect(sandboxTokens(frame)).toEqual(
         expect.arrayContaining(["allow-scripts", "allow-same-origin"])
       )
