@@ -60,3 +60,52 @@ purchase or notification. Auto-top-up was disabled, the dummy card detached,
 the wallet restored to $1 and the original disabled $25 cap restored.
 Real test-payment audit history remains ($50 this month). Production untouched.
 Review and infra#257 remain deferred/inactive.
+
+
+## Follow-up app-wide pass (2026-10-15)
+
+The original control work merged as #3297 (`388001a0`) into the launch branch.
+Its Depot preview deployment completed for pr-3260. A guarded before/after
+fingerprint was identical except observation time: backend `78dadb39`, generation
+`916474b3`, DB/OID, ten accounts, credential digests, subscriptions, wallets,
+feature flags, newsletter suppression and organization funding all survived.
+The preview remains deliberately pinned to `codex/ditto823-billing-final-qa`;
+repointing it to the older backend launch commit would invalidate preservation.
+Account re-minting was suppressed only during this deploy, then the original
+PR body was restored. No production deployment or mutation was performed.
+
+Independent source audit inspected 27 files plus raw-control searches. It found
+two remaining confusion families: file title rename triggers resembled static
+headings, and Settings overview Manage/View all actions were transparent muted
+text. The follow-up adds a persistent pencil and underline to editable titles,
+with a truncating filename span; read-only titles retain static styling.
+Settings/directory heading actions now have an ink-derived boundary, opaque fill,
+44px targets and keyboard outline. Backend behavior is unaffected.
+
+Affected existing suites: V2FilePreview, V2FilePreviewStyle, V2AccountSurface and
+V2HomeSurface, 132 tests passing. Typecheck and development build pass. Lint
+reports zero errors and 17 baseline warnings. Checks ran locally, one heavy
+suite at a time, as required by the repository's DITTO-843 cost-pause guidance;
+paused automatic validation and Ditto Review were not activated.
+
+Follow-up hosted UI proof and independent audit rounds are recorded in the PR
+and DITTO-823 comment. Source fixes alone do not establish deployed behavior.
+
+A second independent audit found text-only shared ghost actions (for example,
+"Email me a reset link instead"). Ghost labels now retain an underline at rest;
+icon-only controls keep their icon affordance. This repairs the shared family
+without adding boxes around navigation icons.
+
+The second source round also found three plain-text Chat details image/resource
+retry and pagination buttons. They now use the shared outline Button.
+
+The blind hosted browser pass reached eight routes on current app assets
+`main-DtWIeXDS.js`. Billing's numbered refill setup and controls were clear in
+light/dark. Profile Manage independently reproduced the source finding.
+New > Document failed live (HTTP 400, ref `db867jonsvoe4k72ha70`): the UI sent
+`artifactType: "document"`, which the backend rejects. New documents now send
+`markdown`; text uploads leave the type unset so the existing backend resolver
+selects markdown/HTML/CSV from filename and MIME instead of rejecting them all
+as `document`. Existing binary handling is unchanged. Two regression assertions
+exercise actual creation/upload calls. Preview log evidence establishes the
+failure; API-selected creation alone is not proof of the UI repair.

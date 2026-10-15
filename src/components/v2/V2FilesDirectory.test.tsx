@@ -415,6 +415,60 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("creates new documents using the backend markdown artifact type", async () => {
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      artifactType: "markdown",
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "main",
+        kg: "",
+        artifactType: "markdown",
+        fileType: "md",
+        contentType: "text/markdown",
+        content: "",
+      })
+    )
+  })
+
+  it("lets the backend infer text upload type from the filename and MIME", async () => {
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      artifactType: "csv",
+    })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const file = new File(["name,value\na,1"], "qa.csv", { type: "text/csv" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [file] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artifactType: "",
+          path: "qa.csv",
+          contentType: "text/csv",
+          content: "name,value\na,1",
+        })
+      )
+    )
+  })
+
   it("stops all-source filter paging on Drive failure and resumes after retry", async () => {
     mocks.libraryError = true
     mocks.feed.loaded = [{ items: [] }]

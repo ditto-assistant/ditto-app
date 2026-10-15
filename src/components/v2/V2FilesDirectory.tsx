@@ -1146,7 +1146,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       kg: kgID,
       title: "Untitled document",
       path: `Untitled document ${new Date().toISOString().slice(0, 10)}.md`,
-      artifactType: "document",
+      artifactType: "markdown",
       fileType: "md",
       contentType: "text/markdown",
       content: "",
@@ -1183,7 +1183,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         artifactType: file.type.startsWith("image/")
           ? "image"
           : isTextFile
-            ? "document"
+            ? ""
             : "attachment",
         fileType: extension || file.type,
         contentType: file.type || "application/octet-stream",
