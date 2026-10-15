@@ -1338,6 +1338,12 @@ function ScenePanel(props: { scene: Scene }) {
     functions: {
       // Local function demonstrating client-side handling with no round-trip.
       openSheet: () => surface.setData("/sheetOpen", true),
+      // A view's follow-up fills the chat composer; here it is logged.
+      fillComposer: (args) =>
+        setLog((l) => [
+          `fillComposer ${JSON.stringify(args)}`,
+          ...l.slice(0, 2),
+        ]),
     },
   })
 

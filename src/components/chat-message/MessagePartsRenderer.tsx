@@ -799,6 +799,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       })
     )
 
+    // Where the first shown view's result sits, for the closing-ellipsis rule.
+    const firstShownViewAt = nonImageParts().findIndex(
+      (part) =>
+        part.type === "tool_result" &&
+        shownViewCallIDs.has(part.toolCallResponse?.id ?? "")
+    )
+
     nonImageParts().forEach((part, index) => {
       // A disabled experimental result must not leak raw generated JSON into
       // the generic tool log when an old conversation is reopened.
@@ -811,9 +818,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return
       }
       // Told the card is the answer, a model sometimes closes the reply with
-      // only "..." or "…". Under a shown view that is noise, not an answer.
+      // only "..." or "…". After a shown view that is noise, not an answer;
+      // dots written before the card are left alone.
       if (
-        shownViewCallIDs.size > 0 &&
+        firstShownViewAt >= 0 &&
+        index > firstShownViewAt &&
         part.type === "text" &&
         /^[\s.…·]*$/.test(part.content ?? "")
       ) {

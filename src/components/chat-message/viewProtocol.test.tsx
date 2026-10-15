@@ -135,6 +135,19 @@ describe("view rendering", () => {
     expect(long).not.toHaveAttribute("data-short")
   })
 
+  it("draws no trend for a direction it does not know", () => {
+    const view = byType("metric")
+    const { container } = mount({
+      ...view,
+      metrics: view.metrics.map((m) => ({
+        ...m,
+        trend: "sideways" as unknown as "up",
+      })),
+    })
+    expect(container.querySelector(".dt-metric-trend")).toBeNull()
+    expect(container.textContent).not.toContain("Flat")
+  })
+
   it("leaves out timeline events it cannot draw", () => {
     const surface = createSurface({})
     surface.apply({

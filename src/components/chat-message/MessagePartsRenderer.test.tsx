@@ -2624,6 +2624,17 @@ describe("MessagePartsRenderer view rows", () => {
     expect(screen.queryByText("...")).not.toBeInTheDocument()
   })
 
+  it("keeps dots written before the card", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ type: "text", content: "..." }, ...viewParts(servedViews[1])]}
+        keyPrefix="view-dots-before"
+      />
+    ))
+
+    expect(screen.getByText("...")).toBeInTheDocument()
+  })
+
   it("keeps the call row of a view it cannot draw", () => {
     render(() => (
       <MessagePartsRenderer

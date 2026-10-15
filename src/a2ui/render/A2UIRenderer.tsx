@@ -1531,9 +1531,8 @@ function ComponentSwitch(props: SwitchProps) {
       const flag = () => n().flag as { key: string; label: unknown } | undefined
       const flagged = (i: number) => {
         const f = flag()
-        return f
-          ? props.surface.getData(f.key, `${rowsPath()}/${i}`) === true
-          : false
+        if (!f || typeof f.key !== "string" || !f.key) return false
+        return props.surface.getData(f.key, `${rowsPath()}/${i}`) === true
       }
       return (
         <Show when={rows().length > 0} fallback={child(n().emptyState)}>
@@ -1625,7 +1624,13 @@ function ComponentSwitch(props: SwitchProps) {
           hi === lo ? 60 : 8 + Math.round(((v - lo) / (hi - lo)) * 92)
         )
       })
-      const trend = () => n().trend as "up" | "down" | "flat" | undefined
+      // Anything but a known direction draws no trend, never a false "Flat".
+      const trend = () => {
+        const value = n().trend
+        return value === "up" || value === "down" || value === "flat"
+          ? value
+          : undefined
+      }
       const trendWord = () =>
         trend() === "up" ? "Up" : trend() === "down" ? "Down" : "Flat"
       const trendIcon = (): IconName =>
@@ -1700,7 +1705,14 @@ function ComponentSwitch(props: SwitchProps) {
                   </time>
                   <div class="dt-row-flex dt-gap-sm items-center">
                     <h4 class="dt-timeline-title">{item.title}</h4>
-                    <Show when={item.tone}>
+                    {/* A tone the catalog does not know draws no chip. */}
+                    <Show
+                      when={
+                        item.tone && Object.hasOwn(TONE_CHIP, item.tone)
+                          ? item.tone
+                          : undefined
+                      }
+                    >
                       {(tone) => <ToneChip tone={tone()} />}
                     </Show>
                   </div>
