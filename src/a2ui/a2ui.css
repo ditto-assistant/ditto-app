@@ -1409,6 +1409,16 @@
   vertical-align: top;
 }
 
+/* In the production bundle the preflight reset (border: 0) lands after
+   Basecoat's row rule, so the rows had no dividers. Set them here. */
+.ditto-a2ui.dt-view .table tr {
+  border-bottom: 1px solid var(--border);
+}
+
+.ditto-a2ui.dt-view .table tbody tr:last-child {
+  border-bottom: 0;
+}
+
 /* A time, a price or a code stays whole; the renderer marks such cells. */
 .ditto-a2ui.dt-view .table td[data-short] {
   white-space: nowrap;

@@ -109,6 +109,19 @@ describe("view rendering", () => {
     expect(times[0]?.getAttribute("datetime")).toBe("2026-10-06T07:05")
   })
 
+  it("marks no compare row when every row differs", () => {
+    const view = byType("compare")
+    const { container } = mount({
+      ...view,
+      compare: {
+        ...view.compare,
+        rows: view.compare.rows.map((row) => ({ ...row, differs: true })),
+      },
+    })
+    expect(container.textContent).not.toContain("Differs")
+    expect(container.querySelector("tr[data-flagged]")).toBeNull()
+  })
+
   it("keeps short table cells whole and lets long ones wrap", () => {
     const { container } = mount({
       ...byType("table"),

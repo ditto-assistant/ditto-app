@@ -238,7 +238,12 @@ export function viewToA2UI(view: ViewValue): BridgeResult {
             ...options.map((label, i) => ({ key: `o${i}`, label })),
           ],
           rows: { path: "/rows" },
-          flag: { key: "differs", label: "Differs" },
+          // The mark says which rows to look at, so it shows only when some
+          // rows match: on every row it would be noise.
+          ...(rows.some((row) => row.differs) &&
+          rows.some((row) => !row.differs)
+            ? { flag: { key: "differs", label: "Differs" } }
+            : {}),
           emptyState: empty("compare-empty"),
         })
       )
