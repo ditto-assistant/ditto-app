@@ -21,6 +21,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { SETTINGS_TAB_FEATURE_FLAGS } from "../src/lib/settingsFeatureFlags"
 import { navigationPathForTab } from "../src/lib/navigationSpaces"
 import {
   type Capability,
@@ -108,8 +109,17 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
       )
       continue
     }
+    const requires = uniq([
+      ...(p.requires ?? []),
+      ...(SETTINGS_TAB_FEATURE_FLAGS[p.tab] ?? []).map(
+        (flag) => `feature:${flag}`
+      ),
+    ])
     capabilities.push(
       CapabilitySchema.parse({
+        availability:
+          p.availability ?? (requires.length ? "conditional" : "shipped"),
+        constraints: p.constraints ?? [],
         id: `settings.${p.tab}`,
         title: navItem.pageTitle ?? navItem.label,
         summary: p.summary,
@@ -124,7 +134,7 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
           ...navItem.aliases,
           ...(p.keywords ?? []),
         ]),
-        requires: p.requires ?? [],
+        requires,
         platforms: p.platforms ?? ["web", "ios", "android"],
         source: "settingsNav",
       })
@@ -136,6 +146,9 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
     capabilities.push(
       CapabilitySchema.parse({
         ...c,
+        availability:
+          c.availability ?? (c.requires?.length ? "conditional" : "shipped"),
+        constraints: c.constraints ?? [],
         howTo: c.howTo ?? [],
         keywords: uniq(c.keywords ?? []),
         requires: c.requires ?? [],
@@ -157,7 +170,7 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
 
   const manifest = CapabilityManifestSchema.parse({
     version: MANIFEST_VERSION,
-    generatedFrom: ["settingsNav.tsx", "prose.ts"],
+    generatedFrom: ["settingsNav.tsx", "settingsFeatureFlags.ts", "prose.ts"],
     capabilities,
   })
 
