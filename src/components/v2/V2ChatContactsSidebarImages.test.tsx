@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   setReturnFocusTo: vi.fn(),
   artifactError: false,
+  artifactItems: [] as Array<Record<string, string>>,
   setMediaUrl: vi.fn(),
   open: vi.fn(),
 }))
@@ -43,7 +44,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     isPending: false,
     isError: mocks.artifactError,
     hasNextPage: false,
-    data: { pages: [{ items: [] }] },
+    data: { pages: [{ items: mocks.artifactItems }] },
   }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -58,6 +59,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ ok: { messages: [], hasMore: false } })
   mocks.artifactError = false
+  mocks.artifactItems = []
 })
 afterEach(() => {
   cleanup()
@@ -161,6 +163,30 @@ describe("Chat Info image tiles", () => {
       screen.getByRole("button", { name: "Open image from Sender" })
     ).toBeEnabled()
   })
+  it("releases a fetched blob when the image cannot be decoded", async () => {
+    vi.spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:decode-failed")
+      .mockReturnValueOnce("blob:retry")
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    render(() => (
+      <ConnectorChatImage
+        message={message}
+        attachment={{ type: "image", name: "Photo", url: "/api/photo" }}
+      />
+    ))
+    const image = await screen.findByAltText("Photo")
+    fireEvent.error(image)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:decode-failed")
+    expect(screen.getByRole("button", { name: "Retry image" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "Retry image" }))
+    await waitFor(() =>
+      expect(screen.getByAltText("Photo")).toHaveAttribute("src", "blob:retry")
+    )
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+    fireEvent.error(image)
+    expect(screen.getByAltText("Photo")).toHaveAttribute("src", "blob:retry")
+    expect(revoke).toHaveBeenCalledTimes(1)
+  })
   it("recreates a failed external image with its exact signed URL on retry", () => {
     const url = "https://images.example/photo?signature=keep%2Fthis&expires=123"
     render(() => (
@@ -244,6 +270,47 @@ function renderImages(withArtifacts = false, selectedSession = session) {
 }
 
 describe("Chat Info combined image states", () => {
+  it("does not show connector emptiness beside a Ditto image", async () => {
+    mocks.artifactItems = [
+      {
+        id: "ditto-image",
+        path: "images/ditto.png",
+        title: "Ditto image",
+        artifactType: "image_generation",
+        fileType: "png",
+        contentType: "image/png",
+        previewURL: "https://images.example/ditto.png",
+      },
+    ]
+    const { client } = renderImages(true)
+    await screen.findByRole("button", { name: "Open Ditto image" })
+    await waitFor(() =>
+      expect(
+        client.getQueryState([
+          "connector-chat-info-images",
+          "image-test",
+          session.id,
+        ])?.status
+      ).toBe("success")
+    )
+    expect(screen.queryByText("No images in this chat yet")).toBeNull()
+  })
+
+  it("shows one empty state when both image sources are empty", async () => {
+    const { client } = renderImages(true)
+    await waitFor(() =>
+      expect(
+        client.getQueryState([
+          "connector-chat-info-images",
+          "image-test",
+          session.id,
+        ])?.status
+      ).toBe("success")
+    )
+    expect(screen.getAllByText("No images in this chat yet")).toHaveLength(1)
+    expect(screen.queryByText("No images yet")).toBeNull()
+  })
+
   it("waits for all connector pages before declaring the chat empty", async () => {
     mocks.list.mockResolvedValueOnce({
       ok: { messages: [], hasMore: true, nextCursor: "older" },
