@@ -29945,6 +29945,206 @@
     "Task status": {
       "hash": "3fd71308f760678b",
       "source": "Task status"
+    },
+    "Enter at least {0} licensed seats.": {
+      "hash": "1318067a102f0a97",
+      "source": "Enter at least {0} licensed seats."
+    },
+    "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits.": {
+      "hash": "deb272052eeb100d",
+      "source": "Your paid period ends on {0}. Plan changes are unavailable until then; you can still buy credits."
+    },
+    "Auto stays enabled on your plan.": {
+      "hash": "d44ac025625744dd",
+      "source": "Auto stays enabled on your plan."
+    },
+    "Could not check model access. Please try again.": {
+      "hash": "52f52d63cba9b016",
+      "source": "Could not check model access. Please try again."
+    },
+    "Workspace access is no longer available.": {
+      "hash": "f8540127cc961743",
+      "source": "Workspace access is no longer available."
+    },
+    "Manual model will be removed on save": {
+      "hash": "7353d90718acbdd0",
+      "source": "Manual model will be removed on save"
+    },
+    "Unable to verify billing": {
+      "hash": "5b3f41fcae4b43ee",
+      "source": "Unable to verify billing"
+    },
+    "Workspace payer or access information is unavailable.": {
+      "hash": "e6f26d2ce0c62a38",
+      "source": "Workspace payer or access information is unavailable."
+    },
+    "The funding owner manages auto-top-up in their personal Usage settings.": {
+      "hash": "2bf57ea50129eb10",
+      "source": "The funding owner manages auto-top-up in their personal Usage settings."
+    },
+    "Manage personal auto-top-up": {
+      "hash": "f1d9deac63b97be3",
+      "source": "Manage personal auto-top-up"
+    },
+    "Additional usage": {
+      "hash": "da8e3db7f955745e",
+      "source": "Additional usage"
+    },
+    "App owner": {
+      "hash": "356252c1824a0b97",
+      "source": "App owner"
+    },
+    "Apps and API keys below belong to @{0}. Manage names, handles, members, and domains in Orgs.": {
+      "hash": "00bcf42a973ccc64",
+      "source": "Apps and API keys below belong to @{0}. Manage names, handles, members, and domains in Orgs."
+    },
+    "Buy credits manually or opt in to auto-top-up. This purchase does not enable auto-top-up.": {
+      "hash": "55637871bb1d5475",
+      "source": "Buy credits manually or opt in to auto-top-up. This purchase does not enable auto-top-up."
+    },
+    "Chat, Review, workflow executions and memory operations use the shared credit allowance. Underlying embeddings are included in their parent operation, with one charge. Storage retention and workflow capacity remain separate limits.": {
+      "hash": "b2a99b709dd0f438",
+      "source": "Chat, Review, workflow executions and memory operations use the shared credit allowance. Underlying embeddings are included in their parent operation, with one charge. Storage retention and workflow capacity remain separate limits."
+    },
+    "Checking account billing access…": {
+      "hash": "a1c274abeef87e2e",
+      "source": "Checking account billing access…"
+    },
+    "Compare plans": {
+      "hash": "30d9abfd7c7af513",
+      "source": "Compare plans"
+    },
+    "Create an org": {
+      "hash": "66a5cd12366fd383",
+      "source": "Create an org"
+    },
+    "Credits and auto-top-up": {
+      "hash": "d632c37cb7db003d",
+      "source": "Credits and auto-top-up"
+    },
+    "Included usage each month": {
+      "hash": "87bc5f7bddd5069f",
+      "source": "Included usage each month"
+    },
+    "Initial credit purchase": {
+      "hash": "5c37352d7e804e44",
+      "source": "Initial credit purchase"
+    },
+    "Licensed seats": {
+      "hash": "a9d90c7cdba18cc5",
+      "source": "Licensed seats"
+    },
+    "Monthly base": {
+      "hash": "4dee13f7e23935d0",
+      "source": "Monthly base"
+    },
+    "No monthly fee": {
+      "hash": "3a4d8f4525ca92f0",
+      "source": "No monthly fee"
+    },
+    "Price before tax": {
+      "hash": "1da82c6b3c1f0df1",
+      "source": "Price before tax"
+    },
+    "Refresh billing": {
+      "hash": "bdb64a9f7e2332f4",
+      "source": "Refresh billing"
+    },
+    "Review the payment fee reserve, net credits and tax in the deposit quote before paying.": {
+      "hash": "7b820978426fad7c",
+      "source": "Review the payment fee reserve, net credits and tax in the deposit quote before paying."
+    },
+    "Sign in to view current billing and authorize payments.": {
+      "hash": "954f445ddecacb43",
+      "source": "Sign in to view current billing and authorize payments."
+    },
+    "Stripe shows tax and any proration before payment. Taxes do not add credits.": {
+      "hash": "ed8f4c13d32f9131",
+      "source": "Stripe shows tax and any proration before payment. Taxes do not add credits."
+    },
+    "These apps belong to your personal account and use your plan allowance. An org is optional.": {
+      "hash": "97d5f6752300216f",
+      "source": "These apps belong to your personal account and use your plan allowance. An org is optional."
+    },
+    "Total licensed seats": {
+      "hash": "34667b30c112953b",
+      "source": "Total licensed seats"
+    },
+    "Usage consumes credits at the quoted resource rate. Overages require funded credits and spending consent.": {
+      "hash": "a9932019e4c5dc5a",
+      "source": "Usage consumes credits at the quoted resource rate. Overages require funded credits and spending consent."
+    },
+    "Varies with usage": {
+      "hash": "b1b0061a9c584368",
+      "source": "Varies with usage"
+    },
+    "{0} of credits": {
+      "hash": "5aa0a7fd4f309b33",
+      "source": "{0} of credits"
+    },
+    "Billing controls refresh account prices and permissions. Payments require local confirmation.": {
+      "hash": "f14967a16e6c603d",
+      "source": "Billing controls refresh account prices and permissions. Payments require local confirmation."
+    },
+    "Org plan changes are available in web billing controls.": {
+      "hash": "3c963600761d3e8e",
+      "source": "Org plan changes are available in web billing controls."
+    },
+    "Checking organization billing permissions…": {
+      "hash": "a5f1806a46e3a530",
+      "source": "Checking organization billing permissions…"
+    },
+    "Organization billing permissions could not be verified. Refresh billing to try again.": {
+      "hash": "0f93ce4248aa960f",
+      "source": "Organization billing permissions could not be verified. Refresh billing to try again."
+    },
+    "Org credit purchases are available in the web billing controls.": {
+      "hash": "1a69f80394bf8478",
+      "source": "Org credit purchases are available in the web billing controls."
+    },
+    "This organization billing scope isn't available to your account.": {
+      "hash": "f0b3a1da9b016aff",
+      "source": "This organization billing scope isn't available to your account."
+    },
+    "Billing access could not be verified. Financial actions remain unavailable.": {
+      "hash": "8062eb3a8154a03a",
+      "source": "Billing access could not be verified. Financial actions remain unavailable."
+    },
+    "Credit purchases and automatic payments are unavailable for this account right now.": {
+      "hash": "5439d72275f754f6",
+      "source": "Credit purchases and automatic payments are unavailable for this account right now."
+    },
+    "Only the billing manager can authorize credit purchases and automatic payments for this scope.": {
+      "hash": "6d116a0776a97a5b",
+      "source": "Only the billing manager can authorize credit purchases and automatic payments for this scope."
+    },
+    "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment.": {
+      "hash": "cd3fb5272cd92406",
+      "source": "Prices, balances and permissions are refreshed from your account. Opening this card does not authorize a payment."
+    },
+    "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone.": {
+      "hash": "cc4add3cbacbafd3",
+      "source": "Your included allowance is used or reserved. Compare the next plan's total price and resource limits, or authorize wallet spending within your budget. An upgrade may cost more than usage credits alone."
+    },
+    "Signed in": {
+      "hash": "ca566c8968e7e881",
+      "source": "Signed in"
+    },
+    "This reward is no longer available.": {
+      "hash": "2747931cdb66cf89",
+      "source": "This reward is no longer available."
+    },
+    "Retry preview": {
+      "hash": "ceba352728693758",
+      "source": "Retry preview"
+    },
+    "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription.": {
+      "hash": "f702d9256c591d8d",
+      "source": "Your Flex deposit is settled. Existing credits remain in your wallet when you choose a subscription."
+    },
+    "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": {
+      "hash": "f8c2a16b4e69150a",
+      "source": "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off."
     }
   }
 }

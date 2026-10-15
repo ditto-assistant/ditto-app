@@ -101,6 +101,43 @@ afterEach(() => {
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it("explains unavailable billing for an uninstalled paid bot", () => {
+    render(() => (
+      <ChatAppDialog
+        app={{ ...makeApp(makeConnection()), bot: "slack", botInstalls: 0 }}
+        paidPlanRequired
+        billingError
+        onOpenChange={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getAllByText("Could not check plan access. Please try again.")
+        .length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
+    ).toBeNull()
+  })
+  it("does not upsell a paid bot for an app that has no bot", () => {
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired
+        onClose={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(/Ditto doesn't have a bot for this app yet/)
+    ).toBeTruthy()
+    expect(
+      screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
+    ).toBeNull()
+  })
   it("refreshes only while an open connection is visible and reacts in place", () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-09-01T12:00:00Z"))
@@ -201,7 +238,162 @@ describe("ChatAppDialog connection flow", () => {
   })
 })
 
+describe("pending connection billing access", () => {
+  it("does not expose a new pairing form or an upgrade denial before billing resolves", () => {
+    const [checking, setChecking] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(true)
+    const onConnect = vi.fn()
+    const app: ChatApp = {
+      id: "whatsapp",
+      name: "WhatsApp",
+      logoKey: "whatsapp",
+      description: "",
+      connector: {
+        id: "whatsapp",
+        name: "WhatsApp",
+        authKind: "qr",
+        logoKey: "whatsapp",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: false,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    render(() => (
+      <ChatAppDialog
+        app={app}
+        billingChecking={checking()}
+        paidPlanRequired={restricted()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Checking plan access…")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+    setRestricted(false)
+    setChecking(false)
+    expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
+    setRestricted(true)
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    expect(
+      screen.getByText(/Chat connections require a paid plan/)
+    ).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+  it("offers retry after a billing error while keeping connections blocked", () => {
+    const [failed, setFailed] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(true)
+    const onConnect = vi.fn()
+    const retry = vi.fn(() => {
+      setFailed(false)
+      setRestricted(false)
+    })
+    render(() => (
+      <ChatAppDialog
+        app={{
+          ...makeApp(makeConnection()),
+          connection: undefined,
+          connected: false,
+          connector: {
+            id: "telegram",
+            name: "Telegram",
+            authKind: "qr",
+            logoKey: "telegram",
+            description: "",
+            enabled: true,
+            comingSoon: false,
+            officialApi: false,
+            setupSummary: "",
+            setupUrl: "",
+          },
+        }}
+        billingError={failed()}
+        paidPlanRequired={restricted()}
+        onRetryBilling={retry}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not check plan access"
+    )
+    expect(screen.queryByText("Checking plan access…")).toBeNull()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry plan access" }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+  it("keeps checking separate from a paid-plan denial and guards reconnect until access resolves", () => {
+    const [checking, setChecking] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(false)
+    const onConnect = vi.fn().mockResolvedValue({ kind: "error" })
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection({ provider: "slack", name: "Slack" }))}
+        billingChecking={checking()}
+        paidPlanRequired={restricted()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Checking plan access…")).toBeVisible()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+    setChecking(false)
+    expect(
+      screen.getByRole("button", { name: "Reconnect Slack" })
+    ).toBeVisible()
+    setRestricted(true)
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(
+      screen.getByText(/Chat connections require a paid plan/)
+    ).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+})
+
 describe("Slack reconnect", () => {
+  it("keeps existing diagnostics and disconnect available without offering an unentitled reconnect", () => {
+    const onConnect = vi.fn()
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection({ provider: "slack", name: "Slack" }))}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
   it("starts OAuth without removing the existing connection and prevents duplicate requests", async () => {
     let finish!: (value: { kind: "error" }) => void
     const onConnect = vi.fn(

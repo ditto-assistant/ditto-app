@@ -2,6 +2,7 @@ import { Coins, KeyRound, Sparkles } from "lucide-solid"
 import { Show } from "solid-js"
 
 import { V2AppMark } from "@/components/v2/V2Brand"
+import { T } from "@/i18n"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -15,6 +16,7 @@ interface UsageLimitDialogProps {
   open: boolean
   modelName: string
   showPlanOption: boolean
+  hasSubscription?: boolean
   onOpenChange: (open: boolean) => void
   onBuyCredits: () => void
   onAddApiKey: () => void
@@ -111,7 +113,12 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
                 />
                 <span class="min-w-0">
                   <strong class="block text-sm font-semibold">
-                    Manage subscription
+                    <Show
+                      when={props.hasSubscription}
+                      fallback={<T>Subscribe to keep using Ditto</T>}
+                    >
+                      <T>Manage subscription</T>
+                    </Show>
                   </strong>
                   <span class="mt-0.5 block text-xs text-muted-foreground">
                     Review your plan and included usage.

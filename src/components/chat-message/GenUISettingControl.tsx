@@ -57,6 +57,7 @@ export function settingPatchFor(
     case "read_aloud_voice":
       return value ? { voice: { readAloudVoice: value } } : null
     case "reasoning_effort":
+      if (value === "auto") return { reasoningEffort: "" }
       return ["minimal", "low", "medium", "high", "xhigh"].includes(value)
         ? {
             reasoningEffort: value as

@@ -301,7 +301,7 @@ export const FeedbackApprovalCard: Component<{
             </Show>
             <button
               type="button"
-              class="underline-offset-2 hover:underline"
+              class="underline-offset-2 underline hover:decoration-2"
               onClick={() => setOpen(true)}
             >
               <T>Review</T>

@@ -47,6 +47,10 @@ const mocks = vi.hoisted(() => ({
   companies: undefined as Query<{ companies: Company[] }> | undefined,
   members: undefined as Query<{ members: Member[] }> | undefined,
   mutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  tier: 1,
+  companyUsage: undefined as
+    | { resource: string; limit: number; used: number }
+    | undefined,
 }))
 
 function query<T>(read: () => Query<T>) {
@@ -189,19 +193,17 @@ vi.mock("@/hooks/usePlanTierName", () => ({
   useCompanyTierName: () => () => "Hero",
 }))
 vi.mock("@/hooks/useEntitlements", () => ({
-  useEntitlements: () => ({
-    isLoading: false,
-    isPending: false,
-    data: undefined,
-  }),
-  usageFor: () => undefined,
+  useEntitlements: () => query(() => success({ entitlements: [] })),
+  usageFor: () => mocks.companyUsage,
 }))
 vi.mock("@/api/entitlements", () => ({
   atLimit: () => false,
   usageLabel: () => "",
   RESOURCE_COMPANY: "company",
 }))
-vi.mock("@/lib/effective-plan-tier", () => ({ effectivePlanTier: () => 1 }))
+vi.mock("@/lib/effective-plan-tier", () => ({
+  effectivePlanTier: () => mocks.tier,
+}))
 vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: async () => true }))
 vi.mock("@/hooks/useAppStore", () => ({
   useCompanyGraphs: () => query(() => success({ graphs: [] })),
@@ -415,5 +417,45 @@ describe("CompaniesTabContent role controls", () => {
       screen.getByRole("combobox", { name: "Invite link role" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("combobox", { name: "Role" })).toBeNull()
+  })
+})
+
+// DITTO-829: a versioned Pro subscriber can keep a legacy tier below the
+// company tier. The plan's company entitlement, not that tier, decides.
+describe("CompaniesTabContent company creation gate", () => {
+  const upgrade = /Upgrade to the .* plan to create a team company/
+  beforeEach(() => {
+    refreshableState()
+    mocks.uid = "user-a"
+    mocks.companies = success({ companies: [] })
+    mocks.members = success({ members: [] })
+  })
+  afterEach(() => {
+    mocks.tier = 1
+    mocks.companyUsage = undefined
+    cleanup()
+  })
+
+  it("offers creation when the plan grants companies below the legacy tier", () => {
+    mocks.tier = 0
+    mocks.companyUsage = { resource: "company", limit: 1, used: 0 }
+    render(() => <CompaniesTabContent />)
+    expect(screen.getByPlaceholderText("Acme Inc")).toBeInTheDocument()
+    expect(screen.queryByText(upgrade)).toBeNull()
+  })
+
+  it("asks to upgrade when the plan grants no companies", () => {
+    mocks.tier = 0
+    mocks.companyUsage = { resource: "company", limit: 0, used: 0 }
+    render(() => <CompaniesTabContent />)
+    expect(screen.getByText(upgrade)).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText("Acme Inc")).toBeNull()
+  })
+
+  it("falls back to the legacy tier before entitlements load", () => {
+    mocks.tier = 1
+    mocks.companyUsage = undefined
+    render(() => <CompaniesTabContent />)
+    expect(screen.getByPlaceholderText("Acme Inc")).toBeInTheDocument()
   })
 })

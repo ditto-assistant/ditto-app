@@ -32,6 +32,9 @@ export const GenUIItemSchema = z.object({
     "complete",
     "failed",
     "selected",
+    // The backend's "unavailable" rows (e.g. a billing card that could not
+    // load) are errors, not a failed step; render them like one.
+    "error",
   ]),
   fileId: z.string().min(1).optional(),
   href: z.string().url().optional(),
@@ -54,7 +57,9 @@ export const GenUISectionSchema = z.object({
   ]),
   title: z.string(),
   body: z.string(),
-  items: z.array(GenUIItemSchema).max(8),
+  // A billing card lists plan, usage, wallet, every plan capacity and the
+  // catalog in one section; 8 dropped it silently. Still bounded.
+  items: z.array(GenUIItemSchema).max(32),
   /** Only meaningful for `media` sections; cues seek the player. */
   transcript: z.array(GenUITranscriptCueSchema).max(200).optional(),
 })
@@ -285,6 +290,19 @@ export function isGenUIOptionControl(control: GenUIControl): boolean {
  */
 export const GEN_UI_OTHER_VALUE = "__other__"
 
+// This control is supplied by the trusted billing tool, not model-authored
+// payment instructions. All prices, quotes and financial actions stay local.
+export const GenUIBillingControlSchema = z
+  .object({
+    kind: z.literal("billing"),
+    view: z.enum(["overview", "plans", "topup"]),
+    companyId: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
+      .optional(),
+  })
+  .strict()
+
 export const GenUICardSchema = z.object({
   kind: z.literal("gen_ui"),
   version: z.literal("1"),
@@ -311,6 +329,7 @@ export const GenUICardSchema = z.object({
   // today's backend sends costs nothing; the reverse would drop cards.
   inputs: z.array(GenUIInputSchema).max(12).default([]),
   settingControl: GenUISettingControlSchema.optional(),
+  billingControl: GenUIBillingControlSchema.optional(),
 })
 
 const A2UIBindingSchema = z.object({ path: z.string().min(1) }).strict()
@@ -342,6 +361,13 @@ const A2UIComponentSchema = z.discriminatedUnion("component", [
     .object({
       id: z.string().min(1),
       component: z.literal("DittoSettingControl"),
+      value: A2UIBindingSchema,
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string().min(1),
+      component: z.literal("DittoBillingControl"),
       value: A2UIBindingSchema,
     })
     .strict(),
@@ -466,6 +492,7 @@ export type GenUIItem = z.infer<typeof GenUIItemSchema>
 export type GenUIInput = z.infer<typeof GenUIInputSchema>
 export type GenUISection = z.infer<typeof GenUISectionSchema>
 export type GenUISettingControl = z.infer<typeof GenUISettingControlSchema>
+export type GenUIBillingControl = z.infer<typeof GenUIBillingControlSchema>
 export type A2UIEnvelope = z.infer<typeof A2UIEnvelopeSchema>
 export type A2UIClientAction = z.infer<typeof A2UIClientActionSchema>
 type A2UIComponent = z.infer<typeof A2UIComponentSchema>
@@ -682,6 +709,13 @@ export function materializeA2UIGenUICard(
     settingComponent?.component === "DittoSettingControl"
       ? resolveBinding(surface.dataModel, settingComponent.value)
       : undefined
+  const billingComponent = children.find(
+    (child) => child.component === "DittoBillingControl"
+  )
+  const billingControl =
+    billingComponent?.component === "DittoBillingControl"
+      ? resolveBinding(surface.dataModel, billingComponent.value)
+      : undefined
 
   return GenUICardSchema.parse({
     kind: "gen_ui",
@@ -699,6 +733,7 @@ export function materializeA2UIGenUICard(
     actions,
     inputs,
     settingControl,
+    billingControl,
   })
 }
 
@@ -708,9 +743,15 @@ const GenUICardWireSchema = GenUICardSchema.extend({
 
 export const GenUICardTransportSchema = GenUICardWireSchema.transform(
   (wire, context): GenUICardValue => {
-    if (!wire.a2ui) return GenUICardSchema.parse(wire)
     try {
-      return materializeA2UIGenUICard(wire.uiId, wire.a2ui)
+      const card = wire.a2ui
+        ? materializeA2UIGenUICard(wire.uiId, wire.a2ui)
+        : GenUICardSchema.parse(wire)
+      if (card.billingControl)
+        throw new Error(
+          "Billing controls require the trusted billing transport"
+        )
+      return card
     } catch (error) {
       context.addIssue({
         code: "custom",
@@ -721,6 +762,35 @@ export const GenUICardTransportSchema = GenUICardWireSchema.transform(
     }
   }
 )
+
+/** Only manage_billing may render this domain-specific, locally authorized UI. */
+export const BillingControlTransportSchema = GenUICardWireSchema.extend({
+  kind: z.literal("billing_control"),
+}).transform((wire, context): GenUICardValue => {
+  try {
+    const card = wire.a2ui
+      ? materializeA2UIGenUICard(wire.uiId, wire.a2ui)
+      : GenUICardSchema.parse({ ...wire, kind: "gen_ui" })
+    if (
+      !card.billingControl ||
+      card.settingControl ||
+      card.actions.length ||
+      card.inputs.length
+    )
+      throw new Error(
+        "Billing controls cannot contain generated actions or inputs"
+      )
+    // Sections are server-generated account facts, not model-authored fields.
+    // Rendering also requires actual manage_billing provenance in GenerativeCardRuntime.
+    return card
+  } catch (error) {
+    context.addIssue({
+      code: "custom",
+      message: error instanceof Error ? error.message : "Invalid billing card",
+    })
+    return z.NEVER
+  }
+})
 
 export function buildA2UIClientAction(
   value: GenUICardValue,

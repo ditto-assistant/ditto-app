@@ -1,20 +1,24 @@
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_PREFERENCES } from "@/constants"
+import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useAutoModel } from "./useAutoModel"
 
 const mocks = vi.hoisted(() => ({
   mainModel: "openai/gpt-6-luna" as string,
   update: vi.fn(),
+  scope: vi.fn(),
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    get preferences() {
-      return { mainModel: mocks.mainModel, reasoningEffort: "minimal" }
-    },
-    updatePreferences: mocks.update,
-  }),
+  useModelPreferences: (scope?: () => string | undefined) => {
+    mocks.scope(scope)
+    return {
+      get preferences() {
+        return { mainModel: mocks.mainModel, reasoningEffort: "minimal" }
+      },
+      updatePreferences: mocks.update,
+    }
+  },
 }))
 
 const withHook = <T>(read: (auto: ReturnType<typeof useAutoModel>) => T): T =>
@@ -27,9 +31,41 @@ const withHook = <T>(read: (auto: ReturnType<typeof useAutoModel>) => T): T =>
 beforeEach(() => {
   mocks.mainModel = "openai/gpt-6-luna"
   mocks.update.mockReset()
+  mocks.scope.mockReset()
 })
 
 describe("useAutoModel", () => {
+  it("forwards a dynamic graph scope for both reading and updating Auto preferences", () => {
+    let graph = "company-graph-a"
+    createRoot((dispose) => {
+      const scope = () => graph
+      const auto = useAutoModel(scope)
+      expect(mocks.scope).toHaveBeenCalledWith(scope)
+      graph = "company-graph-b"
+      expect(mocks.scope.mock.calls[0][0]()).toBe("company-graph-b")
+      auto.setLevel("balanced")
+      expect(mocks.update).toHaveBeenCalledWith({
+        mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
+      })
+      dispose()
+    })
+  })
+  it("projects known Auto-only access without rewriting a saved manual preference", () => {
+    createRoot((dispose) => {
+      const auto = useAutoModel(undefined, () => true)
+      expect(auto.level()).toBe("quick")
+      expect(mocks.update).not.toHaveBeenCalled()
+      auto.setLevel(undefined)
+      expect(mocks.update).not.toHaveBeenCalled()
+      auto.setLevel("balanced")
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
+      })
+      dispose()
+    })
+  })
   it("reads the level from the stored model, and none for a picked model", () => {
     expect(withHook((auto) => auto.level())).toBeUndefined()
 
@@ -47,14 +83,14 @@ describe("useAutoModel", () => {
     })
   })
 
-  it("returns to the default model, at its default effort, when turned off", () => {
+  it("returns to a manual model with its usual reasoning when turned off", () => {
     mocks.mainModel = "ditto/auto"
 
     withHook((auto) => auto.setLevel(undefined))
 
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
-      mainModel: DEFAULT_PREFERENCES.mainModel,
-      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      mainModel: DEFAULT_MANUAL_MODEL,
+      reasoningEffort: DEFAULT_MANUAL_REASONING,
     })
   })
 })

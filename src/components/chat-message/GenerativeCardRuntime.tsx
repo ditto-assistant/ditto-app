@@ -56,10 +56,13 @@ import {
   WorkflowApprovalProposalSchema,
 } from "./WorkflowApprovalCard"
 import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
+import { BillingControlTransportSchema } from "./genUIProtocol"
 import { ViewCard } from "./ViewCard"
 import { ViewSchema } from "./viewProtocol"
 
 export type GenerativeCardContext = {
+  /** Actual tool-call provenance, never read from the generated payload. */
+  originToolName?: string
   toolCallId?: string
   placement?: "chat" | "deck"
   /** Stable backend session that owns an adaptive Search card action. */
@@ -116,6 +119,14 @@ function defineCardAdapter<T>(
  * only transport normalization, kind selection, and stable render context.
  */
 const CARD_ADAPTERS = [
+  defineCardAdapter(
+    "billing_control",
+    BillingControlTransportSchema,
+    (value, context) =>
+      context.originToolName === "manage_billing" ? (
+        <GenUICard value={value} />
+      ) : null
+  ),
   // backend#2125's general-purpose generative card. `GenUICard` is the single
   // renderer for it in the transcript (a bespoke, hand-styled component, not
   // the A2UI catalog). A client-side card-generation layer (see
@@ -455,6 +466,13 @@ export function generativeCardMetadata(
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
       }
+    case "billing_control":
+      return {
+        eyebrow: "BILLING",
+        title: textField(record, "title", "summary") ?? "Billing",
+        status: "Ready",
+        complete: true,
+      }
     default:
       return {
         eyebrow: "DITTO",
@@ -612,6 +630,11 @@ export function renderGenerativeCard(
 ): JSX.Element | null {
   const match = matchGenerativeCard(value)
   if (!match) return null
+  if (
+    match.kind === "billing_control" &&
+    context.originToolName !== "manage_billing"
+  )
+    return null
   const adapter = ADAPTER_BY_KIND.get(match.kind)
   if (!adapter?.isValid(match.record)) return null
   if (

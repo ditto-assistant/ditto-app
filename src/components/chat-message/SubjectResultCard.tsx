@@ -43,7 +43,7 @@ export function SubjectResultCard(props: SubjectResultCardProps) {
         <button
           onClick={handleViewSubject}
           disabled={!props.result.id}
-          class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
+          class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
           aria-label={t(msg("View subject {{name}}"), { name: name() })}
         >
           <Eye size={14} />

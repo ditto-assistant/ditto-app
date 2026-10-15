@@ -244,7 +244,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   </Show>
                   <button
                     type="button"
-                    class="mt-1 inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                    class="mt-1 inline-flex items-center gap-1 underline-offset-2 underline hover:decoration-2"
                     onClick={() => void copyDetails()}
                   >
                     <Copy aria-hidden="true" class="size-3" />

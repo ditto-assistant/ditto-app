@@ -67,11 +67,7 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import {
-  isImageArtifact,
-  safeBrowserURL,
-  uploadArtifactPlan,
-} from "@/lib/artifactTypes"
+import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
 import { v2PreviewDownloadName } from "@/components/v2/v2FilePreviewChrome"
 import {
   rightSidebarOpen,
@@ -213,20 +209,7 @@ export interface V2FilePreviewTarget {
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
 
-// Each new document needs its own path: the backend answers 409 for an
-// existing one, so a date-based name allowed one blank document per day.
-// Matches the helper in #3229 (DITTO-634) so the two branches converge.
-let documentPathSequence = 0
-const newDocumentPathId = () => {
-  const webCrypto = globalThis.crypto
-  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID()
-  if (typeof webCrypto?.getRandomValues === "function")
-    return Array.from(webCrypto.getRandomValues(new Uint8Array(16)), (byte) =>
-      byte.toString(16).padStart(2, "0")
-    ).join("")
-  documentPathSequence += 1
-  return `${Date.now().toString(36)}-${documentPathSequence.toString(36)}-${Math.random().toString(36).slice(2)}`
-}
+let untitledDocumentSequence = 0
 
 const GOOGLE_FILE_HOSTS = new Set([
   "docs.google.com",
@@ -1164,7 +1147,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: "main",
       kg: kgID,
       title: "Untitled document",
-      path: `documents/${newDocumentPathId()}.md`,
+      path: `Untitled document ${
+        globalThis.crypto?.randomUUID?.() ??
+        `${Date.now().toString(36)}-${(++untitledDocumentSequence).toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+      }.md`,
       artifactType: "markdown",
       fileType: "md",
       contentType: "text/markdown",
@@ -1185,30 +1171,49 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       const extension = file.name.includes(".")
         ? file.name.split(".").pop()
         : ""
-      const plan = uploadArtifactPlan(file.name, file.type)
-      if (plan.encoding === "unsupported") {
-        toast.error(
-          `${file.name} can't be uploaded yet. Upload Markdown (.md), HTML or CSV text files.`
+      const isTextFile =
+        file.type.startsWith("text/") ||
+        ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
+          extension?.toLowerCase() ?? ""
         )
-        continue
-      }
-      const content =
-        plan.encoding === "text"
-          ? { content: await file.text() }
-          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+      const textArtifactType =
+        file.type === "text/html" ||
+        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
+          ? "html"
+          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
+            ? "csv"
+            : "markdown"
+      const textSuffix =
+        textArtifactType === "markdown" ? "md" : textArtifactType
+      // Text imports become editable documents. The backend requires a suffix
+      // matching that document kind; retain the original name as the title.
+      const uploadPath =
+        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
+          ? `${file.name}.${textSuffix}`
+          : file.name
+      const content = isTextFile
+        ? { content: await file.text() }
+        : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
       if (!sameScope()) return
       await createArtifact.mutateAsync({
         kg: kgID,
         agentId: "main",
         title: file.name,
-        path: file.name,
-        artifactType: plan.artifactType,
+        path: uploadPath,
+        artifactType: file.type.startsWith("image/")
+          ? "image"
+          : isTextFile
+            ? textArtifactType
+            : "attachment",
         fileType: extension || file.type,
         contentType: file.type || "application/octet-stream",
         originalFilename: file.name,
         ...content,
       })
       if (!sameScope()) return
+      if (uploadPath !== file.name) {
+        toast.success(`Imported ${file.name} as ${uploadPath}`)
+      }
       if (V2_FOLDER_CATEGORIES.has(category())) {
         // Inside a folder, follow the file to the folder that shows it.
         if (file.type.startsWith("image/")) nextCategory = "images"
