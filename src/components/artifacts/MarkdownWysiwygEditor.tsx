@@ -171,12 +171,17 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       href: string,
       doubleQuotedTitle: string | undefined,
       singleQuotedTitle: string | undefined,
-      parenthesizedTitle: string | undefined
+      parenthesizedTitle: string | undefined,
+      offset: number
     ) => {
       const title = doubleQuotedTitle ?? singleQuotedTitle ?? parenthesizedTitle
       const titleAttr =
         title === undefined ? "" : ` title="${escapeEditableHtml(title)}"`
       const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
+      // The image prefix is a separate text node after parsing. Keep its
+      // source identity so a typed ! before an ordinary link can be escaped.
+      const dataImage =
+        styledMarkdown[offset - 1] === "!" ? " data-markdown-image" : ""
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
         return protect(
@@ -185,7 +190,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
             id: dittoLink.id,
             agentId: dittoLink.agentId,
             text,
-            extraAttributes: `contenteditable="false"${titleAttr} ${dataMarkdown}`,
+            extraAttributes: `contenteditable="false"${titleAttr} ${dataMarkdown}${dataImage}`,
           })
         )
       }
@@ -195,7 +200,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       const renderedText = renderLinkText(text)
       const escapedHref = escapeEditableHtml(href)
       return protect(
-        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false"${titleAttr} ${dataMarkdown}>${renderedText}</a>`
+        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false"${titleAttr} ${dataMarkdown}${dataImage}>${renderedText}</a>`
       )
     }
   )
@@ -835,10 +840,10 @@ const markdownTextFromNode = (node: Node): string => {
       return text.replace(/([\\`*_#![\]<>+()~=.-])/g, "\\$1")
     if (
       node.nextSibling instanceof HTMLElement &&
-      node.nextSibling.matches("a[href],[data-markdown-link]")
+      node.nextSibling.matches("a[href],[data-markdown-link]") &&
+      !node.nextSibling.hasAttribute("data-markdown-image")
     ) {
-      // A literal ! immediately before an atomic link otherwise saves as an
-      // image. Double any literal backslashes before escaping its final !.
+      // A typed ! before an ordinary link must remain text after saving.
       return text.replace(
         /(\\*)!$/,
         (_match, slashes: string) => `${"\\".repeat(slashes.length * 2 + 1)}!`

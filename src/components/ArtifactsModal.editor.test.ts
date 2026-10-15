@@ -1371,7 +1371,7 @@ describe("markdownToEditableHtml — untouched structure fidelity", () => {
     const host = loadIntoDom("+ one\n+ two")
 
     expect(host.querySelectorAll("ul > li")).toHaveLength(2)
-    expect(editableElementToMarkdown(host)).toBe("- one\n- two")
+    expect(editableElementToMarkdown(host)).toBe("+ one\n+ two")
   })
 
   it("keeps mismatched table rows as literal Markdown", () => {
