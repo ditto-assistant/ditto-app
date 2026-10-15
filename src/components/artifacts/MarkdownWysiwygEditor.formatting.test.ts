@@ -280,6 +280,17 @@ describe("document formatting persistence", () => {
       root = restored
     }
   })
+  it.each(["+ First\n\n- Second", "1) First\n\n1. Second"])(
+    "preserves each adjacent list marker through saving: %s",
+    (markdown) => {
+      let root = host(markdownToEditableHtml(markdown))
+      for (let round = 0; round < 3; round += 1) {
+        const { source, restored } = roundtrip(root)
+        expect(source).toBe(markdown)
+        root = restored
+      }
+    }
+  )
   it("preserves a literal backslash before an exclamation and link", () => {
     let root = host(markdownToEditableHtml("[Launch](https://example.com)"))
     root.querySelector("a")!.before(document.createTextNode(String.raw`\!`))
