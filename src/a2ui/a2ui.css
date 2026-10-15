@@ -1391,6 +1391,21 @@
   font-weight: 600;
 }
 
+/* --- Inside a chat bubble ---------------------------------------------
+   The bubble's markdown rule (v2.css) puts 0.75em above and below every
+   paragraph and list in its .prose. A surface spaces its parts with the
+   catalog's gaps, so those margins come off here. Four classes outrank the
+   bubble rule's three wherever each file loads; a :not() on the bubble rule
+   would be dropped whole by Safari before 16.4. */
+.v2-product-shell
+  .chat-message-card
+  .prose
+  .ditto-a2ui
+  :where(p, ul, ol, pre, blockquote) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
 /* --- Views on a phone ---------------------------------------------------
    Basecoat keeps table cells on one line, so a three-way comparison on a
    phone showed one option and scrolled sideways for the rest. In a view the
