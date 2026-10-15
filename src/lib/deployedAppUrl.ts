@@ -73,13 +73,16 @@ async function lookup(
       ? { url: session.url, expiresAt }
       : { url: session.url }
   } catch (error) {
-    // Not a member (404/403), or signed out (401): the stored URL of a space
-    // app would only show the platform's refusal page.
-    if ([401, 403, 404].some((status) => hasErrorStatus(error, status))) {
+    // Not a member (404/403): the stored URL of a space app would only show
+    // the platform's refusal page.
+    if ([403, 404].some((status) => hasErrorStatus(error, status))) {
       return null
     }
-    console.warn("[deployed-app] could not open a session", error)
-    // Not cached: the next mount asks again.
+    // A 401 (an expired sign-in) says nothing about the app; any other failure
+    // is the session service's. Not cached: the next mount asks again.
+    if (!hasErrorStatus(error, 401)) {
+      console.warn("[deployed-app] could not open a session", error)
+    }
     throw error
   }
 }
@@ -88,9 +91,11 @@ async function lookup(
  * The address to load a deployed app from. A public app keeps its own URL; a
  * space app (private to its space's members) refuses its run.app URL and is
  * opened through a session the backend mints for a member. null means the
- * caller may not open it (a space app and they are not a member, or are
- * signed out). Any other failure falls back to the stored URL, so a public
- * app keeps working when the session service is unavailable.
+ * caller may not open it (a space app and they are not a member). Signed out,
+ * nobody can say which an app is, so the stored URL is used: a public app
+ * opens and a space app's own URL refuses the visitor. Any other failure also
+ * falls back to the stored URL, so a public app keeps working when the
+ * session service is unavailable.
  */
 async function resolveDeployedAppTarget(
   serviceUrl: string
@@ -98,10 +103,9 @@ async function resolveDeployedAppTarget(
   const service = deployedAppServiceName(serviceUrl)
   if (!service) return { url: serviceUrl }
   const uid = signedInUID()
-  if (!uid) {
-    // Signed out: ask every time (the backend answers 401), never reuse.
-    return lookup(service, serviceUrl).catch(() => ({ url: serviceUrl }))
-  }
+  // Signed out: the backend only answers members, so there is nothing to ask
+  // and nothing to cache.
+  if (!uid) return { url: serviceUrl }
   const key = cacheKey(uid, service)
   const now = Date.now()
   const hit = cache.get(key)

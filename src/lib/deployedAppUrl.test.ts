@@ -106,9 +106,19 @@ describe("resolveDeployedAppUrl", () => {
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
   })
 
-  it("does not send a signed-out caller to a refusing URL", async () => {
+  it("opens the stored URL while signed out, without asking the backend", async () => {
+    // A public app must open for a visitor; a space app's own URL refuses one.
+    auth.uid = null
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    expect(openDeployedApp).not.toHaveBeenCalled()
+  })
+
+  it("treats an expired sign-in (401) as unknown, not as refused", async () => {
     openDeployedApp.mockRejectedValue(new DittoHTTPError(401, "sign in"))
-    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    // Not cached: the next lookup asks again.
+    openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
   })
 
   it("reports an app the caller may not open instead of its refusing URL", async () => {
@@ -226,10 +236,12 @@ describe("cached addresses", () => {
     openDeployedApp.mockResolvedValue(space(12))
     await resolveDeployedAppUrl(RUN_APP)
     auth.uid = null
-    openDeployedApp.mockRejectedValue(new DittoHTTPError(401, "sign in"))
-    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
-    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
-    expect(openDeployedApp).toHaveBeenCalledTimes(3)
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    // Signed in again: the member's cached session, nothing from signed out.
+    auth.uid = "member-a"
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(SESSION)
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
   })
 
   it("rechecks a public app after a minute", async () => {
