@@ -148,6 +148,33 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
 
+/** Text artifact types the backend's create endpoint stores as text. */
+export type CreatableTextArtifactType = "markdown" | "html" | "csv"
+
+/**
+ * The `artifactType` to send when creating a text artifact from a file name.
+ * The backend creates text artifacts only as markdown (`.md`), HTML or CSV and
+ * rejects any other type, including "document" (DITTO-847). Returns undefined
+ * for other extensions so the request omits the type rather than naming one
+ * the backend does not accept.
+ */
+export function creatableTextArtifactType(
+  extension: string | undefined
+): CreatableTextArtifactType | undefined {
+  switch (extension?.trim().toLowerCase()) {
+    case "md":
+    case "markdown":
+      return "markdown"
+    case "html":
+    case "htm":
+      return "html"
+    case "csv":
+      return "csv"
+    default:
+      return undefined
+  }
+}
+
 // Filename endings are included so `.csv` files stored under the markdown
 // file type still get the spreadsheet display route: Ditto Code outputs keep
 // the bare `.csv` name, and the artifacts tool wraps documents as `.csv.md`.

@@ -9,6 +9,7 @@ import {
   artifactDisplayKind,
   artifactSourceKind,
   artifactViewerCapabilities,
+  creatableTextArtifactType,
   isDocxArtifact,
   isHtmlWrappedArtifact,
 } from "./artifactTypes"
@@ -430,5 +431,21 @@ describe("artifactCapabilities", () => {
     expect(actions.canCopy).toBe(false)
     expect(viewer.canUseArtifactAssistant).toBe(true)
     expect(viewer.shouldShowDocumentChrome).toBe(true)
+  })
+})
+
+describe("creatableTextArtifactType", () => {
+  it("names only text types the create endpoint accepts (DITTO-847)", () => {
+    expect(creatableTextArtifactType("md")).toBe("markdown")
+    expect(creatableTextArtifactType("MD")).toBe("markdown")
+    expect(creatableTextArtifactType("markdown")).toBe("markdown")
+    expect(creatableTextArtifactType("html")).toBe("html")
+    expect(creatableTextArtifactType("htm")).toBe("html")
+    expect(creatableTextArtifactType("csv")).toBe("csv")
+  })
+
+  it("omits the type for text the endpoint cannot store, never naming document", () => {
+    for (const extension of ["txt", "json", "ts", "js", "css", "", undefined])
+      expect(creatableTextArtifactType(extension)).toBeUndefined()
   })
 })
