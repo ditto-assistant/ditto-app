@@ -142,8 +142,10 @@ describe("openDeployedAppInNewTab", () => {
       .spyOn(window, "open")
       .mockReturnValue(tab as unknown as Window)
     const pending = openDeployedAppInNewTab(RUN_APP, t)
-    // Synchronous: opened before the session request resolved.
+    // Synchronous: opened before the session request resolved, and already
+    // without a handle on Ditto while the lookup is in flight.
     expect(open).toHaveBeenCalledWith("about:blank", "_blank")
+    expect(tab.opener).toBeNull()
     await pending
     expect(tab.location.href).toBe(SESSION)
     expect(tab.opener).toBeNull()
@@ -352,6 +354,19 @@ describe("copyDeployedAppLink", () => {
     await copyDeployedAppLink(RUN_APP, t)
     expect(toastSuccess).not.toHaveBeenCalled()
     expect(toastError).toHaveBeenCalled()
+  })
+
+  it("copies with a caveat when the access cannot be learned", async () => {
+    // Signed out: a public app's link must stay copyable, but it may be a
+    // space app whose own URL refuses visitors.
+    auth.uid = null
+    copyText.mockResolvedValue(true)
+    await copyDeployedAppLink(RUN_APP, t)
+    expect(copyText).toHaveBeenCalledWith(RUN_APP)
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(toastInfo).toHaveBeenCalledWith(
+      expect.stringContaining("private to its Space")
+    )
   })
 
   it("does not copy a space app's refusing link", async () => {

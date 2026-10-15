@@ -17,6 +17,12 @@ interface DeployedAppTarget {
   url: string
   /** A space session's expiry; absent for a public app. */
   expiresAt?: number
+  /**
+   * The stored URL, used because the app's access could not be learned
+   * (signed out, or the session service failed): it opens a public app and
+   * refuses a visitor to a space app.
+   */
+  unverified?: true
 }
 
 /** How long a public (or refused) answer is reused before asking again. */
@@ -105,14 +111,14 @@ async function resolveDeployedAppTarget(
   const uid = signedInUID()
   // Signed out: the backend only answers members, so there is nothing to ask
   // and nothing to cache.
-  if (!uid) return { url: serviceUrl }
+  if (!uid) return { url: serviceUrl, unverified: true }
   const key = cacheKey(uid, service)
   const now = Date.now()
   const hit = cache.get(key)
   // A later caller gets the same fallback as the first: a shared lookup that
   // rejects must not reach a caller without one.
   if (hit && hit.until > now) {
-    return hit.target.catch(() => ({ url: serviceUrl }))
+    return hit.target.catch(() => ({ url: serviceUrl, unverified: true }))
   }
   const target = lookup(service, serviceUrl)
   const entry = { until: now + SETTLED_TTL_MS, target }
@@ -125,7 +131,7 @@ async function resolveDeployedAppTarget(
     return resolved
   } catch {
     if (cache.get(key) === entry) cache.delete(key)
-    return { url: serviceUrl }
+    return { url: serviceUrl, unverified: true }
   }
 }
 
@@ -189,7 +195,9 @@ export function watchDeployedAppUrl(
 /**
  * Copies a deployed app's link. A space app's own URL refuses everyone but
  * Ditto's proxy, so for one it explains how members open it instead of
- * copying a link that would show Google's 403.
+ * copying a link that would show Google's 403. When the access could not be
+ * learned, the link is copied with that caveat rather than refused, so a
+ * public app's link stays copyable.
  */
 export async function copyDeployedAppLink(
   serviceUrl: string,
@@ -206,10 +214,18 @@ export async function copyDeployedAppLink(
     )
     return
   }
-  if (await copyTextToClipboard(serviceUrl)) {
-    toast.success(t(msg("App link copied")))
-  } else {
+  if (!(await copyTextToClipboard(serviceUrl))) {
     toast.error(t(msg("Couldn't copy the app link.")))
+  } else if (target.unverified) {
+    toast.info(
+      t(
+        msg(
+          "App link copied. If the app is private to its Space, the link only works for members opening it from Ditto."
+        )
+      )
+    )
+  } else {
+    toast.success(t(msg("App link copied")))
   }
 }
 
@@ -226,6 +242,9 @@ export async function openDeployedAppInNewTab(
     toast.error(t(msg("Allow pop-ups for Ditto to open the app in a new tab.")))
     return
   }
+  // Before the lookup: the blank tab must never hold a handle on Ditto, even
+  // if it is navigated elsewhere while the lookup is in flight.
+  tab.opener = null
   // Whatever happens, the tab this opened goes somewhere.
   const url = await resolveDeployedAppUrl(serviceUrl).catch(() => serviceUrl)
   if (!url) {
@@ -233,6 +252,5 @@ export async function openDeployedAppInNewTab(
     toast.error(t(msg("This app is private to its Space.")))
     return
   }
-  tab.opener = null
   tab.location.href = url
 }
