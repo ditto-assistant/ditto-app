@@ -2,6 +2,11 @@ import { cleanup, render } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  CROSS_ORIGIN_HTML_FRAME_SANDBOX,
+  htmlFrameSandbox,
+  OPAQUE_HTML_FRAME_SANDBOX,
+} from "@/lib/artifactTypes"
 import { ArtifactBody } from "./ArtifactsModal"
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -84,6 +89,16 @@ const expectOpaqueSandbox = (frame: HTMLIFrameElement) => {
   expect(sandboxTokens(frame)).not.toContain("allow-popups-to-escape-sandbox")
 }
 
+// A deployed app is on its own run.app origin. Its relative fetch("/api/...")
+// calls, storage and cookies need that origin, and allow-same-origin cannot
+// give it the app's, so the live frame uses the same sandbox as V2.
+const expectLiveAppSandbox = (frame: HTMLIFrameElement) => {
+  expect(frame.getAttribute("sandbox")).toBe(htmlFrameSandbox(LIVE_APP))
+  expect(frame.getAttribute("sandbox")).toBe(CROSS_ORIGIN_HTML_FRAME_SANDBOX)
+  expect(sandboxTokens(frame)).toContain("allow-same-origin")
+  expect(sandboxTokens(frame)).not.toContain("allow-popups-to-escape-sandbox")
+}
+
 function expectOpaqueInlineFrame(frame: HTMLIFrameElement) {
   expectOpaqueSandbox(frame)
   expect(frame.getAttribute("srcdoc")).toBe(PAYLOAD)
@@ -113,12 +128,26 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     }
   )
 
-  it("loads a deployed app without giving it any origin", () => {
+  it("loads a deployed app on its own origin, never the app's", () => {
     renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
     const frame = onlyFrame()
     expect(frame.getAttribute("src")?.replace(/\/$/, "")).toBe(LIVE_APP)
+    expect(new URL(frame.getAttribute("src")!).origin).not.toBe(
+      window.location.origin
+    )
     expect(frame.hasAttribute("srcdoc")).toBe(false)
-    expectOpaqueSandbox(frame)
+    expectLiveAppSandbox(frame)
+  })
+
+  it("keeps inline HTML opaque while a deployed app keeps its origin", () => {
+    renderBody(() => htmlArtifact())
+    const inline = onlyFrame()
+    expect(inline.getAttribute("sandbox")).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+    cleanup()
+
+    renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
+    expect(htmlFrameSandbox(LIVE_APP)).not.toBe(OPAQUE_HTML_FRAME_SANDBOX)
+    expect(onlyFrame().getAttribute("sandbox")).toBe(htmlFrameSandbox(LIVE_APP))
   })
 
   // One frame per mode: a frame that kept its element across a publish or a
@@ -133,7 +162,7 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expect(live).not.toBe(inline)
     expect(inline.isConnected).toBe(false)
     expect(live.hasAttribute("srcdoc")).toBe(false)
-    expectOpaqueSandbox(live)
+    expectLiveAppSandbox(live)
 
     setArtifact(htmlArtifact())
     const inlineAgain = onlyFrame()
