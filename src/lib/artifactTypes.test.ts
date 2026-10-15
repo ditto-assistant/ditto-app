@@ -465,6 +465,10 @@ describe("uploadArtifactPlan", () => {
       encoding: "text",
       artifactType: "html",
     })
+    expect(uploadArtifactPlan("notes.md ", "")).toEqual({
+      encoding: "text",
+      artifactType: "markdown",
+    })
     expect(uploadArtifactPlan("photo.png", "image/png")).toEqual({
       encoding: "binary",
       artifactType: "image",

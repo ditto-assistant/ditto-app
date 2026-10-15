@@ -201,11 +201,10 @@ export function uploadArtifactPlan(
   mimeType: string
 ): UploadArtifactPlan {
   const extension = fileName.includes(".")
-    ? (fileName.split(".").pop() ?? "")
+    ? (fileName.split(".").pop() ?? "").trim().toLowerCase()
     : ""
   const isText =
-    mimeType.startsWith("text/") ||
-    textUploadExtensions.has(extension.toLowerCase())
+    mimeType.startsWith("text/") || textUploadExtensions.has(extension)
   if (!isText)
     return {
       encoding: "binary",
