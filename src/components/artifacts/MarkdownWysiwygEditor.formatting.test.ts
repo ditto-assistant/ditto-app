@@ -54,6 +54,23 @@ describe("document formatting persistence", () => {
     )
   })
 
+  it("keeps literal entity text through unrelated edits and repeated V1 saves", () => {
+    const literal = "Use &amp;lt;b&amp;gt; tags"
+    let root = host(markdownToEditableHtml(`${literal}\n\nEdit me`))
+    const editParagraph = Array.from(root.querySelectorAll("p")).find(
+      (paragraph) => paragraph.textContent === "Edit me"
+    )
+    expect(editParagraph).toBeDefined()
+    editParagraph!.textContent = "Edit me ok"
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toContain(literal)
+      expect(source).toContain("Edit me ok")
+      root = restored
+    }
+  })
+
   it.each(["> note", "- item", "+ item", "1. foo", "7) bar", "---"])(
     "preserves literal structural text %s in standard Markdown paragraphs",
     (text) => {
