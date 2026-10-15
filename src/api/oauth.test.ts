@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import {
   consentAPIURL,
   createOAuthAuthorize,
@@ -184,6 +185,15 @@ describe("API functions", () => {
   // --------------------------------------------------------------------------
 
   describe("createOAuthAuthorize", () => {
+    it("pins authorization to the account displayed when consent is submitted", async () => {
+      const shownUser = { uid: "shown-account" } as User
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        undefined,
+        shownUser
+      )
+      expect(mockFetchDittoAPI.mock.calls[0][2].user).toBe(shownUser)
+    })
     it("returns the result from fetchDittoAPI", async () => {
       const response = makeOAuthAuthorizeResponse()
       mockFetchDittoAPI.mockResolvedValue({ ok: response })

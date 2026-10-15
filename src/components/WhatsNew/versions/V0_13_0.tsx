@@ -70,7 +70,7 @@ const V0_13_0 = () => (
         href="https://docs.google.com/forms/d/e/1FAIpQLSeG3aEOYCgcLHTNQUN1DT9c0_-cghIvG-PWfw7AIFweELMubQ/viewform"
         target="_blank"
         rel="noopener noreferrer"
-        class="text-primary hover:underline font-medium"
+        class="text-primary underline hover:decoration-2 font-medium"
       >
         Share your thoughts and help us improve Ditto
       </a>

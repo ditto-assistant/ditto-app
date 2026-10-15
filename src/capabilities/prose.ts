@@ -597,6 +597,35 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
 export const curatedCapabilities: AuthoredCapability[] = [
   // --- Agent abilities (things Ditto does in chat) ---
   {
+    id: "agent.manage-billing",
+    title: "Review billing in chat",
+    summary:
+      "Ditto can show current usage, compare account plans, and open credit purchase or auto-top-up controls in chat. You review current prices and authorize payments yourself.",
+    category: "account",
+    kind: "agent-tool",
+    deepLink: "/settings/usage",
+    exampleQueries: [
+      "show my usage and remaining credits",
+      "compare plans for my account",
+      "help me buy credits",
+      "help me set an auto-top-up budget",
+    ],
+    howTo: [
+      "Ask Ditto to show billing for your current personal or org workspace",
+      "Review the refreshed account usage, prices and billing permissions",
+      "Choose a plan or credit amount and confirm its terms in the local billing controls",
+    ],
+    keywords: [
+      "manage_billing",
+      "billing",
+      "credits",
+      "plans",
+      "auto-top-up",
+      "usage",
+    ],
+    requires: ["authenticated"],
+  },
+  {
     id: "agent.image-generation",
     title: "Generate images",
     summary:

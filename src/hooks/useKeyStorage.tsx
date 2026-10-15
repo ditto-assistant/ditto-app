@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import {
   deleteUserKeys,
   KeyStorageListResponse,
   KeyStorageListResponseSchema,
   KeyStorageProvidersResponseSchema,
+  type KeyStorageStatus,
   listKeyStorageProviders,
   type UpdateUserKey,
   updateUserKeys,
@@ -12,6 +14,23 @@ import {
 } from "@/api/keyStorage"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+
+/**
+ * The caller's saved keys, undefined until the first load. Read in an effect,
+ * so a consumer's render never suspends on the key query.
+ */
+export function useSavedKeys(): Accessor<KeyStorageStatus[] | undefined> {
+  const query = useUserKeyStorage()
+  const [keys, setKeys] = createSignal<KeyStorageStatus[]>()
+  // The query key carries the user id, so an account switch starts empty. A
+  // failed background refetch keeps the last keys; effects never suspend.
+  createEffect(() => {
+    const data = query.data
+    if (data) setKeys(data.keys)
+    else if (query.isError) setKeys(undefined)
+  })
+  return keys
+}
 
 export function useKeyStorageProviders() {
   return useDittoQuery({
@@ -41,6 +60,16 @@ function useInvalidateKeyStorage() {
   return () => {
     const userId = user()?.uid
     queryClient.invalidateQueries({ queryKey: ["keyStorage"] })
+    // Plans without manual models list only what their own keys run, so the
+    // catalogs change with the keys.
+    for (const catalog of [
+      "openRouterModels",
+      "gmModels",
+      "providerModels",
+      "modelsV5",
+    ]) {
+      queryClient.invalidateQueries({ queryKey: [catalog] })
+    }
     if (userId) {
       queryClient.invalidateQueries({ queryKey: ["user", userId] })
     }

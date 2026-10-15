@@ -36,6 +36,7 @@ const WalkthroughCapabilitySchema = z.object({
 
 /** Human labels for the `requires` gating codes the manifest emits. */
 const REQUIRES_LABELS: Record<string, string> = {
+  authenticated: msg("Signed in"),
   "github-connected": msg("GitHub connected"),
   "gmail-connected": msg("Gmail connected"),
   "calendar-connected": msg("Google Calendar connected"),
@@ -282,7 +283,7 @@ export const WalkthroughCard: Component<{
             <button
               type="button"
               onClick={tryInChat}
-              class="flex items-center gap-1.5 text-xs text-[var(--construction-purple-text)] hover:underline"
+              class="flex items-center gap-1.5 text-xs text-[var(--construction-purple-text)] underline hover:decoration-2"
             >
               <ExternalLink size={12} aria-hidden="true" />
               {current() && current()!.example_queries.length > 0 ? (

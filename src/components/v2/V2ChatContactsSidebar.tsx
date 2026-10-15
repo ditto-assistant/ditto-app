@@ -17,6 +17,7 @@ import { useInfiniteQuery } from "@tanstack/solid-query"
 import { Key } from "@solid-primitives/keyed"
 import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { Button } from "@/components/ui/button"
 import {
   FileText,
   Image as ImageIcon,
@@ -2036,13 +2037,14 @@ function ConnectorConversationImages(props: {
             detail={t(msg("Try again when the connected chat is available."))}
           />
         </Show>
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          class="min-h-11"
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
         >
           {t(msg("Retry images"))}
-        </button>
+        </Button>
       </Show>
       <Show
         when={
@@ -2069,15 +2071,16 @@ function ConnectorConversationImages(props: {
         </Key>
       </div>
       <Show when={query.hasNextPage}>
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          class="min-h-11"
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
           {query.isFetchingNextPage
             ? t(msg("Loading more…"))
             : t(msg("Load older images"))}
-        </button>
+        </Button>
       </Show>
     </>
   )
@@ -2368,13 +2371,14 @@ function ContactArtifacts(props: {
         </For>
       </div>
       <Show when={query.hasNextPage}>
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          class="min-h-11"
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
           {query.isFetchingNextPage ? "Loading more…" : "Load more resources"}
-        </button>
+        </Button>
       </Show>
     </>
   )

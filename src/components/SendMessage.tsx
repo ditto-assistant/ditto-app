@@ -52,6 +52,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
+import { MessageSquarePlus } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
@@ -101,6 +102,7 @@ import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import {} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { NoticeCard } from "@/components/ui/NoticeCard"
 import {
   Card,
   CardAction,
@@ -182,6 +184,9 @@ import {
   resolveThreadTitlePending,
 } from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { manualModelAccess } from "@/api/billingResources"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -1098,8 +1103,31 @@ export default function SendMessage(props: SendMessageProps) {
   const currentComposerMessage = () =>
     textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
-  const preferences = useModelPreferences()
-  const fusion = useFusionModels()
+  const modelBilling = useResourceBilling(() => activeGraph().companyID)
+  const savedKeys = useSavedKeys()
+  // Plans without manual models still run a model their own key serves.
+  const modelAccess = () =>
+    manualModelAccess(modelBilling.snapshot(), savedKeys())
+  const preferences = useModelPreferences(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => modelAccess() === "auto"
+  )
+  const storedFusion = useFusionModels(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    // Fail closed until billing resolves: no snapshot means no mutation access.
+    () => modelBilling.snapshot() !== undefined && modelAccess() === "all"
+  )
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    // Display the retained selection during a billing refresh. Mutation access
+    // remains fail closed in useFusionModels above; execution is server-gated.
+    enabled: () =>
+      (modelBilling.snapshot() === undefined || modelAccess() === "all") &&
+      storedFusion.enabled(),
+  }
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {
@@ -1131,7 +1159,10 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     lastMissingModelFallback = modelName
-    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
+    preferences.updatePreferences({
+      mainModel: DEFAULT_PREFERENCES.mainModel,
+      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+    })
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
@@ -1681,6 +1712,18 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const currentPlanTier = createMemo(() =>
     user.isPending ? 0 : effectivePlanTier(user.data)
+  )
+  const hasRecurringSubscription = createMemo(
+    () =>
+      !user.isPending &&
+      currentPlanTier() > 0 &&
+      ![
+        "free",
+        "none",
+        "canceled",
+        "incomplete",
+        "incomplete_expired",
+      ].includes(user.data?.subscriptionStatus ?? "none")
   )
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
@@ -5384,46 +5427,57 @@ export default function SendMessage(props: SendMessageProps) {
         const scope = placementScope
         const sentAt = Date.now()
         placementSentAt = sentAt
-        placementNotice = toast.info(
-          placedChatName
-            ? t(msg("Added to {{chat}}"), { chat: placedChatName })
-            : t(msg("Added to an existing chat")),
-          {
-            duration: 10_000,
-            action: {
-              label: t(msg("Move to new chat")),
-              onClick: () => {
-                // Personal Main is "" in one place and undefined in another;
-                // they are the same memory.
-                if (
-                  authUser()?.uid !== userID ||
-                  (activeKgID() ?? "") !== (target.kgID ?? "")
-                )
-                  return
-                // The move happens in the chat the message went to. If the
-                // reader has gone elsewhere, take them back to it first.
-                if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
-                  if (placedThreadId)
-                    composerSurfaces.openThread(placedThreadId)
-                  else composerSurfaces.openMainAgent()
-                }
-                queueConversationMove(
-                  scope,
-                  placedThreadId ?? null,
-                  null,
-                  sentAt
-                )
-                // The feed carries the request out at once when the reply
-                // has already finished. If it is still held a moment later,
-                // the reply is still being written: say the press was heard.
-                queueMicrotask(() => {
-                  if (queuedConversationMove()?.scope === scope) {
-                    toast.info(t(msg("It will move when the reply finishes")))
-                  }
-                })
-              },
-            },
+        const message = placedChatName
+          ? t(msg("Added to {{chat}}"), { chat: placedChatName })
+          : t(msg("Added to an existing chat"))
+        const moveToNewChat = (): void => {
+          // Personal Main is "" in one place and undefined in another;
+          // they are the same memory.
+          if (
+            authUser()?.uid !== userID ||
+            (activeKgID() ?? "") !== (target.kgID ?? "")
+          )
+            return
+          // The move happens in the chat the message went to. If the
+          // reader has gone elsewhere, take them back to it first.
+          if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
+            if (placedThreadId) composerSurfaces.openThread(placedThreadId)
+            else composerSurfaces.openMainAgent()
           }
+          queueConversationMove(scope, placedThreadId ?? null, null, sentAt)
+          // The feed carries the request out at once when the reply
+          // has already finished. If it is still held a moment later,
+          // the reply is still being written: say the press was heard.
+          queueMicrotask(() => {
+            if (queuedConversationMove()?.scope === scope) {
+              toast.info(t(msg("It will move when the reply finishes")))
+            }
+          })
+        }
+        // A compact corner card like the app update prompt, docked above the
+        // composer. Close it, swipe it away, or wait out the 10s.
+        placementNotice = toast.custom(
+          (id) => (
+            <NoticeCard
+              testId="home-placement-notice"
+              icon={<MessageSquarePlus size={16} />}
+              message={message}
+              onSwipeDismiss={() => toast.dismiss(id)}
+              onClose={() => toast.dismiss(id)}
+              closeLabel={t(msg("Keep it here"))}
+            >
+              <Button
+                size="sm"
+                onClick={() => {
+                  moveToNewChat()
+                  toast.dismiss(id)
+                }}
+              >
+                <T>Move to new chat</T>
+              </Button>
+            </NoticeCard>
+          ),
+          { position: "bottom-right", duration: 10_000, unstyled: true }
         )
       }
       if (homePlacement) {
@@ -7682,6 +7736,7 @@ export default function SendMessage(props: SendMessageProps) {
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
         showPlanOption={showUpgradeCta()}
+        hasSubscription={hasRecurringSubscription()}
         onOpenChange={setUsageLimitDialogOpen}
         onBuyCredits={handleBuyTokens}
         onAddApiKey={handleAddApiKey}
@@ -7889,7 +7944,12 @@ export default function SendMessage(props: SendMessageProps) {
                       onClick={handleChangeSubscription}
                     >
                       <Sparkles class="mr-2 h-4 w-4" />
-                      <T>Change subscription</T>
+                      <Show
+                        when={hasRecurringSubscription()}
+                        fallback={<T>Subscribe to keep using Ditto</T>}
+                      >
+                        <T>Change subscription</T>
+                      </Show>
                     </Button>
                   </Show>
                 </CardFooter>

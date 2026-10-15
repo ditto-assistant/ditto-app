@@ -1058,7 +1058,14 @@ export default function V2FilePreview(props: {
                   if (editable()) setRenaming(true)
                 }}
               >
-                {title()}
+                <span class="v2-preview-title-text">{title()}</span>
+                <Show when={editable()}>
+                  <Pencil
+                    class="v2-preview-title-pencil"
+                    size={16}
+                    aria-hidden="true"
+                  />
+                </Show>
               </button>
             }
           >

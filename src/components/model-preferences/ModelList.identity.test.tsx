@@ -1,22 +1,30 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { ModelList } from "./ModelList"
 
 const detailsState = vi.hoisted(() => ({
   readReturnFocus: (): HTMLElement | null | undefined => undefined,
+  preferences: { mainModel: "", reasoningEffort: "medium" },
+  updatePreferences: vi.fn(),
+  deferSelection: false,
+  finishSelection: undefined as undefined | (() => void),
+  profilePending: false,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ isPending: false, data: { planTier: 4 } }),
+  useUser: () => ({
+    isPending: detailsState.profilePending,
+    data: { planTier: 4 },
+  }),
 }))
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: { mainModel: "", reasoningEffort: "medium" },
+    preferences: detailsState.preferences,
     isPending: false,
     pendingModel: null,
-    updatePreferences: vi.fn(),
+    updatePreferences: detailsState.updatePreferences,
   }),
 }))
 vi.mock("@/hooks/useModelCuration", () => ({
@@ -30,8 +38,10 @@ vi.mock("@/hooks/useModelCuration", () => ({
 }))
 vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
   useModelDataPolicyWarning: () => ({
-    maybeWarnBeforeModelSelect: (_model: unknown, select: () => void) =>
-      select(),
+    maybeWarnBeforeModelSelect: (_model: unknown, select: () => void) => {
+      if (detailsState.deferSelection) detailsState.finishSelection = select
+      else select()
+    },
   }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -47,15 +57,32 @@ vi.mock("./ModelFamilyRow", () => ({
   ModelFamilyRow: (props: {
     family: { flavors: LLMModel[] }
     onShowDetails: (model: LLMModel, returnFocusTo: HTMLElement) => void
+    onSelectPill: (name: string) => void
+    onReasoningChange: (effort: string) => void
+    isModelAccessible: (model: LLMModel) => boolean
   }) => (
-    <button
-      type="button"
-      onClick={(event) =>
-        props.onShowDetails(props.family.flavors[0], event.currentTarget)
-      }
+    <div
+      data-testid="model-eligibility"
+      data-accessible={String(props.isModelAccessible(props.family.flavors[0]))}
     >
-      Details
-    </button>
+      <button
+        type="button"
+        onClick={() => props.onSelectPill(props.family.flavors[0].name)}
+      >
+        Select model
+      </button>
+      <button type="button" onClick={() => props.onReasoningChange("high")}>
+        Change reasoning
+      </button>
+      <button
+        type="button"
+        onClick={(event) =>
+          props.onShowDetails(props.family.flavors[0], event.currentTarget)
+        }
+      >
+        Details
+      </button>
+    </div>
   ),
 }))
 vi.mock("./FamilyCard", () => ({
@@ -98,7 +125,20 @@ vi.mock("./ModelDetails", () => ({
   },
 }))
 
+afterEach(() => {
+  detailsState.updatePreferences.mockClear()
+  detailsState.deferSelection = false
+  detailsState.finishSelection = undefined
+})
 afterEach(cleanup)
+beforeEach(() => {
+  Object.assign(detailsState.preferences, {
+    mainModel: "",
+    reasoningEffort: "medium",
+  })
+  detailsState.profilePending = false
+  detailsState.updatePreferences.mockReset()
+})
 
 const model = (
   name: string,
@@ -138,6 +178,7 @@ const model = (
 })
 
 const baseProps = {
+  canWrite: true,
   activeTab: "main" as const,
   groupedModels: {},
   fusionEnabled: false,
@@ -146,6 +187,70 @@ const baseProps = {
 }
 
 describe("ModelList identity", () => {
+  it.each([false, true])(
+    "distinguishes pending and unavailable workspace access (%s)",
+    (missing) => {
+      render(() => (
+        <ModelList
+          {...baseProps}
+          models={[]}
+          billingReady={false}
+          workspaceMissing={missing}
+        />
+      ))
+      expect(screen.getByRole("status")).toHaveTextContent(
+        missing
+          ? "This workspace is unavailable. Choose another workspace."
+          : "Checking model access…"
+      )
+      expect(
+        screen.queryByText("Could not check model access. Please try again.")
+      ).toBeNull()
+      expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
+  it.each([
+    { mainModel: "ditto/auto", reasoningEffort: "", expected: "medium" },
+    { mainModel: "gpt-5.6-luna", reasoningEffort: "high", expected: "high" },
+  ])(
+    "chooses the appropriate manual reasoning effort from $mainModel",
+    (prefs) => {
+      Object.assign(detailsState.preferences, prefs)
+      render(() => (
+        <ModelList
+          {...baseProps}
+          viewMode="list"
+          models={[model("gpt-5.6-sol", "GPT-5.6 Sol", "Reasoning")]}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+      expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "gpt-5.6-sol",
+        reasoningEffort: prefs.expected,
+      })
+    }
+  )
+
+  it("preserves loaded manual reasoning while the separate profile query is pending", () => {
+    detailsState.profilePending = true
+    Object.assign(detailsState.preferences, {
+      mainModel: "gpt-5.6-luna",
+      reasoningEffort: "high",
+    })
+    render(() => (
+      <ModelList
+        {...baseProps}
+        viewMode="list"
+        models={[model("gpt-5.6-sol", "GPT-5.6 Sol", "Reasoning")]}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+      mainModel: "gpt-5.6-sol",
+      reasoningEffort: "high",
+    })
+  })
+
   it("can page shorter search results after paging a taller catalog without reloading on refetch", () => {
     const [models, setModels] = createSignal<LLMModel[]>([
       model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial"),
@@ -241,5 +346,76 @@ describe("ModelList identity", () => {
     setModels([model("gpt-5.6-terra", "GPT-5.6 Terra refreshed", "Fresh")])
     expect(screen.getByTestId("family-openai-GPT-5.6")).toBe(family)
     expect(family).toHaveTextContent("GPT-5.6 Terra refreshed")
+  })
+})
+
+describe("manual-model write entitlement", () => {
+  it("shows a neutral access check until billing resolves without permitting writes", async () => {
+    const [ready, setReady] = createSignal(false)
+    const [allowed, setAllowed] = createSignal(false)
+    render(() => (
+      <ModelList
+        {...baseProps}
+        billingReady={ready()}
+        canWrite={allowed()}
+        viewMode="list"
+        models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
+      />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Checking model access…"
+    )
+    expect(screen.queryByRole("button", { name: "Select model" })).toBeNull()
+    expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+    setReady(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+    setAllowed(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).toHaveBeenCalledOnce()
+  })
+  it.each(["unresolved", "restricted"])(
+    "blocks model and reasoning writes when access is %s",
+    async () => {
+      render(() => (
+        <ModelList
+          {...baseProps}
+          viewMode="list"
+          canWrite={false}
+          models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Select model" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Change reasoning" })
+      )
+      expect(detailsState.updatePreferences).not.toHaveBeenCalled()
+      expect(screen.getByTestId("model-eligibility")).toHaveAttribute(
+        "data-accessible",
+        "true"
+      )
+    }
+  )
+  it("allows entitled selection and rejects an old confirmation after entitlement changes", async () => {
+    const [allowed, setAllowed] = createSignal(true)
+    render(() => (
+      <ModelList
+        {...baseProps}
+        viewMode="list"
+        canWrite={allowed()}
+        models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
+      />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.updatePreferences).toHaveBeenCalledOnce()
+    detailsState.updatePreferences.mockClear()
+    detailsState.deferSelection = true
+    await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.finishSelection).toBeDefined()
+    setAllowed(false)
+    detailsState.finishSelection!()
+    expect(detailsState.updatePreferences).not.toHaveBeenCalled()
   })
 })

@@ -8220,7 +8220,7 @@ ${instruction}`
                   </span>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                    class="inline-flex items-center gap-1 font-medium text-destructive underline hover:decoration-2"
                     onClick={() => {
                       artifactsQuery.refetch()
                     }}

@@ -56,3 +56,21 @@ export function providerCatalogEnabled(
 ) {
   return true
 }
+
+/**
+ * Whether the caller's own original key serves this catalog. A plan without
+ * manual model selection may only browse such catalogs.
+ */
+export function providerCatalogHasOwnKey(
+  keys: KeyStorageStatus[] | undefined,
+  id: ProviderCatalogID
+) {
+  const provider = id === "anthropic" ? "claude" : id
+  return (keys ?? []).some(
+    (key) =>
+      key.provider === provider &&
+      key.label === "" &&
+      key.enabled &&
+      key.configured
+  )
+}

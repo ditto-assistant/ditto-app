@@ -34,6 +34,22 @@ import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+
+const composerBilling = vi.hoisted(() => ({
+  read: undefined as undefined | (() => BillingResources | undefined),
+}))
+// Composer/cache tests exercise an explicitly grandfathered account. Pending
+// model entitlement is restricted and is covered by the model-picker tests.
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      composerBilling.read
+        ? composerBilling.read()
+        : resourcesFixture({ status: "legacy" }),
+  }),
+}))
 import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
@@ -172,6 +188,7 @@ const mockUserDataUpdatedAt = createSignal(1)
 const mockUserData = {
   balance: 1000,
   planTier: 1,
+  subscriptionStatus: "none",
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
 const mockModelPreferences = {
@@ -1427,6 +1444,7 @@ vi.mock("lucide-solid", () => ({
   Image: () => <span data-testid="icon-image" />,
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
+  MessageSquarePlus: () => <span data-testid="icon-message-square-plus" />,
   Mic: () => <span data-testid="icon-mic" />,
   MoreHorizontal: () => <span data-testid="icon-more" />,
   Navigation: () => <span data-testid="icon-navigation" />,
@@ -1551,6 +1569,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
+  composerBilling.read = undefined
   clearPendingAgentThread()
   cancelQueuedConversationMove()
   setPersonalMainIsEmpty(false)
@@ -1770,6 +1789,7 @@ beforeEach(() => {
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
+    subscriptionStatus: "none",
     openRouterKey: undefined,
     gmKey: undefined,
     openAIKey: undefined,
@@ -2082,6 +2102,56 @@ describe("SendMessage", () => {
         }
       }
     )
+
+    it("preserves the stored Fusion indicator while billing is unresolved", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      })
+      const key = ["fusion-models", "test-user-123"]
+      const selection = { enabled: true, models: ["one", "two"] }
+      client.setQueryData(key, selection)
+      realComposerQueries.set("fusion-models", () =>
+        useQuery(
+          () => ({ queryKey: key, queryFn: async () => selection }),
+          () => client
+        )
+      )
+      const [billing, setBilling] = createSignal<BillingResources | undefined>(
+        resourcesFixture({ status: "legacy" })
+      )
+      composerBilling.read = billing
+      render(() => (
+        <SendMessage
+          onCameraOpen={vi.fn()}
+          onImageCapture={vi.fn()}
+          onTemporaryChatOpen={vi.fn()}
+        />
+      ))
+      const label = "Fusion mode: 2 models. Switch model"
+      await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
+      setBilling(undefined)
+      expect(screen.getByLabelText(label)).toBeVisible()
+      setBilling(
+        resourcesFixture({
+          billingModel: "flexible_credits",
+          planKey: "free",
+          features: {
+            manualModels: false,
+            review: false,
+            customDomains: false,
+            remoteControl: false,
+            paidChatConnections: false,
+          },
+        })
+      )
+      expect(screen.queryByLabelText(label)).toBeNull()
+      expect(client.getQueryData(key)).toEqual(selection)
+      setBilling(resourcesFixture({ status: "legacy" }))
+      expect(screen.getByLabelText(label)).toBeVisible()
+    })
 
     it.each(["model", "fusion-models"])(
       "adopts same-timestamp %s writes and key changes without detaching the composer",
@@ -4318,6 +4388,17 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
+    it("recovers a missing manual model to Auto with Auto reasoning", () => {
+      mockModelPreferences.mainModel = "missing/provider-model"
+      mockModelPreferences.reasoningEffort = "high"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+      renderSendMessage()
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      })
+    })
     it("keeps showing Auto, not a failed model, when its details fail to load", () => {
       // Auto's details are the base model's. Their failing to load does not
       // make Auto unusable, and must not read as a broken selection.
@@ -4396,6 +4477,7 @@ describe("SendMessage", () => {
 
       expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
         mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
       })
     })
 
@@ -9986,10 +10068,45 @@ describe("SendMessage", () => {
 
       expect(screen.getByText("Buy credits")).toBeInTheDocument()
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
-      expect(screen.getByText("Change subscription")).toBeInTheDocument()
+      expect(
+        screen.getByText("Subscribe to keep using Ditto")
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Change subscription")).not.toBeInTheDocument()
       expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 
+    it.each(["incomplete", "incomplete_expired"])(
+      "offers subscription entry for an unfinished %s checkout",
+      (subscriptionStatus) => {
+        Object.assign(mockUserData, {
+          balance: 0,
+          planTier: 1,
+          subscriptionStatus,
+        })
+        renderSendMessage()
+        expect(
+          screen.getByText("Subscribe to keep using Ditto")
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByText("Change subscription")
+        ).not.toBeInTheDocument()
+      }
+    )
+    it.each(["active", "trialing", "past_due", "unpaid"])(
+      "offers subscription management for a %s contract",
+      (subscriptionStatus) => {
+        Object.assign(mockUserData, {
+          balance: 0,
+          planTier: 1,
+          subscriptionStatus,
+        })
+        renderSendMessage()
+        expect(screen.getByText("Change subscription")).toBeInTheDocument()
+        expect(
+          screen.queryByText("Subscribe to keep using Ditto")
+        ).not.toBeInTheDocument()
+      }
+    )
     it("does not block composer when selected model provider BYOK is enabled", () => {
       mockModelDetailsData = {
         displayName: "GLM 5.2",
@@ -10885,6 +11002,18 @@ describe("local card submission", () => {
       typeOnHome(text)
       fireEvent.click(screen.getByLabelText("Send message"))
     }
+    /** Draws the "Added to …" corner card the way the Toaster would. */
+    const openPlacementNotice = async () => {
+      await waitFor(() =>
+        expect(toast.custom).toHaveBeenCalledWith(
+          expect.any(Function),
+          expect.objectContaining({ position: "bottom-right" })
+        )
+      )
+      const [draw] = vi.mocked(toast.custom).mock.calls.at(-1)!
+      render(() => draw("placement-notice"))
+      return screen.getByTestId("home-placement-notice")
+    }
     /** Longer than the pause after typing that asks for a draft's placement. */
     const PAST_PREFETCH_DEBOUNCE_MS = 1_000
 
@@ -10933,22 +11062,13 @@ describe("local card submission", () => {
 
       sendFromHome("how do I get from the airport to Alfama")
 
-      await waitFor(() =>
-        expect(toast.info).toHaveBeenCalledWith(
-          "Added to Lisbon trip in May",
-          expect.objectContaining({
-            action: expect.objectContaining({ label: "Move to new chat" }),
-          })
-        )
-      )
-      const notice = vi
-        .mocked(toast.info)
-        .mock.calls.find(([text]) => text === "Added to Lisbon trip in May")!
-      const action = (
-        notice[1] as unknown as { action: { onClick: () => void } }
-      ).action
+      const notice = await openPlacementNotice()
+      expect(notice).toHaveTextContent("Added to Lisbon trip in May")
 
-      action.onClick()
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Move to new chat" })
+      )
+      expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
 
       // The request is held for the chat the message went to; the feed carries
       // it out when the reply finishes. Nothing is created or opened here.
@@ -10983,18 +11103,11 @@ describe("local card submission", () => {
           })
         )
         sendFromHome("how do I get from the airport to Alfama")
-        await waitFor(() =>
-          expect(toast.info).toHaveBeenCalledWith(
-            "Added to Lisbon trip in May",
-            expect.anything()
+        const notice = await openPlacementNotice()
+        const moveFromNotice = () =>
+          fireEvent.click(
+            within(notice).getByRole("button", { name: "Move to new chat" })
           )
-        )
-        const notice = vi
-          .mocked(toast.info)
-          .mock.calls.find(([text]) => text === "Added to Lisbon trip in May")!
-        const moveFromNotice = (
-          notice[1] as unknown as { action: { onClick: () => void } }
-        ).action.onClick
         return { fail, moveFromNotice }
       }
 
@@ -11022,6 +11135,8 @@ describe("local card submission", () => {
         )
         expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
         expect(queuedConversationMove()).toBeNull()
+        // The card that said it was added is taken back too.
+        expect(toast.dismiss).toHaveBeenCalledWith("custom-toast")
       })
 
       it("keeps a move asked for since for another conversation in that chat", async () => {
@@ -11052,10 +11167,7 @@ describe("local card submission", () => {
       sendFromHome("start something new")
 
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-      expect(toast.info).not.toHaveBeenCalledWith(
-        expect.stringMatching(/^Added to /),
-        expect.anything()
-      )
+      expect(toast.custom).not.toHaveBeenCalled()
       expect(queuedConversationMove()).toBeNull()
     })
 

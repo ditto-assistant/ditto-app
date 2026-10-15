@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { resolve as resolvePath } from "node:path"
 import { describe, expect, it } from "vitest"
 import catalog from "./catalog/ditto.catalog.json"
@@ -266,6 +266,15 @@ describe("validation", () => {
   })
 })
 
+/** Every bridge: the code that turns a backend payload into catalog trees. */
+function bridgeSources(): string {
+  const dir = resolvePath(__dirname, "bridge")
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+    .map((name) => readFileSync(resolvePath(dir, name), "utf8"))
+    .join("\n")
+}
+
 describe("demo scenes validate against the catalog", () => {
   // The showcase is also a conformance fixture: if a scene uses a component or
   // icon the catalog does not define, an agent emitting the same thing would
@@ -293,10 +302,7 @@ describe("demo scenes validate against the catalog", () => {
     // no way to tell which half. `x-reach` states it per component and this
     // test keeps the claim true in BOTH directions: wire a component up and
     // the annotation must change; drop one and it must change back.
-    const bridges = readFileSync(
-      resolvePath(__dirname, "bridge/genUIBridge.ts"),
-      "utf8"
-    )
+    const bridges = bridgeSources()
     const emittable = new Set(
       [...bridges.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
     )
@@ -320,10 +326,7 @@ describe("demo scenes validate against the catalog", () => {
     const used = new Set(
       [...demoSource.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
     )
-    const bridges = readFileSync(
-      resolvePath(__dirname, "bridge/genUIBridge.ts"),
-      "utf8"
-    )
+    const bridges = bridgeSources()
     const emittable = new Set(
       [...bridges.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
     )

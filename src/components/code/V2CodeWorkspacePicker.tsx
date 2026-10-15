@@ -613,7 +613,8 @@ function V2CodeRepoDrawer(props: {
     if (!panelRef) return
     const release = activateModalFocusTrap({
       modalElement: panelRef,
-      initialFocusTarget: panelRef.querySelector("[role='combobox']"),
+      initialFocusTarget:
+        panelRef.querySelector<HTMLElement>("[role='combobox']"),
       onClose: props.onClose,
     })
     onCleanup(release)
