@@ -5,8 +5,10 @@ import {
   createMemo,
   createResource,
   createSignal,
+  Match,
   on,
   Show,
+  Switch,
 } from "solid-js"
 import { Gift } from "lucide-solid"
 import {
@@ -258,9 +260,71 @@ export default function CampaignReward() {
                 <Show when={offer()}>
                   {(reward) => (
                     <div class="space-y-4">
-                      <Show
-                        when={reward().benefitKind === "plus_month"}
+                      {/* The benefit is whatever the server's benefitKind says:
+                          a plan grant for Free/Flex payers, credit for paid
+                          ones. An unknown kind makes no plan or subscription
+                          claim (DITTO-823 F1). */}
+                      <Switch
                         fallback={
+                          <p class="text-lg font-semibold">
+                            <T>
+                              <Var>
+                                {formatDollarBalance(reward().creditUnits)}
+                              </Var>{" "}
+                              Ditto reward
+                            </T>
+                          </p>
+                        }
+                      >
+                        <Match when={reward().benefitKind === "plus_month"}>
+                          <div>
+                            <p class="text-lg font-semibold">
+                              <T>One month of Plus, free</T>
+                            </p>
+                            <p class="mt-2 text-sm text-muted-foreground">
+                              <T>
+                                Includes{" "}
+                                <Var>
+                                  {formatDollarBalance(reward().creditUnits)}
+                                </Var>{" "}
+                                of usage credits. The month starts when you
+                                claim it.
+                              </T>
+                            </p>
+                            <p class="mt-2 text-sm text-muted-foreground">
+                              <T>
+                                No card, automatic renewal or charge. Purchased
+                                credits remain after the reward ends.
+                              </T>
+                            </p>
+                          </div>
+                        </Match>
+                        <Match when={reward().benefitKind === "pro_3_months"}>
+                          <div>
+                            <p class="text-lg font-semibold">
+                              <T>Three months of Pro, free</T>
+                            </p>
+                            <p class="mt-2 text-sm text-muted-foreground">
+                              <T>
+                                Includes{" "}
+                                <Var>
+                                  {formatDollarBalance(
+                                    reward().creditUnits / 3
+                                  )}
+                                </Var>{" "}
+                                of usage credits each month. The three months
+                                start when you claim them.
+                              </T>
+                            </p>
+                            <p class="mt-2 text-sm text-muted-foreground">
+                              <T>
+                                No card, automatic renewal or charge. Purchased
+                                credits remain after the reward ends.
+                              </T>
+                            </p>
+                          </div>
+                        </Match>
+                        <Match when={reward().benefitKind === "usage_credit"}>
                           <div>
                             <p class="text-lg font-semibold">
                               <T>
@@ -277,30 +341,8 @@ export default function CampaignReward() {
                               </T>
                             </p>
                           </div>
-                        }
-                      >
-                        <div>
-                          <p class="text-lg font-semibold">
-                            <T>One month of Plus, free</T>
-                          </p>
-                          <p class="mt-2 text-sm text-muted-foreground">
-                            <T>
-                              Includes{" "}
-                              <Var>
-                                {formatDollarBalance(reward().creditUnits)}
-                              </Var>{" "}
-                              of usage credits. The month starts when you claim
-                              it.
-                            </T>
-                          </p>
-                          <p class="mt-2 text-sm text-muted-foreground">
-                            <T>
-                              No card, automatic renewal or charge. Purchased
-                              credits remain after the reward ends.
-                            </T>
-                          </p>
-                        </div>
-                      </Show>
+                        </Match>
+                      </Switch>
                       <p class="text-sm text-muted-foreground">
                         <T>
                           Usage is prepaid. Extra usage requires available
@@ -331,10 +373,33 @@ export default function CampaignReward() {
                         <p role="status" class="font-medium">
                           <T>Reward claimed</T>
                         </p>
-                        <Show when={reward().benefitUntil}>
+                        <Show
+                          when={
+                            reward().benefitUntil &&
+                            reward().benefitKind === "plus_month"
+                          }
+                        >
                           <p class="text-sm">
                             <T>
                               Plus ends{" "}
+                              <Var>
+                                {new Date(
+                                  reward().benefitUntil!
+                                ).toLocaleString()}
+                              </Var>{" "}
+                              without charging. Any paid upgrade stays in place.
+                            </T>
+                          </p>
+                        </Show>
+                        <Show
+                          when={
+                            reward().benefitUntil &&
+                            reward().benefitKind === "pro_3_months"
+                          }
+                        >
+                          <p class="text-sm">
+                            <T>
+                              Pro ends{" "}
                               <Var>
                                 {new Date(
                                   reward().benefitUntil!

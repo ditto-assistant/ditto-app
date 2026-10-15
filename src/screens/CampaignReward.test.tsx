@@ -225,6 +225,54 @@ describe("campaign reward confirmation", () => {
     ).toBeInTheDocument()
     expect(mocks.redeem).not.toHaveBeenCalled()
   })
+  // DITTO-823 F1: a Free/Flex recipient of the three-month Pro reward was
+  // told "$180.00 in usage credits", that their paid subscription stays
+  // unchanged, and that "Plus ends".
+  it("describes a three-month Pro grant as Pro, with its monthly allowance", async () => {
+    const pro = { ...offer, benefitKind: "pro_3_months", creditUnits: 180e9 }
+    mocks.preview.mockResolvedValue({ ok: { reward: pro } })
+    mocks.redeem.mockResolvedValue({
+      ok: {
+        reward: {
+          ...pro,
+          status: "redeemed",
+          benefitUntil: "2027-01-15T12:00:00Z",
+        },
+      },
+    })
+    render(() => <CampaignReward />)
+    await screen.findByText("Three months of Pro, free")
+    expect(
+      screen.getByText(/Includes \$60.00 of usage credits each month/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/No card, automatic renewal or charge/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/in usage credits/)).toBeNull()
+    expect(screen.queryByText(/paid subscription/)).toBeNull()
+    expect(screen.queryByText(/Plus/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
+    await screen.findByText("Reward claimed")
+    expect(screen.getByText(/^Pro ends/)).toBeInTheDocument()
+    expect(screen.queryByText(/Plus ends/)).toBeNull()
+  })
+  it("names Plus as ending only for the Plus month", async () => {
+    render(() => <CampaignReward />)
+    fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    await screen.findByText("Reward claimed")
+    expect(screen.getByText(/^Plus ends/)).toBeInTheDocument()
+    expect(screen.queryByText(/Pro ends/)).toBeNull()
+  })
+  it("makes no plan or subscription claim for an unknown benefit kind", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: {
+        reward: { ...offer, benefitKind: "future_kind", creditUnits: 7e9 },
+      },
+    })
+    render(() => <CampaignReward />)
+    await screen.findByText("$7.00 Ditto reward")
+    expect(screen.queryByText(/Plus|Pro|paid subscription/)).toBeNull()
+  })
   it("displays the actual usage-credit receipt amount", async () => {
     mocks.preview.mockResolvedValue({
       ok: {
