@@ -61,7 +61,6 @@ the wallet restored to $1 and the original disabled $25 cap restored.
 Real test-payment audit history remains ($50 this month). Production untouched.
 Review and infra#257 remain deferred/inactive.
 
-
 ## Follow-up app-wide pass (2026-10-15)
 
 The original control work merged as #3297 (`388001a0`) into the launch branch.
@@ -127,7 +126,6 @@ created HTTP201, read HTTP200 and cleaned up HTTP204. This proves API acceptance
 not hosted UI execution. Negative control with original launch Library source:
 all six new contract/collision tests failed; restored fixed source passes64
 Library cases. An additional no-MIME HTM case covers extension-based detection.
-
 
 ### Standalone links and batch controls
 
