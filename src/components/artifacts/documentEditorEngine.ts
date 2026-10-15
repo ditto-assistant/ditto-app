@@ -892,7 +892,7 @@ const documentImage = (options: DocumentEditorOptions) =>
   })
 
 const serializeOne = (element: Element): string => {
-  const root = document.createElement("div")
+  const root = inertDocument.createElement("div")
   root.append(element.cloneNode(true))
   const copy = root.firstElementChild as HTMLElement
   if (
@@ -906,7 +906,10 @@ const serializeOne = (element: Element): string => {
   if (copy.matches("p") && /^[ \t]/.test(copy.textContent ?? ""))
     copy.classList.add("markdown-html-block")
   // Entity-like literal text must remain text, including inside link labels.
-  if (!copy.matches("pre") && (copy.textContent ?? "").includes("&"))
+  if (
+    !copy.matches("pre") &&
+    /&(?:#(?:\d+|x[0-9a-f]+)|[a-z][a-z0-9]+);/i.test(copy.textContent ?? "")
+  )
     copy.classList.add("markdown-html-block")
   // Literal punctuation must not become Markdown on reopening. Safe HTML is
   // already part of the persisted format and avoids ambiguous escaping rules.
@@ -934,6 +937,9 @@ const serializeOne = (element: Element): string => {
   return editableElementToMarkdown(root)
 }
 
+const containsSerializedHTML = (value: string): boolean =>
+  /<\/?[a-z][^>]*>/i.test(value)
+
 function serializeBlock(element: Element): string {
   const tag = element.tagName.toLowerCase()
   if (tag === "ul" || tag === "ol") {
@@ -943,32 +949,36 @@ function serializeBlock(element: Element): string {
     )
       return sanitizeDocumentHtml(element.outerHTML)
     const start = Number(element.getAttribute("start") ?? 1)
-    return Array.from(element.children)
-      .map((item, index) => {
-        const task = item.getAttribute("data-type") === "taskItem"
-        const prefix = task
-          ? `- [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
-          : tag === "ol"
-            ? `${start + index}. `
-            : "- "
-        const content = Array.from(item.children)
-          .filter((child) => child.tagName !== "LABEL")
-          .flatMap((child) =>
-            child.tagName === "DIV" ? Array.from(child.children) : [child]
-          )
-        const body = content.map(serializeBlock).join("\n").trim()
-        return (
-          prefix +
-          body.replace(/\n/g, `\n${" ".repeat(task ? 2 : prefix.length)}`)
+    const items = Array.from(element.children).map((item, index) => {
+      const task = item.getAttribute("data-type") === "taskItem"
+      const prefix = task
+        ? `- [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
+        : tag === "ol"
+          ? `${start + index}. `
+          : "- "
+      const content = Array.from(item.children)
+        .filter((child) => child.tagName !== "LABEL")
+        .flatMap((child) =>
+          child.tagName === "DIV" ? Array.from(child.children) : [child]
         )
-      })
-      .join("\n")
+      const body = content.map(serializeBlock).join("\n").trim()
+      return (
+        prefix +
+        body.replace(/\n/g, `\n${" ".repeat(task ? 2 : prefix.length)}`)
+      )
+    })
+    // Markdown list markers cannot safely contain raw HTML blocks. Preserve
+    // the whole list when a child needs HTML for literal text or formatting.
+    return items.some(containsSerializedHTML)
+      ? sanitizeDocumentHtml(element.outerHTML)
+      : items.join("\n")
   }
-  if (tag === "blockquote")
-    return Array.from(element.children)
-      .map(serializeBlock)
-      .join("\n\n")
-      .replace(/^/gm, "> ")
+  if (tag === "blockquote") {
+    const children = Array.from(element.children).map(serializeBlock)
+    return children.some(containsSerializedHTML)
+      ? sanitizeDocumentHtml(element.outerHTML)
+      : children.join("\n\n").replace(/^/gm, "> ")
+  }
   if (tag === "table") {
     if (
       element.querySelector(
@@ -1177,6 +1187,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
         }
       },
       handlePaste: (view, event, slice) => {
+        // ProseMirror already inserts literal text in code blocks. Intercepting
+        // it here would reinterpret Markdown-looking code as document blocks.
+        if (view.state.selection.$from.parent.type.spec.code) return false
         const clipboard = event.clipboardData
         // An unformatted HTML wrapper is common when copying Markdown text.
         // Preserve actual rich structure/marks rather than reinterpreting its
