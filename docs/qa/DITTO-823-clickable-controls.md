@@ -127,3 +127,19 @@ created HTTP201, read HTTP200 and cleaned up HTTP204. This proves API acceptance
 not hosted UI execution. Negative control with original launch Library source:
 all six new contract/collision tests failed; restored fixed source passes64
 Library cases. An additional no-MIME HTM case covers extension-based detection.
+
+
+### Standalone links and batch controls
+
+The broader raw-control sweep found Tool picker All/None, Readable threads Clear
+all and Space transfer cancellation using hover-only underlines. Corrected that
+self-declared link/action pattern systematically: 35 class sites in 27 components
+now show an underline at rest and thicken it on hover. Existing permanently
+underlined classes were skipped. All/None also have explicit 44px targets.
+Temporary-chat bulk deletion has a filled boundary and keyboard outline, with
+its Studio override retaining 44px height. Standard hover/focus row-overflow
+menus remain standard row-overflow menus.
+
+This final styling delta changes class strings only. Changed-file formatting,
+typecheck, lint (zero errors/17 baseline warnings) and development build pass.
+No automatic validation, Review or production activation was performed.

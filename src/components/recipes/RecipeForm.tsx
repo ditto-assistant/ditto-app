@@ -1964,7 +1964,7 @@ export const RecipeForm: Component<{
           <div class="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTemplates((v) => !v)}
             >
               {showTemplates()
@@ -1973,7 +1973,7 @@ export const RecipeForm: Component<{
             </button>
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTips((v) => !v)}
             >
               {showTips() ? "Hide tips" : "Tips for strong workflows"}
