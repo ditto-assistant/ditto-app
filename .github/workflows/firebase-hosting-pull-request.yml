@@ -376,6 +376,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          # Signs a second account in for the session-cookie scope check.
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
         run: bun scripts/tests/unified-preview-smoke.ts
