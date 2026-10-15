@@ -382,7 +382,7 @@ function componentProps(
     case "ConnectorLogo":
       return { size, provider: props.variant ?? "slack" }
     case "DittoLogo":
-      return { size: "lg" }
+      return { size: size <= 28 ? "sm" : size <= 40 ? "md" : "lg" }
     case "DittoAvatar":
       return { size, name: "Sam Rivera" }
     case "DittoStepDots":
