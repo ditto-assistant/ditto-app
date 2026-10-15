@@ -21394,3 +21394,49 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     height: 44px;
   }
 }
+
+/* Standalone text actions need a visible boundary at rest, including outside
+   Settings. Keep navigation rows, icon controls and menu items in their own
+   interaction vocabulary. */
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-gen-ui-setting-receipt button,
+    .v2-preview-conflict-actions button,
+    .v2-file-suggestions-state button,
+    .v2-file-suggestion-card > footer button:not(.is-primary),
+    .v2-personalization-destination-actions button,
+    .v2-personalization-jump-action
+  ) {
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid color-mix(in oklab, var(--v2-ink) 50%, transparent);
+  border-radius: var(--v2-radius-control);
+  padding-inline: 12px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-gen-ui-setting-receipt button,
+    .v2-preview-conflict-actions button,
+    .v2-file-suggestions-state button,
+    .v2-file-suggestion-card > footer button:not(.is-primary),
+    .v2-personalization-destination-actions button,
+    .v2-personalization-jump-action
+  ):hover:not(:disabled) {
+  border-color: var(--v2-ink);
+  background: var(--v2-selection);
+}
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-gen-ui-setting-receipt button,
+    .v2-preview-conflict-actions button,
+    .v2-file-suggestions-state button,
+    .v2-file-suggestion-card > footer button:not(.is-primary),
+    .v2-personalization-destination-actions button,
+    .v2-personalization-jump-action
+  ):focus-visible {
+  outline: 3px solid var(--v2-ink);
+  outline-offset: 3px;
+}

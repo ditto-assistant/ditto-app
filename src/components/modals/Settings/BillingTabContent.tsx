@@ -333,7 +333,7 @@ const WebBillingTabContent: Component<{
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
       />
       <details class="border-t">
-        <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium">
+        <summary class="v2-billing-disclosure">
           <T>Buy credits instead</T>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
@@ -343,7 +343,7 @@ const WebBillingTabContent: Component<{
         <AutoTopUpCard />
       </div>
       <details class="border-t">
-        <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium">
+        <summary class="v2-billing-disclosure">
           <T>Usage details and spending controls</T>
         </summary>
         <ResourceUsageCard />

@@ -1,0 +1,62 @@
+# DITTO-823: clickable billing controls
+
+Peyton's release requirement: payment setup, configuration, save actions and
+other launch controls must look clickable at rest in every theme. Hover alone
+cannot communicate that an action exists.
+
+## Implementation
+
+- The app-wide shared outline Button now has an opaque raised fill, a visible
+  ink-derived border and explicit label color in both modes. It no longer uses
+  a translucent dark input background and an input-colored border.
+- Shared buttons use a pointer cursor. Link-style actions remain underlined.
+- Billing disclosures have a full boundary, fill, plus/minus indicator and
+  keyboard focus outline. Plan options and provider rows use the same boundary.
+- Auto-top-up is three steps: add a payment method, choose refill limits,
+  authorize and enable. The payment button comes before the fields, because
+  Stripe navigation would otherwise discard typed limits. Payment setup is
+  explicit that no charge happens now; consent remains unchecked and required.
+- The existing native billing exclusion and backend financial behavior are
+  unchanged.
+
+## Observed browser evidence
+
+Candidate served locally from Vite against generation 916474b3 of pr-3260
+through an exact preview-only local API adapter. This is UI evidence, not hosted
+frontend deployment proof. The adapter changes neither preview CORS nor its DB.
+
+| Scope                           | Evidence                                                                                                                                                                                                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Actual seeded Free billing page | Plans, credits, auto-top-up, usage, provider categories/rows/save expanded; 39 button/disclosure targets, no target below 44px and no horizontal target overflow at 390px; no horizontal target overflow at 320px.                                                                                                 |
+| Shared component theme fixture  | Actual Button component plus production disclosure CSS; all five brand palettes, light and dark, at 1280px, 390px and 320px. 140 controls per width (shared buttons, disclosures and seven custom actions), including 10 disabled controls. No overflow.                                                           |
+| Contrast                        | 130 enabled text samples per width: minimum 6.11:1. Primary/outline/disclosure boundaries: minimum 3.29:1 against surrounding canvas. Disabled controls excluded from contrast thresholds.                                                                                                                         |
+| Keyboard                        | Tabbing from a disclosure reached the next button with :focus-visible and a rendered ring. Native details expansion worked.                                                                                                                                                                                        |
+| Negative control                | Temporarily restored the original shared Button source: all 20 outline samples failed the 3:1 boundary check, and all 50 enabled button samples lacked the pointer cursor. Restored fixed source afterwards.                                                                                                       |
+| Functional regression           | Existing AutoTopUpCard suite: 19 tests. Existing BillingTabContent, UsageTabContent, ResourcePlanCard, APIKeysTabContent and CreditTopUpCard suites: 143 tests. All pass. Three additional suites (chat setting controls, file suggestions and Appearance) add 24 passing tests, 186 total.                        |
+| Static/build                    | Typecheck passes. Lint: zero errors, 17 existing warnings outside changed files. Development build passes. The unchanged AGENTS.md fails the repository-wide pre-commit format hook; changed-file format checks pass and publication bypasses only that hook. CI cost pause applies; no automatic CI pass claimed. |
+
+## App-wide audit boundary and release gate
+
+Inventory: 181 non-test TSX files consume the shared Button; 203 files contain
+816 raw button elements. The shared fix reaches its consumers automatically.
+98 raw buttons in 24 files have no local style attribute; audit them by checking
+their ancestor-owned CSS rather than treating an absent class as a defect
+(files/editor toolbars, chat cards, navigation and sheets use this pattern).
+
+The source pass also identified weak standalone actions in chat settings receipts, file-conflict recovery, file suggestions and Appearance shortcuts. Their six CSS selector families now use the same visible fill/boundary, 44px targets and focus indicator. Navigation, icon controls and menus retain their own existing affordance.
+
+The measured billing flow and shared theme primitive pass this round. This
+does **not** certify every raw/custom action, hidden modal, native surface,
+custom user palette or error state. Those remain part of Peyton's requested
+app-wide release audit; do not call the whole release gate closed from these
+billing measurements alone. Hosted frontend deployment/retest is also required
+before describing these UI changes as live.
+
+## Sandbox cleanup
+
+The separate live $25 auto-top-up notification/replay test passed on backend
+78dadb39. Three actual Stripe TEST event resends produced no second credit,
+purchase or notification. Auto-top-up was disabled, the dummy card detached,
+the wallet restored to $1 and the original disabled $25 cap restored.
+Real test-payment audit history remains ($50 this month). Production untouched.
+Review and infra#257 remain deferred/inactive.

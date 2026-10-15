@@ -1031,7 +1031,7 @@ const WebResourcePlanCard: Component<{
                               option.focus()
                               option.click()
                             }}
-                            class="flex min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
+                            class="flex cursor-pointer min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border border-foreground/50 bg-secondary p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
                             classList={{
                               "border-foreground bg-muted/30": lastReviewed(),
                             }}
