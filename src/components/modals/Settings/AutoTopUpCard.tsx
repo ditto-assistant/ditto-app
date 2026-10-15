@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp, CreditCard, ExternalLink } from "lucide-solid"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Component, createEffect, createSignal, Show } from "solid-js"
 import {
@@ -279,9 +280,21 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                   >
                     <Show
                       when={editing()}
-                      fallback={<T>Configure auto-top-up</T>}
+                      fallback={<ChevronDown aria-hidden="true" />}
                     >
-                      <T>Hide configuration</T>
+                      <ChevronUp aria-hidden="true" />
+                    </Show>
+                    <Show
+                      when={editing()}
+                      fallback={
+                        current().enabled ? (
+                          <T>Edit auto-top-up</T>
+                        ) : (
+                          <T>Set up auto-top-up</T>
+                        )
+                      }
+                    >
+                      <T>Close setup</T>
                     </Show>
                   </Button>
                   <Show when={current().enabled}>
@@ -305,12 +318,48 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                       void save(true)
                     }}
                   >
+                    <div class="space-y-2">
+                      <h4 class="font-semibold">
+                        <T>1. Add a payment method</T>
+                      </h4>
+                      <Show when={current().paymentMethodReady}>
+                        <p role="status" class="text-sm">
+                          <T>Payment method saved.</T>
+                        </p>
+                      </Show>
+                      <Button
+                        type="button"
+                        variant={
+                          current().paymentMethodReady ? "outline" : "default"
+                        }
+                        class="min-h-11 w-full sm:w-auto"
+                        disabled={!actionReady()}
+                        onClick={() => void setup()}
+                      >
+                        <CreditCard aria-hidden="true" />
+                        <Show
+                          when={current().paymentMethodReady}
+                          fallback={<T>Add payment method</T>}
+                        >
+                          <T>Change payment method</T>
+                        </Show>
+                        <ExternalLink aria-hidden="true" />
+                      </Button>
+                      <p class="text-sm text-muted-foreground">
+                        <T>
+                          Opens Stripe to securely save your card. No charge
+                          now. Return here to finish setup.
+                        </T>
+                      </p>
+                    </div>
+                    <h4 class="border-t pt-4 font-semibold">
+                      <T>2. Choose your refill limits</T>
+                    </h4>
                     <p class="text-sm text-muted-foreground">
                       <T>
-                        Buy overage credits at face value when this balance
-                        falls below your threshold, plus applicable tax. Your
-                        monthly auto-top-up budget includes tax and resets at
-                        the start of each calendar month in UTC.
+                        When your balance falls below the threshold, add your
+                        chosen amount. The monthly limit includes tax and resets
+                        on the first day of each month (UTC).
                       </T>
                     </p>
                     <div class="grid gap-3 sm:grid-cols-3">
@@ -357,20 +406,26 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                     </div>
                     <p class="text-xs text-muted-foreground">
                       <T>
-                        Each top-up must be $25–$1,000. Set a monthly budget
-                        between one top-up and $10,000. The threshold cannot
-                        exceed the top-up amount.
+                        Top-ups must be $25–$1,000. Your monthly limit must
+                        cover at least one top-up, up to $10,000.
                       </T>
                     </p>
                     <p class="text-xs text-muted-foreground">
                       <T>
-                        The recharge budget limits new automatic purchases. It
-                        does not cap spending from credits you already own. Set
-                        a separate usage budget to limit execution.
+                        This limit caps automatic purchases, not spending from
+                        credits already in your wallet.
                       </T>
                     </p>
+                    <h4 class="border-t pt-4 font-semibold">
+                      <Show
+                        when={current().enabled}
+                        fallback={<T>3. Turn on auto-top-up</T>}
+                      >
+                        <T>3. Save your changes</T>
+                      </Show>
+                    </h4>
                     <Show when={!current().enabled}>
-                      <label class="flex items-start gap-2 text-sm">
+                      <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
                         <input
                           type="checkbox"
                           checked={consent()}
@@ -388,20 +443,8 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                     </Show>
                     <div class="flex flex-wrap gap-2">
                       <Button
-                        type="button"
-                        variant="outline"
-                        disabled={!actionReady()}
-                        onClick={() => void setup()}
-                      >
-                        <Show
-                          when={current().paymentMethodReady}
-                          fallback={<T>Set up payment method in Stripe</T>}
-                        >
-                          <T>Update payment method in Stripe</T>
-                        </Show>
-                      </Button>
-                      <Button
                         type="submit"
+                        class="min-h-11 w-full sm:w-auto"
                         disabled={
                           !actionReady() ||
                           !valid() ||
@@ -418,11 +461,10 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                       </Button>
                     </div>
                     <Show when={!current().paymentMethodReady}>
-                      <p class="text-xs text-muted-foreground">
+                      <p class="text-sm text-muted-foreground">
                         <T>
-                          Save a reusable payment method in Stripe, then return
-                          here to enable auto-top-up. Setting up a card does not
-                          enable automatic charges.
+                          Add a payment method in step 1 before turning on
+                          auto-top-up.
                         </T>
                       </p>
                     </Show>

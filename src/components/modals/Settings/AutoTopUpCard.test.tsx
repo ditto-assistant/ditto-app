@@ -60,7 +60,7 @@ function renderCard(companyId?: string, gcTime = 0) {
 }
 async function loaded() {
   fireEvent.click(
-    await screen.findByRole("button", { name: "Configure auto-top-up" })
+    await screen.findByRole("button", { name: "Set up auto-top-up" })
   )
   await screen.findByRole("button", { name: "Enable auto-top-up" })
 }
@@ -89,7 +89,7 @@ describe("automatic credit top-up controls", () => {
   it("discloses setup only on request and clears unsubmitted consent when closed", async () => {
     renderCard()
     const toggle = await screen.findByRole("button", {
-      name: "Configure auto-top-up",
+      name: "Set up auto-top-up",
     })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(toggle).not.toHaveAttribute("aria-controls")
@@ -103,10 +103,8 @@ describe("automatic credit top-up controls", () => {
     ).toBeTruthy()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     fireEvent.click(screen.getByRole("checkbox"))
-    fireEvent.click(screen.getByRole("button", { name: "Hide configuration" }))
-    fireEvent.click(
-      screen.getByRole("button", { name: "Configure auto-top-up" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Close setup" }))
+    fireEvent.click(screen.getByRole("button", { name: "Set up auto-top-up" }))
     expect(budgetInput().value).toBe("50")
     expect(screen.getByRole("checkbox")).not.toBeChecked()
     expect(enableButton()).toBeDisabled()
@@ -201,9 +199,7 @@ describe("automatic credit top-up controls", () => {
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     fireEvent.click(screen.getByRole("checkbox"))
     expect(enableButton().disabled).toBe(true)
-    fireEvent.click(
-      screen.getByRole("button", { name: "Set up payment method in Stripe" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Add payment method" }))
     await screen.findByRole("alert")
     expect(screen.queryByText("Stripe setup unavailable")).toBeNull()
     expect(mocks.setup).toHaveBeenCalledWith(undefined)

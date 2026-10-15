@@ -89,10 +89,10 @@ const ProviderRow: Component<{
       aria-pressed={props.selected}
       aria-controls={props.detailID}
       class={cn(
-        "v2-usage-provider-option flex w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "v2-usage-provider-option flex cursor-pointer min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
         props.selected
           ? "border-primary/60 bg-accent text-foreground"
-          : "border-border bg-card/70 hover:bg-muted/60"
+          : "border-foreground/50 bg-secondary hover:bg-accent"
       )}
     >
       <div class="flex min-w-0 items-center gap-3">
@@ -553,7 +553,7 @@ const APIKeysTabContent: Component<{
                 onClick={() => selectCategory(category)}
                 aria-pressed={activeCategory() === category}
                 class={cn(
-                  "min-h-9 flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors",
+                  "min-h-11 cursor-pointer flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors",
                   activeCategory() === category
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"

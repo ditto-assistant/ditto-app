@@ -69,7 +69,7 @@ const UsageTabContent: Component = () => {
       <OrgUsageSection />
       <ReceiptsSection />
       <details class="v2-usage-provider-disclosure" open={!!setup()}>
-        <summary class="cursor-pointer py-3 text-sm font-medium">
+        <summary class="v2-billing-disclosure">
           <T>Your provider keys</T>
         </summary>
         <Show when={!setup()}>
