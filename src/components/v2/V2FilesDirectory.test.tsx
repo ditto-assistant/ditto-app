@@ -663,15 +663,44 @@ describe("V2FilesDirectory", () => {
     Object.defineProperty(invalid, "arrayBuffer", {
       value: async () => new TextEncoder().encode("not XLSX").buffer,
     })
-    const next = new File(["keep"], "notes.txt", { type: "text/plain" })
+    const next = new File(["keep"], "notes.md", { type: "text/markdown" })
     Object.defineProperty(next, "text", { value: async () => "keep" })
     await fireEvent.change(screen.getByLabelText("Upload files from device"), {
       target: { files: [invalid, next] },
     })
     await waitFor(() =>
       expect(mocks.createArtifact).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "notes.txt", content: "keep" })
+        expect.objectContaining({
+          title: "notes.md",
+          artifactType: "markdown",
+          content: "keep",
+        })
       )
+    )
+  })
+  it("skips unsupported text files and continues with a creatable Markdown file", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const unsupported = new File(["skip"], "notes.txt", {
+      type: "text/plain",
+    })
+    const supported = new File(["keep"], "notes.md", {
+      type: "text/markdown",
+    })
+    Object.defineProperty(supported, "text", { value: async () => "keep" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [unsupported, supported] },
+    })
+    await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "notes.md",
+        artifactType: "markdown",
+        content: "keep",
+      })
     )
   })
   it("creates ordinary documents using the backend Markdown artifact contract", async () => {
