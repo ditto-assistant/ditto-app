@@ -245,11 +245,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
         enrolled += 1
         continue
       }
-      // Only a failure of this account's own token says nothing about the
-      // next one. A full roster (the backend's 409), any other refusal and a
-      // request that got no answer would repeat for every later account, and
-      // each attempt still fetches an ID token and sends the whole cookie
-      // jar, so stop.
+      // A 401 is normally about this account's own token and says nothing
+      // about the next one. A full roster (the backend's 409), any other
+      // refusal and a request that got no answer would repeat for every
+      // later account, and each attempt still fetches an ID token and sends
+      // the whole cookie jar, so stop.
       if (outcome !== "failed") break
     }
     if (enrolled > 0) shared = await readSharedSession()
