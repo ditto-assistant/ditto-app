@@ -241,15 +241,17 @@ export const AuthProvider = (props: AuthProviderProps) => {
     for (const { user: signedInUser } of await listSignedInUsers()) {
       if (rosterUIDs.has(signedInUser.uid)) continue
       const outcome = await enrollAccount(signedInUser)
-      // The backend caps this browser's roster and answers 409 once it is
-      // full. Every later account would be refused too, as it would be when
-      // the request never got an answer, and each attempt still fetches an
-      // ID token and sends the whole cookie jar, so stop.
-      if (outcome === "rosterFull" || outcome === "unreachable") break
       if (outcome === "enrolled") {
         rosterUIDs.add(signedInUser.uid)
         enrolled += 1
+        continue
       }
+      // Only a failure of this account's own token says nothing about the
+      // next one. A full roster (the backend's 409), any other refusal and a
+      // request that got no answer would repeat for every later account, and
+      // each attempt still fetches an ID token and sends the whole cookie
+      // jar, so stop.
+      if (outcome !== "failed") break
     }
     if (enrolled > 0) shared = await readSharedSession()
     if (!shared || shared.accounts.length === 0) return
