@@ -49,6 +49,7 @@ import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import { restoreMemoryMapFocus } from "./memoryMapFocus"
+import { useMemoryViewMode } from "./useMemoryViewMode"
 import {
   colorForName,
   hexToRgba,
@@ -321,12 +322,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   })
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
-  const [viewMode, setViewMode] = createSignal<"list" | "map">(
-    typeof window !== "undefined" &&
-      window.matchMedia("(min-width: 768px)").matches
-      ? "map"
-      : "list"
-  )
+  const [viewMode, setViewMode] = useMemoryViewMode("ditto:memory-subject-view")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
   const [overlayEl, setOverlayEl] = createSignal<HTMLCanvasElement>()
