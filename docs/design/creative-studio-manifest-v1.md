@@ -16,7 +16,14 @@ the API. Reads reject malformed and future-version records; writes return
 `saved`, `conflict`, `invalid`, or `unavailable` instead of silently replacing
 them. A saved result means only that browser storage accepted the record.
 
-This slice does not create a server project, artifact, job, or Library entry.
+The internal Studio document entry uses the created Library document's
+canonical artifact ID as its first project ID and saves a local brief against
+that ID. It uses Library's recent-file index for discovery and the by-ID reader
+for reopening. That index retains at most 40 opened files; evicted drafts may
+remain in local storage without appearing in Studio. Reopen fetches the current
+document and does not promise access to the observed older revision.
+
+The manifest store does not create a server project, artifact, job, or Library entry.
 It does not query authorization or grant rights from a locally stored ref.
 Before displaying or using any referenced artifact/job, the app must re-read
 it through the graph-scoped API and confirm the current caller's access.

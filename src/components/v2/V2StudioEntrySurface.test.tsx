@@ -1,0 +1,183 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  readCreativeProjectDraft,
+  writeCreativeProjectDraft,
+} from "@/lib/creativeProjectManifest"
+import { documentProjectForArtifact } from "@/lib/studioDocumentDrafts"
+import { recordV2RecentFile } from "@/lib/v2RecentFiles"
+
+const mocks = vi.hoisted(() => ({
+  uid: "member-a",
+  graphKgID: "app_42_owner",
+  target: null as null | { artifactId: string; artifact: unknown },
+  openArtifactById: vi.fn(),
+  openFiles: vi.fn(),
+  createDocument: vi.fn(),
+  error: vi.fn(),
+}))
+
+vi.mock("@/components/v2/V2FilesDirectory", () => ({
+  useV2FilesDirectory: () => ({
+    previewTarget: () => mocks.target,
+    createPending: () => false,
+    createDocument: mocks.createDocument,
+    openArtifactById: mocks.openArtifactById,
+  }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    ready: true,
+    canWrite: true,
+    kgID: mocks.graphKgID,
+  }),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openFiles: mocks.openFiles }),
+}))
+vi.mock("sonner-solid", () => ({ toast: { error: mocks.error } }))
+
+import V2StudioEntrySurface from "./V2StudioEntrySurface"
+
+const artifact = {
+  id: "document-1",
+  agentId: "main",
+  kgId: "app_42_owner",
+  revision: 1,
+  title: "Workshop notes",
+  artifactType: "document",
+}
+const draftScope = {
+  uid: "member-a",
+  graphKgID: "app_42_owner",
+  projectId: artifact.id,
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  mocks.uid = "member-a"
+  mocks.graphKgID = "app_42_owner"
+  mocks.target = null
+  mocks.createDocument.mockImplementation(async () => {
+    recordV2RecentFile(mocks.uid, mocks.graphKgID, artifact)
+    mocks.target = { artifactId: artifact.id, artifact }
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+function seedDraft(brief = "First note") {
+  const project = documentProjectForArtifact(draftScope.graphKgID, artifact)!
+  project.inputs.brief = brief
+  recordV2RecentFile(draftScope.uid, draftScope.graphKgID, artifact)
+  expect(writeCreativeProjectDraft(draftScope, project, 0).status).toBe("saved")
+}
+
+describe("V2 Studio document entry", () => {
+  it("saves a local project for a created artifact and reopens through Library by ID", async () => {
+    const view = render(() => <V2StudioEntrySurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    await waitFor(() =>
+      expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
+    )
+
+    view.unmount()
+    render(() => <V2StudioEntrySurface />)
+    expect(
+      screen.getByRole("heading", { name: "Continue a document" })
+    ).toBeTruthy()
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Project brief" }),
+      {
+        target: { value: "Second note" },
+      }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save local note" })
+    )
+    expect(readCreativeProjectDraft(draftScope)).toMatchObject({
+      status: "ready",
+      draft: {
+        localRevision: 2,
+        manifest: { inputs: { brief: "Second note" } },
+      },
+    })
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reopen in Library" })
+    )
+    expect(mocks.openArtifactById).toHaveBeenCalledExactlyOnceWith(
+      artifact.id,
+      artifact.agentId
+    )
+  })
+
+  it("shows a stale note conflict and reloads the newer local revision", async () => {
+    seedDraft()
+    render(() => <V2StudioEntrySurface />)
+    const current = readCreativeProjectDraft(draftScope)
+    if (current.status !== "ready") throw new Error("Expected seeded draft")
+    expect(
+      writeCreativeProjectDraft(
+        draftScope,
+        {
+          ...current.draft.manifest,
+          inputs: { ...current.draft.manifest.inputs, brief: "Other tab note" },
+        },
+        current.draft.localRevision
+      )
+    ).toEqual({ status: "saved", localRevision: 2 })
+
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Project brief" }),
+      {
+        target: { value: "Stale note" },
+      }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save local note" })
+    )
+    expect(
+      screen.getByText("A newer local note exists. Reload it before saving.")
+    ).toBeTruthy()
+    expect(readCreativeProjectDraft(draftScope)).toMatchObject({
+      status: "ready",
+      draft: { manifest: { inputs: { brief: "Other tab note" } } },
+    })
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reload newer note" })
+    )
+    expect(
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Project brief",
+      }).value
+    ).toBe("Other tab note")
+    expect(
+      screen.queryByRole("button", { name: "Reload newer note" })
+    ).toBeNull()
+  })
+
+  it("does not save a created project's note after the account changes", async () => {
+    mocks.createDocument.mockImplementation(async () => {
+      mocks.target = { artifactId: artifact.id, artifact }
+      mocks.uid = "member-b"
+    })
+    render(() => <V2StudioEntrySurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    await waitFor(() => expect(mocks.createDocument).toHaveBeenCalledOnce())
+    expect(readCreativeProjectDraft(draftScope).status).toBe("missing")
+  })
+})
