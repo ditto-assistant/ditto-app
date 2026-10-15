@@ -391,6 +391,52 @@ describe("automatic credit top-up controls", () => {
       expect(mocks.setup).not.toHaveBeenCalled()
     }
   )
+  // DITTO-823 F2: while sales are paused the backend keeps stored consent and
+  // accepts enabled:false, but the card hid everything, Disable included.
+  it.each([undefined, "org-1"])(
+    "keeps enabled consent visible and Disable usable for payer %s while sales are paused",
+    async (companyId) => {
+      mocks.get.mockResolvedValue(
+        configuration({
+          enabled: true,
+          status: "unavailable",
+          monthlyBudgetCents: 5000,
+        })
+      )
+      // The update response does not carry the pause.
+      mocks.patch.mockResolvedValue(configuration({ status: "ready" }))
+      renderCard(companyId)
+      const disable = await screen.findByRole("button", {
+        name: "Disable auto-top-up",
+      })
+      expect(screen.getByText(/Auto-top-up is paused/)).toBeTruthy()
+      // Enabling, editing and payment setup wait for sales to reopen.
+      expect(
+        screen.queryByRole("button", { name: "Edit auto-top-up" })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: /payment method/ })
+      ).toBeNull()
+      expect(disable).toBeEnabled()
+      fireEvent.click(disable)
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledExactlyOnceWith(
+          { enabled: false },
+          companyId
+        )
+      )
+      expect(
+        await screen.findByText(
+          "Auto-top-up is off. No automatic charges will be made."
+        )
+      ).toBeTruthy()
+      // Still paused: no setup control comes back after the response.
+      expect(
+        screen.queryByRole("button", { name: "Set up auto-top-up" })
+      ).toBeNull()
+      expect(mocks.setup).not.toHaveBeenCalled()
+    }
+  )
   it("blocks actions if settings fail to load", async () => {
     mocks.get.mockRejectedValue(new Error("Unavailable"))
     renderCard()
