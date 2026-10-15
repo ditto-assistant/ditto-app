@@ -217,7 +217,7 @@
     "Divider": {
       "type": "object",
       "description": "A 1px rule. Ditto is border-led, so dividers do real structural work.",
-      "x-reach": "library",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1519,9 +1519,110 @@
             "emptyState": {
               "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
               "description": "Required: a table with no rows must explain why."
+            },
+            "flag": {
+              "type": "object",
+              "description": "Marks rows whose `key` field is true with a labelled chip, for example 'Differs' on a comparison. The label is required so the mark is never colour or position alone. The value is computed by Ditto, never asserted by the agent.",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "Boolean field name, resolved relative to each row."
+                },
+                "label": {
+                  "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                }
+              },
+              "required": ["key", "label"]
             }
           },
           "required": ["component", "caption", "columns", "rows", "emptyState"]
+        }
+      ]
+    },
+    "Metric": {
+      "type": "object",
+      "description": "One key number as a tile: a label, the value as it reads, an optional line of context, and optionally its recent history drawn as small monochrome bars with the direction written out. Use when a number IS the answer. Never use it for a number that is incidental to a sentence.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Metric"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "detail": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "series": {
+              "type": "object",
+              "description": "Binding to an array of numbers, oldest first. Drawn as bars without an axis.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "trend": {
+              "type": "string",
+              "enum": ["up", "down", "flat"],
+              "description": "Direction of the series, written as a word beside a glyph. Ditto derives it from the numbers; an agent may not assert it."
+            },
+            "estimate": {
+              "type": "boolean",
+              "default": false,
+              "description": "Marks the value as worked out or approximated rather than read from a source. Shown as the word 'Estimate'."
+            }
+          },
+          "required": ["component", "label", "value"]
+        }
+      ]
+    },
+    "Timeline": {
+      "type": "object",
+      "description": "Events in time order, each with its date in words, a title and an optional detail. Use for a history, an itinerary or a schedule. Ordering and date wording come from Ditto, never from the agent.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Timeline"
+            },
+            "items": {
+              "type": "object",
+              "description": "Binding to an array of { when, datetime, title, detail?, tone? } objects in display order.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "emptyState": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Required: a timeline with no events must explain why."
+            }
+          },
+          "required": ["component", "items", "emptyState"]
         }
       ]
     },

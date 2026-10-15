@@ -52,6 +52,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
+import { MessageSquarePlus } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
@@ -101,6 +102,7 @@ import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import {} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { NoticeCard } from "@/components/ui/NoticeCard"
 import {
   Card,
   CardAction,
@@ -5384,46 +5386,57 @@ export default function SendMessage(props: SendMessageProps) {
         const scope = placementScope
         const sentAt = Date.now()
         placementSentAt = sentAt
-        placementNotice = toast.info(
-          placedChatName
-            ? t(msg("Added to {{chat}}"), { chat: placedChatName })
-            : t(msg("Added to an existing chat")),
-          {
-            duration: 10_000,
-            action: {
-              label: t(msg("Move to new chat")),
-              onClick: () => {
-                // Personal Main is "" in one place and undefined in another;
-                // they are the same memory.
-                if (
-                  authUser()?.uid !== userID ||
-                  (activeKgID() ?? "") !== (target.kgID ?? "")
-                )
-                  return
-                // The move happens in the chat the message went to. If the
-                // reader has gone elsewhere, take them back to it first.
-                if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
-                  if (placedThreadId)
-                    composerSurfaces.openThread(placedThreadId)
-                  else composerSurfaces.openMainAgent()
-                }
-                queueConversationMove(
-                  scope,
-                  placedThreadId ?? null,
-                  null,
-                  sentAt
-                )
-                // The feed carries the request out at once when the reply
-                // has already finished. If it is still held a moment later,
-                // the reply is still being written: say the press was heard.
-                queueMicrotask(() => {
-                  if (queuedConversationMove()?.scope === scope) {
-                    toast.info(t(msg("It will move when the reply finishes")))
-                  }
-                })
-              },
-            },
+        const message = placedChatName
+          ? t(msg("Added to {{chat}}"), { chat: placedChatName })
+          : t(msg("Added to an existing chat"))
+        const moveToNewChat = (): void => {
+          // Personal Main is "" in one place and undefined in another;
+          // they are the same memory.
+          if (
+            authUser()?.uid !== userID ||
+            (activeKgID() ?? "") !== (target.kgID ?? "")
+          )
+            return
+          // The move happens in the chat the message went to. If the
+          // reader has gone elsewhere, take them back to it first.
+          if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
+            if (placedThreadId) composerSurfaces.openThread(placedThreadId)
+            else composerSurfaces.openMainAgent()
           }
+          queueConversationMove(scope, placedThreadId ?? null, null, sentAt)
+          // The feed carries the request out at once when the reply
+          // has already finished. If it is still held a moment later,
+          // the reply is still being written: say the press was heard.
+          queueMicrotask(() => {
+            if (queuedConversationMove()?.scope === scope) {
+              toast.info(t(msg("It will move when the reply finishes")))
+            }
+          })
+        }
+        // A compact corner card like the app update prompt, docked above the
+        // composer. Close it, swipe it away, or wait out the 10s.
+        placementNotice = toast.custom(
+          (id) => (
+            <NoticeCard
+              testId="home-placement-notice"
+              icon={<MessageSquarePlus size={16} />}
+              message={message}
+              onSwipeDismiss={() => toast.dismiss(id)}
+              onClose={() => toast.dismiss(id)}
+              closeLabel={t(msg("Keep it here"))}
+            >
+              <Button
+                size="sm"
+                onClick={() => {
+                  moveToNewChat()
+                  toast.dismiss(id)
+                }}
+              >
+                <T>Move to new chat</T>
+              </Button>
+            </NoticeCard>
+          ),
+          { position: "bottom-right", duration: 10_000, unstyled: true }
         )
       }
       if (homePlacement) {

@@ -100,6 +100,8 @@ describe("GenerativeCardRuntime", () => {
       "artifact_delete_proposal",
       "capability_walkthrough",
       "composio_action_proposal",
+      // show_<kind> answers, drawn through the A2UI catalog by viewBridge.
+      "view",
     ])
   })
 

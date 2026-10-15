@@ -71,6 +71,8 @@ vi.mock("sonner-solid", () => ({
     success: vi.fn(),
     info: vi.fn(),
     warning: vi.fn(),
+    custom: vi.fn(() => "custom-toast"),
+    dismiss: vi.fn(),
   },
   Toaster: () => null,
 }))
