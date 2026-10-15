@@ -35,6 +35,7 @@ const withQuery = (
 const mocks = vi.hoisted(() => ({
   autoRouting: false,
   featureFetch: vi.fn(),
+  featureGate: null as Promise<void> | null,
   authorize: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
@@ -123,9 +124,9 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => {
     if (String(args[0]).endsWith("/api/v5/features")) {
       mocks.featureFetch(...args)
-      return Promise.resolve({
+      return (mocks.featureGate ?? Promise.resolve()).then(() => ({
         features: { mcp_auto_routing: mocks.autoRouting },
-      })
+      }))
     }
     return mocks.agentsFetch(...args)
   },
@@ -157,6 +158,7 @@ const consentAgents = {
 
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {
+    mocks.featureGate = null
     mocks.autoRouting = false
     mocks.context = null
     mocks.featureFetch.mockReset()
@@ -238,6 +240,25 @@ describe("OAuth multi-agent consent UI", () => {
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
       agent_id: "main",
       agent_ids: ["main"],
+    })
+  })
+
+  it("preserves a manual selection made before routing features finish loading", async () => {
+    let resolveFeatures!: () => void
+    mocks.autoRouting = true
+    mocks.featureGate = new Promise<void>((resolve) => {
+      resolveFeatures = resolve
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    resolveFeatures()
+    const auto = await screen.findByRole("checkbox", {
+      name: /Organize MCP memories automatically/,
+    })
+    expect(auto).not.toBeChecked()
+    await clickContinue()
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      agent_ids: ["main", "research"],
     })
   })
 

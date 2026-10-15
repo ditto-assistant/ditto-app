@@ -27,6 +27,12 @@ afterEach(() => {
 })
 
 describe("v2Notifications", () => {
+  it("keeps MCP cleanup distinct from general memory suggestions", () => {
+    expect(v2KindFromServerKind("mcp_cleanup_suggested")).toBe("mcp")
+    expect(v2KindFromServerKind("memory_merge_pending")).toBe("memory")
+    expect(v2KindFromServerKind("folder_merge_suggested")).toBe("memory")
+  })
+
   it("counts unread and clears on mark-all-seen", () => {
     setV2NotificationScope("user-1")
     upsertV2Notification({

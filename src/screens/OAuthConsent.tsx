@@ -489,6 +489,7 @@ export default function OAuthConsent() {
       (id) => !agentOptions().some((agent) => agent.id === id)
     )
   const setAgentSelected = (id: string, checked: boolean) => {
+    setPreferAutomaticRouting(false)
     const next = checked
       ? [...selectedAgentIds(), id]
       : selectedAgentIds().filter((selected) => selected !== id)
@@ -1072,7 +1073,8 @@ export default function OAuthConsent() {
                             class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
                             value={creatingAgent() ? "new" : "existing"}
                             disabled={busy()}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              setPreferAutomaticRouting(false)
                               setConnection((current) => ({
                                 ...current,
                                 agentId:
@@ -1080,7 +1082,7 @@ export default function OAuthConsent() {
                                     ? NEW_AGENT_ID
                                     : (selectedAgentIds()[0] ?? ""),
                               }))
-                            }
+                            }}
                           >
                             <option value="existing">
                               {t(msg("Existing agents"))}
@@ -1177,6 +1179,7 @@ export default function OAuthConsent() {
                                     variant="outline"
                                     class="min-h-11"
                                     onClick={() => {
+                                      setPreferAutomaticRouting(false)
                                       setSelectedAgentIds([MAIN_AGENT_ID])
                                       setConnection((current) => ({
                                         ...current,
