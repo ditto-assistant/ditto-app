@@ -136,10 +136,22 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const autoModel = useAutoModel(() =>
     activeGraph().companyID ? activeGraph().kgID : undefined
   )
-  const fusion = useFusionModels(
+  const storedFusion = useFusionModels(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     () => canWriteScope() && modelAccess() === "all"
   )
+  // Fusion is Pro (and legacy) only. A payer who no longer qualifies may still
+  // have it stored on until the server retires it; treat it as off here so a
+  // model click selects the model instead of toggling a Fusion they can't use.
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    enabled: () =>
+      (resourceBilling.snapshot() === undefined || modelAccess() === "all") &&
+      storedFusion.enabled(),
+  }
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
