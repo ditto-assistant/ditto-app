@@ -449,6 +449,39 @@ describe("V2FilesDirectory", () => {
     }
   )
 
+  it.each([
+    ["crypto missing", undefined],
+    ["randomUUID missing", {}],
+  ])("creates distinct documents with %s", async (_label, cryptoValue) => {
+    mocks.createArtifact.mockResolvedValue({
+      ...artifact,
+      artifactType: "markdown",
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    vi.stubGlobal("crypto", cryptoValue)
+    vi.spyOn(Date, "now").mockReturnValue(1234567890)
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    try {
+      await directory.createDocument()
+      await directory.createDocument()
+      const paths = mocks.createArtifact.mock.calls.map(([input]) => input.path)
+      expect(paths).toHaveLength(2)
+      expect(paths[0]).not.toBe(paths[1])
+      expect(paths.every((path) => path.endsWith(".md"))).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("gives each new document a distinct path without requiring a rename", async () => {
     mocks.createArtifact.mockResolvedValue({
       ...artifact,

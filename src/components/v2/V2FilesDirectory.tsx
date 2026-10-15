@@ -209,6 +209,8 @@ export interface V2FilePreviewTarget {
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
 
+let untitledDocumentSequence = 0
+
 const GOOGLE_FILE_HOSTS = new Set([
   "docs.google.com",
   "drive.google.com",
@@ -1145,7 +1147,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: "main",
       kg: kgID,
       title: "Untitled document",
-      path: `Untitled document ${crypto.randomUUID()}.md`,
+      path: `Untitled document ${
+        globalThis.crypto?.randomUUID?.() ??
+        `${Date.now().toString(36)}-${(++untitledDocumentSequence).toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+      }.md`,
       artifactType: "markdown",
       fileType: "md",
       contentType: "text/markdown",
