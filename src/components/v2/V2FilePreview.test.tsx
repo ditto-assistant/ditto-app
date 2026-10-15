@@ -63,6 +63,10 @@ const mocks = vi.hoisted(() => ({
     isPending: false,
     isLoading: false,
   },
+  watchApp:
+    vi.fn<
+      (serviceUrl: string, onUrl: (url: string | null) => void) => () => void
+    >(),
   readAccessor: vi.fn<
     () => {
       data: unknown
@@ -122,6 +126,10 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 }))
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deployedAppUrl")>()),
+  watchDeployedAppUrl: mocks.watchApp,
+}))
 
 vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/MarkdownRenderer")>()),
@@ -241,6 +249,8 @@ describe("V2FilePreview", () => {
     mocks.readArtifact.mockReset()
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+    mocks.watchApp.mockReset()
+    mocks.watchApp.mockReturnValue(() => {})
   })
   afterEach(() => {
     cleanup()
@@ -1269,6 +1279,87 @@ describe("V2FilePreview", () => {
       silent: true,
     })
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  describe("live app", () => {
+    const liveApp = {
+      ...artifact,
+      title: "Dashboard",
+      path: "apps/dashboard/index.html",
+      artifactType: "code",
+      fileType: "html",
+      contentType: "text/html",
+      content: "",
+      metadata: { serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app" },
+    } as AgentArtifact
+
+    const showLiveApp = () => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: liveApp, content: "", revision: 3 },
+      }
+      render(() => (
+        <V2FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: liveApp,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+    }
+
+    it("waits for the resolved address instead of loading the stored URL", async () => {
+      showLiveApp()
+      expect(await screen.findByText("Opening the live app…")).toBeVisible()
+      expect(mocks.watchApp).toHaveBeenCalledWith(
+        "https://ditto-app-0123456789ab-uc.a.run.app/",
+        expect.any(Function)
+      )
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    // safeBrowserURL answers "" (not undefined) for an address it refuses,
+    // so the preview leaves the pending state for the no-preview fallback.
+    it("does not stay pending on an address it will not load", async () => {
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl("javascript:alert(1)")
+        return () => {}
+      })
+      showLiveApp()
+      expect(
+        await screen.findByText(
+          "No browser preview is available for this file."
+        )
+      ).toBeVisible()
+      expect(screen.queryByText("Opening the live app…")).toBeNull()
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("explains a Space app the caller may not open", async () => {
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(null)
+        return () => {}
+      })
+      showLiveApp()
+      expect(
+        await screen.findByText("This app is private to its Space.")
+      ).toBeVisible()
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("loads the resolved session address", async () => {
+      const session = "https://apps.heyditto.ai/s/session-1/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      showLiveApp()
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).toHaveAttribute("src", session)
+      )
+    })
   })
 
   it("hydrates ditto artifact image embeds through the active graph", async () => {
