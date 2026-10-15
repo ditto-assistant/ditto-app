@@ -281,6 +281,157 @@ async function backroomOAuthChecks(): Promise<void> {
   }
 }
 
+/**
+ * A lane's session cookies must stay on the lane's own hosts (DITTO-325). A
+ * Domain=heyditto.ai lane cookie rides along on every heyditto.ai request,
+ * production included, and those piled up across previews until Cloudflare
+ * answered 431. Files a second account into the roster and switches back, so
+ * the create, enroll and switch writers have all set cookies before the jar
+ * is read. Records its own rows and never throws; details carry cookie names,
+ * hosts and HTTP statuses only, never values.
+ */
+async function cookieScopeChecks(): Promise<void> {
+  const password = derivePassword(secret!, scope)
+  const second =
+    roster.accounts.find((spec) => spec.handle === "friend") ??
+    roster.accounts.find((spec) => spec.handle !== account)
+  const webKey = process.env.FIREBASE_WEB_API_KEY
+  const apiHost = new URL(api).hostname
+  const laneHosts = new Set([apiHost, new URL(origin("share")).hostname])
+  let secondToken = ""
+  let current = "cookie scope: second account and switch"
+  const redact = (text: string) =>
+    [password, secondToken]
+      .filter(Boolean)
+      .reduce((out, value) => out.split(value).join("[redacted]"), text)
+  try {
+    if (second && webKey) {
+      const response = await fetch(
+        "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" +
+          encodeURIComponent(webKey),
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            // The web key only accepts heyditto.ai referrers.
+            Referer: origin("app") + "/",
+          },
+          body: JSON.stringify({
+            email: previewTestEmail(scope, second.handle),
+            password,
+            returnSecureToken: true,
+          }),
+        }
+      )
+      const body = (await response.json().catch(() => ({}))) as {
+        idToken?: string
+      }
+      if (!response.ok || !body.idToken)
+        throw new Error(`${second.handle} sign-in HTTP ${response.status}`)
+      secondToken = body.idToken
+    }
+    // From the app page, so the real browser stores whatever the lane sets.
+    const writes = await page.evaluate(
+      async ({ api, token, activeUID }) => {
+        const post = async (path: string, init: RequestInit) =>
+          (
+            await fetch(api + path, {
+              ...init,
+              method: "POST",
+              credentials: "include",
+            })
+          ).status
+        const bearer = { Authorization: `Bearer ${token}` }
+        const created = token
+          ? await post("/api/v5/auth/session", { headers: bearer })
+          : 0
+        const enrolled = token
+          ? await post("/api/v5/auth/session/enroll", { headers: bearer })
+          : 0
+        const switched = await post("/api/v5/auth/session/switch", {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userID: activeUID }),
+        })
+        const response = await fetch(api + "/api/v5/auth/session", {
+          credentials: "include",
+        })
+        const body = (await response.json().catch(() => ({}))) as {
+          userID?: string
+          accounts?: Array<{ userID?: string }>
+        }
+        return {
+          created,
+          enrolled,
+          switched,
+          userID: body.userID ?? "",
+          accounts: (body.accounts ?? []).map((entry) => entry.userID ?? ""),
+        }
+      },
+      { api, token: secondToken, activeUID: uid }
+    )
+    const statuses = `create ${writes.created}, enroll ${writes.enrolled}, switch ${writes.switched}`
+    if (
+      writes.switched !== 204 ||
+      (secondToken && (writes.created !== 204 || writes.enrolled !== 204))
+    )
+      throw new Error(`session writes answered ${statuses}`)
+    if (writes.userID !== uid)
+      throw new Error("switch did not return the session to the first account")
+    if (
+      second &&
+      secondToken &&
+      !writes.accounts.includes(previewTestUID(scope, second.handle))
+    )
+      throw new Error(`${second.handle} missing from the session roster`)
+    checks.push({
+      service: current,
+      status: secondToken ? "pass" : "skipped",
+      detail: secondToken
+        ? `${second?.handle} added (${statuses}); roster holds ${writes.accounts.length}`
+        : `${second ? "FIREBASE_WEB_API_KEY unset" : "roster has one account"}; first account only (switch ${writes.switched})`,
+    })
+
+    current = "cookie scope"
+    const sessions = (await context.cookies()).filter((cookie) =>
+      /^(?:__Host-)?_*session(?:_|$)/.test(cookie.name)
+    )
+    if (!sessions.some((cookie) => cookie.domain === apiHost))
+      throw new Error(`no session cookie on ${apiHost}, so nothing was checked`)
+    // Playwright reports a Domain cookie as ".heyditto.ai" and a host-only
+    // one by its exact host.
+    const escaped = sessions.filter(
+      (cookie) => cookie.domain.startsWith(".") || !laneHosts.has(cookie.domain)
+    )
+    if (escaped.length) {
+      const bytes = escaped.reduce(
+        (sum, cookie) => sum + cookie.name.length + cookie.value.length + 3,
+        0
+      )
+      checks.push({
+        service: current,
+        status: "fail",
+        detail: `${escaped.length} of ${sessions.length} session cookies leave the lane (${bytes} B): ${escaped.map((cookie) => cookie.name + "@" + cookie.domain).join(", ")}`,
+      })
+      process.exitCode = 1
+      return
+    }
+    checks.push({
+      service: current,
+      status: "pass",
+      detail: `${sessions.length} session cookies, all host-only on ${[...new Set(sessions.map((cookie) => cookie.domain))].join(", ")}`,
+    })
+  } catch (error) {
+    checks.push({
+      service: current,
+      status: "fail",
+      detail: redact(
+        (error instanceof Error ? error.message : String(error)).split("\n")[0]
+      ),
+    })
+    process.exitCode = 1
+  }
+}
+
 try {
   stage = "firebase preview redirect"
   if (!firebasePreviewURL)
@@ -465,6 +616,8 @@ try {
     })
     await servicePage.close()
   }
+  stage = "cookie scope"
+  await cookieScopeChecks()
   stage = "share"
   const sharePage = await context.newPage()
   const shareDocument = await sharePage.goto(

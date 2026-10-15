@@ -121,15 +121,29 @@ describe("mirrorSignIn", () => {
 
   it("enrolls an old sign-in without the recency gate", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(undefined, 204))
-    const ok = await enrollAccount(
+    const outcome = await enrollAccount(
       fakeUser(new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString())
     )
-    expect(ok).toBe(true)
+    expect(outcome).toBe("enrolled")
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe("https://api.heyditto.ai/api/v5/auth/session/enroll")
     expect(new Headers(init.headers).get("Authorization")).toBe(
       "Bearer id-token-a"
     )
+  })
+
+  it("reports a full roster apart from other enroll failures", async () => {
+    const user = fakeUser(new Date().toISOString())
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: "too many accounts" }, 409)
+    )
+    expect(await enrollAccount(user)).toBe("rosterFull")
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: "unauthorized" }, 401)
+    )
+    expect(await enrollAccount(user)).toBe("failed")
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+    expect(await enrollAccount(user)).toBe("failed")
   })
 
   it("skips stale sign-ins so reloads never fail the exchange", async () => {

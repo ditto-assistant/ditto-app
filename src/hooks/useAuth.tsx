@@ -238,7 +238,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
     let enrolled = 0
     for (const { user: signedInUser } of await listSignedInUsers()) {
       if (rosterUIDs.has(signedInUser.uid)) continue
-      if (await enrollAccount(signedInUser)) {
+      const outcome = await enrollAccount(signedInUser)
+      // The backend caps this browser's roster and answers 409 once it is
+      // full. Every later account would be refused too, and each attempt
+      // still fetches an ID token and sends the whole cookie jar, so stop.
+      if (outcome === "rosterFull") break
+      if (outcome === "enrolled") {
         rosterUIDs.add(signedInUser.uid)
         enrolled += 1
       }

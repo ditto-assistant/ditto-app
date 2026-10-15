@@ -152,22 +152,30 @@ export async function remintActiveSession(
 }
 
 /**
+ * What an enroll attempt told the caller. `rosterFull` is the backend's 409:
+ * this browser's roster already holds as many accounts as it allows, so every
+ * further account would be refused the same way.
+ */
+export type EnrollOutcome = "enrolled" | "rosterFull" | "failed"
+
+/**
  * Files an account the app already holds into the shared roster, however old
  * its sign-in. The backend keeps the current active session unless none is
  * active. Used on load to bring pre-existing accounts along to the consoles.
  */
-export async function enrollAccount(user: User): Promise<boolean> {
-  if (!sharedSessionSupported()) return false
+export async function enrollAccount(user: User): Promise<EnrollOutcome> {
+  if (!sharedSessionSupported()) return "failed"
   try {
     const token = await user.getIdToken()
     const response = await sessionFetch("/api/v5/auth/session/enroll", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
     })
-    return response.ok
+    if (response.ok) return "enrolled"
+    return response.status === 409 ? "rosterFull" : "failed"
   } catch (error) {
     warn("enroll", error)
-    return false
+    return "failed"
   }
 }
 
