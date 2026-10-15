@@ -93,15 +93,22 @@ describe("readSharedSession", () => {
     expect(init.credentials).toBe("include")
   })
 
-  it("is null when nothing is signed in", async () => {
+  it("is an empty roster when nothing is signed in", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ error: "unauthorized" }, 401)
     )
-    expect(await readSharedSession()).toBeNull()
+    expect(await readSharedSession()).toEqual({
+      userID: "",
+      email: "",
+      emailVerified: false,
+      accounts: [],
+    })
   })
 
-  it("is null when the network fails", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("offline"))
+  it("is null when the roster could not be read", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "unavailable" }, 503))
+    expect(await readSharedSession()).toBeNull()
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
     expect(await readSharedSession()).toBeNull()
   })
 })
@@ -142,8 +149,14 @@ describe("mirrorSignIn", () => {
       jsonResponse({ error: "unauthorized" }, 401)
     )
     expect(await enrollAccount(user)).toBe("failed")
-    fetchMock.mockRejectedValueOnce(new Error("offline"))
+    // A request that never got an answer is not about this account.
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    expect(await enrollAccount(user)).toBe("unreachable")
+    // A token that cannot be refreshed is, and sends nothing.
+    fetchMock.mockClear()
+    vi.mocked(user.getIdToken).mockRejectedValueOnce(new Error("revoked"))
     expect(await enrollAccount(user)).toBe("failed")
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it("skips stale sign-ins so reloads never fail the exchange", async () => {

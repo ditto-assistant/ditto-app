@@ -232,17 +232,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if (hydrated || !sharedSessionSupported()) return
     hydrated = true
     let shared = await readSharedSession()
-    const rosterUIDs = new Set(
-      (shared?.accounts ?? []).map((account) => account.userID)
-    )
+    // A roster that could not be read is not an empty one. Enrolling against
+    // it would re-mint the cookie of every account it already holds.
+    if (!shared) return
+    const rosterUIDs = new Set(shared.accounts.map((account) => account.userID))
     let enrolled = 0
     for (const { user: signedInUser } of await listSignedInUsers()) {
       if (rosterUIDs.has(signedInUser.uid)) continue
       const outcome = await enrollAccount(signedInUser)
       // The backend caps this browser's roster and answers 409 once it is
-      // full. Every later account would be refused too, and each attempt
-      // still fetches an ID token and sends the whole cookie jar, so stop.
-      if (outcome === "rosterFull") break
+      // full. Every later account would be refused too, as it would be when
+      // the request never got an answer, and each attempt still fetches an
+      // ID token and sends the whole cookie jar, so stop.
+      if (outcome === "rosterFull" || outcome === "unreachable") break
       if (outcome === "enrolled") {
         rosterUIDs.add(signedInUser.uid)
         enrolled += 1

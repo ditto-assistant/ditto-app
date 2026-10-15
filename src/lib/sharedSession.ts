@@ -69,11 +69,17 @@ function warn(action: string, error: unknown) {
   console.warn(`[sharedSession] ${action} failed`, error)
 }
 
-/** Reads the shared session; null when nothing is signed in or unreachable. */
+/**
+ * Reads the shared session. An empty roster when nothing is signed in (the
+ * backend's 401); null when it could not be read at all, which is not the
+ * same thing and must not be treated as an empty roster.
+ */
 export async function readSharedSession(): Promise<SharedSession | null> {
   if (!sharedSessionSupported()) return null
   try {
     const response = await sessionFetch("/api/v5/auth/session")
+    if (response.status === 401)
+      return { userID: "", email: "", emailVerified: false, accounts: [] }
     if (!response.ok) return null
     const body = (await response.json()) as Partial<SharedSession>
     return {
@@ -154,9 +160,13 @@ export async function remintActiveSession(
 /**
  * What an enroll attempt told the caller. `rosterFull` is the backend's 409:
  * this browser's roster already holds as many accounts as it allows, so every
- * further account would be refused the same way.
+ * further account would be refused the same way. `unreachable` is a request
+ * that never got an answer (offline, or a cookie jar the edge refuses with a
+ * 431 the browser reports as a CORS failure), which no other account would
+ * get past either. `failed` is about this account alone, such as a revoked
+ * token.
  */
-export type EnrollOutcome = "enrolled" | "rosterFull" | "failed"
+export type EnrollOutcome = "enrolled" | "rosterFull" | "unreachable" | "failed"
 
 /**
  * Files an account the app already holds into the shared roster, however old
@@ -165,8 +175,14 @@ export type EnrollOutcome = "enrolled" | "rosterFull" | "failed"
  */
 export async function enrollAccount(user: User): Promise<EnrollOutcome> {
   if (!sharedSessionSupported()) return "failed"
+  let token: string
   try {
-    const token = await user.getIdToken()
+    token = await user.getIdToken()
+  } catch (error) {
+    warn("enroll", error)
+    return "failed"
+  }
+  try {
     const response = await sessionFetch("/api/v5/auth/session/enroll", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
@@ -175,7 +191,7 @@ export async function enrollAccount(user: User): Promise<EnrollOutcome> {
     return response.status === 409 ? "rosterFull" : "failed"
   } catch (error) {
     warn("enroll", error)
-    return "failed"
+    return "unreachable"
   }
 }
 

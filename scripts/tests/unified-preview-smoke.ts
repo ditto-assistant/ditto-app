@@ -23,6 +23,7 @@ import {
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
 import { passOnboardingIfShown } from "./onboardingFlow"
+import { sessionCookieScope } from "./sessionCookieScope"
 import {
   defaultOrgSlug,
   derivePassword,
@@ -288,7 +289,9 @@ async function backroomOAuthChecks(): Promise<void> {
  * answered 431. Files a second account into the roster and switches back, so
  * the create, enroll and switch writers have all set cookies before the jar
  * is read. Records its own rows and never throws; details carry cookie names,
- * hosts and HTTP statuses only, never values.
+ * hosts and HTTP statuses only, never values. A lane whose backend predates
+ * host-only lane cookies gets a warning row rather than a failure (see
+ * sessionCookieScope).
  */
 async function cookieScopeChecks(): Promise<void> {
   const password = derivePassword(secret!, scope)
@@ -392,34 +395,13 @@ async function cookieScopeChecks(): Promise<void> {
     })
 
     current = "cookie scope"
-    const sessions = (await context.cookies()).filter((cookie) =>
-      /^(?:__Host-)?_*session(?:_|$)/.test(cookie.name)
+    const verdict = sessionCookieScope(
+      await context.cookies(),
+      apiHost,
+      laneHosts
     )
-    if (!sessions.some((cookie) => cookie.domain === apiHost))
-      throw new Error(`no session cookie on ${apiHost}, so nothing was checked`)
-    // Playwright reports a Domain cookie as ".heyditto.ai" and a host-only
-    // one by its exact host.
-    const escaped = sessions.filter(
-      (cookie) => cookie.domain.startsWith(".") || !laneHosts.has(cookie.domain)
-    )
-    if (escaped.length) {
-      const bytes = escaped.reduce(
-        (sum, cookie) => sum + cookie.name.length + cookie.value.length + 3,
-        0
-      )
-      checks.push({
-        service: current,
-        status: "fail",
-        detail: `${escaped.length} of ${sessions.length} session cookies leave the lane (${bytes} B): ${escaped.map((cookie) => cookie.name + "@" + cookie.domain).join(", ")}`,
-      })
-      process.exitCode = 1
-      return
-    }
-    checks.push({
-      service: current,
-      status: "pass",
-      detail: `${sessions.length} session cookies, all host-only on ${[...new Set(sessions.map((cookie) => cookie.domain))].join(", ")}`,
-    })
+    checks.push({ service: current, ...verdict })
+    if (verdict.status === "fail") process.exitCode = 1
   } catch (error) {
     checks.push({
       service: current,
