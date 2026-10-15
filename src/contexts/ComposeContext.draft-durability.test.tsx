@@ -121,12 +121,12 @@ describe("Ditto composer draft durability", () => {
     const first = mountComposer()
     first.compose().setMessage("Existing main draft")
     first.view.unmount()
-    queueComposerPrefill("user-a", "main", "Report starter")
+    queueComposerPrefill("user-a", "main", "Template starter")
     const second = mountComposer()
     await waitFor(() =>
       expect(second.compose().message()).toBe("Existing main draft")
     )
-    expect(consumeComposerPrefill("user-a", "main")).toBe("Report starter")
+    expect(consumeComposerPrefill("user-a", "main")).toBe("Template starter")
   })
 
   it("restores the exact draft after a reload, with no server answer at all", async () => {
