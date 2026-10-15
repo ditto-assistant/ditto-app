@@ -29,6 +29,7 @@ import {
 } from "@/hooks/useMCPKeys"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -153,7 +154,7 @@ const AgentConnectionsCard: Component = () => {
           createdAt: grant.createdAt,
           lastUsedAt: grant.lastUsedAt,
           expiresAt: grant.authorizationExpiresAt,
-          editable: !(grant.scope ?? "").split(/\s+/).includes("partner:guide"),
+          editable: !isPartnerGuideScope(grant.scope),
           grant,
         })
       }
@@ -355,9 +356,7 @@ const AgentConnectionsCard: Component = () => {
                         </div>
                         <p class="text-xs text-muted-foreground">
                           <Show
-                            when={row.grant?.scope
-                              ?.split(/\s+/)
-                              .includes("partner:guide")}
+                            when={isPartnerGuideScope(row.grant?.scope)}
                             fallback={
                               <>
                                 <T>Writes into</T>{" "}

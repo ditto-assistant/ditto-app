@@ -188,6 +188,7 @@ describe("OAuth multi-agent consent UI", () => {
     expect(screen.queryByText("Connect agents")).toBeNull()
     expect(screen.queryByText("Read your memories")).toBeNull()
     expect(screen.queryByText("Spend your Ditto credits")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: /^1 week$/ }))
     await clickContinue()
     const body = mocks.authorize.mock.calls[0][0]
     expect(body.scope).toBe("partner:guide offline_access")
@@ -196,9 +197,18 @@ describe("OAuth multi-agent consent UI", () => {
     expect(body.agent_ids).toBeUndefined()
     expect(body.new_agent_name).toBeUndefined()
     expect(body.spend_limit_tokens).toBeUndefined()
+    expect(body.authorization_duration_seconds).toBe(7 * 24 * 60 * 60)
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
     expect(mocks.featureFetch).not.toHaveBeenCalled()
     mocks.params.resource = ""
+  })
+
+  it("does not describe mixed memory scopes as partner-only access", async () => {
+    mocks.params.scope = "partner:guide memory:read"
+    render(withQuery(() => <OAuthConsent />))
+    expect(screen.queryByText("Connect to Ditto Partners")).toBeNull()
+    expect(await screen.findByText("Connect agents")).toBeVisible()
+    expect(screen.queryByText(/does not grant memory access/)).toBeNull()
   })
 
   it("never auto-approves partner guidance even for a trusted app", () => {
