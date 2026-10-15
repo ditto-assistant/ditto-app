@@ -155,8 +155,8 @@ export type CreatableTextArtifactType = "markdown" | "html" | "csv"
  * The `artifactType` to send when creating a text artifact from a file name.
  * The backend creates text artifacts only as markdown (`.md`), HTML or CSV and
  * rejects any other type, including "document" (DITTO-847). Returns undefined
- * for other extensions so the request omits the type rather than naming one
- * the backend does not accept.
+ * for text it cannot store; callers must not send those (see
+ * `uploadArtifactPlan`).
  */
 export function creatableTextArtifactType(
   extension: string | undefined
@@ -173,6 +173,48 @@ export function creatableTextArtifactType(
     default:
       return undefined
   }
+}
+
+const textUploadExtensions = new Set([
+  "css",
+  "csv",
+  "html",
+  "js",
+  "json",
+  "md",
+  "ts",
+  "txt",
+])
+
+export type UploadArtifactPlan =
+  | { encoding: "text"; artifactType: CreatableTextArtifactType }
+  | { encoding: "binary"; artifactType: "image" | "attachment" }
+  | { encoding: "unsupported" }
+
+/**
+ * How to send a Library upload. Text the backend cannot store (anything but
+ * markdown, HTML or CSV) is "unsupported": sending it without a type makes the
+ * backend default to markdown and fail the non-`.md` path with a 500.
+ */
+export function uploadArtifactPlan(
+  fileName: string,
+  mimeType: string
+): UploadArtifactPlan {
+  const extension = fileName.includes(".")
+    ? (fileName.split(".").pop() ?? "")
+    : ""
+  const isText =
+    mimeType.startsWith("text/") ||
+    textUploadExtensions.has(extension.toLowerCase())
+  if (!isText)
+    return {
+      encoding: "binary",
+      artifactType: mimeType.startsWith("image/") ? "image" : "attachment",
+    }
+  const artifactType = creatableTextArtifactType(extension)
+  return artifactType
+    ? { encoding: "text", artifactType }
+    : { encoding: "unsupported" }
 }
 
 // Filename endings are included so `.csv` files stored under the markdown

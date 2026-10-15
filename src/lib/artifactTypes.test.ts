@@ -12,6 +12,7 @@ import {
   creatableTextArtifactType,
   isDocxArtifact,
   isHtmlWrappedArtifact,
+  uploadArtifactPlan,
 } from "./artifactTypes"
 
 const artifact = (
@@ -447,5 +448,43 @@ describe("creatableTextArtifactType", () => {
   it("omits the type for text the endpoint cannot store, never naming document", () => {
     for (const extension of ["txt", "json", "ts", "js", "css", "", undefined])
       expect(creatableTextArtifactType(extension)).toBeUndefined()
+  })
+})
+
+describe("uploadArtifactPlan", () => {
+  it("sends storable text with its type and binaries as attachments", () => {
+    expect(uploadArtifactPlan("notes.md", "text/markdown")).toEqual({
+      encoding: "text",
+      artifactType: "markdown",
+    })
+    expect(uploadArtifactPlan("rows.csv", "text/csv")).toEqual({
+      encoding: "text",
+      artifactType: "csv",
+    })
+    expect(uploadArtifactPlan("page.HTML", "")).toEqual({
+      encoding: "text",
+      artifactType: "html",
+    })
+    expect(uploadArtifactPlan("photo.png", "image/png")).toEqual({
+      encoding: "binary",
+      artifactType: "image",
+    })
+    expect(uploadArtifactPlan("report.pdf", "application/pdf")).toEqual({
+      encoding: "binary",
+      artifactType: "attachment",
+    })
+  })
+
+  it("refuses text the backend cannot store instead of sending it untyped", () => {
+    for (const [name, type] of [
+      ["notes.txt", "text/plain"],
+      ["data.json", "application/json"],
+      ["app.ts", ""],
+      ["style.css", "text/css"],
+      ["README", "text/plain"],
+    ])
+      expect(uploadArtifactPlan(name, type)).toEqual({
+        encoding: "unsupported",
+      })
   })
 })

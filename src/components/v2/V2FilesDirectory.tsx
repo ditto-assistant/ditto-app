@@ -68,9 +68,9 @@ import {
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import {
-  creatableTextArtifactType,
   isImageArtifact,
   safeBrowserURL,
+  uploadArtifactPlan,
 } from "@/lib/artifactTypes"
 import { v2PreviewDownloadName } from "@/components/v2/v2FilePreviewChrome"
 import {
@@ -1170,25 +1170,24 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       const extension = file.name.includes(".")
         ? file.name.split(".").pop()
         : ""
-      const isTextFile =
-        file.type.startsWith("text/") ||
-        ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
-          extension?.toLowerCase() ?? ""
+      const plan = uploadArtifactPlan(file.name, file.type)
+      if (plan.encoding === "unsupported") {
+        toast.error(
+          `${file.name} can't be uploaded yet. Upload Markdown (.md), HTML or CSV text files.`
         )
-      const content = isTextFile
-        ? { content: await file.text() }
-        : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+        continue
+      }
+      const content =
+        plan.encoding === "text"
+          ? { content: await file.text() }
+          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
       if (!sameScope()) return
       await createArtifact.mutateAsync({
         kg: kgID,
         agentId: "main",
         title: file.name,
         path: file.name,
-        artifactType: file.type.startsWith("image/")
-          ? "image"
-          : isTextFile
-            ? creatableTextArtifactType(extension)
-            : "attachment",
+        artifactType: plan.artifactType,
         fileType: extension || file.type,
         contentType: file.type || "application/octet-stream",
         originalFilename: file.name,
