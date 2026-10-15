@@ -953,7 +953,9 @@ export default function WorkbookEditor(props: {
       const workbook = newWorkbook()
       const legacy =
         saved?.native ??
-        (saved?.isCopy ? undefined : parseLegacyWorkbook(props.initialContent))
+        (saved?.isCopy || source
+          ? undefined
+          : parseLegacyWorkbook(props.initialContent))
       if (saved?.model) workbook.model = saved.model
       else if (legacy) {
         const recovered = recoverLegacyWorkbook(legacy)

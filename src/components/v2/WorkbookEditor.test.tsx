@@ -565,6 +565,37 @@ describe("Workbook editor persistence and permissions", () => {
     )
     expect(fetchSource).toHaveBeenCalledTimes(1)
   })
+  it("uses a source workbook instead of an older embedded legacy snapshot", async () => {
+    const latest = newWorkbook()
+    latest.worksheets[0].getCell("A1").value = 99
+    const bytes = await latest.xlsx.writeBuffer()
+    const fetchSource = vi
+      .fn()
+      .mockImplementation(() => new Response(new Uint8Array(bytes)))
+    vi.stubGlobal("fetch", fetchSource)
+    const legacy = {
+      id: "old",
+      sheetOrder: ["old"],
+      styles: {},
+      sheets: {
+        old: { name: "Sheet1", cellData: { 0: { 0: { v: 12 } } } },
+      },
+    }
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={4}
+        initialContent={`\`\`\`univer\n${JSON.stringify(legacy)}\n\`\`\``}
+        initialFilename="QA.xlsx"
+        initialURL="https://example.com/latest.xlsx"
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 99" })).toBeVisible()
+    )
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+  })
   it.each([3, undefined])(
     "preserves a dirty draft from revision %s without writing over the current Library version",
     async (base) => {
