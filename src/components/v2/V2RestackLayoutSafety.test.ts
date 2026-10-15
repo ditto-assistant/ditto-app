@@ -5,11 +5,29 @@ const connections = readFileSync(
   "utf8"
 )
 const shell = readFileSync("src/components/v2/V2StudioShell.css", "utf8")
-it("restores narrow metadata wrapping after the wider nowrap declaration", () => {
+it("gives connection copy the full row before 480px", () => {
   const narrow = connections.slice(
-    connections.indexOf("@media (max-width: 359px)")
+    connections.indexOf("@media (max-width: 479px)"),
+    connections.indexOf("@media (prefers-reduced-motion: reduce)")
+  )
+  expect(narrow).not.toContain("@media (max-width: 359px)")
+  expect(narrow).toMatch(
+    /\.v2-connection-row\[data-has-icon="true"\]\s*\{[^}]*grid-template-columns:\s*max-content minmax\(0, 1fr\);/
+  )
+  expect(narrow).toMatch(
+    /> \.v2-settings-row-meta\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*2;/
   )
   expect(narrow).toMatch(/\.v2-settings-row-meta\s*\{[^}]*flex-wrap:\s*wrap;/)
+})
+it("keeps coarse agent menus inside their touch rows", () => {
+  const coarse = shell.slice(
+    shell.indexOf("@media (pointer: coarse)"),
+    shell.indexOf(".v2-studio-agent-threads {")
+  )
+  expect(coarse).toMatch(/\.v2-agent-row-menu\s*\{[^}]*height:\s*44px;/)
+  expect(coarse).toMatch(
+    /\.v2-studio-agent-head:has\(\.v2-agent-row-menu\) \.v2-studio-agent-toggle\s*\{[^}]*min-height:\s*44px;/
+  )
 })
 it("coarse thread controls override their later desktop base size", () => {
   const override = shell.indexOf(
