@@ -9,7 +9,11 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MemoryFact, MemoryFactList } from "@/api/memoryFacts"
+import type {
+  MemoryFact,
+  MemoryFactList,
+  MemoryFactPast,
+} from "@/api/memoryFacts"
 import AboutYouView from "./AboutYouView"
 
 const state = vi.hoisted(() => ({
@@ -61,10 +65,11 @@ const fact = (extra: Partial<MemoryFact>): MemoryFact => ({
 
 function mount(
   facts: MemoryFact[],
-  mode: "ready" | "loading" | "failed" | "off" = "ready"
+  mode: "ready" | "loading" | "failed" | "off" = "ready",
+  past: MemoryFactPast[] = []
 ) {
   const [list] = createSignal<MemoryFactList | undefined>(
-    mode === "ready" ? { topics: TOPICS, facts } : undefined
+    mode === "ready" ? { topics: TOPICS, facts, past } : undefined
   )
   state.controller = {
     enabled: () => mode !== "off",
@@ -265,6 +270,70 @@ describe("AboutYouView", () => {
     ).toBeTruthy()
   })
 
+  it("still shows a list saved before history existed", () => {
+    // The persisted query cache hands back what an older app version saved,
+    // without the fields added since.
+    const saved = {
+      topics: TOPICS,
+      facts: [fact({})],
+    } as unknown as MemoryFactList
+    const [list] = createSignal<MemoryFactList | undefined>(saved)
+    mount([fact({})])
+    cleanup()
+    state.controller = { ...(state.controller as object), list }
+    render(() => <AboutYouView />)
+    expect(screen.getByRole("region", { name: "Home" }).textContent).toContain(
+      "Denver"
+    )
+    expect(screen.queryByTestId("about-you-past")).toBeNull()
+  })
+
+  it("says when a fact was first said, and shows what came before", () => {
+    mount(
+      [
+        fact({
+          id: "h1",
+          value: "Manchester",
+          since: "2026-08-01T12:00:00Z",
+          firstSaid: "2026-06-01T12:00:00Z",
+        }),
+      ],
+      "ready",
+      [
+        {
+          topic: "home",
+          entity: "self",
+          value: "Leeds",
+          from: "2026-01-15T12:00:00Z",
+          until: "2026-06-01T12:00:00Z",
+          how: "changed",
+        },
+        // A topic with nothing current still shows its history.
+        {
+          topic: "health",
+          entity: "self",
+          value: "asthma",
+          from: "2025-03-15T12:00:00Z",
+          until: "2026-02-15T12:00:00Z",
+          how: "ended",
+        },
+      ]
+    )
+    const home = screen.getByRole("region", { name: "Home" })
+    expect(home.textContent).toMatch(/first said this on/)
+    const before = within(home).getByTestId("about-you-past")
+    expect(before.textContent).toContain("Leeds")
+    expect(before.textContent).toMatch(/then changed/)
+    // History is never a fact you can correct or remove.
+    expect(
+      within(before).queryByRole("button", { name: /Correct|Remove/ })
+    ).toBeNull()
+    const health = screen.getByRole("region", { name: "Health" })
+    expect(within(health).getByTestId("about-you-past").textContent).toMatch(
+      /asthma.*then ended/
+    )
+  })
+
   it("says so while earlier conversations are still being read", () => {
     mount([fact({})])
     expect(screen.queryByTestId("about-you-history-pending")).toBeNull()
@@ -273,6 +342,7 @@ describe("AboutYouView", () => {
     const [list] = createSignal<MemoryFactList | undefined>({
       topics: TOPICS,
       facts: [],
+      past: [],
       historyPending: true,
     })
     state.controller = { ...(state.controller as object), list }

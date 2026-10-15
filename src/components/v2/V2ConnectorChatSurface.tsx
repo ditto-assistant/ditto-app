@@ -3732,6 +3732,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         data-platform={platform()}
         data-mode="thread"
         data-testid="v2-connector-composer"
+        data-composer-disabled={
+          !props.privateMode && !composer().enabled ? "true" : undefined
+        }
         onDragOver={(event) => {
           if (!composer().enabled) return
           if (!event.dataTransfer?.types.includes("Files")) return
@@ -3776,7 +3779,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               <div
                 class="v2-connector-composer-help"
                 classList={{
-                  "is-action-needed": discordPermissionError(),
+                  "is-action-needed":
+                    !props.privateMode && discordPermissionError(),
                 }}
                 role={discordPermissionError() ? "status" : "note"}
                 data-testid="thread-send-disclosure"
