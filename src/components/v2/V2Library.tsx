@@ -372,10 +372,11 @@ function V2LibraryNewMenu() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <V2AppTemplateDialog
-        open={templatesOpen()}
-        onOpenChange={setTemplatesOpen}
-      />
+      {/* Mounted only while open: the gallery's queries and its template
+          list load when someone asks for them, not with every Library. */}
+      <Show when={templatesOpen()}>
+        <V2AppTemplateDialog open onOpenChange={setTemplatesOpen} />
+      </Show>
     </>
   )
 }
