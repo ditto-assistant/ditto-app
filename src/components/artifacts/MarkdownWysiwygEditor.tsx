@@ -650,13 +650,19 @@ export const markdownToEditableHtml = (
     const renderList = renderer.list.bind(renderer)
     renderer.list = (token) => {
       const html = renderList(token)
-      if (!token.ordered || typeof html !== "string") return html
-      const delimiter = /^\s*\d+([.)])(?=\s)/.exec(token.raw)?.[1]
-      return delimiter
-        ? html.replace(
-            /^<ol\b/,
-            `<ol data-markdown-list-delimiter="${delimiter}"`
-          )
+      if (typeof html !== "string") return html
+      if (token.ordered) {
+        const delimiter = /^\s*\d+([.)])(?=\s)/.exec(token.raw)?.[1]
+        return delimiter
+          ? html.replace(
+              /^<ol\b/,
+              `<ol data-markdown-list-delimiter="${delimiter}"`
+            )
+          : html
+      }
+      const bullet = /^\s*([*+-])(?=\s)/.exec(token.raw)?.[1]
+      return bullet
+        ? html.replace(/^<ul\b/, `<ul data-markdown-list-bullet="${bullet}"`)
         : html
     }
     const root = document.createElement("div")
@@ -1411,10 +1417,16 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       const orderedDelimiter =
         recordedDelimiter === ")" || recordedDelimiter === "."
           ? recordedDelimiter
-          : child.previousElementSibling?.matches("ol") &&
-              child.hasAttribute("data-markdown-standard")
-            ? ")"
-            : "."
+          : "."
+      const recordedBullet = markdownBlock.getAttribute(
+        "data-markdown-list-bullet"
+      )
+      const unorderedBullet =
+        recordedBullet === "-" ||
+        recordedBullet === "+" ||
+        recordedBullet === "*"
+          ? recordedBullet
+          : "-"
       const listItemMarkdown = (item: Element) =>
         item.closest("[data-markdown-standard]") &&
         item.querySelector(
@@ -1441,7 +1453,7 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
               .replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`.trimEnd()
           }
 
-          return `${child.previousElementSibling?.matches("ul") && child.hasAttribute("data-markdown-standard") ? "+" : "-"} ${listItemMarkdown(item).replace(/\n/g, "\n  ")}`
+          return `${unorderedBullet} ${listItemMarkdown(item).replace(/\n/g, "\n  ")}`
         })
       blocks.push(
         `${child.previousElementSibling?.matches("ul,ol") && !child.hasAttribute("data-markdown-standard") ? "\n" : ""}${items.join("\n")}`
