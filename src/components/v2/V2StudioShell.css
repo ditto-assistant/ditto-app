@@ -2282,6 +2282,35 @@ html[data-interface-input="keyboard"]
     .v2-shell-header[data-device] {
     padding-left: 92px;
   }
+  /* Native iPad draws the web view under the status bar. The rail, the
+     panel title row, the floating sidebar toggle and the top bar share one
+     48px band, so each grows by the same inset: backgrounds still reach the
+     screen edge and every control keeps the band's centre line. */
+  body.platform-native.platform-ios .v2-studio-shell.v2-product-shell {
+    --v2-desktop-safe-top: env(safe-area-inset-top, 0px);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell.v2-product-shell
+    .v2-shell-header[data-device] {
+    height: calc(var(--v2-desktop-header-height) + var(--v2-desktop-safe-top));
+    min-height: calc(
+      var(--v2-desktop-header-height) + var(--v2-desktop-safe-top)
+    );
+    padding-top: var(--v2-desktop-safe-top);
+  }
+  body.platform-native.platform-ios .v2-studio-shell .v2-studio-rail {
+    padding-top: calc(4px + var(--v2-desktop-safe-top));
+  }
+  body.platform-native.platform-ios .v2-studio-shell .v2-studio-panel {
+    padding-top: var(--v2-desktop-safe-top);
+  }
+  body.platform-native.platform-ios
+    .v2-studio-shell
+    .v2-shell-sidebar-controls {
+    top: calc(
+      (var(--v2-desktop-header-height) - 36px) / 2 + var(--v2-desktop-safe-top)
+    );
+  }
 }
 @media (min-width: 1024px) {
   /* Settings / Customize lists in the panel use the same quiet section
