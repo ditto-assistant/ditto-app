@@ -21,6 +21,8 @@ import {
   SecretMetadataSchema,
   SecretsVocabularySchema,
   SetupKeyringResponseSchema,
+  RotatePassphraseResponseSchema,
+  RecoverPassphraseResponseSchema,
 } from "@/api/secrets"
 import { GITHUB_CALLBACK_CHANNEL_NAME } from "@/lib/githubOAuth"
 import { SLACK_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/slackOAuth"
@@ -388,7 +390,7 @@ describe("simulator secrets vault", () => {
   it("enforces a rotated passphrase and logs the failed unlock", async () => {
     const rotated = await fetchDittoAPI(
       "/api/v5/secrets/keyring/rotate",
-      KeyringSchema,
+      RotatePassphraseResponseSchema,
       {
         method: "POST",
         body: {
@@ -398,6 +400,7 @@ describe("simulator secrets vault", () => {
       }
     )
     expect(rotated.err).toBeFalsy()
+    expect(rotated.ok).toEqual({ status: "rotated" })
     const grants = await fetchDittoAPI(
       "/api/v5/secrets/grants",
       z.object({ grants: z.array(GrantSchema) })
@@ -505,7 +508,7 @@ describe("simulator secrets vault", () => {
     expect(setup.ok?.keyring.configured).toBe(true)
     const recovered = await fetchDittoAPI(
       "/api/v5/secrets/keyring/recover",
-      KeyringSchema,
+      RecoverPassphraseResponseSchema,
       {
         method: "POST",
         body: {
@@ -515,6 +518,7 @@ describe("simulator secrets vault", () => {
       }
     )
     expect(recovered.err).toBeFalsy()
+    expect(recovered.ok).toEqual({ status: "recovered" })
   })
 })
 

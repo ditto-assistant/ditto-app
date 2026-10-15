@@ -425,7 +425,7 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault.passphrase = next
     vault.rotatedAt = nowIso()
     vault.grants = []
-    return keyringView()
+    return { status: "rotated" }
   }),
   route("POST", "/api/v5/secrets/keyring/recover", ({ body }) => {
     if (!vault.configured) return noVault()
@@ -440,7 +440,7 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault.passphrase = next
     vault.rotatedAt = nowIso()
     vault.grants = []
-    return keyringView()
+    return { status: "recovered" }
   }),
   route("DELETE", "/api/v5/secrets/keyring", ({ body }) => {
     if (!vault.configured) return noVault()
