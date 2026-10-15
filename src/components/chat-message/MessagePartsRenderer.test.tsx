@@ -2607,6 +2607,23 @@ describe("MessagePartsRenderer view rows", () => {
     expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
   })
 
+  it("drops a closing ellipsis under a shown view", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(servedViews[1]),
+          { type: "text", content: "…" },
+          { type: "text", content: "..." },
+        ]}
+        keyPrefix="view-ellipsis"
+      />
+    ))
+
+    expect(screen.getByTestId("view-card")).toBeInTheDocument()
+    expect(screen.queryByText("…")).not.toBeInTheDocument()
+    expect(screen.queryByText("...")).not.toBeInTheDocument()
+  })
+
   it("keeps the call row of a view it cannot draw", () => {
     render(() => (
       <MessagePartsRenderer

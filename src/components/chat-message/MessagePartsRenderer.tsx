@@ -810,6 +810,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ) {
         return
       }
+      // Told the card is the answer, a model sometimes closes the reply with
+      // only "..." or "…". Under a shown view that is noise, not an answer.
+      if (
+        shownViewCallIDs.size > 0 &&
+        part.type === "text" &&
+        /^[\s.…·]*$/.test(part.content ?? "")
+      ) {
+        return
+      }
 
       // Generative cards are primary interaction objects. Rendering one inside
       // the generic "Worked" disclosure creates a second shell, hides its
