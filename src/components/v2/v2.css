@@ -13118,7 +13118,12 @@ html.dark
   line-height: var(--v2-chat-leading) !important;
 }
 
-.v2-product-shell .chat-message-card .prose :where(p, ul, ol, pre, blockquote) {
+/* Markdown spacing only: an A2UI surface (a view card) spaces its own parts
+   with the catalog's gap tokens, and these margins would stack on top. */
+.v2-product-shell
+  .chat-message-card
+  .prose
+  :where(p, ul, ol, pre, blockquote):not(.ditto-a2ui *) {
   margin-top: 0.75em;
   margin-bottom: 0.75em;
 }

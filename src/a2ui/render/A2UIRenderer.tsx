@@ -107,22 +107,22 @@ function A2UIIcon(props: { name: IconName; size?: number; class?: string }) {
   )
 }
 
-/** Tone as a glyph and a word, never colour alone. */
+/**
+ * Tone as a glyph and a word, never colour alone. The glyph is the StatusChip's
+ * for the same status, so a tone looks the same in a list and a timeline.
+ */
 const TONE_CHIP = {
-  positive: { icon: "check", label: "Good", status: "done" },
-  caution: { icon: "info", label: "Check", status: "needs-approval" },
-  negative: { icon: "flag", label: "Problem", status: "failed" },
-} as const satisfies Record<
-  string,
-  { icon: IconName; label: string; status: StatusValue }
->
+  positive: { label: "Good", status: "done" },
+  caution: { label: "Check", status: "needs-approval" },
+  negative: { label: "Problem", status: "failed" },
+} as const satisfies Record<string, { label: string; status: StatusValue }>
 
 function ToneChip(props: { tone: keyof typeof TONE_CHIP }) {
   const chip = () => TONE_CHIP[props.tone]
   return (
     <Show when={chip()}>
       <span class="dt-chip" data-status={chip().status}>
-        <A2UIIcon name={chip().icon} size={14} />
+        <A2UIIcon name={STATUS_ICON[chip().status]} size={14} />
         {chip().label}
       </span>
     </Show>

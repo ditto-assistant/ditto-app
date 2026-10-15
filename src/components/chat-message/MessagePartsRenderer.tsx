@@ -67,7 +67,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
-import { isViewToolName } from "./viewProtocol"
+import { isViewToolName, ViewSchema } from "./viewProtocol"
 import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
 import Spinner from "@/components/ui/Spinner"
 import {
@@ -786,15 +786,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     // A show_<kind> call whose view was drawn needs no row of its own: the
-    // card IS the reply. A refused view keeps its row, with the error.
+    // card IS the reply. A refused view keeps its row, with the error, and so
+    // does a view the card cannot draw: hiding both would show nothing.
     const shownViewCallIDs = new Set(
-      props.parts.flatMap((part) =>
-        part.type === "tool_result" &&
-        part.toolCallResponse?.id &&
-        matchGenerativeCard(part.toolCallResponse.output)?.kind === "view"
+      props.parts.flatMap((part) => {
+        if (part.type !== "tool_result" || !part.toolCallResponse?.id) return []
+        const match = matchGenerativeCard(part.toolCallResponse.output)
+        return match?.kind === "view" &&
+          ViewSchema.safeParse(match.record).success
           ? [part.toolCallResponse.id]
           : []
-      )
+      })
     )
 
     nonImageParts().forEach((part, index) => {

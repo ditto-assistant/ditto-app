@@ -1268,14 +1268,18 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   ],
   [
     "sim-views",
-    (servedViews as unknown[]).map((raw, i) =>
-      makeSimulatorPartsMemory(
-        `sim-views-memory-${i}`,
-        [makeText(`Show me a ${(raw as { type: string }).type} view.`)],
-        viewTurnParts(raw, i),
-        `2026-04-30T01:27:${String(10 + i).padStart(2, "0")}.000Z`
+    // Newest-first like every feed here: the first page holds the last five
+    // views, and scrolling up loads the rest.
+    (servedViews as unknown[])
+      .map((raw, i) =>
+        makeSimulatorPartsMemory(
+          `sim-views-memory-${i}`,
+          [makeText(`Show me a ${(raw as { type: string }).type} view.`)],
+          viewTurnParts(raw, i),
+          `2026-04-30T01:27:${String(10 + i).padStart(2, "0")}.000Z`
+        )
       )
-    ),
+      .reverse(),
   ],
   [
     "sim-workflow-edit",
