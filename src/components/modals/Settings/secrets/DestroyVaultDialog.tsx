@@ -1,10 +1,10 @@
 import {
   createEffect,
   createSignal,
+  Match,
   onCleanup,
   Show,
   Switch,
-  Match,
 } from "solid-js"
 import { vaultHasEncryptedMemories } from "@/api/vaultDestruction"
 import { useAuth } from "@/hooks/useAuth"

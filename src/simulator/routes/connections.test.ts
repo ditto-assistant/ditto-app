@@ -18,11 +18,11 @@ import {
   BrowserLoginSchema,
   GrantSchema,
   KeyringSchema,
+  RecoverPassphraseResponseSchema,
+  RotatePassphraseResponseSchema,
   SecretMetadataSchema,
   SecretsVocabularySchema,
   SetupKeyringResponseSchema,
-  RotatePassphraseResponseSchema,
-  RecoverPassphraseResponseSchema,
 } from "@/api/secrets"
 import { GITHUB_CALLBACK_CHANNEL_NAME } from "@/lib/githubOAuth"
 import { SLACK_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/slackOAuth"

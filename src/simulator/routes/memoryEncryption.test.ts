@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import { GraphEncryptionSchema } from "@/api/memoryEncryption"
-import { KeyringSchema, SetupKeyringResponseSchema } from "@/api/secrets"
+import {
+  KeyringSchema,
+  RecoverPassphraseResponseSchema,
+  SetupKeyringResponseSchema,
+} from "@/api/secrets"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
 import { resetSimulatorVault } from "./connectionsSecrets"
@@ -75,7 +79,7 @@ describe("encryption shares the canonical simulator vault", () => {
     expect(done.ok?.backfillState).toBe("done")
     const recovered = await fetchDittoAPI(
       "/api/v5/secrets/keyring/recover",
-      KeyringSchema,
+      RecoverPassphraseResponseSchema,
       {
         method: "POST",
         body: {
@@ -85,6 +89,7 @@ describe("encryption shares the canonical simulator vault", () => {
       }
     )
     expect(recovered.err).toBeFalsy()
+    expect(recovered.ok).toEqual({ status: "recovered" })
     expect(
       (
         await fetchDittoAPI(`${path}/enable`, GraphEncryptionSchema, {
