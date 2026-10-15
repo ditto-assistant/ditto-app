@@ -934,7 +934,7 @@ describe("document editor engine", () => {
   })
 
   it("reopens a task list containing literal entity text", () => {
-    const editor = mount("- [ ] A &copy; B\n  - child")
+    const editor = mount("- [ ] A &amp;copy; B\n  - child")
     expect(editor.state.doc.textContent).toContain("A &copy; B")
     select(editor, "A &copy; B")
     editor.commands.insertContent("A &copy; B!")
