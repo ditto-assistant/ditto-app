@@ -3721,6 +3721,7 @@
   "Legal and privacy": "Rechtliches und Datenschutz",
   "Legend": "Legende",
   "Less": "Weniger",
+  "Less than {{amount}}": "Weniger als {{amount}}",
   "Let Ditto Code clone and work on the repositories you choose.": "Erlaube Ditto Code, die von dir ausgewählten Repositorys zu klonen und daran zu arbeiten.",
   "Let Ditto Code clone and work on your repositories.": "Erlaube Ditto Code, deine Repositorys zu klonen und daran zu arbeiten.",
   "Let Ditto remember channel conversations in this workspace, saved to one shared workspace the whole team can search. Off by default. Your DMs always save to your personal memory, regardless of this setting.": "Lassen Sie Ditto Kanalunterhaltungen in diesem Arbeitsbereich speichern, die in einem gemeinsamen Arbeitsbereich gespeichert werden, den das gesamte Team durchsuchen kann. Standardmäßig deaktiviert. Ihre DMs werden immer in Ihrem persönlichen Speicher gespeichert, unabhängig von dieser Einstellung.",

@@ -3838,6 +3838,10 @@
       "hash": "ae5239ec63f28cd4",
       "source": "Less"
     },
+    "Less than {{amount}}": {
+      "hash": "55ccb329c3d978b5",
+      "source": "Less than {{amount}}"
+    },
     "Let one approved app read another app's isolated memory it keeps for you, like granting one tool access to another's data. Access is read-only, and you can revoke it anytime. Apps already read still keep whatever they cached.": {
       "hash": "0df0956613d184ba",
       "source": "Let one approved app read another app's isolated memory it keeps for you, like granting one tool access to another's data. Access is read-only, and you can revoke it anytime. Apps already read still keep whatever they cached."
