@@ -296,6 +296,7 @@ import {
   artifactActionCapabilities,
   artifactDisplayKind,
   artifactViewerCapabilities,
+  deployedAppFrameURL,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -307,6 +308,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   getArtifactKindLabel,
+  OPAQUE_HTML_FRAME_SANDBOX,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -11869,7 +11871,7 @@ const CsvTablePreview: Component<{
   )
 }
 
-const ArtifactBody: Component<{
+export const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
   readError: Error | null
@@ -12016,12 +12018,18 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          // Memoize serviceUrl so iframe doesn't reload on every query refetch
+          // Memoize serviceUrl so iframe doesn't reload on every query refetch.
+          // Anyone who can write the Space can set this metadata, so only a
+          // deployed app's https URL counts as a live app (DITTO-400).
           const serviceUrl = createMemo(() => {
             const m = props.artifact.metadata as
               | Record<string, unknown>
               | undefined
-            return (m?.serviceUrl as string | undefined) || undefined
+            const raw = m?.serviceUrl
+            return (
+              deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
+              undefined
+            )
           })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
@@ -12095,19 +12103,31 @@ const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-                class="flex-1 border-0 bg-white"
-                src={serviceUrl() || undefined}
-                srcdoc={
-                  serviceUrl()
-                    ? undefined
-                    : extractHtmlFromCodeBlock(props.content)
+              {/* Neither frame gets allow-same-origin. A srcdoc frame would
+                  share the app's origin, and the live URL comes from metadata
+                  any Space writer can set. One frame per mode, so a stale
+                  srcdoc never covers a live URL. */}
+              <Show
+                when={serviceUrl()}
+                keyed
+                fallback={
+                  <iframe
+                    sandbox={OPAQUE_HTML_FRAME_SANDBOX}
+                    class="flex-1 border-0 bg-white"
+                    srcdoc={extractHtmlFromCodeBlock(props.content)}
+                    title={t(msg("HTML Preview"))}
+                  />
                 }
-                title={
-                  serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
-                }
-              />
+              >
+                {(url) => (
+                  <iframe
+                    sandbox={OPAQUE_HTML_FRAME_SANDBOX}
+                    class="flex-1 border-0 bg-white"
+                    src={url}
+                    title={t(msg("Live App"))}
+                  />
+                )}
+              </Show>
             </div>
           )
         })()}

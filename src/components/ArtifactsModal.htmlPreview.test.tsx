@@ -1,0 +1,144 @@
+import { cleanup, render } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import { ArtifactBody } from "./ArtifactsModal"
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ sessions: () => [], sidebarAgents: () => [] }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+
+vi.mock("@/hooks/useImageViewerHandler", () => ({
+  useImageViewerHandler: () => ({ handleImageClick: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useArtifactFileDownload", () => ({
+  useArtifactFileDownload: () => ({
+    download: vi.fn(),
+    downloading: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
+  useActiveGraphKgID: () => () => "",
+}))
+
+afterEach(cleanup)
+
+// What a Space member can plant: an HTML file whose script reaches for the
+// viewer's storage (kept inert here), optionally with a forged serviceUrl.
+const PAYLOAD = "<script>void parent.localStorage.length</script>"
+const LIVE_APP = "https://ditto-app-0123456789ab-uc.a.run.app"
+
+const htmlArtifact = (metadata: Record<string, unknown> = {}) =>
+  ({
+    id: "page-1",
+    agentId: "main",
+    userId: "space-member",
+    path: "apps/page/index.html",
+    title: "index.html",
+    artifactType: "html",
+    fileType: "html",
+    contentType: "text/html",
+    revision: 1,
+    createdAt: "2026-10-15T00:00:00Z",
+    updatedAt: "2026-10-15T00:00:00Z",
+    metadata,
+  }) as unknown as AgentArtifact
+
+function renderBody(artifact: () => AgentArtifact) {
+  render(() => (
+    <ArtifactBody
+      artifact={artifact()}
+      readLoading={false}
+      readError={null}
+      viewMode="preview"
+      content={PAYLOAD}
+      setContent={vi.fn()}
+      onSave={vi.fn()}
+      canEdit={false}
+      editorRestoreToken={0}
+      imageHydrationToken={0}
+      editorFocusToken={0}
+      twoPane={false}
+    />
+  ))
+}
+
+const frames = () => Array.from(document.querySelectorAll("iframe"))
+const onlyFrame = () => {
+  const all = frames()
+  expect(all).toHaveLength(1)
+  return all[0]!
+}
+const sandboxTokens = (frame: HTMLIFrameElement) =>
+  (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
+
+const expectOpaqueSandbox = (frame: HTMLIFrameElement) => {
+  expect(frame.hasAttribute("sandbox")).toBe(true)
+  expect(sandboxTokens(frame)).toContain("allow-scripts")
+  expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+  expect(sandboxTokens(frame)).not.toContain("allow-popups-to-escape-sandbox")
+}
+
+function expectOpaqueInlineFrame(frame: HTMLIFrameElement) {
+  expectOpaqueSandbox(frame)
+  expect(frame.getAttribute("srcdoc")).toBe(PAYLOAD)
+  expect(frame.hasAttribute("src")).toBe(false)
+}
+
+describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
+  it("runs inline artifact HTML in an opaque origin, not the app's", () => {
+    renderBody(() => htmlArtifact())
+    expectOpaqueInlineFrame(onlyFrame())
+  })
+
+  it.each([
+    ["a javascript: URL", "javascript:parent.localStorage.clear()"],
+    ["a data: URL", "data:text/html,<script>parent.document.title=1</script>"],
+    ["a blob: URL", "blob:https://attacker.example/0b3c5f1e"],
+    ["a relative path", "/__/auth/handler"],
+    ["an app-origin URL", `${window.location.origin}/files/page.html`],
+    ["a page that is not a deployed app", "https://attacker.example/app"],
+    ["a look-alike host", "https://ditto-app-0123456789ab.run.app.example"],
+    ["plain http", "http://ditto-app-0123456789ab-uc.a.run.app"],
+  ])(
+    "never loads %s from metadata.serviceUrl as a live app",
+    (_label, serviceUrl) => {
+      renderBody(() => htmlArtifact({ serviceUrl }))
+      expectOpaqueInlineFrame(onlyFrame())
+    }
+  )
+
+  it("loads a deployed app without giving it any origin", () => {
+    renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
+    const frame = onlyFrame()
+    expect(frame.getAttribute("src")?.replace(/\/$/, "")).toBe(LIVE_APP)
+    expect(frame.hasAttribute("srcdoc")).toBe(false)
+    expectOpaqueSandbox(frame)
+  })
+
+  // One frame per mode: a frame that kept its element across a publish or a
+  // take-offline could carry a stale srcdoc over the live URL, or the reverse.
+  it("mounts a fresh frame whenever the frame switches between inline and live", () => {
+    const [artifact, setArtifact] = createSignal(htmlArtifact())
+    renderBody(artifact)
+    const inline = onlyFrame()
+
+    setArtifact(htmlArtifact({ serviceUrl: LIVE_APP }))
+    const live = onlyFrame()
+    expect(live).not.toBe(inline)
+    expect(inline.isConnected).toBe(false)
+    expect(live.hasAttribute("srcdoc")).toBe(false)
+    expectOpaqueSandbox(live)
+
+    setArtifact(htmlArtifact())
+    const inlineAgain = onlyFrame()
+    expect(inlineAgain).not.toBe(live)
+    expect(live.isConnected).toBe(false)
+    expectOpaqueInlineFrame(inlineAgain)
+  })
+})
