@@ -11821,6 +11821,17 @@ async function main() {
               const threadComposer = await page
                 .locator(".v2-connector-composer-row")
                 .boundingBox()
+              const statusHeight = await page
+                .locator(".v2-connector-composer-meta")
+                .evaluate((element) => element.getBoundingClientRect().height)
+              const transcriptToInput =
+                before && threadComposer
+                  ? threadComposer.y - (before.y + before.height) - statusHeight
+                  : Number.POSITIVE_INFINITY
+              if (transcriptToInput > (viewport.id === "desktop" ? 44 : 24))
+                throw new Error(
+                  `${provider} leaves ${transcriptToInput}px between the transcript and input`
+                )
               const toggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()

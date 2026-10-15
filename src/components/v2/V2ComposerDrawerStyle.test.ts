@@ -5,6 +5,10 @@ import { describe, expect, it } from "vitest"
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
 const feedStyles = readFileSync(resolve("src/components/ChatFeed.css"), "utf8")
+const connectorSurface = readFileSync(
+  resolve("src/components/v2/V2ConnectorChatSurface.tsx"),
+  "utf8"
+)
 
 describe("V2 mobile composer drawer styles", () => {
   it("does not reserve an empty dock track below an active composer", () => {
@@ -67,12 +71,21 @@ describe("V2 mobile composer drawer styles", () => {
   })
 
   it("keeps the destination dock expanded for disabled and action-needed composers", () => {
+    const focusedDock = feedStyles.slice(
+      feedStyles.indexOf("/* Both focused destinations"),
+      feedStyles.indexOf("/* The idle caption")
+    )
     for (const condition of [
       '.v2-connector-composer[data-composer-disabled="true"]',
       ".v2-connector-composer-help.is-action-needed",
     ]) {
-      expect(feedStyles.split(condition)).toHaveLength(5)
+      expect(focusedDock).toContain(condition)
     }
+    expect(focusedDock).toContain(
+      "min-height: max(var(--connector-composer-space, 86px), 188px)"
+    )
+    expect(focusedDock).toContain("--connector-dock-overlap")
+    expect(connectorSurface).toContain('class="v2-connector-composer-dock"')
   })
 
   it("keeps Add compact and lets the trailing column fit Stop plus Queue", () => {
