@@ -1291,3 +1291,178 @@
     box-shadow: 0 0 0 2px var(--ditto-ink);
   }
 }
+
+/* --- Views: metric tiles, timelines, flagged table rows ----------------- */
+
+.ditto-a2ui .dt-metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ditto-sp-xs);
+  min-width: 140px;
+}
+
+.ditto-a2ui .dt-metric-value {
+  font-size: var(--ditto-font-title);
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-metric-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--ditto-font-meta);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+/* Monochrome on purpose: the direction is written beside the bars. */
+.ditto-a2ui .dt-metric-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 36px;
+}
+
+.ditto-a2ui .dt-metric-bars > span {
+  flex: 1 1 0;
+  max-width: 14px;
+  min-height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--foreground) 32%, transparent);
+}
+
+.ditto-a2ui .dt-metric-bars > span:last-child {
+  background: var(--foreground);
+}
+
+.ditto-a2ui .dt-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ditto-a2ui .dt-timeline > li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 var(--ditto-sp-md) var(--ditto-sp-md);
+  border-left: 1px solid var(--border);
+}
+
+.ditto-a2ui .dt-timeline > li:last-child {
+  padding-bottom: 0;
+  border-left-color: transparent;
+}
+
+.ditto-a2ui .dt-timeline > li::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ditto-r-full);
+  background: var(--foreground);
+}
+
+.ditto-a2ui .dt-timeline-title {
+  margin: 0;
+  font-size: var(--ditto-font-control);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-table-flag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: var(--ditto-font-meta);
+  font-weight: 600;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.ditto-a2ui tr[data-flagged] > td {
+  font-weight: 600;
+}
+
+/* --- Inside a chat bubble ---------------------------------------------
+   The bubble's markdown rule (v2.css) puts 0.75em above and below every
+   paragraph and list in its .prose. A surface spaces its parts with the
+   catalog's gaps, so those margins come off here. Four classes outrank the
+   bubble rule's three wherever each file loads; a :not() on the bubble rule
+   would be dropped whole by Safari before 16.4. */
+.v2-product-shell
+  .chat-message-card
+  .prose
+  .ditto-a2ui
+  :where(p, ul, ol, pre, blockquote) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* --- Views on a phone ---------------------------------------------------
+   Basecoat keeps table cells on one line, so a three-way comparison on a
+   phone showed one option and scrolled sideways for the rest. In a view the
+   cells wrap down to a readable minimum, which fits a comparison; a wider
+   table still scrolls, with its first column (the row's name and its
+   "Differs" mark) pinned so a row never loses what it is. */
+
+.ditto-a2ui.dt-view {
+  container-type: inline-size;
+}
+
+.ditto-a2ui.dt-view .table :is(th, td) {
+  /* Set here, not left to Basecoat: in the production bundle the preflight
+     reset (padding: 0) wins, and the rows collapsed onto their text. */
+  height: auto;
+  padding: 10px 12px;
+  min-width: 8ch;
+  white-space: normal;
+  overflow-wrap: break-word;
+  vertical-align: top;
+}
+
+/* In the production bundle the preflight reset (border: 0) lands after
+   Basecoat's row rule, so the rows had no dividers. Set them here. */
+.ditto-a2ui.dt-view .table tr {
+  border-bottom: 1px solid var(--border);
+}
+
+.ditto-a2ui.dt-view .table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+/* A time, a price or a code stays whole; the renderer marks such cells. */
+.ditto-a2ui.dt-view .table td[data-short] {
+  white-space: nowrap;
+}
+
+.ditto-a2ui.dt-view .table :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ditto-surface);
+  /* An edge, so cells scrolling under it never read as part of it. */
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+@container (max-width: 480px) {
+  .ditto-a2ui.dt-view .table :is(th, td) {
+    padding: var(--ditto-sp-sm);
+  }
+}
+
+/* A follow-up is a question as the person would type it, so it can run to
+   two lines; the button grows instead of letting the words spill out. */
+.ditto-a2ui.dt-view .btn {
+  height: auto;
+  min-height: 44px;
+  padding-block: var(--ditto-sp-sm);
+  text-align: start;
+}

@@ -116,6 +116,11 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
   }),
 }))
 
+vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ComposeContext")>()),
+  useComposeContext: () => ({ setMessage: vi.fn(), focusMainInput: vi.fn() }),
+}))
+
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
@@ -180,6 +185,7 @@ vi.mock("@/lib/errors", async (importOriginal) => {
 import MessagePartsRenderer, {
   MAX_INLINE_TOOL_RESULT_CHARS,
 } from "./MessagePartsRenderer"
+import servedViews from "./served-views.json"
 import { RecipeThreadSynthesisSchema } from "@/api/recipes"
 
 beforeEach(() => {
@@ -2751,5 +2757,78 @@ describe("Save as workflow", () => {
     })
     expect(saveAsWorkflowMock.openTarget).not.toHaveBeenCalled()
     expect(screen.queryByText(/relation chat_pairs/)).not.toBeInTheDocument()
+  })
+})
+
+describe("MessagePartsRenderer view rows", () => {
+  const viewParts = (output: unknown): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "view-1", name: "show_table", args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "view-1", output: JSON.stringify(output) },
+    },
+  ]
+
+  it("hides the call row of a view it draws", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(servedViews[1])}
+        keyPrefix="view-shown"
+      />
+    ))
+
+    expect(screen.getByTestId("view-card")).toBeInTheDocument()
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  it("drops a closing ellipsis under a shown view", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(servedViews[1]),
+          { type: "text", content: "…" },
+          { type: "text", content: "..." },
+        ]}
+        keyPrefix="view-ellipsis"
+      />
+    ))
+
+    expect(screen.getByTestId("view-card")).toBeInTheDocument()
+    expect(screen.queryByText("…")).not.toBeInTheDocument()
+    expect(screen.queryByText("...")).not.toBeInTheDocument()
+  })
+
+  it("keeps dots written before the card", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ type: "text", content: "..." }, ...viewParts(servedViews[1])]}
+        keyPrefix="view-dots-before"
+      />
+    ))
+
+    expect(screen.getByText("...")).toBeInTheDocument()
+  })
+
+  it("keeps the call row of a view it cannot draw", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts({
+          kind: "view",
+          version: 1,
+          type: "table",
+          table: { columns: "Flight" },
+        })}
+        keyPrefix="view-invalid"
+      />
+    ))
+
+    expect(screen.queryByTestId("view-card")).not.toBeInTheDocument()
+    openActivity()
+    expect(screen.getAllByText("Laid out a table").length).toBeGreaterThan(0)
   })
 })

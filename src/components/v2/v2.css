@@ -13140,6 +13140,8 @@ html.dark
   line-height: var(--v2-chat-leading) !important;
 }
 
+/* Markdown spacing. An A2UI surface (a view card) takes these margins off
+   again in a2ui.css, since it spaces its parts with the catalog's gaps. */
 .v2-product-shell .chat-message-card .prose :where(p, ul, ol, pre, blockquote) {
   margin-top: 0.75em;
   margin-bottom: 0.75em;

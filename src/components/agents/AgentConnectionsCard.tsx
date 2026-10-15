@@ -29,6 +29,7 @@ import {
 } from "@/hooks/useMCPKeys"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -153,7 +154,7 @@ const AgentConnectionsCard: Component = () => {
           createdAt: grant.createdAt,
           lastUsedAt: grant.lastUsedAt,
           expiresAt: grant.authorizationExpiresAt,
-          editable: true,
+          editable: !isPartnerGuideScope(grant.scope),
           grant,
         })
       }
@@ -354,10 +355,23 @@ const AgentConnectionsCard: Component = () => {
                           </Badge>
                         </div>
                         <p class="text-xs text-muted-foreground">
-                          <T>Writes into</T>{" "}
-                          <span class="font-medium text-foreground/90">
-                            {agentLabelFor(row.agentId, agents(), labels())}
-                          </span>
+                          <Show
+                            when={isPartnerGuideScope(row.grant?.scope)}
+                            fallback={
+                              <>
+                                <T>Writes into</T>{" "}
+                                <span class="font-medium text-foreground/90">
+                                  {agentLabelFor(
+                                    row.agentId,
+                                    agents(),
+                                    labels()
+                                  )}
+                                </span>
+                              </>
+                            }
+                          >
+                            <T>Partner guides and workflows</T>
+                          </Show>
                           {" · "}
                           <T>Expires</T>{" "}
                           {formatDate(row.expiresAt, t(msg("never")))}

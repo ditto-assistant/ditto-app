@@ -57,6 +57,8 @@ import {
 } from "./WorkflowApprovalCard"
 import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
 import { BillingControlTransportSchema } from "./genUIProtocol"
+import { ViewCard } from "./ViewCard"
+import { ViewSchema } from "./viewProtocol"
 
 export type GenerativeCardContext = {
   /** Actual tool-call provenance, never read from the generated payload. */
@@ -241,6 +243,9 @@ const CARD_ADAPTERS = [
     ComposioActionProposalSchema,
     (proposal) => <ComposioActionApprovalCard proposal={proposal} />
   ),
+  // show_<kind>: an answer laid out as a card (backend pkg/services/views),
+  // drawn through the A2UI catalog by `a2ui/bridge/viewBridge.ts`.
+  defineCardAdapter("view", ViewSchema, (view) => <ViewCard view={view} />),
 ] as const satisfies readonly GenerativeCardAdapter[]
 
 const ADAPTER_BY_KIND = new Map(
@@ -362,6 +367,14 @@ export function generativeCardMetadata(
         eyebrow: "GUIDE",
         title: textField(record, "recipeName") ?? "Guide",
         status: "Started",
+        complete: true,
+      }
+    // An answer laid out as a card: it reports, it never asks for attention.
+    case "view":
+      return {
+        eyebrow: "DITTO",
+        title: textField(record, "title") ?? "Answer",
+        status: "Shown",
         complete: true,
       }
     // A saved workflow, not a decision: it never asks for attention.
