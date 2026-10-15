@@ -469,6 +469,7 @@ export default function OAuthConsent() {
     retry: false,
   })
   const autoRoutingEnabled = () =>
+    !contextQuery.isError &&
     consentContext()?.isApp !== true &&
     consentScopes(scope()).includes("memory:read") &&
     consentScopes(scope()).includes("memory:write") &&

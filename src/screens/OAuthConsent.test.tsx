@@ -256,6 +256,26 @@ describe("OAuth multi-agent consent UI", () => {
     })
   })
 
+  it("keeps explicit agent grants when consent context fails", async () => {
+    mocks.autoRouting = true
+    mocks.contextGate = Promise.reject(new Error("Context unavailable"))
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      await clickContinue()
+      expect(
+        screen.queryByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeNull()
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        agent_id: "main",
+        agent_ids: ["main"],
+      })
+    } finally {
+      mocks.contextGate = null
+    }
+  })
+
   it("defaults to Main and submits selected agents with one explicit write destination", async () => {
     render(withQuery(() => <OAuthConsent />))
     const research = await screen.findByRole("checkbox", { name: "Research" })
