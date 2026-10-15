@@ -393,8 +393,10 @@ let simulatorArtifacts = [
           projectType: "app",
           entrypoint: "index.html",
           // Unpublish reads the service name off the URL the way it reads a
-          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal).
-          serviceUrl: "https://ditto-app-5c1a9e27.example.test",
+          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal), and
+          // the Live App view only accepts a Cloud Run-shaped URL
+          // (deployedAppFrameURL), so keep this one real-shaped.
+          serviceUrl: "https://ditto-app-5c1a9e27d04b-uc.a.run.app",
         },
       }
     )
