@@ -404,19 +404,27 @@ const parseParagraph = (
 
   let image: DocxParagraph["image"]
   const blip = selectedInlineElements(paragraph, "blip")[0]
-  const relationship = blip
-    ? relationships.get(attr(blip, "embed") ?? attr(blip, "link") ?? "")
-    : undefined
+  const vmlImage = blip
+    ? undefined
+    : selectedInlineElements(paragraph, "imagedata")[0]
+  const relationshipId = blip
+    ? (attr(blip, "embed") ?? attr(blip, "link"))
+    : attr(vmlImage, "id")
+  const relationship = relationships.get(relationshipId ?? "")
   if (relationship && !relationship.external) {
     const imagePath = relationshipTargetPath(relationship.target)
     const imageBytes = entries[imagePath]
     if (imageBytes && imageBytes.length <= DOCX_MAX_ENTRY_BYTES) {
-      const description = selectedInlineElements(paragraph, "docPr")[0]
+      const description = blip
+        ? selectedInlineElements(paragraph, "docPr")[0]
+        : undefined
       image = {
         dataUrl: bytesToDataUrl(imageBytes, mimeForImagePath(imagePath)),
         alt:
           attr(description, "descr") ||
           attr(description, "title") ||
+          attr(vmlImage?.parentElement ?? undefined, "alt") ||
+          attr(vmlImage, "title") ||
           "Document image",
       }
     }
