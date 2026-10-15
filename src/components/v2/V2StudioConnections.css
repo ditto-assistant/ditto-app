@@ -151,8 +151,7 @@
     > .v2-settings-row-action {
     display: none;
   }
-}
-@media (max-width: 359px) {
+  /* Give names and translated account details the full row on phones. */
   .v2-studio-shell
     .v2-studio-catalog:not([data-view="browse"])
     .v2-connection-row[data-has-icon="true"] {

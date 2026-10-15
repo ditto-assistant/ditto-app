@@ -608,6 +608,9 @@
     height: 44px;
     flex-basis: 44px;
   }
+  .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle {
+    min-height: 44px;
+  }
   .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle span {
     padding-right: 56px;
   }
