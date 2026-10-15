@@ -1,6 +1,13 @@
 import { ChevronDown, ChevronUp, CreditCard, ExternalLink } from "lucide-solid"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Component, createEffect, createSignal, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import {
   type AutoTopUp,
   autoTopUpDollarsToCents,
@@ -249,54 +256,58 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
             {(current) => (
               <>
                 <p role="status" class="text-sm">
-                  <Show
-                    when={current().pending || current().status === "pending"}
+                  <Switch
                     fallback={
                       <Show
-                        when={current().status === "requires_action"}
-                        fallback={
-                          <Show
-                            when={current().status === "failed"}
-                            fallback={
-                              <Show
-                                when={current().status === "budget_exhausted"}
-                                fallback={
-                                  <Show
-                                    when={current().enabled}
-                                    fallback={<T>Auto-top-up is off.</T>}
-                                  >
-                                    <T>Auto-top-up is on.</T>
-                                  </Show>
-                                }
-                              >
-                                <T>
-                                  Monthly auto-top-up budget reached. Increase
-                                  your budget or buy credits manually.
-                                </T>
-                              </Show>
-                            }
-                          >
-                            <T>
-                              The automatic payment failed. Check your payment
-                              method. Credits are added only after payment
-                              succeeds.
-                            </T>
-                          </Show>
-                        }
+                        when={current().enabled}
+                        fallback={<T>Auto-top-up is off.</T>}
                       >
-                        <T>
-                          Your bank requires authentication. Update your payment
-                          method in Stripe before enabling auto-top-up again.
-                        </T>
+                        <T>Auto-top-up is on.</T>
                       </Show>
                     }
                   >
-                    <T>
-                      A top-up payment is pending. Credits are added after
-                      payment succeeds. Disabling stops future charges; a
-                      payment already in progress may still complete.
-                    </T>
-                  </Show>
+                    <Match
+                      when={current().pending || current().status === "pending"}
+                    >
+                      <T>
+                        A top-up payment is pending. Credits are added after
+                        payment succeeds. Disabling stops future charges; a
+                        payment already in progress may still complete.
+                      </T>
+                    </Match>
+                    <Match when={current().status === "requires_action"}>
+                      <T>
+                        Your bank requires authentication. Update your payment
+                        method in Stripe before enabling auto-top-up again.
+                      </T>
+                    </Match>
+                    <Match when={current().status === "failed"}>
+                      <T>
+                        The automatic payment failed. Check your payment method.
+                        Credits are added only after payment succeeds.
+                      </T>
+                    </Match>
+                    <Match when={current().status === "budget_exhausted"}>
+                      <T>
+                        Monthly auto-top-up budget reached. Increase your budget
+                        or buy credits manually.
+                      </T>
+                    </Match>
+                    <Match when={current().status === "payment_hold"}>
+                      <T>
+                        Auto-top-up is paused because a recent payment was
+                        refunded or disputed. You can still turn it off.
+                      </T>
+                    </Match>
+                    <Match
+                      when={current().status === "refill_migration_required"}
+                    >
+                      <T>
+                        Your refill amount is below the current $25 minimum.
+                        Raise the refill amount to keep auto-top-up running.
+                      </T>
+                    </Match>
+                  </Switch>
                 </p>
                 <p class="text-xs text-muted-foreground">
                   <T>

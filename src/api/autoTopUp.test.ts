@@ -1,3 +1,4 @@
+import { AutoTopUpSchema } from "./autoTopUp"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   autoTopUpDollarsToCents,
@@ -81,5 +82,28 @@ describe("auto-top-up dollar validation", () => {
     expect(validAutoTopUpLimits(2499, 0, 5000)).toBe(false)
     expect(validAutoTopUpLimits(100_001, 0, 1_000_000)).toBe(false)
     expect(validAutoTopUpLimits(2500, 0, 1_000_001)).toBe(false)
+  })
+})
+
+describe("auto-top-up statuses the backend returns", () => {
+  const base = {
+    enabled: false,
+    amountCents: 2500,
+    thresholdCents: 500,
+    monthlyBudgetCents: 10000,
+    monthlySpentCents: 0,
+    monthlyReservedCents: 0,
+    pending: false,
+    paymentMethodReady: true,
+  }
+  it("parses payment_hold and refill_migration_required", () => {
+    for (const status of ["payment_hold", "refill_migration_required"]) {
+      expect(AutoTopUpSchema.parse({ ...base, status }).status).toBe(status)
+    }
+  })
+  it("reads an unknown future status as unavailable instead of throwing", () => {
+    expect(
+      AutoTopUpSchema.parse({ ...base, status: "something_new" }).status
+    ).toBe("unavailable")
   })
 })

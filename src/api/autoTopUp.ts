@@ -10,15 +10,21 @@ export const AutoTopUpSchema = z.object({
   monthlySpentCents: z.number().int().nonnegative(),
   monthlyReservedCents: z.number().int().nonnegative(),
   pending: z.boolean(),
-  status: z.enum([
-    "unavailable",
-    "disabled",
-    "ready",
-    "pending",
-    "requires_action",
-    "failed",
-    "budget_exhausted",
-  ]),
+  // An unknown future status reads as unavailable rather than failing the
+  // whole card: these are the people who most need to see it and turn it off.
+  status: z
+    .enum([
+      "unavailable",
+      "disabled",
+      "ready",
+      "pending",
+      "requires_action",
+      "failed",
+      "budget_exhausted",
+      "payment_hold",
+      "refill_migration_required",
+    ])
+    .catch("unavailable"),
   paymentMethodReady: z.boolean(),
 })
 
