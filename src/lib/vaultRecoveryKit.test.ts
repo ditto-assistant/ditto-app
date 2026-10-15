@@ -24,6 +24,12 @@ const assets = {
 }
 
 describe("offline recovery kit", () => {
+  it("uses the selected Tide design by default", async () => {
+    const pdf = await PDFDocument.load(
+      await recoveryPdf(code, await recoveryQr(code), { assets, demo: true })
+    )
+    expect(pdf.getSubject()).toContain("Design demo: tide")
+  })
   it("decodes a downloadable PNG locally and refuses remote/non-PNG inputs", async () => {
     const qr = await recoveryQr(code)
     const blob = recoveryPng(qr)

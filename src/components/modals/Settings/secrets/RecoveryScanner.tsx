@@ -21,8 +21,12 @@ export default function RecoveryScanner(props: {
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
   let fileInput: HTMLInputElement | undefined
+  let pdfInput: HTMLInputElement | undefined
+  let importController: AbortController | undefined
   const stop = () => {
     generation++
+    importController?.abort()
+    importController = undefined
     clearTimeout(timer)
     stream?.getTracks().forEach((track) => track.stop())
     stream = undefined
@@ -35,7 +39,7 @@ export default function RecoveryScanner(props: {
     setStatus(
       t(
         msg(
-          "Recovery code scanned. Choose and confirm your new passphrase to continue."
+          "Recovery code added. Choose and confirm your new passphrase to continue."
         )
       )
     )
@@ -53,7 +57,7 @@ export default function RecoveryScanner(props: {
       setStatus(
         t(
           msg(
-            "Use a saved QR image or paste your code. Camera scanning needs camera access in this app."
+            "Upload your recovery PDF, use a QR image or paste your code. Camera scanning needs camera access in this app."
           )
         )
       )
@@ -112,7 +116,7 @@ export default function RecoveryScanner(props: {
       setStatus(
         t(
           msg(
-            "Allow camera access and try again, or use a saved QR image or paste your code."
+            "Allow camera access and try again, or upload your recovery PDF, use a QR image or paste your code."
           )
         )
       )
@@ -147,9 +151,57 @@ export default function RecoveryScanner(props: {
     }
   }
 
+  const importPdf = async (file: File | undefined) => {
+    if (!file) return
+    stop()
+    const current = generation
+    const controller = new AbortController()
+    importController = controller
+    setStatus("")
+    setLoading(true)
+    try {
+      const { scanRecoveryPdf } = await import("@/lib/vaultRecoveryPdf")
+      if (current !== generation) return
+      const code = await scanRecoveryPdf(file, controller.signal)
+      if (current !== generation) return
+      if (code) finish(code)
+      else
+        setStatus(
+          t(
+            msg(
+              "Choose a Ditto recovery PDF with one recovery code, up to 8 MB and 3 pages. You can also scan the QR or paste your code."
+            )
+          )
+        )
+    } catch {
+      if (current === generation)
+        setStatus(
+          t(
+            msg(
+              "Try an unlocked, readable recovery PDF, scan its QR or paste your code instead."
+            )
+          )
+        )
+    } finally {
+      if (current === generation) {
+        importController = undefined
+        setLoading(false)
+      }
+    }
+  }
+
   return (
     <div class="space-y-2" data-testid="vault-recovery-scanner">
       <div class="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          class="min-h-11"
+          disabled={props.disabled || loading()}
+          onClick={() => pdfInput?.click()}
+        >
+          <T>Upload recovery PDF</T>
+        </Button>
         <Button
           type="button"
           variant="outline"
@@ -174,6 +226,7 @@ export default function RecoveryScanner(props: {
           }}
           type="file"
           accept="image/png,image/jpeg,image/webp"
+          disabled={props.disabled || loading()}
           class="sr-only"
           tabindex={-1}
           aria-label={t(msg("Choose recovery QR image"))}
@@ -181,6 +234,22 @@ export default function RecoveryScanner(props: {
             const file = e.currentTarget.files?.[0]
             e.currentTarget.value = ""
             void importImage(file)
+          }}
+        />
+        <input
+          ref={(element) => {
+            pdfInput = element
+          }}
+          type="file"
+          accept="application/pdf,.pdf"
+          disabled={props.disabled || loading()}
+          class="sr-only"
+          tabindex={-1}
+          aria-label={t(msg("Choose recovery PDF"))}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0]
+            e.currentTarget.value = ""
+            void importPdf(file)
           }}
         />
       </div>
@@ -206,6 +275,11 @@ export default function RecoveryScanner(props: {
         <p role="status" class="text-sm">
           <T>Preparing scanner…</T>
         </p>
+        <Show when={!scanning()}>
+          <Button type="button" variant="ghost" class="min-h-11" onClick={stop}>
+            <T>Cancel import</T>
+          </Button>
+        </Show>
       </Show>
       <Show when={status()}>
         <p role="status" class="text-sm">
@@ -214,8 +288,8 @@ export default function RecoveryScanner(props: {
       </Show>
       <p class="text-xs text-muted-foreground">
         <T>
-          QR images are read on your device. You can always paste or type your
-          code.
+          PDFs and QR images are read on your device. You can always paste or
+          type your code.
         </T>
       </p>
     </div>

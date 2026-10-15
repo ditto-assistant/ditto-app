@@ -10,10 +10,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import RecoveryScanner from "./RecoveryScanner"
 
 const mocks = vi.hoisted(() => ({
+  pdf: vi.fn(),
   decode: vi.fn(),
   frame: vi.fn(),
   image: vi.fn(),
 }))
+vi.mock("@/lib/vaultRecoveryPdf", () => ({ scanRecoveryPdf: mocks.pdf }))
 vi.mock("@/lib/vaultRecoveryScanner", () => ({
   decodeRecoveryPixels: mocks.decode,
   recoveryFrame: mocks.frame,
@@ -43,6 +45,64 @@ function camera() {
   return { stop, stream, getUserMedia }
 }
 describe("RecoveryScanner lifecycle", () => {
+  it("fills from an uploaded PDF without submitting recovery", async () => {
+    mocks.pdf.mockResolvedValue(code)
+    const onScan = vi.fn()
+    render(() => <RecoveryScanner onScan={onScan} />)
+    fireEvent.change(screen.getByLabelText("Choose recovery PDF"), {
+      target: {
+        files: [
+          new File(["%PDF-fixture"], "kit.pdf", { type: "application/pdf" }),
+        ],
+      },
+    })
+    await waitFor(() => expect(onScan).toHaveBeenCalledExactlyOnceWith(code))
+  })
+  it("aborts a PDF import on cancellation and ignores its late result", async () => {
+    let finish!: (value: string) => void
+    mocks.pdf.mockReturnValue(
+      new Promise<string>((done) => {
+        finish = done
+      })
+    )
+    const onScan = vi.fn()
+    render(() => <RecoveryScanner onScan={onScan} />)
+    fireEvent.change(screen.getByLabelText("Choose recovery PDF"), {
+      target: {
+        files: [
+          new File(["%PDF-fixture"], "kit.pdf", { type: "application/pdf" }),
+        ],
+      },
+    })
+    await waitFor(() => expect(mocks.pdf).toHaveBeenCalledOnce())
+    const signal = mocks.pdf.mock.calls[0][1] as AbortSignal
+    fireEvent.click(screen.getByRole("button", { name: "Cancel import" }))
+    expect(signal.aborted).toBe(true)
+    finish(code)
+    await Promise.resolve()
+    expect(onScan).not.toHaveBeenCalled()
+  })
+  it("keeps paste and scan available when a PDF has no usable code", async () => {
+    mocks.pdf.mockResolvedValue(null)
+    const onScan = vi.fn()
+    render(() => <RecoveryScanner onScan={onScan} />)
+    fireEvent.change(screen.getByLabelText("Choose recovery PDF"), {
+      target: {
+        files: [
+          new File(["%PDF-fixture"], "kit.pdf", { type: "application/pdf" }),
+        ],
+      },
+    })
+    await screen.findByText(
+      /Choose a Ditto recovery PDF with one recovery code/
+    )
+    expect(onScan).not.toHaveBeenCalled()
+    expect(
+      screen
+        .getByRole("button", { name: "Scan QR code" })
+        .hasAttribute("disabled")
+    ).toBe(false)
+  })
   it("starts only on a click, fills a code without submitting, and stops the camera", async () => {
     const cam = camera()
     mocks.decode.mockResolvedValue(code)

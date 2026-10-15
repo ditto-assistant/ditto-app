@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError } from "@/types/errors"
 import SecretsTabContent from "./SecretsTabContent"
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   destroyVault: vi.fn(),
   setupVault: vi.fn(),
   track: vi.fn(),
+  keyringConfigured: undefined as (() => boolean) | undefined,
   state: {
     configured: true,
     unattendedAvailable: true,
@@ -57,9 +58,11 @@ const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
 
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () => ({
-    data: {
-      configured: mocks.state.configured,
-      unattendedAvailable: mocks.state.unattendedAvailable,
+    get data() {
+      return {
+        configured: mocks.keyringConfigured?.() ?? mocks.state.configured,
+        unattendedAvailable: mocks.state.unattendedAvailable,
+      }
     },
     isPending: false,
     isSuccess: true,
@@ -133,6 +136,7 @@ describe("SecretsTabContent", () => {
     mocks.state.configured = true
     mocks.state.unattendedAvailable = true
     mocks.state.secrets = []
+    mocks.keyringConfigured = undefined
   })
 
   it("shows setup instead of an empty list when there is no vault", () => {
@@ -142,6 +146,39 @@ describe("SecretsTabContent", () => {
     render(() => <SecretsTabContent />)
     expect(screen.getByText("Set up your secrets vault")).toBeInTheDocument()
     expect(screen.queryByText("Active unlocks")).not.toBeInTheDocument()
+  })
+
+  it("retains the one-time kit when vault setup refreshes the configured query", async () => {
+    const [configured, setConfigured] = createSignal(false)
+    mocks.keyringConfigured = configured
+    mocks.setupVault.mockImplementation((_passphrase, options) => {
+      // The real mutation invalidates/refetches before invoking this callback.
+      setConfigured(true)
+      options.onSuccess({ recoveryCode: `ditto_rec_${"a".repeat(64)}` })
+    })
+    render(() => <SecretsTabContent />)
+    fireEvent.input(screen.getByLabelText("Choose a passphrase"), {
+      target: { value: "Synthetic handoff passphrase" },
+    })
+    fireEvent.input(screen.getByLabelText("Confirm passphrase"), {
+      target: { value: "Synthetic handoff passphrase" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Create vault" }))
+    await screen.findByText("Save your recovery kit")
+    expect(screen.getByTestId("secrets-recovery-code").textContent).toBe(
+      `ditto_rec_${"a".repeat(64)}`
+    )
+    expect(screen.queryByText("Active unlocks")).not.toBeInTheDocument()
+    const next = screen.getByRole("button", { name: "Continue" })
+    expect(next).toBeDisabled()
+    fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+    fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+    fireEvent.click(next)
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Save your recovery kit")
+      ).not.toBeInTheDocument()
+    )
   })
 
   it("never renders a secret's value, only its hint", () => {

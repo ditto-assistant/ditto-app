@@ -47,6 +47,9 @@ const SecretsTabContent: Component = () => {
   const destroyVault = useDestroyVault()
 
   const [formOpen, setFormOpen] = createSignal(false)
+  // Vault creation invalidates the keyring query before its one-time code is
+  // handed off. Keep the same setup card mounted until the user saves the kit.
+  const [setupActive, setSetupActive] = createSignal(false)
   const [editing, setEditing] = createSignal<SecretMetadata | undefined>()
   const [rotateOpen, setRotateOpen] = createSignal(false)
   const [pendingDelete, setPendingDelete] = createSignal<SecretMetadata | null>(
@@ -96,6 +99,16 @@ const SecretsTabContent: Component = () => {
       />
 
       <Switch>
+        <Match when={setupActive() || configured() === false}>
+          <VaultSetupCard
+            onSetupStarted={() => setSetupActive(true)}
+            onSetupFailed={() => setSetupActive(false)}
+            onCreated={() => {
+              setSetupActive(false)
+              void keyringQuery.refetch()
+            }}
+          />
+        </Match>
         <Match when={keyringQuery.isError}>
           <ErrorState
             title={t(msg("Couldn't load your vault"))}
@@ -109,10 +122,6 @@ const SecretsTabContent: Component = () => {
             <Skeleton class="h-20 w-full" />
             <Skeleton class="h-20 w-full" />
           </div>
-        </Match>
-
-        <Match when={configured() === false}>
-          <VaultSetupCard onCreated={() => keyringQuery.refetch()} />
         </Match>
 
         <Match when={configured() === true}>

@@ -49,7 +49,7 @@ export async function recoveryPdf(
       import("@pdf-lib/fontkit"),
       options.assets ?? loadRecoveryKitAssets(),
     ])
-  const design = options.design ?? "carbon"
+  const design = options.design ?? "tide"
   const palette = tokens[design].light
   const color = (role: keyof typeof palette) => {
     const hex = palette[role].hex.slice(1)
@@ -195,23 +195,24 @@ export async function recoveryPdf(
       regular,
       actionInk
     )
-    text("Scan to restore", M, 301, 18, medium)
+    qrAt(M, 289, 210)
+    text("Restore in Ditto", 282, 301, 18, medium)
     lines(
       [
-        "In Ditto, choose",
         "Use my recovery code,",
-        "then Scan QR code.",
+        "then scan this QR or",
+        "upload this PDF.",
         "",
-        "Or enter the code below.",
+        "Or enter the code below",
+        "and set a new passphrase.",
       ],
-      M,
+      282,
       338,
-      12,
+      11,
       21,
       regular,
       muted
     )
-    qrAt(W - M - 210, 289, 210)
     rule(527)
     codeAt(550)
     step(

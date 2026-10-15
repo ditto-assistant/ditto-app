@@ -32,6 +32,7 @@ const output = resolve(process.argv[2] ?? "docs/design/recovery-kit/output/pdf")
 await mkdir(output, { recursive: true })
 const qr = await recoveryQr(code)
 for (const design of recoveryKitDesigns) {
+  if (process.argv[3] && process.argv[3] !== design) continue
   const bytes = await recoveryPdf(code, qr, { design, demo: true, assets })
   const filename = resolve(output, `ditto-recovery-kit-${design}.pdf`)
   await writeFile(filename, bytes)
