@@ -143,6 +143,18 @@ const WebBillingTabContent: Component<{
     null
   )
   const [hasResourceCatalog, setHasResourceCatalog] = createSignal(true)
+  // The legacy plans are offered only while the v5 catalogue is closed AND
+  // the payer has no v5 contract: closed sales leave unenrolled payers as
+  // they were, but an enrolled (campaign, Flex, Plus, Pro) account must not
+  // be sold a legacy plan under the paused notice (DITTO-823 F3). Unknown
+  // until the snapshot loads, and then nothing is offered.
+  const legacyAcquisition = () => {
+    if (hasResourceCatalog()) return false
+    const snapshot = personalBilling.snapshot()
+    return (
+      !!snapshot && (!snapshot.planVersion || snapshot.planVersion === "legacy")
+    )
+  }
   const [billingAction, setBillingAction] = createSignal<
     "checkout" | "portal" | null
   >(null)
@@ -266,7 +278,7 @@ const WebBillingTabContent: Component<{
     !canManageStripeSubscription()
 
   const handleSubscribe = async () => {
-    if (hasResourceCatalog()) return
+    if (!legacyAcquisition()) return
     // Stripe redirects would drop a demo visitor out of the page.
     if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
     if (!isUserReady()) {
@@ -350,7 +362,7 @@ const WebBillingTabContent: Component<{
       </details>
       <Show
         when={
-          !hasResourceCatalog() ||
+          legacyAcquisition() ||
           canManageStripeSubscription() ||
           isRevenueCatManagedSubscription() ||
           showTestFlightFields() ||
@@ -455,7 +467,7 @@ const WebBillingTabContent: Component<{
             when={isRevenueCatManagedSubscription()}
             fallback={
               <>
-                <Show when={!hasResourceCatalog() && !hasUnmanagedPaidPlan()}>
+                <Show when={legacyAcquisition() && !hasUnmanagedPaidPlan()}>
                   <Show
                     when={!tiersQuery.isPending}
                     fallback={
@@ -605,14 +617,14 @@ const WebBillingTabContent: Component<{
                 <Show
                   when={canManageStripeSubscription()}
                   fallback={
-                    <Show when={!hasUnmanagedPaidPlan()}>
+                    <Show when={legacyAcquisition() && !hasUnmanagedPaidPlan()}>
                       <V2SettingsRow
                         class="[&>.v2-settings-row-action]:w-full"
                         action={
                           <Button
                             class="w-full"
                             disabled={
-                              hasResourceCatalog() ||
+                              !legacyAcquisition() ||
                               billingAction() !== null ||
                               tiersQuery.isPending ||
                               !selectedTier() ||

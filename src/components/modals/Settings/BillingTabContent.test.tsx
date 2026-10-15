@@ -249,6 +249,57 @@ describe("BillingTabContent", () => {
     ).toBeEnabled()
   })
 
+  // DITTO-823 F3: with sales paused, a v5 (campaign Pro) account was offered
+  // the legacy Flex/Plus/Legend/Pro plans and an enabled legacy checkout
+  // under the new-plan paused notice.
+  it("offers no legacy plans or checkout to a v5 account while sales are paused", () => {
+    mocks.resourceCatalogEnabled = false
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planVersion: "2026-10-v5",
+      planKey: "pro",
+      planName: "Pro",
+      status: "active",
+    }
+    render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /Flex/ })).toBeNull()
+    expect(screen.queryByText("Ditto billing")).toBeNull()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+  it("offers no legacy checkout before the payer's contract is known", () => {
+    mocks.resourceCatalogEnabled = false
+    mocks.billingSnapshot = undefined
+    render(() => <BillingTabContent />)
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+  })
+  it("keeps legacy subscription management for a v5 account while sales are paused", () => {
+    mocks.resourceCatalogEnabled = false
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planVersion: "2026-10-v5",
+      planKey: "pro",
+      planName: "Pro",
+      status: "active",
+    }
+    mocks.userData = {
+      ...mocks.userData,
+      planTier: 1,
+      stripeCustomerID: "cus_legacy",
+      subscriptionStatus: "active",
+    }
+    render(() => <BillingTabContent />)
+    expect(
+      screen.getByRole("button", { name: /Manage subscription/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+  })
   it("hides the retired checkout and duplicate balance for modern Free accounts", () => {
     mocks.resourceCatalogEnabled = true
     render(() => <BillingTabContent />)
