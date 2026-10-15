@@ -1869,9 +1869,13 @@ it.each([
       />
     ))
 
-    expect(
-      container.querySelector(".chat-generated-image-toggle")
-    ).toHaveAccessibleName(`Status image ${status}`)
+    const disclosure = container.querySelector(
+      ".chat-generated-image-disclosure"
+    )!
+    const toggle = disclosure.querySelector(".chat-generated-image-toggle")
+    expect(disclosure.querySelectorAll("button")).toHaveLength(1)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).toHaveAccessibleName(`Status image ${status}`)
   }
 )
 
