@@ -257,10 +257,19 @@ const ManualModelPreferences: Component<{
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel(() => props.billingKGID)
-  const fusion = useFusionModels(
+  const storedFusion = useFusionModels(
     () => props.billingKGID,
     () => props.canWrite() && !props.ownKeysOnly()
   )
+  // Fusion is Pro (and legacy) only: an own-keys payer who still has it stored
+  // on sees it off, so model clicks pick models instead of toggling Fusion.
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    enabled: () => !props.ownKeysOnly() && storedFusion.enabled(),
+  }
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
