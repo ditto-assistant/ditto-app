@@ -209,6 +209,9 @@ export interface V2FilePreviewTarget {
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
 
+// Each new document needs its own path: the backend answers 409 for an
+// existing one, so a date-based name allowed one blank document per day.
+// Matches the helper in #3229 (DITTO-634) so the two branches converge.
 let documentPathSequence = 0
 const newDocumentPathId = () => {
   const webCrypto = globalThis.crypto
