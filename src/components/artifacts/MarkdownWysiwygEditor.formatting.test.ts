@@ -142,6 +142,23 @@ describe("document formatting persistence", () => {
       "ditto://artifact/agent-1/image-1"
     )
   })
+  it("keeps an inline image after another paragraph is edited and reopened", () => {
+    const image = "![alt text](https://example.com/logo.png)"
+    const root = host(markdownToEditableHtml(`Logo ${image} here\n\nEdit me`))
+    const secondParagraph = Array.from(root.querySelectorAll("p")).find(
+      (paragraph) => paragraph.textContent === "Edit me"
+    )
+    expect(secondParagraph).toBeDefined()
+    secondParagraph!.textContent = "Edit me ok"
+
+    const saved = editableElementToMarkdown(root)
+    expect(saved).toContain(`Logo ${image} here`)
+    expect(saved).not.toContain(String.raw`\![alt text]`)
+    expect(saved).toContain("Edit me ok")
+
+    const reopened = host(markdownToEditableHtml(saved))
+    expect(editableElementToMarkdown(reopened)).toContain(`Logo ${image} here`)
+  })
   it("retains Ditto kind, id and agent through styled serialization and repeated reopening", () => {
     let root = host(
       markdownToEditableHtml(
