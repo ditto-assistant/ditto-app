@@ -9,6 +9,22 @@ import * as compatibility from "./workbookCompatibility"
 
 afterEach(() => vi.restoreAllMocks())
 const buffer = (bytes: Uint8Array) => new Uint8Array(bytes).buffer
+const centralDirectoryOffset = (bytes: Uint8Array) => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  for (let offset = 0; offset <= bytes.length - 46; offset += 1)
+    if (view.getUint32(offset, true) === 0x02014b50) return offset
+  throw new Error("Missing central directory")
+}
+const zipWithLegacyFilename = () => {
+  const bytes = zipSync({ "caf_.xml": new Uint8Array([1, 2, 3]) })
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const central = centralDirectoryOffset(bytes)
+  expect(view.getUint16(6, true) & 0x0800).toBe(0)
+  expect(view.getUint16(central + 8, true) & 0x0800).toBe(0)
+  bytes[30 + 3] = 0x82 // CP437 é, which is not valid UTF-8 alone.
+  bytes[central + 46 + 3] = 0x82
+  return buffer(bytes)
+}
 const lieAboutExpandedSizes = (bytes: Uint8Array) => {
   const result = bytes.slice()
   const view = new DataView(result.buffer)
@@ -21,6 +37,45 @@ const lieAboutExpandedSizes = (bytes: Uint8Array) => {
   }
   return buffer(result)
 }
+
+it("accepts CP437 filenames when both ZIP headers clear the UTF-8 flag", () => {
+  expect(() => assertWorkbookArchive(zipWithLegacyFilename())).not.toThrow()
+})
+
+it("rejects different CP437 filenames in the local and central headers", () => {
+  const bytes = zipSync({ "caf_.xml": new Uint8Array([1, 2, 3]) })
+  bytes[30 + 3] = 0x82
+  expect(() => assertWorkbookArchive(buffer(bytes))).toThrow("invalid ZIP")
+})
+
+it("accepts UTF-8 filenames when both ZIP headers set the UTF-8 flag", () => {
+  const bytes = zipSync({ "café.xml": new Uint8Array([1, 2, 3]) })
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const central = centralDirectoryOffset(bytes)
+  expect(view.getUint16(6, true) & 0x0800).toBe(0x0800)
+  expect(view.getUint16(central + 8, true) & 0x0800).toBe(0x0800)
+  expect(() => assertWorkbookArchive(buffer(bytes))).not.toThrow()
+})
+
+it("rejects mismatched ZIP filename encoding flags", () => {
+  const bytes = zipSync({ "café.xml": new Uint8Array([1, 2, 3]) })
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  view.setUint16(6, 0, true)
+  expect(() => assertWorkbookArchive(buffer(bytes))).toThrow("invalid ZIP")
+})
+
+it.each(["central", "local"] as const)(
+  "reports malformed flagged UTF-8 filenames in the %s header as invalid archives",
+  (header) => {
+    const bytes = zipSync({ "caf_.xml": new Uint8Array([1, 2, 3]) })
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const central = centralDirectoryOffset(bytes)
+    view.setUint16(6, 0x0800, true)
+    view.setUint16(central + 8, 0x0800, true)
+    bytes[header === "local" ? 30 + 3 : central + 46 + 3] = 0xff
+    expect(() => assertWorkbookArchive(buffer(bytes))).toThrow("invalid ZIP")
+  }
+)
 
 it("bounds actual inflated bytes even when ZIP sizes lie", () => {
   const zip = zipSync({ "xl/sharedStrings.xml": new Uint8Array(100_000) })
