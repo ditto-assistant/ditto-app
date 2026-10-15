@@ -135,6 +135,20 @@ describe("view rendering", () => {
     expect(long).not.toHaveAttribute("data-short")
   })
 
+  it("skips blank follow-ups and keeps the card", () => {
+    const view = byType("compare")
+    const { container } = mount({
+      ...view,
+      next: ["", "   ", "Which is lighter?"],
+    })
+    const buttons = [...container.querySelectorAll("button")].filter(
+      (b) => !b.closest("a")
+    )
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([
+      "Which is lighter?",
+    ])
+  })
+
   it("draws no trend for a direction it does not know", () => {
     const view = byType("metric")
     const { container } = mount({

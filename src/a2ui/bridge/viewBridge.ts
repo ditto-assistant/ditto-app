@@ -298,8 +298,11 @@ export function viewToA2UI(view: ViewValue): BridgeResult {
       push({ id: "sources", component: "Row", gap: "xs", children: chips })
     )
   }
-  if (view.next?.length) {
-    const buttons = view.next.map((next, i) =>
+  // A blank follow-up would be an empty button that fills nothing; it is
+  // skipped rather than failing the whole card.
+  const next = (view.next ?? []).map((n) => n.trim()).filter(Boolean)
+  if (next.length) {
+    const buttons = next.map((next, i) =>
       push({
         id: `next-${i}`,
         component: "Button",
