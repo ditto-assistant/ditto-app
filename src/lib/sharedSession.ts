@@ -158,9 +158,13 @@ export async function remintActiveSession(
 }
 
 /**
- * What an enroll attempt told the caller. Only `failed` is about this account
- * alone: its token could not be refreshed, or the backend's 401 for an
- * expired or revoked one. The rest would be the same for every account.
+ * What an enroll attempt told the caller. Only `failed` is usually about this
+ * account alone: its token could not be refreshed, or the backend answered
+ * 401, as it does for an expired or revoked token. The backend also answers
+ * 401 when it cannot verify the token or mint the session cookie on
+ * Firebase's side; that repeats for every account, but the caller cannot
+ * tell it apart, so it costs one request per held account. The rest would be
+ * the same for every account.
  * `rosterFull` is the backend's 409: this browser's roster already holds as
  * many accounts as it allows. `refused` is any other answer, such as an
  * untrusted origin (403), a rate limit (429), a cookie jar refused with a
