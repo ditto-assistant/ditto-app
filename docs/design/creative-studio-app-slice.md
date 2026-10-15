@@ -18,11 +18,16 @@ local revision and offers an explicit reload after a stale-tab conflict.
 Library's by-ID reader, which checks current access and opens the current
 document. It does not restore the manifest's older observed revision.
 
+The internal real-app Image workbench is described in
+`creative-studio-image-slice.md`; it creates and edits canonical Library image
+artifacts in Main Memory when the backend tools are available. It is separate
+from the simulator's four-media task-study prototype.
+
 **Browse Library** opens the canonical Library. A read-only workspace cannot
 create a document but can reopen a recent Studio document. The local note is
 device-only and recent-file discovery covers the latest 40 opened files; it is
-not a server project or a second asset store. No image, video, or audio
-creation choice is exposed here.
+not a server project or a second asset store. Video and audio creation remain
+unavailable in the real app Studio surface.
 
 ## Review on the real app
 

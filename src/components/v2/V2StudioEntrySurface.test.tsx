@@ -45,6 +45,9 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openFiles: mocks.openFiles }),
 }))
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.error } }))
+vi.mock("@/components/v2/V2StudioImageWorkbench", () => ({
+  default: () => <div>Image Studio</div>,
+}))
 
 import V2StudioEntrySurface from "./V2StudioEntrySurface"
 
