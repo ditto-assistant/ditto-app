@@ -161,7 +161,8 @@ describe("FeedbackTabContent empty state", () => {
     expect(mocks.queuePrefill).toHaveBeenCalledWith(
       "feedback-user",
       "main",
-      "Help me draft a report about a problem or idea. Don't send it yet."
+      "Help me draft a report about a problem or idea. Don't send it yet.",
+      { onBlocked: "discard" }
     )
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
@@ -218,7 +219,8 @@ describe("FeedbackTabContent empty state", () => {
             expect(mocks.queuePrefill).toHaveBeenCalledWith(
               "feedback-user",
               "main",
-              "Help me draft a report about a problem or idea. Don't send it yet."
+              "Help me draft a report about a problem or idea. Don't send it yet.",
+              { onBlocked: "discard" }
             )
             expect(mocks.setMessage).not.toHaveBeenCalled()
           } else {
