@@ -64,6 +64,7 @@ const ITEM_TO_STATUS = {
   complete: "done",
   failed: "failed",
   selected: "done",
+  error: "failed",
 } as const
 
 const ITEM_STATUS_LABELS = {
@@ -73,6 +74,7 @@ const ITEM_STATUS_LABELS = {
   complete: msg("Done"),
   failed: msg("Failed"),
   selected: msg("Selected"),
+  error: msg("Error"),
 } as const
 
 export interface BridgeResult {

@@ -612,3 +612,34 @@ describe("Ditto A2UI protocol adapter", () => {
     ).toBe("approve")
   })
 })
+
+describe("billing-sized sections", () => {
+  // manage_billing sends plan, usage, wallet, ten plan capacities and the
+  // catalog in one facts section, and marks an unavailable snapshot "error".
+  it("accepts 16+ items and an error status", async () => {
+    const { GenUISectionSchema } = await import("./genUIProtocol")
+    const items = Array.from({ length: 18 }, (_, i) => ({
+      id: `row-${i}`,
+      label: `Row ${i}`,
+      value: "1",
+      description: "",
+      status: i === 0 ? "error" : "ready",
+    }))
+    expect(
+      GenUISectionSchema.safeParse({
+        type: "facts",
+        title: "Billing",
+        body: "",
+        items,
+      }).success
+    ).toBe(true)
+    expect(
+      GenUISectionSchema.safeParse({
+        type: "facts",
+        title: "Billing",
+        body: "",
+        items: [...items, ...items],
+      }).success
+    ).toBe(false)
+  })
+})

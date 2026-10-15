@@ -32,6 +32,9 @@ export const GenUIItemSchema = z.object({
     "complete",
     "failed",
     "selected",
+    // The backend's "unavailable" rows (e.g. a billing card that could not
+    // load) are errors, not a failed step; render them like one.
+    "error",
   ]),
   fileId: z.string().min(1).optional(),
   href: z.string().url().optional(),
@@ -54,7 +57,9 @@ export const GenUISectionSchema = z.object({
   ]),
   title: z.string(),
   body: z.string(),
-  items: z.array(GenUIItemSchema).max(8),
+  // A billing card lists plan, usage, wallet, every plan capacity and the
+  // catalog in one section; 8 dropped it silently. Still bounded.
+  items: z.array(GenUIItemSchema).max(32),
   /** Only meaningful for `media` sections; cues seek the player. */
   transcript: z.array(GenUITranscriptCueSchema).max(200).optional(),
 })
