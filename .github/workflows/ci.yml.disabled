@@ -257,7 +257,7 @@ jobs:
         run: bun run test:lint-rules
 
       - name: Verify CI gates and mutation evidence handling
-        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts
+        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts ./scripts/tests/sessionCookieScope.test.ts
 
   friend-search-layout:
     needs: changes

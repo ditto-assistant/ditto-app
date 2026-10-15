@@ -625,8 +625,20 @@ describe("AuthProvider shared roster enrollment", () => {
     expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
   })
 
+  it("stops enrolling once a request gets no answer", async () => {
+    // Offline, or a jar the edge already refuses: the next account's request
+    // would carry the same cookies to the same place.
+    sharedSessionMocks.enrollAccount
+      .mockResolvedValueOnce("enrolled")
+      .mockResolvedValue("unreachable")
+
+    await loadApp()
+
+    expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
+  })
+
   it("keeps enrolling past an account that fails for its own reasons", async () => {
-    // A revoked token or a network blip says nothing about the roster's room.
+    // A revoked token says nothing about the roster's room.
     sharedSessionMocks.enrollAccount
       .mockResolvedValueOnce("failed")
       .mockResolvedValue("enrolled")
@@ -634,5 +646,25 @@ describe("AuthProvider shared roster enrollment", () => {
     await loadApp()
 
     expect(enrolledUIDs()).toEqual(["uid-a", "uid-b", "uid-c", "uid-d"])
+  })
+
+  it("does not enroll against a roster it could not read", async () => {
+    // Accounts already in the roster are indistinguishable from new ones
+    // here, and enrolling one again re-mints its cookie.
+    sharedSessionMocks.readSharedSession.mockResolvedValue(null)
+    sharedSessionMocks.enrollAccount.mockResolvedValue("enrolled")
+
+    render(() => (
+      <AuthProvider>
+        <span>ready</span>
+      </AuthProvider>
+    ))
+    await waitFor(() => {
+      expect(sharedSessionMocks.readSharedSession).toHaveBeenCalled()
+    })
+    // Let the rest of the load-time reconciliation run.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(enrolledUIDs()).toEqual([])
   })
 })
