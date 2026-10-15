@@ -337,6 +337,41 @@ it("renders only the supported fallback of alternate inline content", () => {
   expect(block.paragraph.editable).toBe(false)
 })
 
+it("imports an AlternateContent image from its VML fallback", () => {
+  const xml = documentXml
+    .replace(
+      /<w:body>[\s\S]*<\/w:body>/,
+      `<w:body><w:p><mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:drawing><wp:docPr descr="Logo"/><a:blip r:embed="rImage"/></w:drawing></w:r></mc:Choice><mc:Fallback><w:r><w:pict><v:shape alt="Logo"><v:imagedata r:id="rImage"/></v:shape></w:pict></w:r></mc:Fallback></mc:AlternateContent></w:p></w:body>`
+    )
+    .replace(
+      "<w:document ",
+      '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:v="urn:schemas-microsoft-com:vml" '
+    )
+  const model = parseDocx(fixture({}, xml))
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.image?.dataUrl).toMatch(/^data:image\/png;base64,/)
+  expect(block.paragraph.image?.alt).toBe("Logo")
+  expect(block.paragraph.editable).toBe(false)
+})
+
+it("does not import an unsupported AlternateContent choice without an image fallback", () => {
+  const xml = documentXml
+    .replace(
+      /<w:body>[\s\S]*<\/w:body>/,
+      `<w:body><w:p><mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:drawing><a:blip r:embed="rImage"/></w:drawing></w:r></mc:Choice><mc:Fallback><w:r><w:t>No image fallback</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p></w:body>`
+    )
+    .replace(
+      "<w:document ",
+      '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" '
+    )
+  const model = parseDocx(fixture({}, xml))
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("No image fallback")
+  expect(block.paragraph.image).toBeUndefined()
+})
+
 it("iteratively traverses nested inline wrappers", () => {
   const depth = 256
   const xml = documentXml.replace(
