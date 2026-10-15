@@ -158,15 +158,22 @@ export async function remintActiveSession(
 }
 
 /**
- * What an enroll attempt told the caller. `rosterFull` is the backend's 409:
- * this browser's roster already holds as many accounts as it allows, so every
- * further account would be refused the same way. `unreachable` is a request
- * that never got an answer (offline, or a cookie jar the edge refuses with a
- * 431 the browser reports as a CORS failure), which no other account would
- * get past either. `failed` is about this account alone, such as a revoked
- * token.
+ * What an enroll attempt told the caller. Only `failed` is about this account
+ * alone: its token could not be refreshed, or the backend's 401 for an
+ * expired or revoked one. The rest would be the same for every account.
+ * `rosterFull` is the backend's 409: this browser's roster already holds as
+ * many accounts as it allows. `refused` is any other answer, such as an
+ * untrusted origin (403), a rate limit (429), a cookie jar refused with a
+ * readable 431, or the session service being down (5xx). `unreachable` is a
+ * request that never got an answer (offline, or an edge 431 the browser
+ * reports as a CORS failure).
  */
-export type EnrollOutcome = "enrolled" | "rosterFull" | "unreachable" | "failed"
+export type EnrollOutcome =
+  | "enrolled"
+  | "rosterFull"
+  | "refused"
+  | "unreachable"
+  | "failed"
 
 /**
  * Files an account the app already holds into the shared roster, however old
@@ -188,7 +195,8 @@ export async function enrollAccount(user: User): Promise<EnrollOutcome> {
       headers: { Authorization: `Bearer ${token}` },
     })
     if (response.ok) return "enrolled"
-    return response.status === 409 ? "rosterFull" : "failed"
+    if (response.status === 409) return "rosterFull"
+    return response.status === 401 ? "failed" : "refused"
   } catch (error) {
     warn("enroll", error)
     return "unreachable"

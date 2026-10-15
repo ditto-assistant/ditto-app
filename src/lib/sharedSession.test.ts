@@ -159,6 +159,18 @@ describe("mirrorSignIn", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it("reports answers that would refuse every account as refused", async () => {
+    // An untrusted origin, a rate limit, a readable 431 for the cookie jar and
+    // the session service being down say nothing about this one account.
+    const user = fakeUser(new Date().toISOString())
+    for (const status of [403, 429, 431, 500, 503]) {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error: "refused" }, status)
+      )
+      expect(await enrollAccount(user), String(status)).toBe("refused")
+    }
+  })
+
   it("skips stale sign-ins so reloads never fail the exchange", async () => {
     const ok = await mirrorSignIn(
       fakeUser(new Date(Date.now() - 60 * 60_000).toISOString())

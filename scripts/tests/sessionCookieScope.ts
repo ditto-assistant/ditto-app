@@ -26,14 +26,25 @@ const HOST_ONLY_LANE_PREFIX = "__Host-session_"
  */
 const LEGACY_LANE_COOKIE =
   /^__session_(?:(?:pr|be|br)_[1-9][0-9]*|staging_[1-9][0-9]*)(?:_a_[0-9a-f]{16})?$/
+const PARENT_DOMAIN = ".heyditto.ai"
+
+/**
+ * Whether the lane's backend is the DITTO-325 generation, which writes
+ * __Host-session_ cookies; the older one never does. Such a lane's share host
+ * keeps its own sessions and no longer sees the API's, so the smoke reaches
+ * share through its "Continue as" bridge.
+ */
+export function laneWritesHostOnlyCookies(jar: readonly JarCookie[]): boolean {
+  return jar.some((cookie) => cookie.name.startsWith(HOST_ONLY_LANE_PREFIX))
+}
 
 /**
  * Every session cookie must sit host-only on one of the lane's hosts, and at
  * least one on its API host, or nothing was checked. A lane that writes only
- * legacy parent-domain names gets a warning instead of a failure, so every PR
- * pinned to an older backend branch does not go red until that branch is
- * rebased. Once the lane writes __Host-session_ cookies, any session cookie
- * off its hosts fails.
+ * legacy names on the parent domain gets a warning instead of a failure, so
+ * every PR pinned to an older backend branch does not go red until that
+ * branch is rebased. Once the lane writes __Host-session_ cookies, any
+ * session cookie off its hosts fails.
  */
 export function sessionCookieScope(
   jar: readonly JarCookie[],
@@ -57,12 +68,13 @@ export function sessionCookieScope(
     const where = escaped
       .map((cookie) => cookie.name + "@" + cookie.domain)
       .join(", ")
-    const writesHostOnly = sessions.some((cookie) =>
-      cookie.name.startsWith(HOST_ONLY_LANE_PREFIX)
-    )
     const legacy =
-      !writesHostOnly &&
-      escaped.every((cookie) => LEGACY_LANE_COOKIE.test(cookie.name))
+      !laneWritesHostOnlyCookies(sessions) &&
+      escaped.every(
+        (cookie) =>
+          cookie.domain === PARENT_DOMAIN &&
+          LEGACY_LANE_COOKIE.test(cookie.name)
+      )
     return legacy
       ? {
           status: "warn",

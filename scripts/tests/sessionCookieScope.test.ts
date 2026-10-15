@@ -1,6 +1,10 @@
 import { strict as assert } from "node:assert"
 import { test } from "node:test"
-import { type JarCookie, sessionCookieScope } from "./sessionCookieScope"
+import {
+  type JarCookie,
+  laneWritesHostOnlyCookies,
+  sessionCookieScope,
+} from "./sessionCookieScope"
 
 // The smoke reads the jar of a real lane; these are the jars each backend
 // generation leaves behind, so every branch of the row is decided here.
@@ -53,6 +57,13 @@ test("fails a lane that writes host-only cookies and still leaks one", () => {
   assert.ok(!verdict.detail.includes(secret))
 })
 
+test("fails a legacy lane name that is not on the parent domain", () => {
+  // No backend writes this; only the known parent-domain shape is excused.
+  const verdict = scope([cookie("__session_pr_7", "pr-7-app.heyditto.ai")])
+  assert.equal(verdict.status, "fail")
+  assert.match(verdict.detail, /__session_pr_7@pr-7-app\.heyditto\.ai/)
+})
+
 test("fails a parent-domain session cookie outside the legacy lane names", () => {
   // Production's own name, or any new name, written by a lane is not the
   // known pre-DITTO-325 shape.
@@ -82,4 +93,26 @@ test("fails when nothing could be checked", () => {
   ])
   assert.equal(shareOnly.status, "fail")
   assert.match(shareOnly.detail, /no session cookie on pr-7-api/)
+})
+
+test("tells the cookie generations apart for the share stage", () => {
+  // A DITTO-325 lane: the share host has its own sessions, reached by bridge.
+  assert.equal(
+    laneWritesHostOnlyCookies([
+      cookie("theme", ".heyditto.ai"),
+      cookie("__Host-session_pr_7", apiHost),
+    ]),
+    true
+  )
+  // An older lane, production's own cookies, or nothing at all: the share
+  // host sees the parent-domain cookies and renders its roster directly.
+  for (const jar of [
+    [
+      cookie("__session_pr_7", ".heyditto.ai"),
+      cookie("__session_pr_7_a_0123456789abcdef", ".heyditto.ai"),
+    ],
+    [cookie("__session", ".heyditto.ai")],
+    [],
+  ])
+    assert.equal(laneWritesHostOnlyCookies(jar), false)
 })
