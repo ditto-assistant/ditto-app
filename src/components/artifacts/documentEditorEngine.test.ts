@@ -505,6 +505,25 @@ describe("document editor engine", () => {
     expect(documentEditorMarkdown(editor)).toBe("Before")
   })
 
+  it("keeps Markdown-looking plain text inside a code block", () => {
+    const editor = mount("```js\nprint(1)\n```")
+    editor.commands.setTextSelection(textPosition(editor, "print(1)") + 8)
+    const text = "\n# install deps\n- step one"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+      },
+    })
+
+    editor.view.pasteText(text, event)
+    expect(editor.view.dom.querySelector("pre code")?.textContent).toContain(
+      `print(1)${text}`
+    )
+    expect(editor.view.dom.querySelector("h1, ul")).toBeNull()
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+
   it("prefers clipboard Markdown when the clipboard also contains rich HTML", () => {
     const editor = mount("Before")
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
@@ -883,6 +902,44 @@ describe("document editor engine", () => {
       replaceDocumentEditorContent(current, saved)
       expect(current.getJSON()).toEqual(expected)
     }
+  })
+
+  it("reopens an edited nested list containing ordinary ampersands", () => {
+    const editor = mount(
+      "- Tom & Jerry\n  - amp child\n- plain parent\n  - plain child"
+    )
+    select(editor, "Tom & Jerry")
+    editor.commands.insertContent("Tom & Jerry!")
+    const saved = documentEditorMarkdown(editor)
+    expect(saved).not.toContain("<p>")
+    const reopened = mount(saved)
+    expect(reopened.getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("reopens a blockquote containing ordinary ampersands", () => {
+    const editor = mount("> quote & cite")
+    select(editor, "quote & cite")
+    editor.commands.insertContent("quote & cite!")
+    const saved = documentEditorMarkdown(editor)
+    expect(saved).not.toContain("<p>")
+    expect(mount(saved).getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("reopens a nested list when literal punctuation requires HTML", () => {
+    const editor = mount("- plain\n  - child\n- second")
+    select(editor, "plain")
+    editor.commands.insertContent("literal * marker")
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("reopens a task list containing literal entity text", () => {
+    const editor = mount("- [ ] A &copy; B\n  - child")
+    expect(editor.state.doc.textContent).toContain("A &copy; B")
+    select(editor, "A &copy; B")
+    editor.commands.insertContent("A &copy; B!")
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).getJSON()).toEqual(editor.getJSON())
   })
 
   it("refreshes command state for stored mark transactions and respects current read-only state", () => {
