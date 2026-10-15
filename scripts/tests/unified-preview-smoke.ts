@@ -23,7 +23,10 @@ import {
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
 import { passOnboardingIfShown } from "./onboardingFlow"
-import { sessionCookieScope } from "./sessionCookieScope"
+import {
+  laneWritesHostOnlyCookies,
+  sessionCookieScope,
+} from "./sessionCookieScope"
 import {
   defaultOrgSlug,
   derivePassword,
@@ -85,6 +88,9 @@ const email = previewTestEmail(scope, account)
 const uid = previewTestUID(scope, account)
 const api = `https://pr-${pr}-api.heyditto.ai`
 const origin = (name: string) => `https://pr-${pr}-${name}.heyditto.ai`
+// The hosts a lane's session cookies may sit on (DITTO-325).
+const apiHost = new URL(api).hostname
+const laneHosts = new Set([apiHost, new URL(origin("share")).hostname])
 const firebasePreviewURL = process.env.FIREBASE_PREVIEW_URL
 const output = "test-results/unified-preview"
 mkdirSync(output, { recursive: true })
@@ -299,8 +305,6 @@ async function cookieScopeChecks(): Promise<void> {
     roster.accounts.find((spec) => spec.handle === "friend") ??
     roster.accounts.find((spec) => spec.handle !== account)
   const webKey = process.env.FIREBASE_WEB_API_KEY
-  const apiHost = new URL(api).hostname
-  const laneHosts = new Set([apiHost, new URL(origin("share")).hostname])
   let secondToken = ""
   let current = "cookie scope: second account and switch"
   const redact = (text: string) =>
@@ -601,12 +605,45 @@ try {
   stage = "cookie scope"
   await cookieScopeChecks()
   stage = "share"
+  const shareSignIn = origin("share") + "/auth/sign-in?redirect=%2F"
+  // A DITTO-325 lane keeps the share host's sessions apart from the API's, so
+  // its sign-in page renders no roster until this browser signs in there
+  // too. Its "Continue as" bridge does that from the API's roster.
+  const shareBridge = laneWritesHostOnlyCookies(await context.cookies())
   const sharePage = await context.newPage()
-  const shareDocument = await sharePage.goto(
-    origin("share") + "/auth/sign-in?redirect=%2F"
-  )
+  const shareDocument = await sharePage.goto(shareSignIn)
   if (!shareDocument?.ok())
     throw new Error("Share sign-in document unavailable")
+  if (shareBridge) {
+    stage = "share session bridge"
+    const continueAs = sharePage
+      .locator("#preview-session-bridge #preview-session-accounts")
+      .getByText(email, { exact: true })
+    await continueAs.waitFor()
+    const [shareSession] = await Promise.all([
+      sharePage.waitForResponse(
+        (response) =>
+          response.url() === origin("share") + "/auth/session" &&
+          response.request().method() === "POST"
+      ),
+      continueAs.click(),
+    ])
+    if (shareSession.status() !== 204)
+      throw new Error("Share host refused the bridged session")
+    // The page returns to the redirect path once the share host has a session.
+    await sharePage.waitForURL(origin("share") + "/")
+    if (!(await sharePage.goto(shareSignIn))?.ok())
+      throw new Error("Share sign-in document unavailable after the bridge")
+    // The share host's own cookies are held to the same scope.
+    const shareScope = sessionCookieScope(
+      await context.cookies(),
+      apiHost,
+      laneHosts
+    )
+    checks.push({ service: "share cookie scope", ...shareScope })
+    if (shareScope.status !== "pass") process.exitCode = 1
+    stage = "share"
+  }
   const rosterEntry = sharePage.locator(
     'form[action="/auth/switch"] input[name="uid"]'
   )
@@ -641,6 +678,9 @@ try {
     service: "share",
     status: "pass",
     detail:
+      (shareBridge
+        ? `Bridge continued as ${account} from the lane API roster; `
+        : "") +
       "Server-rendered signed-in account roster and canonical app backlink",
   })
   await sharePage.close()

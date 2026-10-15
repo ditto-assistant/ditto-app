@@ -637,6 +637,17 @@ describe("AuthProvider shared roster enrollment", () => {
     expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
   })
 
+  it("stops enrolling at a refusal that is not about the account", async () => {
+    // A 403, 429, readable 431 or 5xx would be the next account's answer too.
+    sharedSessionMocks.enrollAccount
+      .mockResolvedValueOnce("enrolled")
+      .mockResolvedValue("refused")
+
+    await loadApp()
+
+    expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
+  })
+
   it("keeps enrolling past an account that fails for its own reasons", async () => {
     // A revoked token says nothing about the roster's room.
     sharedSessionMocks.enrollAccount
