@@ -109,3 +109,21 @@ selects markdown/HTML/CSV from filename and MIME instead of rejecting them all
 as `document`. Existing binary handling is unchanged. Two regression assertions
 exercise actual creation/upload calls. Preview log evidence establishes the
 failure; API-selected creation alone is not proof of the UI repair.
+
+Profile's storage and plan rows now also display forward chevrons, addressing
+the blind tester's hesitation that their status text could be static.
+
+The artifact-contract audit caught a second-layer problem: arbitrary text paths
+must end in .md; HTML requires .html. Text imports now explicitly select
+markdown/HTML/CSV and add the corresponding suffix when needed, retaining the
+original name as title and announcing the imported path. Markdown/HTML/CSV files
+already using their native suffix keep it. Tests cover TXT, JSON and HTM as well
+as CSV. Untitled paths use independent UUIDs, so a second document does not
+collide with the first one on the same day; a two-create regression covers it.
+
+Live contract smoke against exact pr-3260 backend 78dadb39: six payloads (two
+empty markdown docs, TXT and JSON imports as markdown, HTM as HTML, CSV) each
+created HTTP201, read HTTP200 and cleaned up HTTP204. This proves API acceptance,
+not hosted UI execution. Negative control with original launch Library source:
+all six new contract/collision tests failed; restored fixed source passes64
+Library cases. An additional no-MIME HTM case covers extension-based detection.

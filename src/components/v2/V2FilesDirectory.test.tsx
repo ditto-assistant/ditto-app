@@ -415,6 +415,63 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it.each([
+    ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
+    ["data.json", "application/json", "markdown", "data.json.md"],
+    ["page.htm", "text/html", "html", "page.htm.html"],
+    ["unknown-mime.htm", "", "html", "unknown-mime.htm.html"],
+  ])(
+    "imports %s with a valid editable-document suffix",
+    async (name, mime, artifactType, path) => {
+      mocks.createArtifact.mockResolvedValueOnce({ ...artifact, artifactType })
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <div />
+        </V2FilesDirectoryProvider>
+      ))
+      await fireEvent.change(
+        screen.getByLabelText("Upload files from device"),
+        {
+          target: { files: [new File(["example"], name, { type: mime })] },
+        }
+      )
+      await waitFor(() =>
+        expect(mocks.createArtifact).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: name,
+            artifactType,
+            path,
+            content: "example",
+            originalFilename: name,
+          })
+        )
+      )
+    }
+  )
+
+  it("gives each new document a distinct path without requiring a rename", async () => {
+    mocks.createArtifact.mockResolvedValue({
+      ...artifact,
+      artifactType: "markdown",
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    await directory.createDocument()
+    const paths = mocks.createArtifact.mock.calls.map(([input]) => input.path)
+    expect(paths).toHaveLength(2)
+    expect(paths[0]).not.toBe(paths[1])
+    expect(paths.every((path) => path.endsWith(".md"))).toBe(true)
+  })
+
   it("creates new documents using the backend markdown artifact type", async () => {
     mocks.createArtifact.mockResolvedValueOnce({
       ...artifact,
@@ -443,7 +500,7 @@ describe("V2FilesDirectory", () => {
     )
   })
 
-  it("lets the backend infer text upload type from the filename and MIME", async () => {
+  it("uploads CSV with the backend CSV artifact type", async () => {
     mocks.createArtifact.mockResolvedValueOnce({
       ...artifact,
       artifactType: "csv",
@@ -460,7 +517,7 @@ describe("V2FilesDirectory", () => {
     await waitFor(() =>
       expect(mocks.createArtifact).toHaveBeenCalledWith(
         expect.objectContaining({
-          artifactType: "",
+          artifactType: "csv",
           path: "qa.csv",
           contentType: "text/csv",
           content: "name,value\na,1",
