@@ -574,6 +574,7 @@ describe("Studio sidebar live navigation", () => {
       session("pinned", { pinned: true }),
       session("recent"),
       session("mcp-recent", { threadKind: "mcp_session" }),
+      session("mcp-pinned", { threadKind: "mcp_session", pinned: true }),
       session("slack-one", {
         type: "external",
         metadata: { provider: "slack" },
@@ -604,6 +605,12 @@ describe("Studio sidebar live navigation", () => {
       within(telegram).getByRole("button", { name: "Expand Telegram chats" })
     ).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible()
+    expect(
+      within(screen.getByRole("region", { name: "Pinned" })).getByRole(
+        "button",
+        { name: "mcp-pinned" }
+      )
+    ).toBeVisible()
     expect(
       within(slack).queryByRole("button", { name: "slack-one on slack" })
     ).toBeNull()
@@ -640,7 +647,9 @@ describe("Studio sidebar live navigation", () => {
     expect(
       within(recents).getByRole("button", { name: "slack-one on slack" })
     ).toBeVisible()
-    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
+    expect(
+      within(recents).getByRole("button", { name: "mcp-recent" })
+    ).toBeVisible()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
     expect(localStorage.getItem("ditto.v2.studioRail")).toContain(
       '"view":"recent"'
@@ -1039,7 +1048,7 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     expect(mocks.scopedCalls).toContain("ditto")
   })
-  it("nests native threads under their owning agents and loads older agent chats", async () => {
+  it("nests native and MCP threads under their owning agents, including older pages", async () => {
     mocks.agents = [
       {
         id: "research",
@@ -1061,6 +1070,11 @@ describe("Studio sidebar live navigation", () => {
         agentId: "main",
         threadKind: "normal",
       }),
+      session("main-mcp", {
+        title: "Main MCP save",
+        agentId: "main",
+        threadKind: "mcp_session",
+      }),
       session("research-main", {
         title: "Research main",
         agentId: "research",
@@ -1078,6 +1092,11 @@ describe("Studio sidebar live navigation", () => {
       }),
     ]
     mocks.scopedRows.research = [
+      session("research-mcp-recent", {
+        title: "Research MCP recent",
+        agentId: "research",
+        threadKind: "mcp_session",
+      }),
       session("research-old", {
         title: "Research old",
         agentId: "research",
@@ -1108,6 +1127,9 @@ describe("Studio sidebar live navigation", () => {
     expect(
       within(mainAgent).getByRole("button", { name: "Main note" })
     ).toBeVisible()
+    expect(
+      within(mainAgent).getByRole("button", { name: "Main MCP save" })
+    ).toBeVisible()
     await fireEvent.click(
       within(mainAgent).getByRole("button", { name: "Main chat" })
     )
@@ -1132,11 +1154,15 @@ describe("Studio sidebar live navigation", () => {
       within(research).getByRole("button", { name: "Research old" })
     ).toBeVisible()
     expect(
-      within(research).queryByRole("button", { name: "Research MCP recent" })
-    ).toBeNull()
+      within(research).getAllByRole("button", { name: "Research MCP recent" })
+    ).toHaveLength(1)
     expect(
-      within(research).queryByRole("button", { name: "Research MCP scoped" })
-    ).toBeNull()
+      within(research).getByRole("button", { name: "Research MCP scoped" })
+    ).toBeVisible()
+    await fireEvent.click(
+      within(research).getByRole("button", { name: "Research MCP scoped" })
+    )
+    expect(mocks.openThread).toHaveBeenLastCalledWith("research-mcp-scoped")
     expect(mocks.scopedCalls).toContain("research")
     expect(
       within(mainAgent).queryByRole("button", { name: "Research old" })
