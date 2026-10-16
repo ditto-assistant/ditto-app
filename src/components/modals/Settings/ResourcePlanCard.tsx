@@ -29,6 +29,7 @@ import {
   previewResourceCheckout,
   previewSubscriptionChange,
   type ResourceSubscription,
+  startHostedSubscription,
   startResourceCheckout,
   type SubscriptionChange,
   type SubscriptionChangeQuote,
@@ -238,6 +239,21 @@ const WebResourcePlanCard: Component<{
     enabled: !!user()?.uid && !props.companyId && !!paygPlan(),
   }))
   const guidedSelection = () => !props.companyId && !!paygPlan()
+  // Capability comes from the serving backend, allowing a safe rolling deploy.
+  const hostedSubscriptions = () =>
+    catalog()?.hostedSubscriptions === true &&
+    (noRecurringContract() ||
+      (target()?.planKey === "pro" &&
+        (billedSeatQuantity(seats()) ?? Infinity) <= 30_000 &&
+        subscription()?.price.available !== false &&
+        subscription()?.price.interval === "month" &&
+        (target()?.monthlyAmountCents ?? 0) +
+          Math.max(
+            0,
+            (billedSeatQuantity(seats()) ?? 0) - (target()?.includedSeats ?? 1)
+          ) *
+            (target()?.additionalSeatAmountCents ?? 0) >
+          (subscription()?.price.amountCents ?? Infinity)))
   const seatPlan = () => (target()?.includedSeats ?? 1) > 1
   createEffect(
     on(
@@ -459,12 +475,27 @@ const WebResourcePlanCard: Component<{
   }
   const purchase = async () => {
     const next = change()
-    if (!next || !ready() || !consent()) return
+    const hosted = hostedSubscriptions()
+    if (!next || !ready() || (!hosted && !consent())) return
     const owner = identity
     setFundingRecoveryIntent("subscription")
     setBusy(true)
     try {
-      if (!paid()) {
+      if (hosted) {
+        rememberSelection(owner)
+        if (import.meta.env.VITE_SIMULATOR) {
+          const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+          if (owner === identity) showDemoHandoff()
+          return
+        }
+        const session = await startHostedSubscription(
+          next.planKey,
+          next.paidSeats,
+          props.companyId,
+          next.interval
+        )
+        if (owner === identity) window.location.assign(session.url)
+      } else if (!paid()) {
         const session = await startResourceCheckout(
           next.planKey,
           next.paidSeats,
@@ -527,7 +558,7 @@ const WebResourcePlanCard: Component<{
       }
     } catch (error) {
       if (owner === identity) {
-        if (getErrorCode(error) === "billing_details_required") {
+        if (!hosted && getErrorCode(error) === "billing_details_required") {
           setNeedsBillingDetails(true)
           await prepareFunding()
         } else if (getErrorCode(error) === "subscription_payment_hold")
@@ -549,23 +580,26 @@ const WebResourcePlanCard: Component<{
       if (owner === identity) setBusy(false)
     }
   }
+  const rememberSelection = (owner: string) => {
+    try {
+      sessionStorage.setItem(
+        `ditto.billingSelection:${owner}`,
+        JSON.stringify({
+          planKey: planKey(),
+          seats: seats(),
+          flex: flexSelected(),
+          savedAt: Date.now(),
+        })
+      )
+    } catch {
+      /* Storage restrictions must not prevent the Stripe handoff. */
+    }
+  }
   const prepareFunding = async () => {
     const owner = identity
     setBusy(true)
     try {
-      try {
-        sessionStorage.setItem(
-          `ditto.billingSelection:${owner}`,
-          JSON.stringify({
-            planKey: planKey(),
-            seats: seats(),
-            flex: flexSelected(),
-            savedAt: Date.now(),
-          })
-        )
-      } catch {
-        /* Storage restrictions must not prevent billing setup. */
-      }
+      rememberSelection(owner)
       if (import.meta.env.VITE_SIMULATOR) {
         const { showDemoHandoff } = await import("@/simulator/demoHandoff")
         if (owner === identity) showDemoHandoff()
@@ -613,6 +647,13 @@ const WebResourcePlanCard: Component<{
       if (fresh.wallet.paymentHold) return
       setNeedsPaymentReconciliation(false)
       if (!needsBillingDetails() && !fundingUnavailable()) return
+      // Hosted checkout rechecks policy when the next session is opened.
+      // Never re-enter the old saved-card preview after a Stripe handoff error.
+      if (hostedSubscriptions() && fundingRecoveryIntent() === "subscription") {
+        setNeedsBillingDetails(false)
+        setFundingUnavailable(false)
+        return
+      }
       const depositRecovery =
         !props.companyId &&
         !!paygPlan() &&
@@ -933,7 +974,13 @@ const WebResourcePlanCard: Component<{
                     <T>Try again</T>
                   </Button>
                 </Show>
-                <Show when={needsBillingDetails()}>
+                <Show
+                  when={
+                    needsBillingDetails() &&
+                    (!hostedSubscriptions() ||
+                      fundingRecoveryIntent() === "deposit")
+                  }
+                >
                   <p role="status">
                     <T>
                       Save your billing address and supported payment method
@@ -1289,7 +1336,8 @@ const WebResourcePlanCard: Component<{
                     class="space-y-3"
                     onSubmit={(event) => {
                       event.preventDefault()
-                      if (needsBillingDetails()) void prepareFunding()
+                      if (hostedSubscriptions()) void purchase()
+                      else if (needsBillingDetails()) void prepareFunding()
                       else if (flexSelected()) void previewPayg()
                       else if (paid() && !quote()) void preview()
                       else void purchase()
@@ -1418,7 +1466,7 @@ const WebResourcePlanCard: Component<{
                         {quoteError()}
                       </p>
                     </Show>
-                    <Show when={quote()}>
+                    <Show when={!hostedSubscriptions() ? quote() : undefined}>
                       {(quoted) => (
                         <p role="status" class="text-sm">
                           <T>
@@ -1432,7 +1480,9 @@ const WebResourcePlanCard: Component<{
                         </p>
                       )}
                     </Show>
-                    <Show when={!paid() || !!quote()}>
+                    <Show
+                      when={!hostedSubscriptions() && (!paid() || !!quote())}
+                    >
                       <label class="flex items-start gap-2 text-sm">
                         <input
                           type="checkbox"
@@ -1453,31 +1503,57 @@ const WebResourcePlanCard: Component<{
                       disabled={
                         !ready() ||
                         !change() ||
-                        ((!!quote() || !paid()) && !consent())
+                        (!hostedSubscriptions() &&
+                          (!!quote() || !paid()) &&
+                          !consent())
                       }
                     >
                       <Show
-                        when={paid() && !quote()}
+                        when={hostedSubscriptions()}
                         fallback={
                           <Show
-                            when={busy()}
+                            when={paid() && !quote()}
                             fallback={
                               <Show
-                                when={needsBillingDetails()}
-                                fallback={<T>Confirm and continue</T>}
+                                when={busy()}
+                                fallback={
+                                  <Show
+                                    when={needsBillingDetails()}
+                                    fallback={<T>Confirm and continue</T>}
+                                  >
+                                    <T>Add billing details and continue</T>
+                                  </Show>
+                                }
                               >
-                                <T>Add billing details and continue</T>
+                                <T>Preparing payment…</T>
                               </Show>
                             }
                           >
-                            <T>Preparing payment…</T>
+                            <T>Preview plan change</T>
                           </Show>
                         }
                       >
-                        <T>Preview plan change</T>
+                        <Show
+                          when={busy()}
+                          fallback={<T>Continue to Stripe</T>}
+                        >
+                          <T>Opening Stripe…</T>
+                        </Show>
                       </Show>
                     </Button>
-                    <Show when={needsBillingDetails()}>
+                    <Show when={hostedSubscriptions()}>
+                      <p class="text-sm text-muted-foreground">
+                        <T>
+                          Review and confirm your subscription on Stripe, where
+                          you can enter your billing details. Stripe shows any
+                          tax, proration and the date your plan changes.
+                          Subscribing does not enable automatic top-ups.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={!hostedSubscriptions() && needsBillingDetails()}
+                    >
                       <p role="status" class="text-sm">
                         <T>
                           Stripe needs your billing address and card before

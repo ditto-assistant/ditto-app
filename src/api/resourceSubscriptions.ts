@@ -110,6 +110,27 @@ export function startResourceCheckout(
     }
   )
 }
+/** Stripe owns billing details and final subscription confirmation. */
+export function startHostedSubscription(
+  planKey: string,
+  paidSeats: number,
+  companyId?: string,
+  interval: "month" | "year" = "month"
+) {
+  return fetchDittoAPIOrThrow(
+    subscriptionActionURL("hosted-checkout", companyId),
+    z.object({ url: HttpsUrlSchema }),
+    {
+      method: "POST",
+      body: {
+        planKey,
+        interval,
+        paidSeats,
+        returnUrl: checkoutReturnUrl(),
+      },
+    }
+  )
+}
 export const ResourceCheckoutPreviewSchema = z.object({
   payerScope: z.enum(["personal", "company"]),
   payerId: z.string().min(1),

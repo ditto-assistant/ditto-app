@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   preview: vi.fn(),
   confirm: vi.fn(),
   checkout: vi.fn(),
+  hostedCheckout: vi.fn(),
   checkoutPreview: vi.fn(),
   payg: vi.fn(),
   paygPreview: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock("@/api/resourceSubscriptions", () => ({
   previewSubscriptionChange: mocks.preview,
   confirmSubscriptionChange: mocks.confirm,
   startResourceCheckout: mocks.checkout,
+  startHostedSubscription: mocks.hostedCheckout,
   previewResourceCheckout: mocks.checkoutPreview,
   assignOrgSeat: mocks.assign,
 }))
@@ -131,6 +133,9 @@ describe("resource plans and voluntary migrations", () => {
       }),
     })
     mocks.checkout.mockReset()
+    mocks.hostedCheckout
+      .mockReset()
+      .mockRejectedValue(new Error("Stripe handoff test does not navigate"))
     mocks.checkoutPreview.mockReset()
     mocks.payg.mockReset().mockResolvedValue({
       purchaseType: "deposit",
@@ -731,6 +736,186 @@ describe("resource plans and voluntary migrations", () => {
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
     expect(plus).toHaveTextContent("$0.00 credits / month")
     expect(plus).not.toHaveTextContent("$1.00 credits / month")
+  })
+  it.each(["legacy", "new"])(
+    "opens hosted %s Pro confirmation on the first press without setup or an app quote",
+    async (kind) => {
+      mocks.plans.mockResolvedValue({
+        ...plansFixture(),
+        hostedSubscriptions: true,
+      })
+      if (kind === "new")
+        mocks.subscription.mockResolvedValue(
+          subscriptionFixture({
+            legacy: false,
+            status: "none",
+            planKey: "free",
+          })
+        )
+      let reject!: (reason: Error) => void
+      mocks.hostedCheckout.mockImplementation(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail
+          })
+      )
+      renderCard()
+      await choosePlan("Pro")
+      const button = await screen.findByRole("button", {
+        name: "Continue to Stripe",
+      })
+      await waitFor(() => expect(button).toBeEnabled())
+      expect(
+        screen.queryByRole("checkbox", { name: /I have reviewed the price/ })
+      ).toBeNull()
+      fireEvent.click(button)
+      await waitFor(() =>
+        expect(mocks.hostedCheckout).toHaveBeenCalledExactlyOnceWith(
+          "pro",
+          4,
+          undefined,
+          "month"
+        )
+      )
+      expect(
+        screen.getByRole("button", { name: "Opening Stripe…" })
+      ).toBeDisabled()
+      fireEvent.click(button)
+      expect(mocks.hostedCheckout).toHaveBeenCalledOnce()
+      expect(mocks.preview).not.toHaveBeenCalled()
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(mocks.checkout).not.toHaveBeenCalled()
+      expect(mocks.fundingSetup).not.toHaveBeenCalled()
+      expect(
+        JSON.parse(
+          sessionStorage.getItem("ditto.billingSelection:me:personal")!
+        )
+      ).toMatchObject({ planKey: "pro", seats: "4", flex: false })
+      reject(new Error("Try the handoff again"))
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Continue to Stripe" })
+        ).toBeEnabled()
+      )
+    }
+  )
+  it("keeps a hosted subscription error out of the save-card loop", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.hostedCheckout.mockRejectedValue({
+      payload: { code: "billing_details_required" },
+      status: 400,
+    })
+    renderCard()
+    await choosePlan("Pro")
+    const button = await screen.findByRole("button", {
+      name: "Continue to Stripe",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole("button", { name: "Prepare billing details" })
+    ).toBeNull()
+  })
+  it("keeps an in-flight hosted error out of setup when the capability changes", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    let reject!: (reason: unknown) => void
+    mocks.hostedCheckout.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        })
+    )
+    const { client } = renderCard()
+    await choosePlan("Pro")
+    const button = await screen.findByRole("button", {
+      name: "Continue to Stripe",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
+    client.setQueryData(["resourceBillingPlans"], {
+      ...plansFixture(),
+      hostedSubscriptions: false,
+    })
+    await screen.findByRole("button", { name: "Preview plan change" })
+    reject({ payload: { code: "billing_details_required" }, status: 400 })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Preview plan change" })
+      ).toBeEnabled()
+    )
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
+  })
+  it("hides a legacy quote when a catalog refresh enables hosted checkout", async () => {
+    mocks.preview.mockResolvedValue({ ...quote, planKey: "pro", paidSeats: 4 })
+    const { client } = renderCard()
+    await choosePlan("Pro")
+    const button = await screen.findByRole("button", {
+      name: "Preview plan change",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await screen.findByText(/Quoted amount due:/)
+    client.setQueryData(["resourceBillingPlans"], {
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    await screen.findByRole("button", { name: "Continue to Stripe" })
+    await waitFor(() =>
+      expect(screen.queryByText(/Quoted amount due:/)).toBeNull()
+    )
+    expect(
+      screen.queryByRole("checkbox", { name: /I have reviewed the price/ })
+    ).toBeNull()
+  })
+  it("keeps a hosted policy retry out of the legacy card preview", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.hostedCheckout.mockRejectedValue({
+      payload: { code: "funding_policy_unavailable" },
+      status: 503,
+    })
+    renderCard()
+    await choosePlan("Pro")
+    const button = await screen.findByRole("button", {
+      name: "Continue to Stripe",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    await waitFor(() => expect(retry).toBeEnabled())
+    fireEvent.click(retry)
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(mocks.preview).not.toHaveBeenCalled()
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
+  })
+  it("still refuses a hosted handoff while a payment is held", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        wallet: { ...resourcesFixture().wallet, paymentHold: true },
+      })
+    )
+    renderCard()
+    await choosePlan("Pro")
+    expect(
+      await screen.findByRole("button", { name: "Continue to Stripe" })
+    ).toBeDisabled()
+    expect(mocks.hostedCheckout).not.toHaveBeenCalled()
   })
   it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
     mocks.plans.mockResolvedValue(plansFixture())

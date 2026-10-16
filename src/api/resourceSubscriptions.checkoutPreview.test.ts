@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   previewResourceCheckout,
   ResourceCheckoutPreviewSchema,
+  startHostedSubscription,
   startResourceCheckout,
 } from "./resourceSubscriptions"
 
@@ -55,6 +56,9 @@ describe("noncharging subscription readiness", () => {
       expect(() =>
         previewResourceCheckout("pro", 4, undefined, "month", ready.planVersion)
       ).toThrow("Manage subscriptions on the web")
+      expect(() => startHostedSubscription("pro", 4)).toThrow(
+        "Manage subscriptions on the web"
+      )
       expect(mocks.request).not.toHaveBeenCalled()
     } finally {
       mocks.native = false
@@ -64,6 +68,27 @@ describe("noncharging subscription readiness", () => {
       `${window.location.origin}/settings/usage`
     )
   })
+  it.each([undefined, "org/one"])(
+    "opens the owned hosted confirmation scope (%s)",
+    (companyId) => {
+      startHostedSubscription("pro", 5, companyId)
+      const [scope, schema, options] = mocks.request.mock.lastCall!
+      expect(scope("me")).toBe(
+        companyId
+          ? "/api/v5/companies/org%2Fone/billing/subscription/hosted-checkout"
+          : "/api/v5/users/me/billing/subscription/hosted-checkout"
+      )
+      expect(options.body).toEqual({
+        planKey: "pro",
+        paidSeats: 5,
+        interval: "month",
+        returnUrl: `${window.location.origin}/settings/usage`,
+      })
+      expect(schema.safeParse({ url: "http://unsafe.test" }).success).toBe(
+        false
+      )
+    }
+  )
   it.each([
     { ready: false },
     { payerId: "" },

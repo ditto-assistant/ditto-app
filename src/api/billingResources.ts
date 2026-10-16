@@ -40,6 +40,7 @@ export const BillingPlanSchema = z.object({
 })
 export const BillingPlansSchema = z.object({
   enabled: z.boolean(),
+  hostedSubscriptions: z.boolean().optional(),
   planVersion: z.string().optional(),
   billingModel: z.literal("flexible_credits").optional(),
   creditUnitsPerUSD: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),

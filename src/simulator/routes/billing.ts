@@ -36,7 +36,7 @@ const unavailableSubscription = () => ({
 })
 
 // Exact approved v5 terms for comparison only. Payments and grants remain disabled.
-const comparisonCatalog = catalog
+const comparisonCatalog = { ...catalog, hostedSubscriptions: true }
 export const billingRoutes: SimulatorRoute[] = [
   // Campaign fulfillment uses real recipient identities and audited receipts.
   // Keep both calls inside the simulator and deny grants like other mutations.
@@ -127,6 +127,16 @@ export const billingRoutes: SimulatorRoute[] = [
   route(
     "POST",
     "/api/v5/users/:userId/billing/subscription/checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/subscription/hosted-checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/hosted-checkout",
     unavailablePayment
   ),
   route(
