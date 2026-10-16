@@ -1,23 +1,17 @@
 # Depot CI
 
-These workflows run on Depot CI, not Depot GitHub Actions runners.
-The GitHub CI workflow remains available through manual dispatch for rollback.
-Depot is the default owner for PR preview deployment and stack cleanup.
-The shared owner switch and rollback procedure are described below.
+## Temporary validation pause
 
-Run the same checks against an uncommitted working tree:
+DITTO-843 pauses automatic CI and overnight validation on this stack base.
+Definitions are retained as `.yml.disabled` for deliberate restoration; local
+checks and test source remain available. Follow the [canonical pause guide](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md)
+for local validation and restoration. Do not routinely replace the paused graph
+with Depot preflights.
 
-```sh
-depot ci run --workflow .depot/workflows/ci.yml
-```
-
-Use `--job <job-id>` for a targeted iteration. Small jobs use 2 CPU / 8 GB;
-medium jobs use 4 CPU / 16 GB; backend Go-heavy jobs use 8 CPU / 32 GB.
-Existing scripts and check behavior are retained. No production secrets are
-needed for these validation workflows.
-
-Required GitHub check: `Depot CI / app-required`, posted by Depot Code Access
-(App 219785). It retains the same fail-closed dependency gate as GitHub CI.
+Preview, release, migration-numbering and cleanup workflows remain active where
+present. Use focused preflights only for an active workflow changed by the task,
+after inspecting its side effects. A preflight does not establish a published-head
+check or deployment result.
 
 ## Firebase PR previews
 
@@ -130,7 +124,6 @@ Local contract validation (no infrastructure mutations):
 
 ```sh
 bun test ./scripts/ci/preview-deployment-contract.test.ts
-depot ci run --workflow .depot/workflows/ci.yml --job lint
 ```
 
 Do not run the deployment job as a preflight: it provisions remote backends and
