@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install canonical generator dependencies
         working-directory: frontend
@@ -75,7 +75,7 @@ jobs:
         run: |
           # Keep an existing valid source pin when catalog bytes are unchanged.
           # Unrelated frontend commits should not create provenance-only PRs.
-          if ! cmp -s frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json; then
+          if ! cmp -s frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json || [[ ! -f backend/pkg/capabilities/provenance.json ]]; then
             python3 backend/scripts/sync-app-capabilities.py --source frontend
             python3 backend/scripts/sync-app-capabilities.py --source frontend --check
           fi
