@@ -68,6 +68,7 @@ import {
 import {
   accountScope,
   COMMENT_MARKER,
+  confirmedPreviewFixture,
   decodeCommentState,
   defaultOrgSlug,
   deriveAccounts,
@@ -75,7 +76,9 @@ import {
   isBackendPreviewScope,
   isBackroomPreviewScope,
   loadRoster,
+  missingGrantedFeatures,
   missingRequiredFeatures,
+  PREVIEW_AI_CONSENT_VERSION,
   type ProvisionOutcome,
   prScope,
   renderComment,
@@ -516,6 +519,10 @@ async function signIn(
 }
 
 interface ProvisionResponse {
+  fixtureState?: "ready" | "fresh"
+  termsVersion?: string
+  aiConsentVersion?: string
+  features?: string[]
   uid: string
   planTier: number
   planTierName: string
@@ -535,6 +542,9 @@ async function provision(
   scope: string
 ): Promise<ProvisionResponse | "unsupported"> {
   const body: Record<string, unknown> = {
+    fixtureState: account.fixtureState ?? "ready",
+    aiConsentVersion: PREVIEW_AI_CONSENT_VERSION,
+    scope,
     planTier: account.planTier,
     firstName: account.firstName,
     lastName: account.lastName,
@@ -542,6 +552,7 @@ async function provision(
   if (account.balanceTokens !== undefined)
     body.balanceTokens = account.balanceTokens
   if (account.memories) body.memories = account.memories
+  if (account.features?.length) body.features = account.features
   if (account.backroomRole) body.backroomRole = account.backroomRole
   if (account.orgRole) {
     body.orgRole = account.orgRole
@@ -817,6 +828,18 @@ async function seed() {
         continue
       }
       outcome.balance = result.balance
+      if (!confirmedPreviewFixture(result, account.fixtureState ?? "ready")) {
+        throw new Error("backend did not confirm the synthetic consent fixture")
+      }
+      outcome.fixtureState = result.fixtureState
+      outcome.termsVersion = result.termsVersion
+      outcome.aiConsentVersion = result.aiConsentVersion
+      if (missingGrantedFeatures(account.features, result.features).length) {
+        throw new Error(
+          "backend did not grant the requested synthetic feature flags"
+        )
+      }
+      outcome.features = account.features
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
@@ -843,7 +866,10 @@ async function seed() {
         outcome.orgRole = result.orgRole
         outcome.orgSlug = result.orgSlug
       }
-      const requiredFeatures = requiredPreviewFeatures(scope)
+      const requiredFeatures = [
+        ...requiredPreviewFeatures(scope),
+        ...(account.features ?? []),
+      ]
       if (requiredFeatures.length) {
         await assertAppPreviewAccess(apiURL, idToken, account, requiredFeatures)
       }

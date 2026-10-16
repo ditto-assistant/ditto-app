@@ -7,6 +7,33 @@ export const PREVIEW_MEMORIES_MAX = 200
 export const PLAN_TIERS = ["free", "spark", "strong", "hero", "legend"] as const
 export type PlanTier = (typeof PLAN_TIERS)[number]
 
+// Matches previewAIConsentVersion in the backend's synthetic-only fixture.
+export const PREVIEW_AI_CONSENT_VERSION = "2026-05-apple-ai-data-sharing"
+const FEATURE_KEY_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/
+
+/** A backend that ignored requested fixture fields must not be called ready. */
+export function confirmedPreviewFixture(
+  input: unknown,
+  expected: "ready" | "fresh"
+): boolean {
+  if (typeof input !== "object" || input === null) return false
+  const result = input as Record<string, unknown>
+  return (
+    result.fixtureState === expected &&
+    result.aiConsentVersion === PREVIEW_AI_CONSENT_VERSION &&
+    typeof result.termsVersion === "string" &&
+    /^[a-zA-Z0-9_.-]{1,80}$/.test(result.termsVersion)
+  )
+}
+
+export function missingGrantedFeatures(
+  requested: readonly string[] | undefined,
+  echoed: unknown
+): string[] {
+  const granted = Array.isArray(echoed) ? echoed : []
+  return (requested ?? []).filter((key) => !granted.includes(key))
+}
+
 /**
  * Return the feature flags a minted app-preview account still lacks.
  *
@@ -62,6 +89,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
   balanceTokens?: number
@@ -82,6 +110,8 @@ export interface AccountSpec {
   orgRole?: OrgRole
   /** Org handle to create or join; defaults to `defaultOrgSlug(scope)` when minted. */
   orgSlug?: string
+  /** Synthetic-account overrides, only on this isolated preview backend. */
+  features?: string[]
 }
 
 export interface Roster {
@@ -172,6 +202,27 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (rec.fixtureState !== undefined) {
+      if (rec.fixtureState !== "ready" && rec.fixtureState !== "fresh") {
+        fail(handle + ".fixtureState must be ready or fresh")
+      }
+      spec.fixtureState = rec.fixtureState
+    }
+    if (rec.features !== undefined && rec.features !== null) {
+      if (!Array.isArray(rec.features) || rec.features.length > 20) {
+        fail(
+          handle + ".features must be an array of at most 20 feature flag keys"
+        )
+      }
+      const features: string[] = []
+      for (const raw of rec.features) {
+        const key = typeof raw === "string" ? raw.trim() : ""
+        if (!FEATURE_KEY_PATTERN.test(key))
+          fail(handle + ".features contains an invalid flag key")
+        if (!features.includes(key)) features.push(key)
+      }
+      if (features.length) spec.features = features
+    }
     if (rec.balanceTokens !== undefined) {
       if (
         !Number.isSafeInteger(rec.balanceTokens) ||
@@ -513,6 +564,10 @@ export function deriveAccounts(
 }
 
 export interface ProvisionOutcome {
+  fixtureState?: "ready" | "fresh"
+  termsVersion?: string
+  aiConsentVersion?: string
+  features?: string[]
   handle: string
   email: string
   uid: string
@@ -673,6 +728,16 @@ export function renderComment(input: CommentInput): string {
       formatTokens(o.balance) +
       " | " +
       memories +
+      " | " +
+      (o.fixtureState === "ready"
+        ? "synthetic consent; onboarding complete"
+        : o.fixtureState === "fresh"
+          ? "fresh; consent required"
+          : "unverified") +
+      " | " +
+      (o.features?.length
+        ? o.features.map((key) => "`" + key + "`").join(", ")
+        : "—") +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       (org
         ? " | " +
@@ -724,11 +789,11 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Plan | Balance | Memories |" +
+    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
       " Status |",
-    "| --- | --- | --- | --- | --- |" +
+    "| --- | --- | --- | --- | --- | --- | --- |" +
       (backroom ? " --- |" : "") +
       (org ? " --- |" : "") +
       " --- |",

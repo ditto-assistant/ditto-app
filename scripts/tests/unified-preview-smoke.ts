@@ -298,13 +298,14 @@ try {
     })
     await servicePage.close()
   }
-  stage = "share"
+  stage = "share document"
   const sharePage = await context.newPage()
   const shareDocument = await sharePage.goto(
     origin("share") + "/auth/sign-in?redirect=%2F"
   )
   if (!shareDocument?.ok())
     throw new Error("Share sign-in document unavailable")
+  stage = "share account roster"
   const rosterEntry = sharePage.locator(
     'form[action="/auth/switch"] input[name="uid"]'
   )
@@ -323,6 +324,7 @@ try {
     .evaluateAll((anchors) =>
       anchors.map((anchor) => (anchor as HTMLAnchorElement).href)
     )
+  stage = "share validated app backlink"
   if (!shareLinks.some((href) => new URL(href).origin === shareAppOrigin))
     throw new Error("Share controller-validated app backlink missing")
   const productionHosts = new Set([
@@ -332,6 +334,7 @@ try {
     "admin.heyditto.ai",
     "share.heyditto.ai",
   ])
+  stage = "share production-link isolation"
   if (shareLinks.some((href) => productionHosts.has(new URL(href).hostname)))
     throw new Error("Share links escaped preview")
   await sharePage.screenshot({ path: `${output}/share.png` })
