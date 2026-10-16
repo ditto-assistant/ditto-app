@@ -35,7 +35,7 @@
     "generate:whats-new": "bun scripts/generate-whats-new.ts",
     "generate:icons": "bun scripts/generate-icons.ts",
     "capabilities:build": "bun scripts/build-capability-manifest.ts",
-    "capabilities:check": "bun scripts/build-capability-manifest.ts --check",
+    "capabilities:check": "bun scripts/build-capability-manifest.ts --check && bun test ./scripts/build-capability-manifest.test.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "test:preview-ws-smoke": "bun scripts/tests/preview-ws-smoke.ts",
     "test-accounts:local": "bun scripts/manage-preview-test-accounts.ts seed --local",
