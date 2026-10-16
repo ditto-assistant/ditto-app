@@ -344,6 +344,43 @@ describe("ChatMessage", () => {
     expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
   })
 
+  it("uses recorded MCP client identity over the caller's source label", () => {
+    render(() => (
+      <ChatMessage
+        content="Saved task decision."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="cursor"
+        memoryMetadata={{
+          _dittoMCPSession: true,
+          _dittoMCPHarness: { id: "codex", evidence: "initialize" },
+        }}
+        menuProps={{ id: "mcp-recorded" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by Codex"
+    )
+  })
+
+  it("does not attribute an unknown auto-routed client from its source label", () => {
+    render(() => (
+      <ChatMessage
+        content="Unidentified client decision."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="codex"
+        memoryMetadata={{ _dittoMCPSession: true }}
+        menuProps={{ id: "mcp-unidentified" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by an agent"
+    )
+  })
+
   it("labels a default 'mcp' source generically in the provenance banner", () => {
     render(() => (
       <ChatMessage

@@ -1,3 +1,4 @@
+import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { Bot, Pencil } from "@/components/v2/V2AppIcons"
 import {
   type Accessor,
@@ -63,6 +64,8 @@ interface ChatMessageProps {
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
+  /** Server-stamped MCP attribution, separate from the caller source label. */
+  memoryMetadata?: Record<string, unknown>
   // Provenance detail for the source; for chat connectors this is the channel
   // or chat label, e.g. "#frontend".
   sourceContext?: string
@@ -301,10 +304,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       .join("")
     return prettyJSON(text)
   })
-  // "mcp" is the save_memory default when the client sent no name; anything
-  // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
-  const agentMemorySourceLabel = () =>
-    props.source && props.source !== "mcp" ? props.source : t(msg("an agent"))
+  const agentMemorySourceLabel = () => {
+    const harness = mcpHarnessIdentity({
+      mcpHarness: props.memoryMetadata?._dittoMCPHarness,
+    })
+    if (harness) return harness.name
+    // Automatic saves with no recognized client stay unattributed. The raw
+    // source is caller data and cannot contradict the server's identity.
+    if (props.memoryMetadata?._dittoMCPSession === true)
+      return t(msg("an agent"))
+    return props.source && props.source !== "mcp"
+      ? props.source
+      : t(msg("an agent"))
+  }
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
