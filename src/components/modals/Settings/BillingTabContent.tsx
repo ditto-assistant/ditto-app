@@ -380,7 +380,7 @@ const WebBillingTabContent: Component<{
     } finally {
       // Only installed apps stay on this page after an external handoff.
       // A normal tab keeps its loading state until navigation commits.
-      if (isPWA) setBillingAction(null)
+      if (isPWA || authUser()?.uid !== userID) setBillingAction(null)
     }
   }
 

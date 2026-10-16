@@ -667,28 +667,43 @@ describe("BillingTabContent", () => {
     }
   )
 
-  it("does not navigate to a stale account's portal after switching accounts while it loads", async () => {
-    const [userID, setUserID] = createSignal("user-1")
-    mocks.readUserID = userID
-    mocks.userData.stripeCustomerID = "cus_test"
-    let complete!: (session: { url: string }) => void
-    mocks.createPortal.mockReturnValueOnce(
-      new Promise((resolve) => {
-        complete = resolve
-      })
-    )
-    render(() => <BillingTabContent />)
-    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
-    setUserID("user-2")
-    complete({ url: "https://billing.stripe.com/test-portal" })
-    await waitFor(() =>
-      expect(
+  it.each([
+    { isPWA: true, failure: false },
+    { isPWA: false, failure: false },
+    { isPWA: true, failure: true },
+    { isPWA: false, failure: true },
+  ])(
+    "clears a stale account portal request (PWA=$isPWA, failure=$failure)",
+    async ({ isPWA, failure }) => {
+      mocks.isPWA = isPWA
+      const [userID, setUserID] = createSignal("user-1")
+      mocks.readUserID = userID
+      mocks.userData.stripeCustomerID = "cus_test"
+      let complete!: (session: { url: string }) => void
+      let reject!: (error: Error) => void
+      mocks.createPortal.mockReturnValueOnce(
+        new Promise((resolve, fail) => {
+          complete = resolve
+          reject = fail
+        })
+      )
+      render(() => <BillingTabContent />)
+      fireEvent.click(
         screen.getByRole("button", { name: "Manage subscription" })
-      ).toBeEnabled()
-    )
-    expect(mocks.assign).not.toHaveBeenCalled()
-    expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
-  })
+      )
+      setUserID("user-2")
+      if (failure) reject(new Error("Previous account request failed"))
+      else complete({ url: "https://billing.stripe.com/test-portal" })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Manage subscription" })
+        ).toBeEnabled()
+      )
+      expect(mocks.assign).not.toHaveBeenCalled()
+      expect(mocks.notifyError).not.toHaveBeenCalled()
+      expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
+    }
+  )
 
   it("hides a completed handoff when the account changes", async () => {
     const [userID, setUserID] = createSignal("user-1")
