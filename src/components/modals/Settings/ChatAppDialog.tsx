@@ -243,6 +243,13 @@ export const ChatAppDialog: Component<{
                   are available on Free.
                 </T>
               </p>
+              <Show when={!props.onViewPlans}>
+                <p>
+                  <T>
+                    After setup, choose a plan in Settings › Plans &amp; usage.
+                  </T>
+                </p>
+              </Show>
               <div class="flex flex-wrap gap-2">
                 <Show when={props.onViewPlans}>
                   <Button

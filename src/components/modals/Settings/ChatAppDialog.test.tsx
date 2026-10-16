@@ -102,6 +102,21 @@ afterEach(() => {
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it("keeps plan navigation guidance when onboarding has no plans callback", () => {
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(/After setup, choose a plan in Settings › Plans & usage/)
+    ).toBeVisible()
+  })
   it("offers plans and a fresh entitlement check without connecting automatically", () => {
     const [restricted, setRestricted] = createSignal(true)
     const plans = vi.fn()
