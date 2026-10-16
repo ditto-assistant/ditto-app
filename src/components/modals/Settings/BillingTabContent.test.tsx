@@ -549,7 +549,7 @@ describe("BillingTabContent", () => {
     complete({ url: "https://billing.stripe.com/test-portal" })
     await waitFor(() => {
       expect(
-        screen.getByText("Opening Stripe in your browser…")
+        screen.getByText("Continue on Stripe in your browser")
       ).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
     })
@@ -559,8 +559,9 @@ describe("BillingTabContent", () => {
       .mockReturnValue("hidden")
     fireEvent(document, new Event("visibilitychange"))
     visibility.mockRestore()
+    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
     expect(
-      screen.getByText("Stripe opened in your browser")
+      screen.getByText("Continue on Stripe in your browser")
     ).toBeInTheDocument()
     expect(screen.queryByText("Opening portal")).toBeNull()
     expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
@@ -572,6 +573,9 @@ describe("BillingTabContent", () => {
       "https://billing.stripe.com/test-portal"
     )
     expect(mocks.createPortal).toHaveBeenCalledOnce()
+    expect(
+      screen.getByText("Continue on Stripe in your browser")
+    ).toBeInTheDocument()
   })
 
   it("does not flash an opened message in a normal browser tab before Stripe navigation commits", async () => {
@@ -585,7 +589,7 @@ describe("BillingTabContent", () => {
     ).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
     expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    expect(screen.queryByText("Opening Stripe in your browser…")).toBeNull()
+    expect(screen.queryByText("Continue on Stripe in your browser")).toBeNull()
   })
 
   it.each([60_000, 10 * 60_000])(
@@ -661,7 +665,7 @@ describe("BillingTabContent", () => {
       )
       await waitFor(() =>
         expect(
-          screen.getByText("Opening Stripe in your browser…")
+          screen.getByText("Continue on Stripe in your browser")
         ).toBeInTheDocument()
       )
     }

@@ -13,7 +13,6 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
   onMount,
   Show,
   untrack,
@@ -177,7 +176,6 @@ const WebBillingTabContent: Component<{
     userID: string
     url: string
     createdAt: number
-    opened: boolean
   } | null>(null)
   const portalURL = () => {
     const handoff = portalHandoff()
@@ -201,19 +199,6 @@ const WebBillingTabContent: Component<{
 
   onMount(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
-    if (!isPWA) return
-    const markOpened = () => {
-      if (document.visibilityState !== "hidden") return
-      setPortalHandoff((handoff) =>
-        handoff && handoff.userID === authUser()?.uid
-          ? { ...handoff, opened: true }
-          : handoff
-      )
-    }
-    document.addEventListener("visibilitychange", markOpened)
-    onCleanup(() =>
-      document.removeEventListener("visibilitychange", markOpened)
-    )
   })
 
   const paidTiers = createMemo(() => {
@@ -368,7 +353,6 @@ const WebBillingTabContent: Component<{
           userID,
           url: session.url,
           createdAt: Date.now(),
-          opened: document.visibilityState === "hidden",
         })
     } catch (error) {
       if (authUser()?.uid !== userID) return
@@ -394,11 +378,6 @@ const WebBillingTabContent: Component<{
     }
     try {
       window.location.assign(url)
-      setPortalHandoff((handoff) =>
-        handoff
-          ? { ...handoff, opened: document.visibilityState === "hidden" }
-          : handoff
-      )
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Unable to open subscription portal")),
@@ -771,14 +750,7 @@ const WebBillingTabContent: Component<{
                     <Show when={portalURL()}>
                       <V2SettingsRow
                         role="status"
-                        title={
-                          <Show
-                            when={portalHandoff()?.opened}
-                            fallback={<T>Opening Stripe in your browser…</T>}
-                          >
-                            <T>Stripe opened in your browser</T>
-                          </Show>
-                        }
+                        title={<T>Continue on Stripe in your browser</T>}
                       />
                     </Show>
                   </>
