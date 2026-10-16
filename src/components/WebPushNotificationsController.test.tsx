@@ -186,6 +186,100 @@ describe("installed web app push", () => {
     expect(mocks.registerDevice).toHaveBeenCalledTimes(2)
   })
 
+  it("retries a failed registration when the app comes back online or into view", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    mocks.getToken.mockRejectedValueOnce(new Error("offline"))
+    mount()
+    await waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(mocks.registerDevice).not.toHaveBeenCalled()
+
+    // Same account and an unchanged grant: only the recovery path can retry.
+    window.dispatchEvent(new Event("online"))
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+
+    // Registered now, so neither signal registers again.
+    window.dispatchEvent(new Event("online"))
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.getToken).toHaveBeenCalledTimes(2)
+    expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
+
+  it("retries a failed registration when the app returns to the foreground", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    mocks.registerDevice.mockRejectedValueOnce(new Error("503"))
+    mount()
+    await waitFor(() => expect(warn).toHaveBeenCalled())
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    warn.mockRestore()
+  })
+
+  it("retries a failed registration on its own a bounded number of times", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    mocks.registerDevice.mockRejectedValue(new Error("503"))
+    try {
+      mount()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(mocks.registerDevice).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(mocks.registerDevice).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(mocks.registerDevice).toHaveBeenCalledTimes(4)
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(mocks.registerDevice).toHaveBeenCalledTimes(4)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it("waits for the previous account's token deletion before registering the next", async () => {
+    mount()
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+
+    // Firebase keeps handing out the old token until deletion finishes.
+    let finishDeletion = () => {}
+    let deleted = false
+    mocks.deleteToken.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDeletion = () => {
+            deleted = true
+            resolve()
+          }
+        })
+    )
+    mocks.getToken.mockImplementation(async () =>
+      deleted ? "fresh-token" : "web-token"
+    )
+
+    setUID("")
+    setUID("other")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.deleteToken).toHaveBeenCalledTimes(1)
+    expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
+
+    finishDeletion()
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    expect(mocks.registerDevice).toHaveBeenLastCalledWith(
+      "device-1",
+      expect.objectContaining({ token: "fresh-token", platform: "web" })
+    )
+  })
+
   it("routes an alert tapped while a window is open", async () => {
     mount()
     const tap = {
