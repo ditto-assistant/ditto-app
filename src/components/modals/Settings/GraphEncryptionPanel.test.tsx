@@ -390,6 +390,19 @@ describe("GraphEncryptionPanel — one-way controls", () => {
     expect(button.hasAttribute("disabled")).toBe(false)
     expect(screen.queryByText(/that extra-private search supports/i)).toBeNull()
   })
+  it("offers private indexed search above the old cap without promising unlimited throughput", () => {
+    setServerState(
+      graph({ memoryCount: 10453, privateSearchIndexAvailable: true })
+    )
+    renderPanel()
+    const button = screen.getByRole("button", { name: "Hide search data too" })
+    expect(button.hasAttribute("disabled")).toBe(false)
+    expect(screen.queryByText(/that extra-private search supports/i)).toBeNull()
+    fireEvent.click(button)
+    expect(confirmText()).toMatch(/without a memory-count cutoff/)
+    expect(confirmText()).toMatch(/servers/)
+    expect(confirmText()).not.toMatch(/turns off entirely/)
+  })
 
   it("keeps the button's name while working and marks it busy", () => {
     mocks.pending = true
