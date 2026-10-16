@@ -14,6 +14,7 @@ import {
   createSignal,
   For,
   onMount,
+  onCleanup,
   Show,
   untrack,
 } from "solid-js"
@@ -44,7 +45,11 @@ import {
   getInitialBillingStoreEnvironment,
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import {
+  getPlatformInfo,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import {
@@ -90,6 +95,7 @@ const WebBillingTabContent: Component<{
   showBalance?: boolean
 }> = (props) => {
   const t = useT()
+  const isPWA = getPlatformInfo().isPWA
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   let retainedUserID = authUser()?.uid
@@ -171,6 +177,7 @@ const WebBillingTabContent: Component<{
     userID: string
     url: string
     createdAt: number
+    opened: boolean
   } | null>(null)
   const portalURL = () => {
     const handoff = portalHandoff()
@@ -194,6 +201,19 @@ const WebBillingTabContent: Component<{
 
   onMount(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
+    if (!isPWA) return
+    const markOpened = () => {
+      if (document.visibilityState !== "hidden") return
+      setPortalHandoff((handoff) =>
+        handoff && handoff.userID === authUser()?.uid
+          ? { ...handoff, opened: true }
+          : handoff
+      )
+    }
+    document.addEventListener("visibilitychange", markOpened)
+    onCleanup(() =>
+      document.removeEventListener("visibilitychange", markOpened)
+    )
   })
 
   const paidTiers = createMemo(() => {
@@ -343,16 +363,24 @@ const WebBillingTabContent: Component<{
       })
       if (authUser()?.uid !== userID) return
       window.location.assign(session.url)
-      setPortalHandoff({ userID, url: session.url, createdAt: Date.now() })
+      if (isPWA)
+        setPortalHandoff({
+          userID,
+          url: session.url,
+          createdAt: Date.now(),
+          opened: document.visibilityState === "hidden",
+        })
     } catch (error) {
       if (authUser()?.uid !== userID) return
+      setBillingAction(null)
       notifyError(error, t, {
         operation: t(msg("Unable to open subscription portal")),
         where: "Settings › Billing",
       })
     } finally {
-      // A standalone PWA can hand this URL to the browser without unloading.
-      setBillingAction(null)
+      // Only installed apps stay on this page after an external handoff.
+      // A normal tab keeps its loading state until navigation commits.
+      if (isPWA) setBillingAction(null)
     }
   }
 
@@ -366,6 +394,11 @@ const WebBillingTabContent: Component<{
     }
     try {
       window.location.assign(url)
+      setPortalHandoff((handoff) =>
+        handoff
+          ? { ...handoff, opened: document.visibilityState === "hidden" }
+          : handoff
+      )
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Unable to open subscription portal")),
@@ -738,7 +771,14 @@ const WebBillingTabContent: Component<{
                     <Show when={portalURL()}>
                       <V2SettingsRow
                         role="status"
-                        title={<T>Stripe opened in your browser</T>}
+                        title={
+                          <Show
+                            when={portalHandoff()?.opened}
+                            fallback={<T>Opening Stripe in your browser…</T>}
+                          >
+                            <T>Stripe opened in your browser</T>
+                          </Show>
+                        }
                       />
                     </Show>
                   </>

@@ -243,17 +243,10 @@ const WebResourcePlanCard: Component<{
   const hostedSubscriptions = () =>
     catalog()?.hostedSubscriptions === true &&
     (noRecurringContract() ||
-      (target()?.planKey === "pro" &&
+      ((target()?.planKey === "pro" || target()?.planKey === "solo") &&
         (billedSeatQuantity(seats()) ?? Infinity) <= 30_000 &&
         subscription()?.price.available !== false &&
-        subscription()?.price.interval === "month" &&
-        (target()?.monthlyAmountCents ?? 0) +
-          Math.max(
-            0,
-            (billedSeatQuantity(seats()) ?? 0) - (target()?.includedSeats ?? 1)
-          ) *
-            (target()?.additionalSeatAmountCents ?? 0) >
-          (subscription()?.price.amountCents ?? Infinity)))
+        subscription()?.price.interval === "month"))
   const seatPlan = () => (target()?.includedSeats ?? 1) > 1
   createEffect(
     on(

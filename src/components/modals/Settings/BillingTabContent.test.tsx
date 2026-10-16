@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   assign: vi.fn(),
   notifyError: vi.fn(),
   readUserID: undefined as (() => string) | undefined,
+  isPWA: true,
   isNative: false,
   isNativeIOS: false,
   userData: {
@@ -69,6 +70,7 @@ vi.mock("@/api/subscriptions", () => ({
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 
 vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => ({ isPWA: mocks.isPWA }),
   isNativePlatform: () => mocks.isNative,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
 }))
@@ -180,6 +182,7 @@ vi.mock("@tanstack/solid-query", () => ({
 describe("BillingTabContent", () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
+    mocks.isPWA = true
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
@@ -546,10 +549,19 @@ describe("BillingTabContent", () => {
     complete({ url: "https://billing.stripe.com/test-portal" })
     await waitFor(() => {
       expect(
-        screen.getByText("Stripe opened in your browser")
+        screen.getByText("Opening Stripe in your browser…")
       ).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
     })
+    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    fireEvent(document, new Event("visibilitychange"))
+    visibility.mockRestore()
+    expect(
+      screen.getByText("Stripe opened in your browser")
+    ).toBeInTheDocument()
     expect(screen.queryByText("Opening portal")).toBeNull()
     expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
       "https://billing.stripe.com/test-portal"
@@ -560,6 +572,20 @@ describe("BillingTabContent", () => {
       "https://billing.stripe.com/test-portal"
     )
     expect(mocks.createPortal).toHaveBeenCalledOnce()
+  })
+
+  it("does not flash an opened message in a normal browser tab before Stripe navigation commits", async () => {
+    mocks.isPWA = false
+    mocks.userData.stripeCustomerID = "cus_test"
+    render(() => <BillingTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    await waitFor(() => expect(mocks.assign).toHaveBeenCalledOnce())
+    expect(
+      screen.getByRole("button", { name: "Opening portal" })
+    ).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
+    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+    expect(screen.queryByText("Opening Stripe in your browser…")).toBeNull()
   })
 
   it.each([60_000, 10 * 60_000])(
@@ -635,7 +661,7 @@ describe("BillingTabContent", () => {
       )
       await waitFor(() =>
         expect(
-          screen.getByText("Stripe opened in your browser")
+          screen.getByText("Opening Stripe in your browser…")
         ).toBeInTheDocument()
       )
     }
