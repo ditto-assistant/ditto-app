@@ -31,6 +31,7 @@ import {
   MANIFEST_VERSION,
 } from "../src/capabilities/schema"
 import {
+  type AuthoredCapability,
   curatedCapabilities,
   settingsTabProse,
 } from "../src/capabilities/prose"
@@ -85,7 +86,10 @@ function uniq(values: string[]): string[] {
   return [...new Set(values.filter((v) => v && v.trim().length > 0))]
 }
 
-function build(): { manifest: CapabilityManifest; errors: string[] } {
+export function build(curated: AuthoredCapability[] = curatedCapabilities): {
+  manifest: CapabilityManifest
+  errors: string[]
+} {
   const errors: string[] = []
   const nav = parseSettingsNav()
   const navById = new Map(nav.map((n) => [n.id, n]))
@@ -142,12 +146,15 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
   }
 
   // --- Curated capabilities (fully authored) ---
-  for (const c of curatedCapabilities) {
+  for (const c of curated) {
     capabilities.push(
       CapabilitySchema.parse({
         ...c,
         availability:
-          c.availability ?? (c.requires?.length ? "conditional" : "shipped"),
+          c.availability ??
+          (c.requires?.length || c.requiresAny?.length
+            ? "conditional"
+            : "shipped"),
         constraints: c.constraints ?? [],
         howTo: c.howTo ?? [],
         keywords: uniq(c.keywords ?? []),
@@ -213,4 +220,4 @@ function main() {
   console.log(`✓ Wrote ${OUT} (${manifest.capabilities.length} capabilities).`)
 }
 
-main()
+if (import.meta.main) main()

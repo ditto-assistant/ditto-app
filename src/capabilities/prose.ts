@@ -45,6 +45,7 @@ export type AuthoredCapability = {
   howTo?: string[]
   keywords?: string[]
   requires?: string[]
+  requiresAny?: string[]
   platforms?: Platform[]
   availability?: CapabilityAvailability
   constraints?: string[]
