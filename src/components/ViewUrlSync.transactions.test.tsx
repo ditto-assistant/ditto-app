@@ -28,7 +28,11 @@ import {
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 import { parsePathToView } from "@/lib/viewRoutes"
-import { takeWebPushTapFromLocation, WEB_PUSH_CLICK_PARAM } from "@/lib/webPush"
+import {
+  captureWebPushLaunchTap,
+  takeWebPushLaunchTap,
+  WEB_PUSH_CLICK_PARAM,
+} from "@/lib/webPush"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import ViewUrlSync from "@/components/ViewUrlSync"
 
@@ -74,13 +78,15 @@ afterEach(() => {
 // ViewUrlSync, the way a friend-request tap does.
 const LaunchTap = () => {
   onMount(() => {
-    if (takeWebPushTapFromLocation()) requestFriends()
+    if (takeWebPushLaunchTap()) requestFriends()
   })
   return null
 }
 
 function mount(path: string, launchTap = false) {
   window.history.replaceState({ _depth: window.history.length - 1 }, "", path)
+  // What src/index.jsx does before the app renders.
+  if (launchTap) captureWebPushLaunchTap()
   const Harness = () => {
     const surface = useSurfaceCoordinator()
     const navigate = useNavigate()
@@ -163,7 +169,7 @@ it("pushes deliberate coordinator destinations and restores them with browser hi
   await waitFor(() => expect(mainSurface()).toBe("files"))
 })
 
-it("lets a tapped web push route a cold launch and drops the tap from the URL", async () => {
+it("lets a tapped web push route a cold launch and keeps the tap out of the URL", async () => {
   const tap = { id: "n-1", data: { type: "friend_request" } }
   // In the app the tap routes on mount, before auth settles and the startup
   // path is hydrated; that hydration must not put the launch surface back.
@@ -172,6 +178,7 @@ it("lets a tapped web push route a cold launch and drops the tap from the URL", 
     `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`,
     true
   )
+  expect(window.location.search).toBe("")
   expect(mainSurface()).toBe("friends")
   authLoading.set(false)
   await waitFor(() => expect(window.location.pathname).toBe("/friends"))

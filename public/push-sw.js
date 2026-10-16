@@ -25,8 +25,14 @@ const mustShowEveryPush =
   /AppleWebKit/.test(self.navigator.userAgent) &&
   !/Chrome|Chromium|CriOS|Edg|Android/.test(self.navigator.userAgent)
 
+// What to show for a push that carries nothing readable. Only WebKit needs
+// it, to keep the subscription; elsewhere such a push is dropped.
+const UNREADABLE_PUSH = mustShowEveryPush
+  ? { id: "", title: "Ditto", body: "", data: {} }
+  : null
+
 function parsePush(event) {
-  if (!event.data) return null
+  if (!event.data) return UNREADABLE_PUSH
   try {
     const payload = event.data.json()
     const notification = payload.notification || {}
@@ -38,7 +44,7 @@ function parsePush(event) {
       data,
     }
   } catch {
-    return null
+    return UNREADABLE_PUSH
   }
 }
 
@@ -133,7 +139,11 @@ self.addEventListener("notificationclick", (event) => {
         answered.find((window) => window.client.focused) ??
         answered[0]
       if (target) {
-        await target.client.focus()
+        try {
+          await target.client.focus()
+        } catch {
+          // Focus is best effort; the window still routes the tap.
+        }
         target.client.postMessage({ type: CLICK_MESSAGE, tap })
         return
       }

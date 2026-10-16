@@ -13,7 +13,7 @@ import {
   getWebPushToken,
   isWebPushSupported,
   parseWebPushTap,
-  takeWebPushTapFromLocation,
+  takeWebPushLaunchTap,
   WEB_PUSH_CLICK_MESSAGE,
   WEB_PUSH_PROBE_MESSAGE,
 } from "@/lib/webPush"
@@ -49,6 +49,9 @@ export default function WebPushNotificationsController() {
   // The previous account's token deletion. Shared across sign-ins so that an
   // account signing in before it settles cannot register the doomed token.
   let pendingReset: Promise<void> = Promise.resolve()
+  // The device request last sent. Invalidating its response cannot recall it,
+  // so a reset waits for it rather than letting it land after the next one.
+  let deviceRequest: Promise<void> = Promise.resolve()
   let disposed = false
 
   const cancelRetry = (): void => {
@@ -97,11 +100,16 @@ export default function WebPushNotificationsController() {
       )
         return
       if (registeredUID === uid && registeredToken === token) return
-      await registerNativeNotificationDevice(getDeviceID(), {
+      const request = registerNativeNotificationDevice(getDeviceID(), {
         token,
         platform: "web",
         appVersion: APP_VERSION,
       })
+      deviceRequest = request.then(
+        () => undefined,
+        () => undefined
+      )
+      await request
       if (registrationVersion !== version || auth.user()?.uid !== uid) return
       registeredUID = uid
       registeredToken = token
@@ -162,8 +170,11 @@ export default function WebPushNotificationsController() {
           if (identityChanged) {
             forgetRegistration()
             // A new account must never inherit the previous account's token;
-            // register() waits for this deletion to settle.
+            // register() waits for this deletion, which waits for any device
+            // request the previous account still has in flight.
+            const inFlight = deviceRequest
             pendingReset = pendingReset
+              .then(() => inFlight)
               .then(() => deleteWebPushToken())
               .catch(() => undefined)
             if (uid && permission === "granted") void register(uid)
@@ -197,14 +208,14 @@ export default function WebPushNotificationsController() {
 }
 
 /**
- * Routes the tap that opened this window (the worker's `?ditto_push=` URL).
- * Mounted after ViewUrlSync inside the signed-in shell: routing any earlier
- * lets the startup path hydration put the app back on its launch surface.
+ * Routes the tap that opened this window (the worker's `?ditto_push=` URL,
+ * captured at startup). Mounted after ViewUrlSync inside the signed-in shell,
+ * which leaves the first screen to it.
  */
 export function WebPushLaunchTap() {
   const { handleNotificationTap } = useNotificationTapRouter()
   onMount(() => {
-    const tap = takeWebPushTapFromLocation()
+    const tap = takeWebPushLaunchTap()
     if (tap) handleNotificationTap(tap)
   })
   return null

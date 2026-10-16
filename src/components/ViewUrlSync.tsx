@@ -22,7 +22,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
-import { WEB_PUSH_CLICK_PARAM } from "@/lib/webPush"
+import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
 
 declare global {
@@ -95,6 +95,12 @@ export default function ViewUrlSync() {
             const firstHydration = !hydrated()
             const initialLaunch = !window.__dittoInitialViewHydrated
             window.__dittoInitialViewHydrated = true
+            // A tapped alert opened this window and WebPushLaunchTap routes it;
+            // the launch path must not open its own surface over that.
+            if (initialLaunch && takeWebPushLaunchSurface()) {
+              setHydrated(true)
+              return
+            }
             // Do not replay startup after a shell remount, or turn Back to chats
             // into another draft. An existing pending target also survives reloads
             // of this component; its identity is deliberately absent from the URL.
@@ -142,11 +148,9 @@ export default function ViewUrlSync() {
             // HomeScreen on mount; don't clobber them with the home surface
             // before that runs. The reflect effect normalizes the URL afterward
             // once HomeScreen has switched to the requested surface.
-            // A tapped web push (`?ditto_push=`) is routed by WebPushLaunchTap
-            // on mount the same way.
             if (
               pathname === "/" &&
-              /[?&](openModal|openTab|ditto_push)=/.test(location.search)
+              /[?&](openModal|openTab)=/.test(location.search)
             ) {
               return
             }
@@ -182,8 +186,6 @@ export default function ViewUrlSync() {
       agentTasksView: agentTasksView(),
     })
     const query = new URLSearchParams(location.search)
-    // Consumed on launch; carrying it forward would replay the tap on reload.
-    query.delete(WEB_PUSH_CLICK_PARAM)
     if (
       surfaces.surface() === "files" &&
       filesMemoryView() === "closed" &&

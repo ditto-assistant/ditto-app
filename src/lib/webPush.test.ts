@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { deleteWebPushToken, isWebPushSupported } from "./webPush"
+import {
+  captureWebPushLaunchTap,
+  deleteWebPushToken,
+  getWebPushToken,
+  isWebPushSupported,
+  takeWebPushLaunchSurface,
+  takeWebPushLaunchTap,
+  WEB_PUSH_CLICK_PARAM,
+} from "./webPush"
 
 const platform = vi.hoisted(() => ({ native: false, pwa: true }))
 const firebase = vi.hoisted(() => ({
@@ -95,5 +103,66 @@ describe("deleteWebPushToken", () => {
     await deleteWebPushToken()
     expect(firebase.getToken).not.toHaveBeenCalled()
     expect(firebase.deleteToken).not.toHaveBeenCalled()
+  })
+})
+
+describe("getWebPushToken", () => {
+  it("fails instead of hanging when no service worker ever activates", async () => {
+    vi.useFakeTimers()
+    try {
+      Object.defineProperty(navigator, "serviceWorker", {
+        configurable: true,
+        value: { ready: new Promise(() => {}) },
+      })
+      const token = getWebPushToken()
+      const settled = expect(token).rejects.toThrow("never became ready")
+      await vi.advanceTimersByTimeAsync(10_000)
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("captureWebPushLaunchTap", () => {
+  afterEach(() => {
+    takeWebPushLaunchTap()
+    takeWebPushLaunchSurface()
+    window.history.replaceState(null, "", "/")
+  })
+
+  const launch = (value: string) =>
+    window.history.replaceState(
+      null,
+      "",
+      `/?keep=1&${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(value)}`
+    )
+
+  it("takes the tap out of the URL and hands it out once", () => {
+    const tap = { id: "n-1", title: "Ada", body: "Shared", data: { a: "b" } }
+    launch(JSON.stringify(tap))
+    captureWebPushLaunchTap()
+    // The notification text never lingers in the address bar.
+    expect(window.location.search).toBe("?keep=1")
+    expect(takeWebPushLaunchTap()).toEqual(tap)
+    expect(takeWebPushLaunchTap()).toBeNull()
+    expect(takeWebPushLaunchSurface()).toBe(true)
+    expect(takeWebPushLaunchSurface()).toBe(false)
+  })
+
+  it("drops a tap it cannot read, leaving the launch screen alone", () => {
+    launch("{not json")
+    captureWebPushLaunchTap()
+    expect(window.location.search).toBe("?keep=1")
+    expect(takeWebPushLaunchTap()).toBeNull()
+    expect(takeWebPushLaunchSurface()).toBe(false)
+  })
+
+  it("does nothing for an ordinary launch", () => {
+    window.history.replaceState(null, "", "/?keep=1")
+    captureWebPushLaunchTap()
+    expect(window.location.search).toBe("?keep=1")
+    expect(takeWebPushLaunchTap()).toBeNull()
+    expect(takeWebPushLaunchSurface()).toBe(false)
   })
 })

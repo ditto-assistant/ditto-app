@@ -7,6 +7,7 @@ import {
   requestNativeNotificationPermission,
 } from "@/lib/nativeNotificationPermission"
 import {
+  captureWebPushLaunchTap,
   WEB_PUSH_CLICK_MESSAGE,
   WEB_PUSH_CLICK_PARAM,
   WEB_PUSH_PROBE_MESSAGE,
@@ -133,11 +134,12 @@ describe("installed web app push", () => {
       "",
       `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
     )
+    // The worker may open a browser tab with the tap in the URL.
+    captureWebPushLaunchTap()
+    expect(window.location.search).toBe("")
     mount()
     render(() => <WebPushLaunchTap />)
-    // The worker may open a browser tab with the tap in the URL.
     await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
-    expect(window.location.search).toBe("")
 
     const reply = await probe()
     expect(reply).toEqual({ installed: false })
@@ -280,6 +282,31 @@ describe("installed web app push", () => {
     )
   })
 
+  it("lets the previous account's in-flight device request land before the next registers", async () => {
+    let finishRequest = () => {}
+    mocks.registerDevice.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishRequest = resolve))
+    )
+    mount()
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+
+    // Switch accounts while the first account's request is still on the wire.
+    mocks.getToken.mockResolvedValue("fresh-token")
+    setUID("")
+    setUID("other")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.deleteToken).not.toHaveBeenCalled()
+    expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
+
+    finishRequest()
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    expect(mocks.deleteToken).toHaveBeenCalledTimes(1)
+    expect(mocks.registerDevice).toHaveBeenLastCalledWith(
+      "device-1",
+      expect.objectContaining({ token: "fresh-token", platform: "web" })
+    )
+  })
+
   it("routes an alert tapped while a window is open", async () => {
     mount()
     const tap = {
@@ -307,6 +334,9 @@ describe("installed web app push", () => {
       "",
       `/?keep=1&${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
     )
+    // Startup takes the tap out of the URL before anything renders.
+    captureWebPushLaunchTap()
+    expect(window.location.search).toBe("?keep=1")
     // The controller sits outside the router, where routing would be undone
     // by the shell's startup path hydration; the launch tap waits for it.
     mount()
@@ -314,7 +344,9 @@ describe("installed web app push", () => {
     expect(mocks.handleTap).not.toHaveBeenCalled()
     render(() => <WebPushLaunchTap />)
     await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
+    // Handed out once: a later mount of the signed-in shell does not replay it.
+    render(() => <WebPushLaunchTap />)
+    await Promise.resolve()
     expect(mocks.handleTap).toHaveBeenCalledTimes(1)
-    expect(window.location.search).toBe("?keep=1")
   })
 })

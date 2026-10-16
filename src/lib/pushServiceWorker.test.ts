@@ -114,6 +114,29 @@ describe("web push service worker", () => {
     expect(worker.registration.showNotification).toHaveBeenCalledTimes(1)
   })
 
+  it("still shows something on WebKit for a push it cannot read", async () => {
+    const unreadable = {
+      data: {
+        json: () => {
+          throw new SyntaxError("Unexpected token")
+        },
+      },
+    }
+    const { worker, dispatch } = loadWorker(IOS)
+    await dispatch("push", unreadable)
+    await dispatch("push", { data: null })
+    expect(worker.registration.showNotification).toHaveBeenCalledTimes(2)
+    expect(worker.registration.showNotification).toHaveBeenCalledWith(
+      "Ditto",
+      expect.objectContaining({ body: "" })
+    )
+
+    // Outside WebKit an unreadable push is dropped.
+    const chrome = loadWorker(CHROME)
+    await chrome.dispatch("push", unreadable)
+    expect(chrome.worker.registration.showNotification).not.toHaveBeenCalled()
+  })
+
   it("hands a tap to an open window so it routes in place", async () => {
     const app = windowClient({ answers: { installed: true } })
     const { worker, dispatch } = loadWorker(CHROME, [app])
@@ -150,6 +173,17 @@ describe("web push service worker", () => {
     expect(tab.taps).toEqual([tap])
     expect(tab.focus).toHaveBeenCalled()
     expect(worker.clients.openWindow).not.toHaveBeenCalled()
+  })
+
+  it("still routes the tap when the window refuses focus", async () => {
+    const app = windowClient({ answers: { installed: true } })
+    app.focus.mockRejectedValueOnce(new Error("not allowed to focus"))
+    const { dispatch } = loadWorker(CHROME, [app])
+    const tap = { id: "n-1", data: { href: "/tasks" } }
+    await dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: tap },
+    })
+    expect(app.taps).toEqual([tap])
   })
 
   it("never drops a tap on a window that cannot route it", async () => {

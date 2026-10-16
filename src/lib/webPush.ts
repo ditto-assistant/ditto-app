@@ -60,9 +60,33 @@ async function messaging() {
   return getMessaging(getActiveAuth().app)
 }
 
+// `serviceWorker.ready` never settles when no worker activates (a failed first
+// install, say), which would leave a registration hanging instead of failing
+// into its retry.
+const SERVICE_WORKER_READY_TIMEOUT_MS = 10_000
+
+function serviceWorkerReady(): Promise<ServiceWorkerRegistration> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("Service worker never became ready")),
+      SERVICE_WORKER_READY_TIMEOUT_MS
+    )
+    navigator.serviceWorker.ready.then(
+      (registration) => {
+        clearTimeout(timer)
+        resolve(registration)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
 export async function getWebPushToken(): Promise<string> {
   const { getToken } = await import("firebase/messaging")
-  const serviceWorkerRegistration = await navigator.serviceWorker.ready
+  const serviceWorkerRegistration = await serviceWorkerReady()
   return getToken(await messaging(), {
     vapidKey: vapidKey(),
     serviceWorkerRegistration,
@@ -70,7 +94,7 @@ export async function getWebPushToken(): Promise<string> {
 }
 
 export async function deleteWebPushToken(): Promise<void> {
-  const serviceWorkerRegistration = await navigator.serviceWorker.ready
+  const serviceWorkerRegistration = await serviceWorkerReady()
   // Nothing to delete when this install never subscribed.
   if (!(await serviceWorkerRegistration.pushManager.getSubscription())) return
   const { deleteToken, getToken } = await import("firebase/messaging")
@@ -98,19 +122,43 @@ export function parseWebPushTap(value: unknown): WebPushTap | null {
   }
 }
 
+let launchTap: WebPushTap | null = null
+let launchSurfacePending = false
+
 /**
- * Reads (and removes) a tap the service worker handed to a freshly opened
- * window, so a reload or shared link never replays it.
+ * Takes the tap the service worker opened this window with out of the URL, at
+ * startup and before the router or sign-in reads it: the notification text
+ * never sits in the address bar while the app boots, and a reload or shared
+ * link never replays it. WebPushLaunchTap routes the kept tap once the
+ * signed-in shell is up, including after a sign-in this window needed first.
  */
-export function takeWebPushTapFromLocation(): WebPushTap | null {
+export function captureWebPushLaunchTap(): void {
   const url = new URL(window.location.href)
   const raw = url.searchParams.get(WEB_PUSH_CLICK_PARAM)
-  if (raw === null) return null
+  if (raw === null) return
   url.searchParams.delete(WEB_PUSH_CLICK_PARAM)
   window.history.replaceState(window.history.state, "", url)
   try {
-    return parseWebPushTap(JSON.parse(raw))
+    launchTap = parseWebPushTap(JSON.parse(raw))
   } catch {
-    return null
+    launchTap = null
   }
+  launchSurfacePending = launchTap !== null
+}
+
+/** The tap that opened this window, handed out once. */
+export function takeWebPushLaunchTap(): WebPushTap | null {
+  const tap = launchTap
+  launchTap = null
+  return tap
+}
+
+/**
+ * Whether the first screen belongs to the tap that opened this window, asked
+ * once by the startup view hydration so it does not open its own over it.
+ */
+export function takeWebPushLaunchSurface(): boolean {
+  const pending = launchSurfacePending
+  launchSurfacePending = false
+  return pending
 }
