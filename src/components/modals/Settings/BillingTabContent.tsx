@@ -65,6 +65,9 @@ import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 import ReferralInviteNote from "./ReferralInviteNote"
 
+// Reuse only for an immediate handoff retry; later visits get a fresh session.
+const PORTAL_REOPEN_WINDOW_MS = 60_000
+
 function monthlyPriceForTier(tier?: SubscriptionTier) {
   return tier?.prices.find((item) => item.interval === "month")
 }
@@ -167,6 +170,7 @@ const WebBillingTabContent: Component<{
   const [portalHandoff, setPortalHandoff] = createSignal<{
     userID: string
     url: string
+    createdAt: number
   } | null>(null)
   const portalURL = () => {
     const handoff = portalHandoff()
@@ -339,7 +343,7 @@ const WebBillingTabContent: Component<{
       })
       if (authUser()?.uid !== userID) return
       window.location.assign(session.url)
-      setPortalHandoff({ userID, url: session.url })
+      setPortalHandoff({ userID, url: session.url, createdAt: Date.now() })
     } catch (error) {
       if (authUser()?.uid !== userID) return
       notifyError(error, t, {
@@ -355,6 +359,11 @@ const WebBillingTabContent: Component<{
   const handleOpenPortalAgain = () => {
     const url = portalURL()
     if (!url || billingAction() !== null) return
+    const age = Date.now() - portalHandoff()!.createdAt
+    if (age < 0 || age >= PORTAL_REOPEN_WINDOW_MS) {
+      void handleManageSubscription()
+      return
+    }
     try {
       window.location.assign(url)
     } catch (error) {

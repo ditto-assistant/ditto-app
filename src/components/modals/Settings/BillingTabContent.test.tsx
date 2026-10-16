@@ -562,6 +562,45 @@ describe("BillingTabContent", () => {
     expect(mocks.createPortal).toHaveBeenCalledOnce()
   })
 
+  it.each([60_000, 10 * 60_000])(
+    "requests a fresh portal after the immediate reopen window (%s ms)",
+    async (elapsed) => {
+      let now = 1_000_000
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now)
+      try {
+        mocks.userData.stripeCustomerID = "cus_test"
+        render(() => <BillingTabContent />)
+        fireEvent.click(
+          screen.getByRole("button", { name: "Manage subscription" })
+        )
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Open again" })
+          ).toBeEnabled()
+        )
+        now += elapsed
+        mocks.createPortal.mockResolvedValueOnce({
+          url: "https://billing.stripe.com/fresh-portal",
+        })
+        fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+        await waitFor(() =>
+          expect(mocks.assign).toHaveBeenLastCalledWith(
+            "https://billing.stripe.com/fresh-portal"
+          )
+        )
+        expect(mocks.createPortal).toHaveBeenCalledTimes(2)
+        expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+        fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+        expect(mocks.assign).toHaveBeenLastCalledWith(
+          "https://billing.stripe.com/fresh-portal"
+        )
+        expect(mocks.createPortal).toHaveBeenCalledTimes(2)
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  )
+
   it.each(["API", "navigation"])(
     "recovers from a portal %s failure without claiming Stripe opened",
     async (failure) => {
