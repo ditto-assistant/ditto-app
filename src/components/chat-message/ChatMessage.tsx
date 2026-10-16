@@ -309,10 +309,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       mcpHarness: props.memoryMetadata?._dittoMCPHarness,
     })
     if (harness) return harness.name
-    // Automatic saves with no recognized client stay unattributed. The raw
-    // source is caller data and cannot contradict the server's identity.
-    if (props.memoryMetadata?._dittoMCPSession === true)
-      return t(msg("an agent"))
+    // Older records keep their reported source when no recorded client
+    // identity is available; this text does not establish a branded agent.
     return props.source && props.source !== "mcp"
       ? props.source
       : t(msg("an agent"))

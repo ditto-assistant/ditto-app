@@ -364,7 +364,7 @@ describe("ChatMessage", () => {
     )
   })
 
-  it("does not attribute an unknown auto-routed client from its source label", () => {
+  it("preserves the reported source on legacy MCP records without client metadata", () => {
     render(() => (
       <ChatMessage
         content="Unidentified client decision."
@@ -377,7 +377,7 @@ describe("ChatMessage", () => {
       />
     ))
     expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
-      "Saved to memory by an agent"
+      "Saved to memory by codex"
     )
   })
 
