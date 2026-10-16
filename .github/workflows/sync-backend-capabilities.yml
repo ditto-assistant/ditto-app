@@ -67,10 +67,18 @@ jobs:
         working-directory: frontend
         run: bun install --frozen-lockfile
 
+      - name: Validate canonical generation
+        working-directory: frontend
+        run: bun run capabilities:check
+
       - name: Import canonical manifest and provenance
         run: |
-          python3 backend/scripts/sync-app-capabilities.py --source frontend
-          python3 backend/scripts/sync-app-capabilities.py --source frontend --check
+          # Keep an existing valid source pin when catalog bytes are unchanged.
+          # Unrelated frontend commits should not create provenance-only PRs.
+          if ! cmp -s frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json; then
+            python3 backend/scripts/sync-app-capabilities.py --source frontend
+            python3 backend/scripts/sync-app-capabilities.py --source frontend --check
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
