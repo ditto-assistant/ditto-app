@@ -1638,6 +1638,8 @@
       "id": "agent.manage-billing",
       "title": "Review billing in chat",
       "summary": "Ditto can show current usage, compare account plans, and open credit purchase or auto-top-up controls in chat. You review current prices and authorize payments yourself.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "account",
       "kind": "agent-tool",
       "deepLink": "/settings/usage",
@@ -1663,6 +1665,7 @@
       "requires": [
         "authenticated"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
