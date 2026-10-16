@@ -1,15 +1,16 @@
 import { strict as assert } from "node:assert"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import test from "node:test"
 
-const workflow = readFileSync(
-  new URL("../../.github/workflows/ci.yml", import.meta.url),
-  "utf8"
-)
-const depotWorkflow = readFileSync(
-  new URL("../../.depot/workflows/ci.yml", import.meta.url),
-  "utf8"
-)
+// Keep restoration contracts runnable while automatic CI is paused.
+const readWorkflow = (relative: string) => {
+  const active = new URL(relative, import.meta.url)
+  const archived = new URL(`${relative}.disabled`, import.meta.url)
+  return readFileSync(existsSync(active) ? active : archived, "utf8")
+}
+
+const workflow = readWorkflow("../../.github/workflows/ci.yml")
+const depotWorkflow = readWorkflow("../../.depot/workflows/ci.yml")
 const scrollRunner = readFileSync(
   new URL("../tests/run-simulator-scroll-ci.sh", import.meta.url),
   "utf8"
