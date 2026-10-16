@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   content: vi.fn(),
   noteOpenedArtifact: vi.fn(),
   openArtifactById: vi.fn(),
+  openSettings: vi.fn(),
   createObjectURL: vi.fn(() => "blob:studio-image"),
   revokeObjectURL: vi.fn(),
 }))
@@ -51,6 +52,9 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ isSuccess: true, data: { planTier: mocks.planTier } }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openSettings: mocks.openSettings }),
 }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRecentArtifactsInfinite: () => ({
@@ -310,6 +314,34 @@ describe("Image Studio in the real app", () => {
         .getByRole("button", { name: "Create image" })
         .hasAttribute("disabled")
     ).toBe(true)
+  })
+
+  it("offers the existing plan upgrade path while keeping saved images available", async () => {
+    mocks.planTier = 0
+    seedProject()
+    render(() => <V2StudioImageWorkbench />)
+
+    expect(screen.getByText(/current plan does not include/)).toBeTruthy()
+    expect(
+      screen
+        .getByRole("button", { name: "Create image" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
+    expect(
+      screen
+        .getByRole("button", { name: "Make new version" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    expect(
+      screen
+        .getByRole("button", { name: "Download image" })
+        .hasAttribute("disabled")
+    ).toBe(false)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Upgrade plan" }))
+    expect(mocks.openSettings).toHaveBeenCalledExactlyOnceWith("usage")
+    expect(mocks.prompt).not.toHaveBeenCalled()
   })
 
   it("does not export an old version when Library now serves a newer revision", async () => {

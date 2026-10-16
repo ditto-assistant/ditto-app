@@ -20,6 +20,7 @@ import { v2PreviewDownloadName } from "@/components/v2/v2FilePreviewChrome"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useAuth } from "@/hooks/useAuth"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useUser } from "@/hooks/useUser"
 import {
   type CreativeProjectManifestV1,
@@ -56,6 +57,7 @@ export default function V2StudioImageWorkbench() {
   const directory = useV2FilesDirectory()
   const graph = useActiveGraphState()
   const { user } = useAuth()
+  const surfaces = useSurfaceCoordinator()
   const profile = useUser()
   const scope = (): StudioImageScope | null => {
     const uid = user()?.uid
@@ -457,10 +459,19 @@ export default function V2StudioImageWorkbench() {
           inMain() && profile.isSuccess && (profile.data?.planTier ?? 0) === 0
         }
       >
-        <p role="status" class="v2-studio-entry-access">
-          Image generation and editing need an eligible plan. You can still open
-          saved images here.
-        </p>
+        <div role="status" class="v2-studio-image-plan-gate">
+          <p>
+            Your current plan does not include image creation or editing. Saved
+            Library images remain available.
+          </p>
+          <button
+            type="button"
+            class="v2-studio-entry-primary"
+            onClick={() => surfaces.openSettings("usage")}
+          >
+            Upgrade plan
+          </button>
+        </div>
       </Show>
       <div class="v2-studio-image-create">
         <label for="studio-image-prompt">Image brief</label>

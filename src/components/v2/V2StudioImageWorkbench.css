@@ -7,6 +7,26 @@
   margin-bottom: 32px;
 }
 
+.v2-studio-image-plan-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-raised);
+}
+
+.v2-studio-image-plan-gate p {
+  margin: 0;
+}
+
+.v2-studio-image-plan-gate button {
+  flex-shrink: 0;
+}
+
 .v2-studio-image-create,
 .v2-studio-image-controls {
   display: grid;
@@ -123,6 +143,11 @@
 }
 
 @media (max-width: 760px) {
+  .v2-studio-image-plan-gate {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .v2-studio-image-workspace {
     grid-template-columns: 1fr;
   }
