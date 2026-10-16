@@ -2,6 +2,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
   CheckCircle,
   Loader2,
+  Lock,
   Plus,
   Server,
   TerminalSquare,
@@ -72,6 +73,11 @@ function firstString(value: string | string[] | undefined): string {
  * harnesses the page adds an endpoint step: the user picks (or creates) the
  * inference endpoint the CLI should launch against and can mark it as the
  * CLI's default, so the terminal never asks "1 or 2?".
+ *
+ * When the command named one (`heyditto claude --endpoint ditto-dev`) the CLI
+ * adds `&endpoint=<slug>`, and the page shows only that endpoint, locked in:
+ * the terminal launches against it whatever is picked here, so offering the
+ * list would only invite a choice that gets ignored.
  */
 export default function DeviceAuth() {
   const t = useT()
@@ -81,6 +87,7 @@ export default function DeviceAuth() {
     intent?: string
     client?: string
     host?: string
+    endpoint?: string
   }>()
   const verifyMutation = useVerifyDeviceCode()
 
@@ -134,9 +141,25 @@ export default function DeviceAuth() {
   const selectable = (endpoint: InferenceEndpoint) =>
     isInferenceEndpointActive(endpoint)
 
+  // The endpoint the CLI command named, matched by slug (or id).
+  const requestedEndpoint = createMemo(() =>
+    firstString(searchParams.endpoint).trim()
+  )
+  const lockedEndpoint = createMemo(() => {
+    const wanted = requestedEndpoint()
+    if (!wanted) return undefined
+    return endpointList().find((e) => e.slug === wanted || e.id === wanted)
+  })
+
   // Preselect the first usable endpoint; keep a newly created one selected.
+  // A requested endpoint is the only candidate, and nothing when unusable.
   createEffect(() => {
     if (!wantsEndpoint()) return
+    if (requestedEndpoint()) {
+      const locked = lockedEndpoint()
+      setSelectedEndpointId(locked && selectable(locked) ? locked.id : "")
+      return
+    }
     const list = endpointList()
     const current = selectedEndpointId()
     if (current && list.some((e) => e.id === current && selectable(e))) return
@@ -191,8 +214,10 @@ export default function DeviceAuth() {
   const handleGoHome = () => navigate("/")
 
   return (
-    <div class="flex items-center justify-center min-h-[80vh] px-4 py-8">
-      <Card class="w-full max-w-lg">
+    // #root clips overflow, so the page owns its scroll container; m-auto
+    // centres the card without clipping its top once it outgrows the screen.
+    <div class="flex h-dvh w-full flex-col overflow-y-auto overscroll-contain px-4 py-4 sm:py-8">
+      <Card class="m-auto w-full max-w-lg shrink-0">
         <CardHeader class="text-center">
           <div class="flex justify-center mb-4">
             <div class="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
@@ -210,40 +235,54 @@ export default function DeviceAuth() {
             </Switch>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
-            <Show
-              when={hostname()}
+            <Switch
               fallback={
-                <Show
-                  when={wantsEndpoint()}
-                  fallback={
-                    <T>
-                      Confirm the code shown in your terminal to sign the CLI in
-                      to Ditto.
-                    </T>
-                  }
-                >
-                  <T>
-                    Confirm the code from your terminal and pick the endpoint{" "}
-                    <Var>{harnessLabel()}</Var> should run on.
-                  </T>
-                </Show>
+                <>
+                  <Show
+                    when={hostname()}
+                    fallback={
+                      <Show
+                        when={wantsEndpoint()}
+                        fallback={
+                          <T>
+                            Confirm the code shown in your terminal to sign the
+                            CLI in to Ditto.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Confirm the code from your terminal and pick the
+                          endpoint <Var>{harnessLabel()}</Var> should run on.
+                        </T>
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={wantsEndpoint()}
+                      fallback={
+                        <T>
+                          Confirm the code from <Var>{hostname()}</Var> to sign
+                          the CLI in to Ditto.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Confirm the code from <Var>{hostname()}</Var> and pick
+                        the endpoint <Var>{harnessLabel()}</Var> should run on.
+                      </T>
+                    </Show>
+                  </Show>
+                </>
               }
             >
-              <Show
-                when={wantsEndpoint()}
-                fallback={
-                  <T>
-                    Confirm the code from <Var>{hostname()}</Var> to sign the
-                    CLI in to Ditto.
-                  </T>
-                }
-              >
+              <Match when={wantsEndpoint() && requestedEndpoint()}>
                 <T>
-                  Confirm the code from <Var>{hostname()}</Var> and pick the
-                  endpoint <Var>{harnessLabel()}</Var> should run on.
+                  Confirm the code from your terminal to run{" "}
+                  <Var>{harnessLabel()}</Var> on{" "}
+                  <Var>{requestedEndpoint()}</Var>.
                 </T>
-              </Show>
-            </Show>
+              </Match>
+            </Switch>
           </p>
         </CardHeader>
         <CardContent>
@@ -372,131 +411,148 @@ export default function DeviceAuth() {
                       <legend class="text-sm font-medium">
                         <T>Inference endpoint</T>
                       </legend>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={atLimit() || createEndpoint.isPending}
-                        onClick={createNow}
-                      >
-                        <Plus class="mr-1 h-3.5 w-3.5" />
-                        {createEndpoint.isPending ? (
-                          <T>Creating…</T>
-                        ) : (
-                          <T>New endpoint</T>
-                        )}
-                      </Button>
+                      <Show when={!requestedEndpoint()}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={atLimit() || createEndpoint.isPending}
+                          onClick={createNow}
+                        >
+                          <Plus class="mr-1 h-3.5 w-3.5" />
+                          {createEndpoint.isPending ? (
+                            <T>Creating…</T>
+                          ) : (
+                            <T>New endpoint</T>
+                          )}
+                        </Button>
+                      </Show>
                     </div>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        An endpoint is the Ditto agent your coding session runs
-                        through: it carries memory, tools and a spend limit.
-                      </T>
-                    </p>
-                    <Show when={atLimit()}>
+                    <Show
+                      when={!requestedEndpoint()}
+                      fallback={
+                        <Switch
+                          fallback={
+                            <p class="text-sm text-destructive">
+                              <T>
+                                This account has no endpoint named{" "}
+                                <Var>{requestedEndpoint()}</Var>. Switch
+                                accounts above, or run the command again with
+                                another --endpoint.
+                              </T>
+                            </p>
+                          }
+                        >
+                          <Match when={endpoints.isLoading}>
+                            <p class="text-sm text-muted-foreground">
+                              <T>Loading endpoints…</T>
+                            </p>
+                          </Match>
+                          <Match when={endpoints.isError}>
+                            <p class="text-sm text-destructive">
+                              <T>Failed to load endpoints</T>
+                            </p>
+                          </Match>
+                          <Match when={lockedEndpoint()}>
+                            {(endpoint) => (
+                              <div
+                                class="rounded-lg border border-primary bg-primary/5 px-3 py-2.5"
+                                data-testid="locked-endpoint"
+                              >
+                                <EndpointDetails
+                                  endpoint={endpoint()}
+                                  disabled={!selectable(endpoint())}
+                                  fallbackTierName={unlimitedTierName()}
+                                />
+                                <p class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  <Lock class="h-3 w-3 shrink-0" />
+                                  <T>Set by the command in your terminal.</T>
+                                </p>
+                              </div>
+                            )}
+                          </Match>
+                        </Switch>
+                      }
+                    >
                       <p class="text-xs text-muted-foreground">
                         <T>
-                          Your plan's endpoint slots are used. Upgrade to{" "}
-                          <Var>{unlimitedTierName()}</Var> for unlimited
-                          endpoints, or pick an existing one.
+                          An endpoint is the Ditto agent your coding session
+                          runs through: it carries memory, tools and a spend
+                          limit.
                         </T>
                       </p>
-                    </Show>
-                    <Switch>
-                      <Match when={endpoints.isLoading}>
-                        <p class="text-sm text-muted-foreground">
-                          <T>Loading endpoints…</T>
-                        </p>
-                      </Match>
-                      <Match when={endpoints.isError}>
-                        <p class="text-sm text-destructive">
-                          <T>Failed to load endpoints</T>
-                        </p>
-                      </Match>
-                      <Match when={endpointList().length === 0}>
-                        <p class="text-sm text-muted-foreground">
+                      <Show when={atLimit()}>
+                        <p class="text-xs text-muted-foreground">
                           <T>
-                            No endpoints yet. Create one now; it starts on GPT
-                            Luna with memory on and you can tune it later in
-                            Settings.
+                            Your plan's endpoint slots are used. Upgrade to{" "}
+                            <Var>{unlimitedTierName()}</Var> for unlimited
+                            endpoints, or pick an existing one.
                           </T>
                         </p>
-                      </Match>
-                      <Match when={endpointList().length > 0}>
-                        <div
-                          role="radiogroup"
-                          aria-label={t(msg("Inference endpoint"))}
-                          class="space-y-2"
-                        >
-                          <For each={endpointList()}>
-                            {(endpoint) => {
-                              const selected = () =>
-                                selectedEndpointId() === endpoint.id
-                              const disabled = () => !selectable(endpoint)
-                              return (
-                                <button
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={selected()}
-                                  aria-disabled={disabled()}
-                                  disabled={disabled()}
-                                  onClick={() =>
-                                    setSelectedEndpointId(endpoint.id)
-                                  }
-                                  class={cn(
-                                    "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
-                                    selected()
-                                      ? "border-primary bg-primary/5"
-                                      : "border-border bg-card hover:bg-accent/40",
-                                    disabled() &&
-                                      "cursor-not-allowed opacity-60 hover:bg-card"
-                                  )}
-                                >
-                                  <div class="flex flex-wrap items-center gap-2">
-                                    <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                                    <code class="text-sm font-medium">
-                                      {endpoint.slug}
-                                    </code>
-                                    <Show
-                                      when={endpoint.name !== endpoint.slug}
-                                    >
-                                      <span class="truncate text-xs text-muted-foreground">
-                                        {endpoint.name}
-                                      </span>
-                                    </Show>
-                                    <Show when={disabled()}>
-                                      <Badge
-                                        variant="destructive"
-                                        class="ml-auto shrink-0"
-                                      >
-                                        <T>
-                                          Waiting for{" "}
-                                          <Var>
-                                            {endpoint.activation
-                                              ?.requiredTierName ||
-                                              unlimitedTierName()}
-                                          </Var>
-                                        </T>
-                                      </Badge>
-                                    </Show>
-                                  </div>
-                                  <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                                    <Badge variant="outline">
-                                      {endpoint.model}
-                                    </Badge>
-                                    <Badge variant="secondary">
-                                      {endpoint.spendLimitTokens
-                                        ? `${endpoint.spentTokens.toLocaleString()} / ${endpoint.spendLimitTokens.toLocaleString()}`
-                                        : t(msg("no spending limit"))}
-                                    </Badge>
-                                  </div>
-                                </button>
-                              )
-                            }}
-                          </For>
-                        </div>
-                      </Match>
-                    </Switch>
+                      </Show>
+                      <Switch>
+                        <Match when={endpoints.isLoading}>
+                          <p class="text-sm text-muted-foreground">
+                            <T>Loading endpoints…</T>
+                          </p>
+                        </Match>
+                        <Match when={endpoints.isError}>
+                          <p class="text-sm text-destructive">
+                            <T>Failed to load endpoints</T>
+                          </p>
+                        </Match>
+                        <Match when={endpointList().length === 0}>
+                          <p class="text-sm text-muted-foreground">
+                            <T>
+                              No endpoints yet. Create one now; it starts on GPT
+                              Luna with memory on and you can tune it later in
+                              Settings.
+                            </T>
+                          </p>
+                        </Match>
+                        <Match when={endpointList().length > 0}>
+                          <div
+                            role="radiogroup"
+                            aria-label={t(msg("Inference endpoint"))}
+                            class="space-y-2"
+                          >
+                            <For each={endpointList()}>
+                              {(endpoint) => {
+                                const selected = () =>
+                                  selectedEndpointId() === endpoint.id
+                                const disabled = () => !selectable(endpoint)
+                                return (
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={selected()}
+                                    aria-disabled={disabled()}
+                                    disabled={disabled()}
+                                    onClick={() =>
+                                      setSelectedEndpointId(endpoint.id)
+                                    }
+                                    class={cn(
+                                      "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
+                                      selected()
+                                        ? "border-primary bg-primary/5"
+                                        : "border-border bg-card hover:bg-accent/40",
+                                      disabled() &&
+                                        "cursor-not-allowed opacity-60 hover:bg-card"
+                                    )}
+                                  >
+                                    <EndpointDetails
+                                      endpoint={endpoint}
+                                      disabled={disabled()}
+                                      fallbackTierName={unlimitedTierName()}
+                                    />
+                                  </button>
+                                )
+                              }}
+                            </For>
+                          </div>
+                        </Match>
+                      </Switch>
+                    </Show>
                     <label class="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2">
                       <span class="text-sm">
                         <T>Use as the CLI default</T>
@@ -535,5 +591,45 @@ export default function DeviceAuth() {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+function EndpointDetails(props: {
+  endpoint: InferenceEndpoint
+  disabled: boolean
+  fallbackTierName: string
+}) {
+  const t = useT()
+  return (
+    <>
+      <div class="flex flex-wrap items-center gap-2">
+        <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <code class="text-sm font-medium">{props.endpoint.slug}</code>
+        <Show when={props.endpoint.name !== props.endpoint.slug}>
+          <span class="truncate text-xs text-muted-foreground">
+            {props.endpoint.name}
+          </span>
+        </Show>
+        <Show when={props.disabled}>
+          <Badge variant="destructive" class="ml-auto shrink-0">
+            <T>
+              Waiting for{" "}
+              <Var>
+                {props.endpoint.activation?.requiredTierName ||
+                  props.fallbackTierName}
+              </Var>
+            </T>
+          </Badge>
+        </Show>
+      </div>
+      <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <Badge variant="outline">{props.endpoint.model}</Badge>
+        <Badge variant="secondary">
+          {props.endpoint.spendLimitTokens
+            ? `${props.endpoint.spentTokens.toLocaleString()} / ${props.endpoint.spendLimitTokens.toLocaleString()}`
+            : t(msg("no spending limit"))}
+        </Badge>
+      </div>
+    </>
   )
 }
