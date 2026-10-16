@@ -1048,6 +1048,66 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     expect(mocks.scopedCalls).toContain("ditto")
   })
+  it("brands recognized MCP clients beneath Ditto and opens their actual saved thread", async () => {
+    mocks.agents = ["codex", "claude-code", "cursor", "unverified"].map(
+      (id) => ({
+        id,
+        kind: "chat",
+        name: id === "unverified" ? "Codex lookalike" : id,
+        mainThreadId: `${id}-main`,
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        connections: [],
+        metadata:
+          id === "unverified"
+            ? { source: "codex" }
+            : { mcpHarness: { id, evidence: "initialize" } },
+      })
+    )
+    mocks.rows = () =>
+      mocks.agents.flatMap((agent) => [
+        session(agent.mainThreadId, { agentId: agent.id, threadKind: "main" }),
+        session(`${agent.id}-saved`, {
+          title: `${agent.id} task memory`,
+          agentId: agent.id,
+          threadKind: "mcp_session",
+        }),
+      ])
+    render(() => <V2StudioSidebar />)
+    const ditto = screen.getByRole("region", { name: "Ditto" })
+    await fireEvent.click(
+      within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+    )
+    for (const [id, name] of [
+      ["codex", "Codex"],
+      ["claude-code", "Claude Code"],
+      ["cursor", "Cursor"],
+    ]) {
+      const group = within(ditto).getByRole("region", {
+        name: `${name} threads`,
+      })
+      expect(
+        within(group)
+          .getByRole("img", { name: `${name} logo` })
+          .querySelector("svg")
+      ).not.toBeNull()
+      await fireEvent.click(
+        within(group).getByRole("button", { name: `Expand ${name} threads` })
+      )
+      await fireEvent.click(
+        within(group).getByRole("button", { name: `${id} task memory` })
+      )
+      expect(mocks.openThread).toHaveBeenCalledWith(`${id}-saved`)
+    }
+    const unverified = within(ditto).getByRole("region", {
+      name: "Codex lookalike threads",
+    })
+    expect(within(unverified).queryByRole("img")).toBeNull()
+  })
+
   it("nests native and MCP threads under their owning agents, including older pages", async () => {
     mocks.agents = [
       {

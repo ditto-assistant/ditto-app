@@ -1,3 +1,4 @@
+import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { withoutDittoCode } from "./dittoCodeFilter"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Connection } from "@/api/connectors"
@@ -484,6 +485,7 @@ export function buildV2ChatContacts(
     )
     const mainThread = toConversation(folder.mainThread, activityAt)
     const agent = chatAgents?.find((agent) => agent.id === folder.agentId)
+    const harness = mcpHarnessIdentity(agent?.metadata)
     const connectorLabel =
       agent?.connections
         .find((connection) => !connection.revokedAt && connection.name.trim())
@@ -499,7 +501,8 @@ export function buildV2ChatContacts(
     contacts.push({
       id: `agent:${folder.agentId}`,
       kind: "agent",
-      name: folder.label,
+      name: harness?.name ?? folder.label,
+      logoKey: harness?.logoKey,
       subtitle: countLabel(
         Math.max(
           chatAgents?.find((agent) => agent.id === folder.agentId)

@@ -1384,6 +1384,15 @@ function V2StudioRecentChats(props: {
               size={13}
               class={expanded() ? "" : "is-collapsed"}
             />
+            <Show when={props.contact().logoKey}>
+              {(logoKey) => (
+                <ConnectorLogo
+                  logoKey={logoKey()}
+                  size={18}
+                  aria-label={`${props.contact().name} logo`}
+                />
+              )}
+            </Show>
             <span>{props.contact().name}</span>
           </button>
           <Show when={props.contact().agentId}>

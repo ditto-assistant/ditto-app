@@ -2213,6 +2213,12 @@ function ContactMark(props: {
       aria-hidden="true"
     >
       <Switch fallback={<UserRound size={props.large ? 28 : 20} />}>
+        <Match when={props.contact.kind === "agent" && props.contact.logoKey}>
+          <ConnectorLogo
+            logoKey={props.contact.logoKey}
+            size={props.large ? 32 : props.compact ? 28 : 22}
+          />
+        </Match>
         <Match
           when={
             props.contact.kind === "ditto" || props.contact.kind === "agent"

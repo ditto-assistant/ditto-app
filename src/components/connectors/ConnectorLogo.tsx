@@ -1,5 +1,12 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
+import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
+import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
+import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import opencodeSvg from "@lobehub/icons-static-svg/icons/opencode.svg?raw"
+import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
+import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
@@ -18,6 +25,14 @@ import { cn } from "@/lib/utils"
 // provider its first-party logo; anything unmapped falls back to a lucide glyph.
 const BRAND_SVGS: Record<string, string> = {
   telegram: telegramSvg,
+  codex: codexSvg,
+  claude: claudeSvg,
+  cursor: cursorSvg,
+  gemini: geminiSvg,
+  opencode: opencodeSvg,
+  antigravity: antigravitySvg,
+  openai: openaiSvg,
+
   // Monochrome by design: the Octocat path uses currentColor so it reads on
   // both themes, unlike the full-color chat marks below.
   github: githubSvg,
