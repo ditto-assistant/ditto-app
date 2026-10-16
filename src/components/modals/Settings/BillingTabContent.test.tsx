@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => ({
   }>,
   createCheckout: vi.fn(),
   createPortal: vi.fn(),
+  assign: vi.fn(),
+  notifyError: vi.fn(),
+  readUserID: undefined as (() => string) | undefined,
   isNative: false,
   isNativeIOS: false,
   userData: {
@@ -62,6 +65,8 @@ vi.mock("@/api/subscriptions", () => ({
   createSubscriptionCheckoutSession: mocks.createCheckout,
   getSubscriptionTiers: vi.fn(),
 }))
+
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
@@ -103,7 +108,10 @@ vi.mock("./ResourcePlanCard", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ email: "test@example.com", uid: "user-1" }),
+    user: () => ({
+      email: "test@example.com",
+      uid: mocks.readUserID?.() ?? "user-1",
+    }),
   }),
 }))
 
@@ -191,6 +199,15 @@ describe("BillingTabContent", () => {
       subscriptionStatus: "free",
     }
     vi.clearAllMocks()
+    mocks.readUserID = undefined
+    mocks.createPortal.mockReset().mockResolvedValue({
+      url: "https://billing.stripe.com/test-portal",
+    })
+    mocks.assign.mockReset()
+    Object.defineProperty(window, "location", {
+      value: { origin: "https://app.example.com", assign: mocks.assign },
+      writable: true,
+    })
   })
 
   it("does not offer legacy checkout while the resource catalog is unresolved", () => {
@@ -510,6 +527,135 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Manage subscription")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
   })
+  it("clears the PWA spinner when external navigation leaves Ditto mounted and reopens the same portal", async () => {
+    mocks.userData.stripeCustomerID = "cus_test"
+    let complete!: (session: { url: string }) => void
+    mocks.createPortal.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve
+      })
+    )
+    render(() => <BillingTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    expect(
+      screen.getByRole("button", { name: "Opening portal" })
+    ).toBeDisabled()
+    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+    expect(mocks.assign).not.toHaveBeenCalled()
+
+    complete({ url: "https://billing.stripe.com/test-portal" })
+    await waitFor(() => {
+      expect(
+        screen.getByText("Stripe opened in your browser")
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+    })
+    expect(screen.queryByText("Opening portal")).toBeNull()
+    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
+      "https://billing.stripe.com/test-portal"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+    expect(mocks.assign).toHaveBeenCalledTimes(2)
+    expect(mocks.assign).toHaveBeenLastCalledWith(
+      "https://billing.stripe.com/test-portal"
+    )
+    expect(mocks.createPortal).toHaveBeenCalledOnce()
+  })
+
+  it.each(["API", "navigation"])(
+    "recovers from a portal %s failure without claiming Stripe opened",
+    async (failure) => {
+      mocks.userData.stripeCustomerID = "cus_test"
+      const error = new Error("private provider details")
+      if (failure === "API") mocks.createPortal.mockRejectedValueOnce(error)
+      else
+        mocks.assign.mockImplementationOnce(() => {
+          throw error
+        })
+      render(() => <BillingTabContent />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Manage subscription" })
+      )
+      await waitFor(() =>
+        expect(mocks.notifyError).toHaveBeenCalledWith(
+          error,
+          expect.any(Function),
+          expect.objectContaining({
+            operation: "Unable to open subscription portal",
+          })
+        )
+      )
+      expect(
+        screen.getByRole("button", { name: "Manage subscription" })
+      ).toBeEnabled()
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
+      expect(screen.queryByText("private provider details")).toBeNull()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Manage subscription" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByText("Stripe opened in your browser")
+        ).toBeInTheDocument()
+      )
+    }
+  )
+
+  it("does not navigate to a stale account's portal after switching accounts while it loads", async () => {
+    const [userID, setUserID] = createSignal("user-1")
+    mocks.readUserID = userID
+    mocks.userData.stripeCustomerID = "cus_test"
+    let complete!: (session: { url: string }) => void
+    mocks.createPortal.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve
+      })
+    )
+    render(() => <BillingTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    setUserID("user-2")
+    complete({ url: "https://billing.stripe.com/test-portal" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Manage subscription" })
+      ).toBeEnabled()
+    )
+    expect(mocks.assign).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
+  })
+
+  it("hides a completed handoff when the account changes", async () => {
+    const [userID, setUserID] = createSignal("user-1")
+    mocks.readUserID = userID
+    mocks.userData.stripeCustomerID = "cus_test"
+    render(() => <BillingTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+    )
+    setUserID("user-2")
+    expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
+    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+  })
+
+  it("reports a failed reopen without creating another session or leaving a spinner", async () => {
+    mocks.userData.stripeCustomerID = "cus_test"
+    render(() => <BillingTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+    )
+    mocks.assign.mockImplementationOnce(() => {
+      throw new Error("navigation failed")
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    expect(mocks.createPortal).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+    expect(screen.queryByText("Opening portal")).toBeNull()
+  })
+
   it.each(["canceled", "free"])(
     "keeps Stripe portal accessible for %s customers after catalog rollout",
     async (status) => {

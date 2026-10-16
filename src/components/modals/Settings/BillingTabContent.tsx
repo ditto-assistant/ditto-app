@@ -45,6 +45,7 @@ import {
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import { notifyError } from "@/lib/errors"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import {
   canShowTestFlightBillingFields,
@@ -162,6 +163,15 @@ const WebBillingTabContent: Component<{
   const [billingAction, setBillingAction] = createSignal<
     "checkout" | "portal" | null
   >(null)
+  // Keep the portal link only in this mounted account scope, never in storage.
+  const [portalHandoff, setPortalHandoff] = createSignal<{
+    userID: string
+    url: string
+  } | null>(null)
+  const portalURL = () => {
+    const handoff = portalHandoff()
+    return handoff?.userID === authUser()?.uid ? handoff?.url : undefined
+  }
   const [billingEnvironment, setBillingEnvironment] = createSignal(
     getInitialBillingStoreEnvironment()
   )
@@ -315,23 +325,43 @@ const WebBillingTabContent: Component<{
 
   const handleManageSubscription = async () => {
     if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
-    if (!isUserReady()) {
+    if (billingAction() !== null) return
+    const userID = authUser()?.uid
+    if (!userID || !isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
     }
+    setPortalHandoff(null)
     setBillingAction("portal")
     try {
       const session = await createBillingPortalSession({
         stripeCustomerID: user()?.stripeCustomerID,
       })
+      if (authUser()?.uid !== userID) return
       window.location.assign(session.url)
+      setPortalHandoff({ userID, url: session.url })
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Unable to open subscription portal"))
-      )
+      if (authUser()?.uid !== userID) return
+      notifyError(error, t, {
+        operation: t(msg("Unable to open subscription portal")),
+        where: "Settings › Billing",
+      })
+    } finally {
+      // A standalone PWA can hand this URL to the browser without unloading.
       setBillingAction(null)
+    }
+  }
+
+  const handleOpenPortalAgain = () => {
+    const url = portalURL()
+    if (!url || billingAction() !== null) return
+    try {
+      window.location.assign(url)
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Unable to open subscription portal")),
+        where: "Settings › Billing",
+      })
     }
   }
 
@@ -662,30 +692,47 @@ const WebBillingTabContent: Component<{
                     </Show>
                   }
                 >
-                  <V2SettingsRow
-                    class="[&>.v2-settings-row-action]:w-full"
-                    action={
-                      <Button
-                        class="w-full"
-                        variant="outline"
-                        disabled={billingAction() !== null || !isUserReady()}
-                        onClick={handleManageSubscription}
-                      >
-                        <Show
-                          when={billingAction() === "portal"}
-                          fallback={
-                            <>
-                              <ExternalLink class="h-4 w-4" />
-                              <T>Manage subscription</T>
-                            </>
+                  <>
+                    <V2SettingsRow
+                      class="[&>.v2-settings-row-action]:w-full"
+                      action={
+                        <Button
+                          class="w-full"
+                          variant="outline"
+                          disabled={billingAction() !== null || !isUserReady()}
+                          onClick={() =>
+                            portalURL()
+                              ? handleOpenPortalAgain()
+                              : void handleManageSubscription()
                           }
                         >
-                          <Loader2 class="h-4 w-4 animate-spin" />
-                          <T>Opening portal</T>
-                        </Show>
-                      </Button>
-                    }
-                  />
+                          <Show
+                            when={billingAction() === "portal"}
+                            fallback={
+                              <>
+                                <ExternalLink class="h-4 w-4" />
+                                <Show
+                                  when={portalURL()}
+                                  fallback={<T>Manage subscription</T>}
+                                >
+                                  <T>Open again</T>
+                                </Show>
+                              </>
+                            }
+                          >
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                            <T>Opening portal</T>
+                          </Show>
+                        </Button>
+                      }
+                    />
+                    <Show when={portalURL()}>
+                      <V2SettingsRow
+                        role="status"
+                        title={<T>Stripe opened in your browser</T>}
+                      />
+                    </Show>
+                  </>
                 </Show>
               </>
             }
