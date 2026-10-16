@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
-import { isMCPSession, type Session } from "@/api/sessions"
+import type { Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -814,7 +814,6 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session) &&
           !isDittoCodeSession(session)
       )
   )
@@ -1336,7 +1335,9 @@ function V2StudioRecentChats(props: {
     })
     const threadsForAgent = createMemo(() => {
       const contact = props.contact()
-      const loaded = (contact.threads ?? [])
+      // The contact's native-chat rail omits MCP data sessions. The studio
+      // tree must include all saved conversations under their owning agent.
+      const loaded = contact.conversations
         .map((conversation) => conversation.session)
         .filter((session): session is Session => !!session)
       const mainThreadId = contact.threads?.[0]?.id
@@ -1347,7 +1348,6 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session) &&
           !isDittoCodeSession(session) &&
           !(
             contact.kind === "ditto" &&
