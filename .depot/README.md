@@ -6,6 +6,10 @@ The cost audit and pause policy live in one place:
 [backend/docs/ci-cost-pause.md](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 Depot is the default owner for PR preview deployment and stack cleanup.
 The shared owner switch and rollback procedure are described below.
+The pause also covers overnight validation. Preview, release,
+migration-numbering, and cleanup workflows remain active where present.
+Use a focused preflight only for an active workflow changed by the task, after
+inspecting its side effects; it does not prove a published-head check or deploy.
 
 Run affected checks locally against the working tree:
 

@@ -7,6 +7,7 @@ extensions. Run the affected lint/tests locally and record their scope/results
 in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
 substitute Depot preflights for the paused jobs. See
 [the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+Keep preview, release, migration-numbering and cleanup workflows active.
 
 ## Graphs & Companies — GLOSSARY (read this first)
 
