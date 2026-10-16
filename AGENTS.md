@@ -1,5 +1,14 @@
 # Ditto App - Development Guide
 
+## Temporary CI cost pause (DITTO-843)
+
+Automatic expensive validation is paused on this stack base. Definitions are
+preserved as `.yml.disabled`; local checks and Ditto Review remain available.
+Keep preview, release, migration-numbering and cleanup workflows active.
+Use the [canonical pause and restoration guide](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+Do not routinely replace the paused graph with Depot preflights.
+
+
 ## Graphs & Companies — GLOSSARY (read this first)
 
 The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
