@@ -49,3 +49,28 @@ it.each(["constructor", "__proto__", "toString"])(
     expect(container.querySelector("svg.text-muted-foreground")).not.toBeNull()
   }
 )
+
+it.each([
+  "codex",
+  "claude",
+  "cursor",
+  "openai",
+  "gemini",
+  "opencode",
+  "antigravity",
+])("keeps %s client marks opt-in", (logoKey) => {
+  const legacy = render(() => ConnectorLogo({ logoKey }))
+  expect(
+    legacy.container.querySelector("svg.text-muted-foreground")
+  ).not.toBeNull()
+  const enabled = render(() =>
+    ConnectorLogo({ logoKey, mcpClient: true, decorative: true })
+  )
+  expect(
+    enabled.container.querySelector("svg.text-muted-foreground")
+  ).toBeNull()
+  expect(
+    enabled.container.querySelector("span[aria-hidden='true'] svg")
+  ).not.toBeNull()
+  expect(enabled.container.querySelector('[role="img"]')).toBeNull()
+})

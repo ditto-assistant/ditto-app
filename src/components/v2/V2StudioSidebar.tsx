@@ -1,3 +1,5 @@
+import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
@@ -1389,7 +1391,8 @@ function V2StudioRecentChats(props: {
                 <ConnectorLogo
                   logoKey={logoKey()}
                   size={18}
-                  aria-label={`${props.contact().name} logo`}
+                  decorative
+                  mcpClient
                 />
               )}
             </Show>
@@ -1476,6 +1479,7 @@ function V2StudioRecentChats(props: {
     )
   }
   const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
+    const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
     const kgID = useActiveGraphKgID()
     const directory = useChatAgentDirectory(
       () => view() === "apps" && expandedApps().has("ditto"),
@@ -1493,7 +1497,8 @@ function V2StudioRecentChats(props: {
         [],
         undefined,
         agents(),
-        kgID()
+        kgID(),
+        mcpBrandingEnabled()
       ).filter(
         (contact) => contact.kind === "ditto" || contact.kind === "agent"
       )
