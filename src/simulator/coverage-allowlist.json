@@ -189,6 +189,12 @@
       "reason": "Downloads artifact file URLs for a project zip; simulator fixtures point at bundled /assets/simulator files, not the Ditto API."
     },
     {
+      "file": "src/lib/recoveryKitDesign.ts",
+      "kind": "fetch",
+      "target": "`/assets/brand-kit/fonts/print/DittoDisplay31-${face}.ttf`",
+      "reason": "Loads the three fixed, vendored same-origin Ditto Display print fonts for on-device recovery PDF generation. These are static assets served by the simulator, not API requests; no recovery material enters the URL or request."
+    },
+    {
       "file": "src/lib/sharedSession.ts",
       "kind": "fetch",
       "target": "`${getAPIBaseURL()}${path}`",

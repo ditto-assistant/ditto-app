@@ -368,7 +368,8 @@ const maskUsername = (username: string) => {
 
 const nextRecoveryCode = () => {
   recoveryCounter += 1
-  return `DEMO-${String(4000 + recoveryCounter)}-NRTH-STAR-LABS`
+  // Public deterministic fixture, with the same shape the scanner accepts in production.
+  return `ditto_rec_${(4000 + recoveryCounter).toString(16).padStart(64, "0")}`
 }
 
 const widens = (entry: VaultEntry, next: VaultEntry) => {
@@ -431,7 +432,10 @@ export const secretsRoutes: SimulatorRoute[] = [
     if (!vault.configured) return noVault()
     const code = str(body.recoveryCode).trim().toUpperCase()
     if (!code) return failure(400, "recoveryCode is required")
-    if (vault.recoveryCode !== null && vault.recoveryCode !== code) {
+    if (
+      vault.recoveryCode !== null &&
+      vault.recoveryCode.toUpperCase() !== code
+    ) {
       return failure(403, "That recovery code does not match this vault")
     }
     const next = str(body.newPassphrase)
