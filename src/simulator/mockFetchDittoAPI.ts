@@ -84,6 +84,10 @@ import {
 } from "./routes/connectionsMcp"
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
+import {
+  simulatorVaultConfigured,
+  simulatorVaultPassphraseMatches,
+} from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
@@ -2234,7 +2238,6 @@ const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
 /** Memories converted per poll, so a walk-through takes a few seconds. */
 const SIMULATOR_BACKFILL_STEP = 500
 
-let simulatorVaultConfigured = false
 const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
 
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
@@ -2265,7 +2268,7 @@ const simulatorEncryptionBody = (kgId: string) => {
   const st = simulatorEncryptionState(kgId)
   const enrolBlockedReason = st.enrolled
     ? "already_enrolled"
-    : simulatorVaultConfigured
+    : simulatorVaultConfigured()
       ? ""
       : "vault_not_configured"
   return {
@@ -2279,7 +2282,13 @@ const simulatorEncryptionBody = (kgId: string) => {
     exhaustiveRescoreCap: SIMULATOR_EXHAUSTIVE_RESCORE_CAP,
     memoryCount: SIMULATOR_GRAPH_MEMORY_COUNT,
     unencryptedMemories: st.unencryptedMemories,
-    vaultConfigured: simulatorVaultConfigured,
+    vaultConfigured: simulatorVaultConfigured(),
+    unifiedEncryptionAvailable: true,
+    canEnableEncryption: simulatorVaultConfigured(),
+    enableBlockedReason: simulatorVaultConfigured()
+      ? ""
+      : "vault_not_configured",
+    privateSearchIndexAvailable: true,
     canEnrol: enrolBlockedReason === "",
     enrolBlockedReason,
     canManage: st.enrolled,
@@ -3485,46 +3494,6 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { rows: [] } }
   }
-  // --- Secrets vault (only what encryption's vault setup calls) ---
-  if (path === "/api/v5/secrets/keyring") {
-    const keyring = () => ({
-      configured: simulatorVaultConfigured,
-      unattendedAvailable: simulatorVaultConfigured,
-      rotatedAt: null,
-    })
-    if (method === "GET") {
-      return { handled: true, status: 200, body: keyring() }
-    }
-    if (method === "POST") {
-      const { passphrase = "" } = (options.body ?? {}) as {
-        passphrase?: string
-      }
-      if (simulatorVaultConfigured) {
-        return {
-          handled: true,
-          status: 409,
-          body: { status: 409, message: "a secrets vault already exists" },
-        }
-      }
-      if (passphrase.length < 12) {
-        return {
-          handled: true,
-          status: 400,
-          body: { status: 400, message: "passphrase is too short" },
-        }
-      }
-      simulatorVaultConfigured = true
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          recoveryCode: "SIMU-LATO-RREC-OVER-YCOD-E000",
-          keyring: keyring(),
-        },
-      }
-    }
-  }
-
   // --- Memory encryption, for any graph ---
   // Matched by PATTERN rather than a literal path: the panel asks about
   // whichever graph is selected, and an unmocked one falls through to a real
@@ -3532,7 +3501,7 @@ const handleSimulatorRequest = (
   // (ERR_CONNECTION_REFUSED against localhost:4100). Every graph starts
   // unenrolled with no vault, which is every production user today.
   const encryptionMatch = path.match(
-    /^\/api\/v5\/graphs\/([^/]+)\/encryption(?:\/(subject-text|embeddings|tier))?$/
+    /^\/api\/v5\/graphs\/([^/]+)\/encryption(?:\/(enable|subject-text|embeddings|tier))?$/
   )
   if (encryptionMatch) {
     const kgId = decodeURIComponent(encryptionMatch[1])
@@ -3548,6 +3517,43 @@ const handleSimulatorRequest = (
       body: simulatorEncryptionBody(kgId),
     })
     const st = simulatorEncryptionState(kgId)
+
+    if (method === "POST" && action === "enable") {
+      if (!simulatorVaultConfigured())
+        return simulatorEncryptionProblem(
+          409,
+          "vault_not_configured",
+          "Set up your secrets vault first."
+        )
+      if (!simulatorVaultPassphraseMatches(body.passphrase ?? ""))
+        return simulatorEncryptionProblem(
+          403,
+          "bad_passphrase",
+          "That isn't your vault passphrase."
+        )
+      if (body.tier !== undefined)
+        return simulatorEncryptionProblem(
+          400,
+          "invalid_request",
+          "Supply only the vault passphrase."
+        )
+      const full =
+        st.enrolled &&
+        st.subjectTextMode === "encrypted" &&
+        st.embeddingMode === "encrypted"
+      simulatorGraphEncryption.set(kgId, {
+        ...st,
+        enrolled: true,
+        subjectTextMode: "encrypted",
+        embeddingMode: "encrypted",
+        backfillState:
+          full && st.backfillState !== "failed" ? st.backfillState : "pending",
+        unencryptedMemories: full
+          ? st.unencryptedMemories
+          : SIMULATOR_GRAPH_MEMORY_COUNT,
+      })
+      return ok()
+    }
 
     if (method === "GET" && !action) {
       // Each poll moves a running conversion on, so the panel's headline
@@ -3565,7 +3571,7 @@ const handleSimulatorRequest = (
       }
       // Idempotent, like the backend: enrolling twice keeps the first key.
       if (st.enrolled) return ok()
-      if (!simulatorVaultConfigured) {
+      if (!simulatorVaultConfigured()) {
         return simulatorEncryptionProblem(
           400,
           "vault_not_configured",

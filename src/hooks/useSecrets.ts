@@ -8,7 +8,6 @@ import {
   destroyVault,
   type Grant,
   GrantSchema,
-  type Keyring,
   KeyringSchema,
   patchSecret,
   type PatchSecretInput,
@@ -17,9 +16,11 @@ import {
   putSecret,
   type PutSecretInput,
   recoverPassphrase,
+  type RecoverPassphraseResponse,
   revokeGrant,
   type RevokeGrantInput,
   rotatePassphrase,
+  type RotatePassphraseResponse,
   type SecretMetadata,
   SecretMetadataSchema,
   SecretsVocabularySchema,
@@ -32,6 +33,8 @@ import { toast } from "sonner-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { notifyError } from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 import { z } from "zod"
 
 /**
@@ -153,7 +156,7 @@ export function useRotatePassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
   return useMutation<
-    Keyring,
+    RotatePassphraseResponse,
     Error,
     { currentPassphrase: string; newPassphrase: string }
   >(() => ({
@@ -171,7 +174,10 @@ export function useRotatePassphrase() {
       )
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't change your passphrase"))),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't change your passphrase")),
+        where: "Secrets › change passphrase",
+      }),
   }))
 }
 
@@ -179,7 +185,7 @@ export function useRecoverPassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
   return useMutation<
-    Keyring,
+    RecoverPassphraseResponse,
     Error,
     { recoveryCode: string; newPassphrase: string }
   >(() => ({
@@ -193,7 +199,10 @@ export function useRecoverPassphrase() {
       toast.success(t(msg("Passphrase reset")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't reset your passphrase"))),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't reset your passphrase")),
+        where: "Secrets › recover passphrase",
+      }),
   }))
 }
 
@@ -210,8 +219,19 @@ export function useDestroyVault() {
       invalidate()
       toast.success(t(msg("Vault destroyed")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't destroy the vault"))),
+    onError: (error: Error) => {
+      // The dialog explains these policy refusals without requesting another passphrase.
+      const code = getErrorCode(error)
+      if (
+        code === "vault_has_encrypted_graphs" ||
+        code === "vault_has_retained_traffic"
+      )
+        return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't destroy the vault")),
+        where: "Secrets › destroy vault",
+      })
+    },
   }))
 }
 

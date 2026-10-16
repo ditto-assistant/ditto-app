@@ -11,7 +11,13 @@ import RecoveryKit from "./RecoveryKit"
 const MIN_PASSPHRASE_LENGTH = 12
 
 interface VaultSetupCardProps {
+  /** Memory setup uses plain-language copy; the secrets page keeps its own labels. */
+  purpose?: "memories"
   onCreated: () => void
+  /** Optional one-time continuation; kept only in this mounted card until the kit is saved. */
+  onCreatedWithPassphrase?: (passphrase: string) => void
+  onSetupStarted?: () => void
+  onSetupFailed?: () => void
   /**
    * Fired the moment the recovery code is on screen. A parent that decides
    * whether to render this card from server state (e.g. "is a vault
@@ -52,15 +58,17 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const [saved, setSaved] = createSignal(false)
   const [understoodLoss, setUnderstoodLoss] = createSignal(false)
   let disposed = false
+  let continuationPassphrase = ""
   onCleanup(() => {
     disposed = true
+    continuationPassphrase = ""
   })
 
   // The code on screen is the only copy that will ever exist. A reload, a
   // closed tab or an accidental back-swipe before "Continue" throws it away
   // with no way to show it again, so ask the browser to confirm first.
   createEffect(() => {
-    if (!recoveryCode()) return
+    if (!recoveryCode() && !setup.isPending) return
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = ""
@@ -80,14 +88,20 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const create = (e: Event) => {
     e.preventDefault()
     if (!canSubmit()) return
+    props.onSetupStarted?.()
     setup.mutate(passphrase(), {
-      onSuccess: (res) => {
+      onSuccess: (res, submittedPassphrase) => {
         if (disposed) return
+        if (props.onCreatedWithPassphrase)
+          continuationPassphrase = submittedPassphrase
         // Clear the passphrase from memory the moment it is no longer needed.
         setPassphrase("")
         setConfirm("")
         setRecoveryCode(res.recoveryCode)
         props.onRecoveryCodeShown?.()
+      },
+      onError: () => {
+        if (!disposed) props.onSetupFailed?.()
       },
     })
   }
@@ -112,23 +126,45 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
     <Show
       when={recoveryCode()}
       fallback={
-        <div class="mx-auto max-w-lg rounded-lg border bg-card p-6">
+        <div
+          class={
+            props.purpose === "memories"
+              ? "space-y-3"
+              : "mx-auto max-w-lg rounded-lg border bg-card p-6"
+          }
+        >
           <h3 class="flex items-center gap-2 text-base font-semibold">
             <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
-            <T>Set up your secrets vault</T>
+            <Show
+              when={props.purpose === "memories"}
+              fallback={<T>Set up your secrets vault</T>}
+            >
+              <T>Create your passphrase</T>
+            </Show>
           </h3>
           <p class="mt-2 text-sm text-muted-foreground">
-            <T>
-              Choose a separate passphrase for your vault. Save it in your
-              password manager. You'll also get a recovery kit in case you
-              forget it.
-            </T>
+            <Show
+              when={props.purpose === "memories"}
+              fallback={
+                <T>
+                  Choose a separate passphrase for your vault. Save it in your
+                  password manager. You'll also get a recovery kit in case you
+                  forget it.
+                </T>
+              }
+            >
+              <T>
+                Save it in your password manager. You'll get a recovery kit
+                next.
+              </T>
+            </Show>
           </p>
           <form onSubmit={create} class="mt-5 space-y-3">
             <div>
               <Input
                 type="password"
                 autocomplete="new-password"
+                class="min-h-11"
                 placeholder={t(msg("Choose a passphrase"))}
                 aria-label={t(msg("Choose a passphrase"))}
                 value={passphrase()}
@@ -137,10 +173,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               />
               <Show when={tooShort()}>
                 <p class="mt-1 text-xs text-destructive">
-                  <T>
-                    Use at least 12 characters. There's no attempt limit on this
-                    passphrase, so length is what protects it.
-                  </T>
+                  <T>Use at least 12 characters.</T>
                 </p>
               </Show>
             </div>
@@ -148,6 +181,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               <Input
                 type="password"
                 autocomplete="new-password"
+                class="min-h-11"
                 placeholder={t(msg("Confirm passphrase"))}
                 aria-label={t(msg("Confirm passphrase"))}
                 value={confirm()}
@@ -162,11 +196,16 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             </div>
             <Button
               type="submit"
-              class="w-full"
+              class="min-h-11 w-full"
               disabled={!canSubmit()}
               aria-busy={setup.isPending}
             >
-              <T>Create vault</T>
+              <Show
+                when={props.purpose === "memories"}
+                fallback={<T>Create vault</T>}
+              >
+                <T>Continue</T>
+              </Show>
             </Button>
           </form>
           <p class="mt-3 text-xs text-muted-foreground">
@@ -242,7 +281,10 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             class="mt-4 w-full"
             disabled={!saved() || !understoodLoss()}
             onClick={() => {
+              const pass = continuationPassphrase
+              continuationPassphrase = ""
               setRecoveryCode(null)
+              props.onCreatedWithPassphrase?.(pass)
               props.onCreated()
             }}
           >

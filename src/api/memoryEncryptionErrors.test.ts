@@ -23,16 +23,16 @@ function problem(code: string, detail = "server detail", status = 400) {
 }
 
 const CODES: Array<[string, RegExp]> = [
-  ["vault_not_configured", /Set up your secrets vault first/],
-  ["bad_passphrase", /isn't your vault passphrase/],
-  ["not_owner", /Only this graph's owner/],
-  ["company_graph", /Company graphs can't be encrypted/],
-  ["shared_graph", /Shared graphs can't be encrypted/],
+  ["vault_not_configured", /Create a passphrase first/],
+  ["bad_passphrase", /isn't your passphrase/],
+  ["not_owner", /Only this Memory's owner/],
+  ["company_graph", /Company Memories can't be encrypted/],
+  ["shared_graph", /Shared Memories can't be encrypted/],
   ["feature_disabled", /isn't available on your account/],
-  ["sealed_tier_unavailable", /Sealing a graph isn't available/],
-  ["backfill_in_progress", /still encrypting the memories it already had/],
+  ["sealed_tier_unavailable", /no longer available/],
+  ["backfill_in_progress", /still being encrypted/],
   ["already_enrolled", /already encrypted/],
-  ["unattended_unavailable", /can't be used while you're away/],
+  ["unattended_unavailable", /Background access needs to be restored/],
   ["mode_irreversible", /can't be turned off from the app/],
   ["kdf_busy", /busy checking passphrases/],
 ]
@@ -73,7 +73,7 @@ describe("memoryEncryptionErrorMessage", () => {
       payload: { code: "bad_passphrase", detail: "wrong" },
     })
     expect(memoryEncryptionErrorMessage(err, t)).toMatch(
-      /isn't your vault passphrase/
+      /isn't your passphrase/
     )
   })
 
@@ -85,7 +85,7 @@ describe("memoryEncryptionErrorMessage", () => {
     })
     const message = memoryEncryptionErrorMessage(err, t)
     expect(message).not.toMatch(/invalid memory encryption request/i)
-    expect(message).toMatch(/couldn't change this graph's encryption/)
+    expect(message).toMatch(/couldn't change this Memory's encryption/)
   })
 
   // The old 403 text claimed a lack of write access, false for an editor.
@@ -96,7 +96,7 @@ describe("memoryEncryptionErrorMessage", () => {
     })
     const message = memoryEncryptionErrorMessage(err, t)
     expect(message).not.toMatch(/write access/)
-    expect(message).toMatch(/Only this graph's owner/)
+    expect(message).toMatch(/Only this Memory's owner/)
   })
 
   it("says so when the response itself could not be understood", () => {
@@ -111,18 +111,18 @@ describe("memoryEncryptionErrorMessage", () => {
 
 describe("enrolBlockedMessage", () => {
   it.each([
-    ["not_owner", /Only this graph's owner/],
-    ["company_graph", /Only your own personal graphs can be encrypted/],
-    ["shared_graph", /Only your own personal graphs can be encrypted/],
+    ["not_owner", /Only this Memory's owner/],
+    ["company_graph", /Choose a personal Memory you own/],
+    ["shared_graph", /Choose a personal Memory you own/],
     ["feature_disabled", /isn't available on your account/],
-    ["unattended_unavailable", /can't be used while you're away/],
+    ["unattended_unavailable", /Background access needs to be restored/],
   ])("explains %s", (reason, expected) => {
     expect(enrolBlockedMessage(reason, t)).toMatch(expected)
   })
 
   it("still explains a reason this client does not know", () => {
     expect(enrolBlockedMessage("some_future_reason", t)).toMatch(
-      /can't be turned on for this graph right now/
+      /can't be turned on for this Memory right now/
     )
   })
 })

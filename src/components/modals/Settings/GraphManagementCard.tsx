@@ -64,6 +64,8 @@ export interface GraphManagementCardProps {
   canArchive?: boolean
   canDelete?: boolean
   canCreateChildGraph?: boolean
+  /** Keep advanced controls collapsed in the everyday memory list. */
+  compact?: boolean
 }
 
 type RetainedQuery<D> = { isSuccess: boolean; data?: D; error?: unknown }
@@ -169,6 +171,8 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
 
   const [mintedKey, setMintedKey] = createSignal<GraphKeyResponse | null>(null)
   const [copied, setCopied] = createSignal(false)
+  const [managementOpen, setManagementOpen] = createSignal(false)
+  const managementRegionId = () => `graph-${props.appID}-management`
   // Existing keys are intentionally lazy. Mounting one query + an expanding
   // list per group made the settings page grow in waves and move the viewport.
   const [keysOpen, setKeysOpen] = createSignal(false)
@@ -318,11 +322,22 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   }
 
   return (
-    <li class={cn("rounded-lg border border-border p-3", props.class)}>
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div class="min-w-0">
+    <li
+      class={cn(
+        "min-w-0 rounded-xl border border-border bg-muted/10 p-3",
+        props.class
+      )}
+      data-testid="memory-management-card"
+    >
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
           <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
-            {props.name || props.appID}
+            <span
+              class="min-w-0 break-words [overflow-wrap:anywhere]"
+              data-testid="memory-card-name"
+            >
+              {props.name || props.appID}
+            </span>
             <Show when={props.kind === "app"}>
               <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                 <T>App</T>
@@ -334,7 +349,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               </span>
             </Show>
             <Show when={props.parentName}>
-              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+              <span class="max-w-full break-words rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground [overflow-wrap:anywhere]">
                 <T>
                   in <Var>{props.parentName}</Var>
                 </T>
@@ -346,11 +361,41 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               </span>
             </Show>
           </p>
-          <p class="truncate font-mono text-xs text-muted-foreground">
+          <p
+            class="truncate font-mono text-xs text-muted-foreground"
+            title={props.appID}
+          >
             {props.appID}
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-1 sm:shrink-0">
+        <Show when={props.compact}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-11 shrink-0 self-end sm:self-center"
+            aria-expanded={managementOpen()}
+            aria-controls={managementRegionId()}
+            aria-label={t(msg("Manage {{name}}"), {
+              name: props.name || props.appID,
+            })}
+            onClick={() => setManagementOpen((open) => !open)}
+          >
+            <T>Manage</T>
+            <ChevronDown
+              class={cn(
+                "size-4 transition-transform",
+                managementOpen() && "rotate-180"
+              )}
+              aria-hidden="true"
+            />
+          </Button>
+        </Show>
+      </div>
+      <Show when={!props.compact || managementOpen()}>
+        <div
+          id={managementRegionId()}
+          class="mt-3 flex flex-wrap items-center gap-1 border-t border-border pt-3"
+        >
           <Button
             variant="ghost"
             size="sm"
@@ -469,7 +514,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </Show>
         </div>
-      </div>
+      </Show>
 
       {/* Tool picker: choose the key's MCP surface. All enabled by default;
           uncheck to build a minimal custom MCP. */}

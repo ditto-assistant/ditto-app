@@ -25,31 +25,32 @@ type TranslateFn = (
 
 /** Every code the contract names. Keys are the wire values. */
 const CODE_COPY: Record<string, string> = {
+  private_search_unavailable: msg(
+    "Memory encryption isn't available on your account yet."
+  ),
   vault_not_configured: msg(
-    "Set up your secrets vault first. Its passphrase is what unlocks this graph's key."
+    "Create a passphrase first to protect your memories."
   ),
-  bad_passphrase: msg(
-    "That isn't your vault passphrase. Check it and try again."
-  ),
-  not_owner: msg("Only this graph's owner can change how it is stored."),
+  bad_passphrase: msg("That isn't your passphrase. Check it and try again."),
+  not_owner: msg("Only this Memory's owner can encrypt it."),
   company_graph: msg(
-    "Company graphs can't be encrypted yet. Only your own personal graphs can be encrypted."
+    "Company Memories can't be encrypted yet. Choose a personal Memory you own."
   ),
   shared_graph: msg(
-    "Shared graphs can't be encrypted yet. Only your own personal graphs can be encrypted."
+    "Shared Memories can't be encrypted yet. Choose a personal Memory you own."
   ),
   feature_disabled: msg(
     "Memory encryption isn't available on your account yet."
   ),
   sealed_tier_unavailable: msg(
-    "Sealing a graph isn't available. This graph stays on the standard tier."
+    "This encryption option is no longer available."
   ),
   backfill_in_progress: msg(
-    "This graph is still encrypting the memories it already had. Try again once that finishes."
+    "Your memories are still being encrypted. Wait for that to finish."
   ),
-  already_enrolled: msg("This graph is already encrypted."),
+  already_enrolled: msg("This Memory is already encrypted."),
   unattended_unavailable: msg(
-    "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background."
+    "Background access needs to be restored before you can encrypt this Memory."
   ),
   mode_irreversible: msg("This can't be turned off from the app once it's on."),
   kdf_busy: msg(
@@ -58,11 +59,11 @@ const CODE_COPY: Record<string, string> = {
 }
 
 const GENERIC = msg(
-  "Ditto couldn't change this graph's encryption. Try again in a moment."
+  "Ditto couldn't change this Memory's encryption. Try again in a moment."
 )
 
 const BLOCKED_GENERIC = msg(
-  "Encryption can't be turned on for this graph right now."
+  "Encryption can't be turned on for this Memory right now."
 )
 
 /** Own keys only: `"constructor" in CODE_COPY` is true. */
@@ -117,7 +118,7 @@ export function memoryEncryptionErrorMessage(
   }
   switch (getErrorStatus(error)) {
     case 401:
-      return t(msg("Sign in again to change this graph's encryption."))
+      return t(msg("Sign in again to change this Memory's encryption."))
     case 403:
       return t(CODE_COPY.not_owner)
     case 429:

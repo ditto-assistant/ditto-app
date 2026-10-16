@@ -5,8 +5,9 @@ import { Result } from "@/types/common"
 /**
  * Memory content encryption (backend roadmap 2026-09-memory-encryption).
  *
- * A graph is enrolled once, and then has independent dimensions, each with a
- * cost the user is meant to see before choosing it:
+ * The public UI offers one policy: encrypt memories AND their search data
+ * together through /enable. The separate modes remain in the wire contract
+ * so older, partially encrypted graphs can be detected and completed:
  *
  *   subjectTextMode   plaintext | encrypted  — seals the concept layer, costs
  *                                              indexed substring search over it
@@ -94,6 +95,9 @@ export const GraphEncryptionSchema = z.object({
   vaultConfigured: z.boolean(),
   /** Whether the caller could enrol this graph right now. */
   canEnrol: z.boolean(),
+  unifiedEncryptionAvailable: z.boolean().optional(),
+  canEnableEncryption: z.boolean().optional(),
+  enableBlockedReason: z.string().optional(),
   /** "" when `canEnrol`; otherwise one of ENROL_BLOCKED_REASONS. */
   enrolBlockedReason: z.string(),
   /** Whether the caller may change this graph's settings (owner, enrolled). */
@@ -141,6 +145,21 @@ export function enrolGraphEncryption(
     method: "POST",
     body: { passphrase },
   })
+}
+
+/** One atomic content + search policy. Never falls back to sequential writes. */
+export function enableGraphEncryption(
+  kgID: string,
+  passphrase: string
+): Promise<Result<GraphEncryption>> {
+  return fetchDittoAPI(
+    `${encryptionPath(kgID)}/enable`,
+    GraphEncryptionSchema,
+    {
+      method: "POST",
+      body: { passphrase },
+    }
+  )
 }
 
 export function setGraphSubjectTextEncryption(

@@ -8,6 +8,7 @@
  * returns a value; only the masked `valueHint`, and the fixtures hold nothing
  * that resembles a working credential.
  */
+import { isNewUserScenario } from "../simulatorScenario"
 import { failure, route, type SimulatorRoute } from "./router"
 
 type VaultEntry = {
@@ -253,13 +254,13 @@ type Vault = {
 }
 
 const initialVault = (): Vault => ({
-  configured: true,
+  configured: !isNewUserScenario(),
   passphrase: null,
   recoveryCode: null,
-  rotatedAt: "2026-08-12T17:38:00.000Z",
-  entries: seedEntries(),
-  grants: seedGrants(),
-  accessLog: seedAccessLog(),
+  rotatedAt: isNewUserScenario() ? null : "2026-08-12T17:38:00.000Z",
+  entries: isNewUserScenario() ? [] : seedEntries(),
+  grants: isNewUserScenario() ? [] : seedGrants(),
+  accessLog: isNewUserScenario() ? [] : seedAccessLog(),
 })
 
 let vault = initialVault()
@@ -272,6 +273,13 @@ export function resetSimulatorVault(): void {
   grantCounter = 2
   recoveryCounter = 0
 }
+
+/** Encryption and Secrets must share one vault, including recovery/rotation. */
+export const simulatorVaultConfigured = () => vault.configured
+export const simulatorVaultPassphraseMatches = (passphrase: string) =>
+  vault.configured &&
+  passphrase.length > 0 &&
+  checkPassphrase(passphrase) === null
 
 const nowIso = () => new Date().toISOString()
 
@@ -417,7 +425,7 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault.passphrase = next
     vault.rotatedAt = nowIso()
     vault.grants = []
-    return keyringView()
+    return { status: "rotated" }
   }),
   route("POST", "/api/v5/secrets/keyring/recover", ({ body }) => {
     if (!vault.configured) return noVault()
@@ -432,7 +440,7 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault.passphrase = next
     vault.rotatedAt = nowIso()
     vault.grants = []
-    return keyringView()
+    return { status: "recovered" }
   }),
   route("DELETE", "/api/v5/secrets/keyring", ({ body }) => {
     if (!vault.configured) return noVault()
