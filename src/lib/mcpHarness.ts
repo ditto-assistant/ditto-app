@@ -25,5 +25,7 @@ export function mcpHarnessIdentity(
     !identity.evidence
   )
     return undefined
-  return MCP_HARNESSES[identity.id]
+  return Object.hasOwn(MCP_HARNESSES, identity.id)
+    ? MCP_HARNESSES[identity.id]
+    : undefined
 }

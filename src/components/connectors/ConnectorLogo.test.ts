@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
-import { presentationalSvg } from "./ConnectorLogo"
+import { cleanup, render } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it } from "vitest"
+import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
 
 describe("presentationalSvg", () => {
   it("drops the vendored role=img so the glyph is not a second unnamed image", () => {
@@ -39,3 +40,12 @@ describe("presentationalSvg", () => {
     expect(out).toContain('<g role="presentation">')
   })
 })
+
+afterEach(cleanup)
+it.each(["constructor", "__proto__", "toString"])(
+  "uses a neutral glyph for unsupported brand %s",
+  (provider) => {
+    const { container } = render(() => ConnectorLogo({ provider }))
+    expect(container.querySelector("svg.text-muted-foreground")).not.toBeNull()
+  }
+)

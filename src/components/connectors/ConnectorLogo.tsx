@@ -47,7 +47,10 @@ const BRAND_SVGS: Record<string, string> = {
 
 function resolveBrandSvg(key: string | undefined): string | undefined {
   if (!key) return undefined
-  return BRAND_SVGS[key.toLowerCase()]
+  const normalized = key.toLowerCase()
+  return Object.hasOwn(BRAND_SVGS, normalized)
+    ? BRAND_SVGS[normalized]
+    : undefined
 }
 
 /**
