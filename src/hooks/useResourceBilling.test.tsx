@@ -1,5 +1,10 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
@@ -14,9 +19,62 @@ vi.mock("@/hooks/useAuth", () => ({
 import { useResourceBilling } from "./useResourceBilling"
 afterEach(() => {
   cleanup()
+  focusManager.setFocused(undefined)
+  onlineManager.setOnline(true)
   vi.clearAllMocks()
 })
 describe("resource billing authority after refresh", () => {
+  it.each(["focus", "reconnect"])(
+    "refreshes a still-fresh Free snapshot on %s after checkout",
+    async (event) => {
+      const free = resourcesFixture({
+        planKey: "free",
+        features: {
+          ...resourcesFixture().features,
+          paidChatConnections: false,
+        },
+      })
+      const pro = resourcesFixture({
+        billingModel: "flexible_credits",
+        planKey: "pro",
+        paidSeats: 4,
+      })
+      read.mockReset().mockResolvedValueOnce(free).mockResolvedValue(pro)
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            refetchOnWindowFocus: false,
+            staleTime: 300_000,
+          },
+        },
+      })
+      let billing!: ReturnType<typeof useResourceBilling>
+      render(() => (
+        <QueryClientProvider client={client}>
+          {(() => {
+            billing = useResourceBilling()
+            return null
+          })()}
+        </QueryClientProvider>
+      ))
+      await waitFor(() => expect(billing.snapshot()).toEqual(free))
+      expect(
+        client.getQueryState(["billingResources", "actor", "personal"])
+          ?.isInvalidated
+      ).toBe(false)
+      if (event === "focus") {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      } else {
+        onlineManager.setOnline(false)
+        onlineManager.setOnline(true)
+      }
+      await waitFor(() => expect(billing.snapshot()).toEqual(pro))
+      expect(read).toHaveBeenCalledTimes(2)
+      client.clear()
+    }
+  )
   it("keeps one personal snapshot when an empty company ID becomes undefined", async () => {
     const value = resourcesFixture()
     read.mockResolvedValue(value)

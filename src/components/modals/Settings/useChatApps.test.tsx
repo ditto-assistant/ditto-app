@@ -9,6 +9,7 @@ import { resourcesFixture } from "./resourceBilling.test.fixtures"
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
   billingError: false,
+  actorID: "me",
   connectProvider: vi.fn(),
   refetchBilling: vi.fn(),
   invalidateQueries: vi.fn(),
@@ -16,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   listConnections: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.actorID }) }),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -87,6 +91,7 @@ describe("useChatApps error handling", () => {
     vi.clearAllMocks()
     mocks.billing = undefined
     mocks.billingError = false
+    mocks.actorID = "me"
     mocks.refetchBilling.mockResolvedValue({ data: undefined })
     const err = { err: new Error("list failed") }
     mocks.listConnectors.mockResolvedValue(err)
@@ -147,6 +152,7 @@ describe("useChatApps error handling", () => {
           paidChatConnections: false,
         },
       })
+      mocks.refetchBilling.mockResolvedValue({ data: mocks.billing })
       let chatApps: ReturnType<typeof useChatApps> | undefined
       const Probe = () => {
         chatApps = useChatApps({ openBillingOnPaidPlanRequired: inSettings })
@@ -165,6 +171,73 @@ describe("useChatApps error handling", () => {
       }
     }
   )
+
+  it("rechecks a cached Free denial and connects after verified Pro access", async () => {
+    mocks.billing = resourcesFixture({
+      planKey: "free",
+      billingModel: "flexible_credits",
+      features: { ...resourcesFixture().features, paidChatConnections: false },
+    })
+    const pro = resourcesFixture({
+      billingModel: "flexible_credits",
+      planKey: "pro",
+      paidSeats: 4,
+    })
+    mocks.refetchBilling.mockResolvedValue({ data: pro })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "paid-connection" } },
+    })
+    let chat!: ReturnType<typeof useChatApps>
+    render(() => {
+      chat = useChatApps()
+      return <p>ready</p>
+    })
+    await chat.handleConnect("slack", {})
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(mocks.connectProvider).toHaveBeenCalledOnce()
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+  it("does not trust retained data when the fresh entitlement check fails", async () => {
+    mocks.billing = resourcesFixture({
+      planKey: "free",
+      billingModel: "flexible_credits",
+      features: { ...resourcesFixture().features, paidChatConnections: false },
+    })
+    mocks.refetchBilling.mockResolvedValue({
+      data: resourcesFixture(),
+      isError: true,
+    })
+    let chat!: ReturnType<typeof useChatApps>
+    render(() => {
+      chat = useChatApps()
+      return <p>ready</p>
+    })
+    await chat.handleConnect("slack", {})
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
+  it("ignores an entitlement response for an account that was switched away from", async () => {
+    mocks.billing = resourcesFixture({
+      planKey: "free",
+      billingModel: "flexible_credits",
+      features: { ...resourcesFixture().features, paidChatConnections: false },
+    })
+    let done!: (data: { data: BillingResources }) => void
+    mocks.refetchBilling.mockReturnValue(
+      new Promise((resolve) => {
+        done = resolve
+      })
+    )
+    let chat!: ReturnType<typeof useChatApps>
+    render(() => {
+      chat = useChatApps()
+      return <p>ready</p>
+    })
+    const pending = chat.handleConnect("slack", {})
+    mocks.actorID = "other"
+    done({ data: resourcesFixture() })
+    await pending
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
 
   it("reports failed list loads as a retryable error without throwing", async () => {
     let boundaryError: unknown = null
