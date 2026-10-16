@@ -127,7 +127,7 @@ export const ModelPicker: Component<{
           <Show when={props.value}>
             <button
               type="button"
-              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => props.onSelect("")}
             >
               <RotateCcw class="h-3.5 w-3.5" /> <T>Reset to default</T>

@@ -86,6 +86,7 @@ const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
+const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
@@ -317,6 +318,14 @@ const FullApp = () => {
                                       <AuthenticatedRoute signedOutPath="/signup">
                                         <OnboardingScreen />
                                       </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/rewards"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <CampaignReward />
                                     </Suspense>
                                   )}
                                 />

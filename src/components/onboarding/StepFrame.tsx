@@ -66,7 +66,7 @@ export default function StepFrame(props: {
               {(action) => (
                 <button
                   type="button"
-                  class="min-h-11 rounded-md px-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:mr-auto"
+                  class="min-h-11 rounded-md px-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:mr-auto"
                   onClick={() => action().onClick()}
                   disabled={action().disabled}
                   data-testid={action().testId}

@@ -950,7 +950,7 @@ function FileDropzone(props: {
                   <T>Drop your export file here, or</T>{" "}
                   <button
                     type="button"
-                    class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                    class="text-primary underline-offset-2 underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                     disabled={busy()}
                     onClick={openPicker}
                   >
@@ -962,7 +962,7 @@ function FileDropzone(props: {
               <T>Drop your folder or export here, or</T>{" "}
               <button
                 type="button"
-                class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                class="text-primary underline-offset-2 underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                 disabled={busy()}
                 onClick={openFolderPicker}
               >
@@ -971,7 +971,7 @@ function FileDropzone(props: {
               <T>or</T>{" "}
               <button
                 type="button"
-                class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                class="text-primary underline-offset-2 underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                 disabled={busy()}
                 onClick={openPicker}
               >

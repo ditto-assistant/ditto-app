@@ -68,6 +68,7 @@ vi.mock("lucide-solid", () => {
     CheckCircle: Icon,
     ChevronDown: Icon,
     Loader2: Icon,
+    Lock: Icon,
     Plus: Icon,
     Server: Icon,
     TerminalSquare: Icon,
@@ -278,6 +279,72 @@ describe("DeviceAuth", () => {
     fireEvent.click(screen.getByRole("button", { name: "New endpoint" }))
     expect(mocks.createEndpoint).toHaveBeenCalledTimes(1)
     expect(mocks.createEndpoint.mock.calls[0][0]).toEqual({})
+  })
+
+  it("locks the endpoint the CLI command named and verifies with it", async () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      endpoint: "beta",
+    }
+    renderPage()
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "New endpoint" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Confirm the code from your terminal to run/)
+    ).toHaveTextContent("Claude Code on beta.")
+    const locked = screen.getByTestId("locked-endpoint")
+    expect(locked).toHaveTextContent("beta")
+    expect(locked).not.toHaveTextContent("alpha")
+    expect(
+      screen.getByText("Set by the command in your terminal.")
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+    expect(mocks.verify.mock.calls[0][0]).toEqual({
+      userCode: "ABCD-1234",
+      endpointId: "e2",
+      setDefault: true,
+    })
+  })
+
+  it("refuses a named endpoint the account does not have or cannot use", () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      endpoint: "ditto-dev",
+    }
+    renderPage()
+    expect(screen.getByText(/no endpoint named/)).toHaveTextContent("ditto-dev")
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+
+    cleanup()
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      endpoint: "alpha",
+    }
+    mocks.endpoints.data = {
+      baseUrl: "https://api.test/v1",
+      endpoints: [
+        endpoint({
+          status: "pending_plan",
+          activation: { requiredTierName: "Hero" },
+        }),
+        endpoint({ id: "e2", slug: "beta", name: "Beta" }),
+      ],
+      limit: -1,
+      used: 2,
+    }
+    renderPage()
+    expect(screen.getByTestId("locked-endpoint")).toHaveTextContent(
+      "Waiting for Hero"
+    )
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
   })
 
   it("blocks a code the backend says is no longer pending", () => {

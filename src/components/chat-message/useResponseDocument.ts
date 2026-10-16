@@ -44,7 +44,7 @@ export function responseDocumentInput(
     kg: source.kgID,
     title: responseDocumentTitle(source.markdown),
     path: `response-${uniqueID}.md`,
-    artifactType: "document",
+    artifactType: "markdown",
     fileType: "md",
     contentType: "text/markdown",
     content: source.markdown,

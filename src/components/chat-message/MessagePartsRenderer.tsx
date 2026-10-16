@@ -16,6 +16,7 @@ import {
   Globe,
   Hash,
   Image as ImageIcon,
+  LayoutGrid,
   Link,
   Loader2,
   Megaphone,
@@ -66,6 +67,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { isViewToolName, ViewSchema } from "./viewProtocol"
 import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
 import Spinner from "@/components/ui/Spinner"
 import {
@@ -272,6 +274,38 @@ const TOOL_META: Record<
     icon: Waypoints,
     activeLabel: msg("Preparing the change..."),
     doneLabel: msg("Change ready to confirm"),
+  },
+  // View tools (backend pkg/services/views). A shown view hides its row; these
+  // labels appear while the call streams in and when a view was refused.
+  show_facts: {
+    icon: LayoutGrid,
+    activeLabel: msg("Laying out the details..."),
+    doneLabel: msg("Laid out the details"),
+  },
+  show_table: {
+    icon: LayoutGrid,
+    activeLabel: msg("Laying out a table..."),
+    doneLabel: msg("Laid out a table"),
+  },
+  show_list: {
+    icon: LayoutGrid,
+    activeLabel: msg("Laying out a list..."),
+    doneLabel: msg("Laid out a list"),
+  },
+  show_metric: {
+    icon: LayoutGrid,
+    activeLabel: msg("Laying out the numbers..."),
+    doneLabel: msg("Laid out the numbers"),
+  },
+  show_compare: {
+    icon: LayoutGrid,
+    activeLabel: msg("Laying out a comparison..."),
+    doneLabel: msg("Laid out a comparison"),
+  },
+  show_timeline: {
+    icon: LayoutGrid,
+    activeLabel: msg("Laying out a timeline..."),
+    doneLabel: msg("Laid out a timeline"),
   },
   show_workflow: {
     icon: Waypoints,
@@ -751,10 +785,49 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       activityParts = []
     }
 
+    // A show_<kind> call whose view was drawn needs no row of its own: the
+    // card IS the reply. A refused view keeps its row, with the error, and so
+    // does a view the card cannot draw: hiding both would show nothing.
+    const shownViewCallIDs = new Set(
+      props.parts.flatMap((part) => {
+        if (part.type !== "tool_result" || !part.toolCallResponse?.id) return []
+        const match = matchGenerativeCard(part.toolCallResponse.output)
+        return match?.kind === "view" &&
+          ViewSchema.safeParse(match.record).success
+          ? [part.toolCallResponse.id]
+          : []
+      })
+    )
+
+    // Where the first shown view's result sits, for the closing-ellipsis rule.
+    const firstShownViewAt = nonImageParts().findIndex(
+      (part) =>
+        part.type === "tool_result" &&
+        shownViewCallIDs.has(part.toolCallResponse?.id ?? "")
+    )
+
     nonImageParts().forEach((part, index) => {
       // A disabled experimental result must not leak raw generated JSON into
       // the generic tool log when an old conversation is reopened.
       if (!props.genUIEnabled && isGenUIPart(part)) return
+      if (
+        part.type === "tool_call" &&
+        isViewToolName(part.toolCall?.name) &&
+        shownViewCallIDs.has(part.toolCall?.id ?? "")
+      ) {
+        return
+      }
+      // Told the card is the answer, a model sometimes closes the reply with
+      // only "..." or "…". After a shown view that is noise, not an answer;
+      // dots written before the card are left alone.
+      if (
+        firstShownViewAt >= 0 &&
+        index > firstShownViewAt &&
+        part.type === "text" &&
+        /^[\s.…·]*$/.test(part.content ?? "")
+      ) {
+        return
+      }
 
       // Generative cards are primary interaction objects. Rendering one inside
       // the generic "Worked" disclosure creates a second shell, hides its
@@ -1804,6 +1877,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
 
         const generativeCard = renderGenerativeCard(rawOutput, {
+          // Code Mode cards have synthetic IDs without a model-issued call.
+          // Read their backend-authored provenance only from the response
+          // transport; generated output and script source are never proof.
+          originToolName: part.toolCallResponse?.originToolName,
           toolCallId: part.toolCallResponse?.id,
           placement: "chat",
           attentionDeckEnabled: props.genUIEnabled === true,

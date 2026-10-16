@@ -605,7 +605,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
           </p>
           <button
             type="button"
-            class="mt-1 text-[11px] text-muted-foreground hover:text-destructive hover:underline"
+            class="mt-1 text-[11px] text-muted-foreground hover:text-destructive underline hover:decoration-2"
             onClick={cancelTransfer}
           >
             <T>Cancel any pending transfer for this Space</T>

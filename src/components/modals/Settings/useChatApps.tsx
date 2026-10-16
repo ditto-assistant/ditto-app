@@ -16,6 +16,9 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
@@ -37,9 +40,14 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  * A hook rather than a component because the list and the dialog need the same
  * merged state, and the Apps tab renders them in different places.
  */
-export function useChatApps() {
+export function useChatApps(
+  options: { openBillingOnPaidPlanRequired?: boolean } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
+  const resourceBilling = useResourceBilling()
+  const requiresPaidPlan = () =>
+    flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
@@ -220,6 +228,26 @@ export function useChatApps() {
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ): Promise<ConnectStep> => {
+    let billingSnapshot = resourceBilling.snapshot()
+    if (!billingSnapshot) {
+      const result = await resourceBilling.query.refetch()
+      if (signal?.aborted) return { kind: "error" }
+      if (!result.data) {
+        toast.error(t(msg("Unable to load billing status. Try again.")))
+        return { kind: "error" }
+      }
+      billingSnapshot = result.data
+    }
+    // The backend gates every connect/reconnect before resolving the provider.
+    // Existing connections remain readable/disconnectable, but do not bypass that gate.
+    if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
+      toast.error(t(msg("Chat connections require a paid plan")))
+      if (options.openBillingOnPaidPlanRequired) {
+        setSettingsSurfaceTab("usage")
+        requestSettings()
+      }
+      return { kind: "error" }
+    }
     track("connectors", { action: "connect_started", provider })
     const result = await connectProvider(provider, creds, signal)
     // A device-pairing poll may be cancelled when the user closes the form.
@@ -311,5 +339,10 @@ export function useChatApps() {
     refreshConnections,
     handleConnect,
     handleDisconnect,
+    requiresPaidPlan,
+    billingReady: () => resourceBilling.snapshot() !== undefined,
+    billingError: () =>
+      !resourceBilling.snapshot() && resourceBilling.query.isError,
+    retryBilling: () => resourceBilling.query.refetch(),
   }
 }

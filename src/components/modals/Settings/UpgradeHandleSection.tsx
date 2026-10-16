@@ -214,7 +214,7 @@ export default function UpgradeHandleSection() {
                     setSettingsSurfaceTab("usage")
                     requestSettings()
                   }}
-                  class="flex items-center gap-1 pt-1 text-xs text-amber-600 hover:underline dark:text-amber-500"
+                  class="flex items-center gap-1 pt-1 text-xs text-amber-600 underline hover:decoration-2 dark:text-amber-500"
                 >
                   <Lock size={12} />{" "}
                   <T>

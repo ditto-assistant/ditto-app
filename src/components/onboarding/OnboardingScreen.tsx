@@ -671,7 +671,7 @@ export default function OnboardingScreen() {
                             <div class="mt-8 flex justify-end">
                               <button
                                 type="button"
-                                class="min-h-11 rounded-md px-4 text-sm font-medium underline-offset-4 hover:underline"
+                                class="min-h-11 rounded-md px-4 text-sm font-medium underline-offset-4 underline hover:decoration-2"
                                 onClick={() => answer("template", "completed")}
                               >
                                 <T>Continue</T>

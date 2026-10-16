@@ -46,7 +46,7 @@ import {
   updateRecipe,
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -71,6 +71,9 @@ import type { LLMModel } from "@/api/services"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { isAutoModel } from "@/lib/autoModel"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { hasErrorStatus } from "@/types/errors"
@@ -1201,6 +1204,23 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
+  // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
+  const modelBilling = useResourceBilling()
+  const currentSpec = () => {
+    const spec = toSpec(f)
+    // Pending billing must not erase manual step choices during autosave.
+    const snapshot = modelBilling.snapshot()
+    return snapshot && flexiblePlanRestricts(snapshot, "manualModels")
+      ? {
+          ...spec,
+          steps: spec.steps.map((step) => ({
+            ...step,
+            model: step.model && !isAutoModel(step.model) ? "" : step.model,
+          })),
+        }
+      : spec
+  }
   const queryClient = useQueryClient()
 
   // Predictive ghost-text completion for script-step editors. stepContext
@@ -1251,7 +1271,7 @@ export const RecipeForm: Component<{
     createEffect(
       on(
         () => toSpec(f),
-        (spec) => draft.autosave(spec),
+        () => draft.autosave(currentSpec()),
         { defer: true }
       )
     )
@@ -1433,7 +1453,7 @@ export const RecipeForm: Component<{
     // shape, concurrent-write safety) — validate the normalized write spec so a
     // seq/parallel edge never carries a stale guard. Surfaced before save so the
     // graph never 400s server-side with an opaque toast.
-    const spec = toSpec(f)
+    const spec = currentSpec()
     const graphErr = validateRecipeGraph(
       spec.steps,
       spec.edges,
@@ -1449,15 +1469,15 @@ export const RecipeForm: Component<{
     if (validationError()) return
     try {
       if (props.onSubmit) {
-        await props.onSubmit(toSpec(f))
+        await props.onSubmit(currentSpec())
       } else if (editingActive()) {
-        await update.mutateAsync({ id: props.recipe!.id, spec: toSpec(f) })
+        await update.mutateAsync({ id: props.recipe!.id, spec: currentSpec() })
       } else {
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
         // recipe (no duplicate row). Falls back to create if no draft exists yet.
         const id = await draft.stop()
-        const spec: RecipeWriteSpec = { ...toSpec(f), status: "active" }
+        const spec: RecipeWriteSpec = { ...currentSpec(), status: "active" }
         if (id) {
           await update.mutateAsync({ id, spec })
         } else {
@@ -1806,7 +1826,7 @@ export const RecipeForm: Component<{
   // the graph from a description for the single-page editor.
   if (props.embedded) {
     props.onReady?.({
-      spec: () => toSpec(f),
+      spec: () => currentSpec(),
       validationError: () => validationError(),
       hasContent: () =>
         f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
@@ -1944,7 +1964,7 @@ export const RecipeForm: Component<{
           <div class="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTemplates((v) => !v)}
             >
               {showTemplates()
@@ -1953,7 +1973,7 @@ export const RecipeForm: Component<{
             </button>
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTips((v) => !v)}
             >
               {showTips() ? "Hide tips" : "Tips for strong workflows"}
@@ -2856,14 +2876,21 @@ const StepModelField: Component<{
   onSelect: (name: string) => void
 }> = (props) => {
   const t = useT()
+  const modelBilling = useResourceBilling()
+  const autoOnly = () =>
+    flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  const value = () =>
+    modelBilling.snapshot() && autoOnly() && !isAutoModel(props.value)
+      ? ""
+      : props.value
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
   // A step runs on Auto unless a model is picked for it: its goal is judged
   // when it runs and it gets the fastest model that can handle it. A step with
   // no model chosen is on Auto too, at the default level.
-  const autoLevel = createMemo(() => stepAutoLevelOf(props.value))
+  const autoLevel = createMemo(() => stepAutoLevelOf(value()))
   const effective = createMemo(() =>
-    autoLevel() ? undefined : props.models.find((m) => m.name === props.value)
+    autoLevel() ? undefined : props.models.find((m) => m.name === value())
   )
   return (
     <Field
@@ -2878,8 +2905,8 @@ const StepModelField: Component<{
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {autoModelLabel(props.value, t) ||
-                props.value ||
+              {autoModelLabel(value(), t) ||
+                value() ||
                 t(msg("Auto (default)"))}
             </div>
             <Show
@@ -2914,6 +2941,8 @@ const StepModelField: Component<{
             // No model chosen is Auto too, so the switch has no "off" to
             // write: a step leaves Auto when a model is picked below.
             offByPickingModel
+            lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
+            disabled={!modelBilling.snapshot() && !modelBilling.query.isError}
             onChange={(level) => {
               if (level) props.onSelect(autoModelId(level))
             }}
@@ -2921,16 +2950,44 @@ const StepModelField: Component<{
               msg("Ditto picks the model each time this step runs")
             )}
           />
-          <ModelPicker
-            value={autoLevel() ? "" : props.value}
-            onSelect={(m) => {
-              props.onSelect(m)
-              setShow(false)
-            }}
-            toolsOnly
-            hideSelectedSummary
-            defaultLabel={t(msg("Auto: Ditto picks the model"))}
-          />
+          <Show
+            when={!autoOnly()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={modelBilling.snapshot()}
+                  fallback={
+                    <Show
+                      when={modelBilling.query.isError}
+                      fallback={<T>Checking model access…</T>}
+                    >
+                      <T>Could not check model access. Please try again.</T>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void modelBilling.query.refetch()}
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <T>Manual model selection requires Pro.</T>
+                </Show>
+              </p>
+            }
+          >
+            <ModelPicker
+              value={autoLevel() ? "" : value()}
+              onSelect={(m) => {
+                props.onSelect(m)
+                setShow(false)
+              }}
+              toolsOnly
+              hideSelectedSummary
+              defaultLabel={t(msg("Auto: Ditto picks the model"))}
+            />
+          </Show>
         </Show>
       </div>
     </Field>

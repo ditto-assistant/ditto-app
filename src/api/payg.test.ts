@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+const fetch = vi.hoisted(() => vi.fn())
+const platform = vi.hoisted(() => ({ native: false }))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetch }))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => platform.native }))
+import {
+  getPayg,
+  PaygQuoteSchema,
+  previewPaygDeposit,
+  startPaygCheckout,
+} from "./payg"
+
+describe("settled PAYG deposit and immutable quote", () => {
+  beforeEach(() => fetch.mockReset())
+  it("reads activation separately from a recurring subscription", async () => {
+    await getPayg()
+    expect(fetch.mock.calls[0]?.[0]("user/1")).toBe(
+      "/api/v5/users/user%2F1/billing/payg"
+    )
+    const schema = fetch.mock.calls[0]?.[1]
+    expect(
+      schema.parse({
+        purchaseType: "deposit",
+        depositAmountCents: 500,
+        activated: false,
+        creditUnits: 0,
+        available: true,
+      }).activated
+    ).toBe(false)
+  })
+  it("previews current funding costs without supplying a model-defined grant or amount", async () => {
+    await previewPaygDeposit()
+    expect(fetch.mock.calls[0]?.[0]("user/1")).toBe(
+      "/api/v5/users/user%2F1/billing/payg/preview"
+    )
+    expect(fetch.mock.calls[0]?.[2]).toEqual({ method: "POST", body: {} })
+  })
+  it("sends only the displayed quote identity and local return URL to checkout", async () => {
+    await startPaygCheckout("quote-displayed-to-user")
+    expect(fetch.mock.calls[0]?.[0]("user/1")).toBe(
+      "/api/v5/users/user%2F1/billing/payg/checkout"
+    )
+    expect(fetch.mock.calls[0]?.[2]).toEqual({
+      method: "POST",
+      body: {
+        quoteId: "quote-displayed-to-user",
+        returnUrl: `${window.location.origin}/settings/usage`,
+      },
+    })
+  })
+  it("never sends a native bundle origin as the Flex deposit return URL", () => {
+    platform.native = true
+    try {
+      expect(() => startPaygCheckout("quote-displayed-to-user")).toThrow(
+        "on the web"
+      )
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      platform.native = false
+    }
+    startPaygCheckout("quote-displayed-to-user")
+    const returnUrl: string = fetch.mock.lastCall![2].body.returnUrl
+    expect(returnUrl).toBe(`${window.location.origin}/settings/usage`)
+    expect(returnUrl).toMatch(/^https?:\/\//)
+  })
+  it("retains exact net credits rather than equating the deposit with face value", () => {
+    const quote = {
+      quoteId: "q1",
+      currency: "usd",
+      expiresAt: "2026-10-05T23:00:00Z",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 114,
+      creditUnits: 3860000000,
+    }
+    expect(PaygQuoteSchema.parse(quote).creditUnits).toBe(3860000000)
+    const offsetQuote = PaygQuoteSchema.parse({
+      ...quote,
+      expiresAt: "2026-10-06T13:30:20.492079+02:00",
+    })
+    expect(Date.parse(offsetQuote.expiresAt)).toBe(
+      Date.parse("2026-10-06T11:30:20.492079Z")
+    )
+    expect(
+      PaygQuoteSchema.parse({
+        ...quote,
+        expiresAt: "2026-10-08T18:43:00+00:00",
+      }).expiresAt
+    ).toBe("2026-10-08T18:43:00+00:00")
+    expect(
+      PaygQuoteSchema.safeParse({ ...quote, creditUnits: -1 }).success
+    ).toBe(false)
+    expect(
+      PaygQuoteSchema.safeParse({ ...quote, expiresAt: "unknown" }).success
+    ).toBe(false)
+    expect(
+      PaygQuoteSchema.safeParse({
+        ...quote,
+        expiresAt: "2026-10-06T13:30:20",
+      }).success
+    ).toBe(false)
+  })
+})

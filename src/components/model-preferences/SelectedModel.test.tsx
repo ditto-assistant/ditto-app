@@ -7,6 +7,7 @@ import { SelectedModel } from "./SelectedModel"
 const state = vi.hoisted(() => ({
   model: () => undefined as LLMModel | undefined,
   pending: (): boolean => false,
+  fusionEnabled: (): boolean => false,
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
@@ -27,7 +28,10 @@ vi.mock("@/hooks/useModelDetails", () => ({
   }),
 }))
 vi.mock("@/hooks/useFusionModels", () => ({
-  useFusionModels: () => ({ enabled: () => false }),
+  useFusionModels: () => ({
+    enabled: () => state.fusionEnabled(),
+    count: () => 2,
+  }),
 }))
 vi.mock("./ModelDetails", () => ({ ModelDetails: () => null }))
 
@@ -41,9 +45,22 @@ describe("SelectedModel", () => {
         attachableImageCount: 3,
       }) as LLMModel
     state.pending = () => false
+    state.fusionEnabled = () => false
   })
   afterEach(cleanup)
 
+  it("keeps stored Fusion visible while billing is pending, then matches resolved manual-model permission", () => {
+    state.fusionEnabled = () => true
+    const [allowed, setAllowed] = createSignal<boolean | undefined>(undefined)
+    render(() => <SelectedModel manualModelsAllowed={allowed()} />)
+    expect(screen.getByText("Fusion")).toBeVisible()
+    setAllowed(false)
+    expect(screen.queryByText("Fusion")).not.toBeInTheDocument()
+    expect(screen.getByText("Example model")).toBeVisible()
+    expect(state.fusionEnabled()).toBe(true)
+    setAllowed(true)
+    expect(screen.getByText("Fusion")).toBeVisible()
+  })
   it("shows the image attachment limit without requiring hover", () => {
     const [model, setModel] = createSignal(state.model())
     state.model = model

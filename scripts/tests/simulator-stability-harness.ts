@@ -1641,6 +1641,61 @@ async function runSettingsFriendsQueryStability(page: Page) {
   }
 }
 
+/** This transfer-layout scenario exercises an existing legacy org wallet. */
+async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: false,
+            status: "legacy",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "company",
+            payerId: "sim-company",
+            planVersion: "",
+            planKey: "",
+            planName: "",
+            paidSeats: 0,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            ownerFunded: false,
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+    return await scenario()
+  } finally {
+    await cleanup()
+  }
+}
+
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
   // Usage nests the whole settings surface inside its own `.v2-usage-page`
@@ -5482,6 +5537,89 @@ async function runV2NewTaskTouchTargets(page: Page) {
   }
 }
 
+/** Layout scenarios require explicit Pro access; unavailable access must stay closed. */
+async function withProModelAccess<T>(
+  page: Page,
+  run: () => Promise<T>
+): Promise<T> {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: true,
+            status: "active",
+            billingModel: "flexible_credits",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "personal",
+            payerId: "demo-user",
+            planVersion: "2026_10_actual_usage_v5",
+            planKey: "pro",
+            planName: "Pro layout fixture",
+            paidSeats: 4,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+              manualModels: true,
+              paidChatConnections: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  } catch (setupError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after setup failure",
+        cleanupError
+      )
+    }
+    throw setupError
+  }
+  let result: T
+  try {
+    result = await run()
+  } catch (scenarioError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after scenario failure",
+        cleanupError
+      )
+    }
+    throw scenarioError
+  }
+  await cleanup()
+  return result
+}
+
 /** A catalog reset must retain the independently-scrolling Models list. */
 async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
@@ -7907,7 +8045,10 @@ async function main() {
     {
       id: "settings-usage-reset-refetch-preserves-drafts-selection-layout",
       page: friendsPage,
-      run: () => runSettingsUsageQueryStability(friendsPage),
+      run: () =>
+        withLegacyOrgBilling(friendsPage, () =>
+          runSettingsUsageQueryStability(friendsPage)
+        ),
     },
     {
       id: "settings-interface-user-reset-preserves-radio-focus-scroll",
@@ -7945,13 +8086,19 @@ async function main() {
     },
     {
       id: "settings-models-reset-preserves-nested-scroll",
-      run: () => runSettingsModelsResetPreservesScroll(page),
+      run: () =>
+        withProModelAccess(page, () =>
+          runSettingsModelsResetPreservesScroll(page)
+        ),
     },
     {
       id: "v2-mobile-models-filters-preserve-list-height",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
+      run: () =>
+        withProModelAccess(mobilePage, () =>
+          runMobileModelsFiltersPreserveListHeight(mobilePage)
+        ),
     },
     {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",

@@ -281,6 +281,16 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
 }
 
 export const mcpServerRoutes: SimulatorRoute[] = [
+  // The default demo has no external saved history to reorganize. Answer the
+  // gated review surface locally so it never contacts a real workspace.
+  route("GET", "/api/v5/mcp/cleanup", () => ({ proposals: [] })),
+  route("POST", "/api/v5/mcp/cleanup/scan", () => ({
+    proposals: [],
+    nextCursor: "",
+  })),
+  route("POST", "/api/v5/mcp/cleanup/:id/decide", () =>
+    failure(404, "Cleanup proposal not found")
+  ),
   route("GET", "/api/v2/mcp/servers/:id/tools", ({ params }) => {
     const server = findServer(params.id)
     if (!server) return notFound()
