@@ -1393,7 +1393,7 @@ function V2StudioRecentChats(props: {
                 />
               )}
             </Show>
-            <span>{props.contact().name}</span>
+            <span class="v2-studio-agent-name">{props.contact().name}</span>
           </button>
           <Show when={props.contact().agentId}>
             {(agentId) => (

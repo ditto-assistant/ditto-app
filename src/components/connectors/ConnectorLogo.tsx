@@ -129,7 +129,7 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
       {(content) => (
         <span
           innerHTML={presentationalSvg(content())}
-          class="inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full"
+          class="inline-flex shrink-0 items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full"
           style={{ width: `${glyphSize()}px`, height: `${glyphSize()}px` }}
           role={named ? "img" : undefined}
           aria-label={named ? label() : undefined}

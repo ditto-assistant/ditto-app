@@ -510,7 +510,7 @@
 .v2-studio-agent-toggle .v2-icon.is-collapsed {
   transform: rotate(-90deg);
 }
-.v2-studio-agent-toggle span {
+.v2-studio-agent-toggle .v2-studio-agent-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -555,7 +555,9 @@
 }
 /* Reserve the menu's label space even while it is transparent, including
    its wider touch target, without moving the trailing chevron. */
-.v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle span {
+.v2-studio-agent-head:has(.v2-agent-row-menu)
+  .v2-studio-agent-toggle
+  .v2-studio-agent-name {
   padding-right: 48px;
 }
 .v2-studio-agent-toggle .v2-icon {
