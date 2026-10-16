@@ -22,6 +22,18 @@ const free = {
 }
 
 describe("subscription contract compatibility", () => {
+  it("rejects missing prices at the API boundary and accepts explicit price unavailability", () => {
+    const { price: _, ...missingPrice } = free
+    expect(ResourceSubscriptionSchema.safeParse(missingPrice).success).toBe(
+      false
+    )
+    expect(
+      ResourceSubscriptionSchema.safeParse({
+        ...free,
+        price: { available: false, amountCents: 0, currency: "", interval: "" },
+      }).success
+    ).toBe(true)
+  })
   it("accepts a Free account before its first paid contract", () => {
     expect(ResourceSubscriptionSchema.parse(free)).toMatchObject({
       billingModel: undefined,

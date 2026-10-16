@@ -822,6 +822,61 @@ describe("resource plans and voluntary migrations", () => {
       screen.queryByRole("button", { name: "Prepare billing details" })
     ).toBeNull()
   })
+  it("keeps an in-flight hosted error out of setup when the capability changes", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    let reject!: (reason: unknown) => void
+    mocks.hostedCheckout.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        })
+    )
+    const { client } = renderCard()
+    await choosePlan("Pro")
+    const button = await screen.findByRole("button", {
+      name: "Continue to Stripe",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
+    client.setQueryData(["resourceBillingPlans"], {
+      ...plansFixture(),
+      hostedSubscriptions: false,
+    })
+    await screen.findByRole("button", { name: "Preview plan change" })
+    reject({ payload: { code: "billing_details_required" }, status: 400 })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Preview plan change" })
+      ).toBeEnabled()
+    )
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
+  })
+  it("hides a legacy quote when a catalog refresh enables hosted checkout", async () => {
+    mocks.preview.mockResolvedValue({ ...quote, planKey: "pro", paidSeats: 4 })
+    const { client } = renderCard()
+    await choosePlan("Pro")
+    const button = await screen.findByRole("button", {
+      name: "Preview plan change",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await screen.findByText(/Quoted amount due:/)
+    client.setQueryData(["resourceBillingPlans"], {
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    await screen.findByRole("button", { name: "Continue to Stripe" })
+    await waitFor(() =>
+      expect(screen.queryByText(/Quoted amount due:/)).toBeNull()
+    )
+    expect(
+      screen.queryByRole("checkbox", { name: /I have reviewed the price/ })
+    ).toBeNull()
+  })
   it("keeps a hosted policy retry out of the legacy card preview", async () => {
     mocks.plans.mockResolvedValue({
       ...plansFixture(),

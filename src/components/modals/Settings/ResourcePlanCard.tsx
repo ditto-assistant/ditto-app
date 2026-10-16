@@ -244,6 +244,7 @@ const WebResourcePlanCard: Component<{
     catalog()?.hostedSubscriptions === true &&
     (noRecurringContract() ||
       (target()?.planKey === "pro" &&
+        (billedSeatQuantity(seats()) ?? Infinity) <= 30_000 &&
         subscription()?.price.available !== false &&
         subscription()?.price.interval === "month" &&
         (target()?.monthlyAmountCents ?? 0) +
@@ -474,12 +475,13 @@ const WebResourcePlanCard: Component<{
   }
   const purchase = async () => {
     const next = change()
-    if (!next || !ready() || (!hostedSubscriptions() && !consent())) return
+    const hosted = hostedSubscriptions()
+    if (!next || !ready() || (!hosted && !consent())) return
     const owner = identity
     setFundingRecoveryIntent("subscription")
     setBusy(true)
     try {
-      if (hostedSubscriptions()) {
+      if (hosted) {
         rememberSelection(owner)
         if (import.meta.env.VITE_SIMULATOR) {
           const { showDemoHandoff } = await import("@/simulator/demoHandoff")
@@ -556,10 +558,7 @@ const WebResourcePlanCard: Component<{
       }
     } catch (error) {
       if (owner === identity) {
-        if (
-          !hostedSubscriptions() &&
-          getErrorCode(error) === "billing_details_required"
-        ) {
+        if (!hosted && getErrorCode(error) === "billing_details_required") {
           setNeedsBillingDetails(true)
           await prepareFunding()
         } else if (getErrorCode(error) === "subscription_payment_hold")
@@ -1467,7 +1466,7 @@ const WebResourcePlanCard: Component<{
                         {quoteError()}
                       </p>
                     </Show>
-                    <Show when={quote()}>
+                    <Show when={!hostedSubscriptions() ? quote() : undefined}>
                       {(quoted) => (
                         <p role="status" class="text-sm">
                           <T>
