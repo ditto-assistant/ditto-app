@@ -22,6 +22,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { WEB_PUSH_CLICK_PARAM } from "@/lib/webPush"
 import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
 
 declare global {
@@ -141,9 +142,11 @@ export default function ViewUrlSync() {
             // HomeScreen on mount; don't clobber them with the home surface
             // before that runs. The reflect effect normalizes the URL afterward
             // once HomeScreen has switched to the requested surface.
+            // A tapped web push (`?ditto_push=`) is routed by WebPushLaunchTap
+            // on mount the same way.
             if (
               pathname === "/" &&
-              /[?&](openModal|openTab)=/.test(location.search)
+              /[?&](openModal|openTab|ditto_push)=/.test(location.search)
             ) {
               return
             }
@@ -179,6 +182,8 @@ export default function ViewUrlSync() {
       agentTasksView: agentTasksView(),
     })
     const query = new URLSearchParams(location.search)
+    // Consumed on launch; carrying it forward would replay the tap on reload.
+    query.delete(WEB_PUSH_CLICK_PARAM)
     if (
       surfaces.surface() === "files" &&
       filesMemoryView() === "closed" &&

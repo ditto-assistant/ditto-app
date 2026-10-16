@@ -26,7 +26,8 @@ import { isNativePlatform } from "@/lib/platform"
  *
  * Every Ditto web page, installed or a browser tab, routes alerts tapped in
  * the service worker (public/push-sw.js): the worker may hand a tap to
- * whichever window is open, or open a browser tab with it in the URL.
+ * whichever window is open, or open a window with it in the URL, which
+ * WebPushLaunchTap routes once the signed-in shell is up.
  */
 export default function WebPushNotificationsController() {
   if (isNativePlatform() || !("serviceWorker" in navigator)) return null
@@ -99,10 +100,6 @@ export default function WebPushNotificationsController() {
       document.addEventListener("visibilitychange", onVisibilityChange)
       void refreshNativeNotificationPermission()
     }
-    // A tap that opened this window arrives in the URL; the router waits for
-    // sign-in and graph access before navigating.
-    const launchTap = takeWebPushTapFromLocation()
-    if (launchTap) handleNotificationTap(launchTap)
   })
 
   // Only the installed app holds a push subscription; a tab just routes taps.
@@ -147,5 +144,19 @@ export default function WebPushNotificationsController() {
     document.removeEventListener("visibilitychange", onVisibilityChange)
   })
 
+  return null
+}
+
+/**
+ * Routes the tap that opened this window (the worker's `?ditto_push=` URL).
+ * Mounted after ViewUrlSync inside the signed-in shell: routing any earlier
+ * lets the startup path hydration put the app back on its launch surface.
+ */
+export function WebPushLaunchTap() {
+  const { handleNotificationTap } = useNotificationTapRouter()
+  onMount(() => {
+    const tap = takeWebPushTapFromLocation()
+    if (tap) handleNotificationTap(tap)
+  })
   return null
 }

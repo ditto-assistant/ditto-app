@@ -7,12 +7,14 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Route, Router, useNavigate } from "@solidjs/router"
+import { onMount } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import {
   filesMemoryView,
   filesRouteState,
   mainSurface,
+  requestFriends,
   setFilesMemoryView,
   setFilesRouteState,
   setMainSurface,
@@ -26,16 +28,23 @@ import {
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 import { parsePathToView } from "@/lib/viewRoutes"
+import { takeWebPushTapFromLocation, WEB_PUSH_CLICK_PARAM } from "@/lib/webPush"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import ViewUrlSync from "@/components/ViewUrlSync"
 
-vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({
-    user: () => ({ uid: "audit", emailVerified: true, providerData: [] }),
-    isLoading: () => false,
-    accountScopedStateVersion: () => 0,
-  }),
-}))
+const authLoading = vi.hoisted(() => ({ set: (_loading: boolean) => {} }))
+vi.mock("@/hooks/useAuth", async () => {
+  const { createSignal } = await import("solid-js")
+  const [isLoading, setLoading] = createSignal(false)
+  authLoading.set = setLoading
+  return {
+    useAuth: () => ({
+      user: () => ({ uid: "audit", emailVerified: true, providerData: [] }),
+      isLoading,
+      accountScopedStateVersion: () => 0,
+    }),
+  }
+})
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
@@ -49,6 +58,7 @@ let thread: () => string | null
 beforeEach(() => {
   vi.stubEnv("VITE_SIMULATOR", "")
   delete window.__dittoInitialViewHydrated
+  authLoading.set(false)
   localStorage.clear()
   setMainSurface("new-chat")
   setSettingsSurfaceTab("general")
@@ -60,7 +70,16 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-function mount(path: string) {
+// Stands in for WebPushLaunchTap: routes the launch tap on mount, after
+// ViewUrlSync, the way a friend-request tap does.
+const LaunchTap = () => {
+  onMount(() => {
+    if (takeWebPushTapFromLocation()) requestFriends()
+  })
+  return null
+}
+
+function mount(path: string, launchTap = false) {
   window.history.replaceState({ _depth: window.history.length - 1 }, "", path)
   const Harness = () => {
     const surface = useSurfaceCoordinator()
@@ -69,6 +88,7 @@ function mount(path: string) {
     return (
       <>
         <ViewUrlSync />
+        {launchTap && <LaunchTap />}
         <button
           onClick={() =>
             surface.openNewChat({ agentId: "research", agentName: "Research" })
@@ -141,6 +161,25 @@ it("pushes deliberate coordinator destinations and restores them with browser hi
   expect(thread()).toBe("starting-thread")
   window.history.forward()
   await waitFor(() => expect(mainSurface()).toBe("files"))
+})
+
+it("lets a tapped web push route a cold launch and drops the tap from the URL", async () => {
+  const tap = { id: "n-1", data: { type: "friend_request" } }
+  // In the app the tap routes on mount, before auth settles and the startup
+  // path is hydrated; that hydration must not put the launch surface back.
+  authLoading.set(true)
+  mount(
+    `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`,
+    true
+  )
+  expect(mainSurface()).toBe("friends")
+  authLoading.set(false)
+  await waitFor(() => expect(window.location.pathname).toBe("/friends"))
+  expect(mainSurface()).toBe("friends")
+  // Neither the launch view nor a later reflection puts the tap back.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(window.location.search).toBe("")
+  expect(mainSurface()).toBe("friends")
 })
 
 it("preserves Archive when changing Memory", async () => {

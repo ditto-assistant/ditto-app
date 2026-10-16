@@ -11,7 +11,9 @@ import {
   WEB_PUSH_CLICK_PARAM,
   WEB_PUSH_PROBE_MESSAGE,
 } from "@/lib/webPush"
-import WebPushNotificationsController from "./WebPushNotificationsController"
+import WebPushNotificationsController, {
+  WebPushLaunchTap,
+} from "./WebPushNotificationsController"
 
 const [uid, setUID] = createSignal("qa")
 const mocks = vi.hoisted(() => ({
@@ -132,6 +134,7 @@ describe("installed web app push", () => {
       `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
     )
     mount()
+    render(() => <WebPushLaunchTap />)
     // The worker may open a browser tab with the tap in the URL.
     await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
     expect(window.location.search).toBe("")
@@ -210,8 +213,14 @@ describe("installed web app push", () => {
       "",
       `/?keep=1&${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`
     )
+    // The controller sits outside the router, where routing would be undone
+    // by the shell's startup path hydration; the launch tap waits for it.
     mount()
+    await Promise.resolve()
+    expect(mocks.handleTap).not.toHaveBeenCalled()
+    render(() => <WebPushLaunchTap />)
     await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
+    expect(mocks.handleTap).toHaveBeenCalledTimes(1)
     expect(window.location.search).toBe("?keep=1")
   })
 })
