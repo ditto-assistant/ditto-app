@@ -5,7 +5,9 @@ import {
 } from "./MarkdownWysiwygEditor"
 import {
   editorTableHTML,
+  editorFontFamilyCSS,
   moveEditorTableCell,
+  normalizeNativeFontElements,
 } from "./markdownEditorFormatting"
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -29,6 +31,13 @@ const roundtrip = (root: HTMLElement) => {
 }
 
 describe("document formatting persistence", () => {
+  it("keeps Ditto's font in-app and supplies portable fallbacks to other editors", () => {
+    expect(editorFontFamilyCSS("Ditto Brand Local")).toBe(
+      '"Ditto Brand Local", Arial, sans-serif'
+    )
+    expect(editorFontFamilyCSS("Arial")).toBe("Arial")
+  })
+
   it("normalizes native fonts on a clone and retains nested emphasis", () => {
     const root = host(
       '<p><font face="Georgia" size="5"><strong><u>Launch notes</u></strong></font></p>'
@@ -180,4 +189,22 @@ describe("document formatting persistence", () => {
       window.getSelection()?.removeAllRanges()
     }
   })
+})
+
+it("preserves fallback families and quoted commas when normalizing numeric font stacks", () => {
+  expect(editorFontFamilyCSS("Source Serif 4, serif")).toBe(
+    '"Source Serif 4", serif'
+  )
+  expect(editorFontFamilyCSS('"Family, Version 2", sans-serif')).toBe(
+    '"Family, Version 2", sans-serif'
+  )
+  expect(editorFontFamilyCSS("Ditto Brand Local")).toBe(
+    '"Ditto Brand Local", Arial, sans-serif'
+  )
+  const root = host('<font face="Source Serif 4, serif">Text</font>')
+  normalizeNativeFontElements(root)
+  expect(root.querySelector("span")?.style.fontFamily).toBe(
+    '"Source Serif 4", serif'
+  )
+  expect(root.textContent).toBe("Text")
 })

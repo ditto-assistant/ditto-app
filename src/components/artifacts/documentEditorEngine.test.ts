@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
 import { closeHistory } from "@tiptap/pm/history"
+import { Plugin } from "@tiptap/pm/state"
+import { createDocumentAssistantEditorBridge } from "./documentAssistantEditor"
 import {
   clearDocumentEditorSearch,
   createDocumentEditor,
@@ -10,10 +12,12 @@ import {
   type DocumentEditorOptions,
   findDocumentEditorMatches,
   hydrateDocumentEditorImages,
+  parseDocumentEditorContent,
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
   replaceDocumentEditorMatch,
   selectDocumentEditorMatch,
+  serializeDocumentEditorNode,
   setDocumentEditorLineHeight,
 } from "./documentEditorEngine"
 import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
@@ -330,6 +334,72 @@ describe("document editor engine", () => {
     expect(editor.getHTML()).toContain("<p>Sibling</p>")
   })
 
+  it("opens legacy rich-text pasted lists in the visual editor without losing nested content", () => {
+    const editor = mount("<p></p>\n\n<p></p>\n\n- <p></p>\n  - <p>asdf<br></p>")
+    expect(editor.state.doc.textContent).toContain("asdf")
+    expect(editor.view.dom.querySelectorAll("ul")).toHaveLength(2)
+    expect(editor.view.dom.textContent).not.toContain("- <p>")
+  })
+
+  it("places pagination widgets between top-level blocks, outside list content", () => {
+    const editor = mount("Intro\n\n- Parent\n  - Child\n\nAfter")
+    const pagination = editor.state.plugins.find((plugin) =>
+      (plugin as unknown as { key: string }).key.startsWith(
+        "documentPagination"
+      )
+    )
+    let listPosition = -1
+    editor.state.doc.forEach((node, position) => {
+      if (node.type.name === "bulletList") listPosition = position
+    })
+    expect(pagination).toBeDefined()
+    expect(listPosition).toBeGreaterThanOrEqual(0)
+    const paginationKey = (pagination as unknown as { key: string }).key
+    editor.view.dispatch(
+      editor.state.tr.setMeta(paginationKey, [
+        { pos: listPosition, fillHeight: 100, gapHeight: 28 },
+      ])
+    )
+    expect(
+      editor.view.dom.querySelector(".v2-doc-page-break")?.parentElement
+    ).toBe(editor.view.dom)
+  })
+
+  it("recovers headings and links only from an actual rich clipboard paste", () => {
+    const editor = mount("Before")
+    const markdown =
+      '<h1>## PRs ready for review</h1>\n\n<p>### Editor and Library</p>\n\n<p>- [#3118 — Document editor workspace](<a href="https://github.com/ditto-assistant/ditto-app/pull/3118">https://github.com/ditto-assistant/ditto-app/pull/3118</a>)</p>'
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? markdown : ""),
+      },
+    })
+    editor.view.pasteHTML(markdown, event)
+    expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
+      "PRs ready for review"
+    )
+    expect(editor.view.dom.querySelector("h3")?.textContent).toBe(
+      "Editor and Library"
+    )
+    const link = editor.view.dom.querySelector("li a")
+    expect(link?.textContent).toBe("#3118 — Document editor workspace")
+    expect(link?.getAttribute("href")).toBe(
+      "https://github.com/ditto-assistant/ditto-app/pull/3118"
+    )
+  })
+
+  it("adds portable fallbacks when loading existing Ditto-font HTML", () => {
+    const html = documentEditorHTML(
+      '<p style="font-family: &quot;Ditto Brand Local&quot;">Ditto font</p>'
+    )
+    const root = document.createElement("div")
+    root.innerHTML = html
+    expect(root.querySelector<HTMLElement>("p span")?.style.fontFamily).toBe(
+      '"Ditto Brand Local", Arial, sans-serif'
+    )
+  })
+
   it("preserves checked task lists and nested tasks", () => {
     const editor = mount("- [x] Finished\n  - [ ] Follow up\n- [ ] Next")
     const reopened = roundtrip(editor)
@@ -411,6 +481,207 @@ describe("document editor engine", () => {
     expect(documentEditorMarkdown(editor)).toBe("Before")
   })
 
+  it("converts plain-text Markdown pasted from the clipboard into rich content", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const markdown = "## Pasted heading\n\n**bold text** and `inline code`"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? markdown : ""),
+      },
+    })
+
+    editor.view.pasteText(markdown, event)
+    expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
+      "Pasted heading"
+    )
+    expect(editor.getHTML()).toContain("<strong>bold text</strong>")
+    expect(editor.getHTML()).toContain("<code>inline code</code>")
+    expect(editor.commands.undo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe("Before")
+  })
+
+  it("keeps Markdown-looking plain text inside a code block", () => {
+    const editor = mount("```js\nprint(1)\n```")
+    editor.commands.setTextSelection(textPosition(editor, "print(1)") + 8)
+    const text = "\n# install deps\n- step one"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+      },
+    })
+
+    editor.view.pasteText(text, event)
+    expect(editor.view.dom.querySelector("pre code")?.textContent).toContain(
+      `print(1)${text}`
+    )
+    expect(editor.view.dom.querySelector("h1, ul")).toBeNull()
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("prefers clipboard Markdown when the clipboard also contains rich HTML", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const markdown = "## Pasted heading\n\n**bold text** and `inline code`"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) =>
+          type === "text/plain"
+            ? markdown
+            : type === "text/html"
+              ? `<p>${markdown}</p>`
+              : "",
+      },
+    })
+
+    editor.view.pasteHTML(`<p>${markdown}</p>`, event)
+    expect(editor.view.dom.querySelector("h2")?.textContent).toBe(
+      "Pasted heading"
+    )
+    expect(editor.getHTML()).toContain("<strong>bold text</strong>")
+    expect(editor.getHTML()).toContain("<code>inline code</code>")
+  })
+
+  it("preserves literal rich clipboard wrappers in fenced and inline code after editing", () => {
+    const literal = "<p>## Setup</p>\n- <p>literal list</p>"
+    const editor = mount(
+      `\`\`\`html\n${literal}\n\`\`\`\n\nInline \`<p>## Setup</p>\`\n\nEnd`
+    )
+    expect(editor.view.dom.querySelector("pre code")?.textContent).toBe(literal)
+    expect(editor.view.dom.querySelector("p code")?.textContent).toBe(
+      "<p>## Setup</p>"
+    )
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    editor.commands.insertContent("!")
+    const reopened = roundtrip(editor)
+    expect(reopened.view.dom.querySelector("pre code")?.textContent).toBe(
+      literal
+    )
+    expect(reopened.view.dom.querySelector("p code")?.textContent).toBe(
+      "<p>## Setup</p>"
+    )
+  })
+
+  it("preserves supported HTML literal Markdown markers through editing and reopen", () => {
+    const editor = mount(
+      "<h1>## Section</h1>\n\n<p>### Literal paragraph</p>\n\nEnd"
+    )
+    for (let round = 0, current = editor; round < 3; round += 1) {
+      expect(current.view.dom.querySelector("h1")?.textContent).toBe(
+        "## Section"
+      )
+      expect(current.view.dom.querySelector("h2, h3")).toBeNull()
+      expect(current.view.dom.querySelector("p")?.textContent).toBe(
+        "### Literal paragraph"
+      )
+      current.commands.setTextSelection(current.state.doc.content.size - 1)
+      current.commands.insertContent("!")
+      current = roundtrip(current)
+    }
+  })
+
+  it("keeps hashes without heading whitespace as paragraph text", () => {
+    const editor = mount("#hashtag\n\n#1 notes\n\n<p>#123</p>")
+    expect(editor.view.dom.querySelector("h1")).toBeNull()
+    expect(editor.state.doc.textContent).toContain("#hashtag")
+    expect(editor.state.doc.textContent).toContain("#123")
+  })
+
+  it("falls back to plain text when pasted Markdown has unsupported HTML", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const text = "# Heading\n\n<mark>important</mark>"
+    const event = new Event("paste", { cancelable: true }) as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+    })
+    expect(() => editor.view.pasteText(text, event)).not.toThrow()
+    expect(editor.state.doc.textContent).toContain("<mark>important</mark>")
+    expect(editor.state.doc.textContent).toContain("# Heading")
+  })
+
+  it("pastes inline Markdown into the existing paragraph without splitting it", () => {
+    const editor = mount("Before after")
+    editor.commands.setTextSelection(textPosition(editor, "after"))
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? "**bold**" : ""),
+      },
+    })
+    editor.view.pasteText("**bold**", event)
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(editor.getHTML()).toContain("Before <strong>bold</strong>after")
+  })
+
+  it("joins pasted Markdown list items into the surrounding nested list without adding a nesting level", () => {
+    const editor = mount("- Parent\n  - Child beforeafter\n  - Sibling\n- Tail")
+    editor.commands.setTextSelection(textPosition(editor, "after"))
+    const markdown = "- Pasted\n- Next"
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? markdown : ""),
+      },
+    })
+    editor.view.pasteText(markdown, event)
+    expect(editor.view.dom.querySelectorAll("ul")).toHaveLength(2)
+    const childList = editor.view.dom.querySelector("ul ul")!
+    expect(
+      Array.from(childList.children).map((item) => item.textContent)
+    ).toEqual(["Child beforePasted", "Nextafter", "Sibling"])
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.textContent).toBe(
+      "ParentChild beforeafterSiblingTail"
+    )
+  })
+
+  it("adds a visible page gap before a block that would cross the page edge", async () => {
+    const editor = mount("First page\n\nSecond page")
+    const root = editor.view.dom
+    const [first, second] = Array.from(root.children) as HTMLElement[]
+    const rect = (top: number, bottom: number): DOMRect =>
+      ({
+        x: 0,
+        y: top,
+        top,
+        bottom,
+        left: 0,
+        right: 816,
+        width: 816,
+        height: bottom - top,
+        toJSON: () => ({}),
+      }) as DOMRect
+
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(rect(0, 1200))
+    vi.spyOn(first!, "getBoundingClientRect").mockReturnValue(rect(100, 850))
+    vi.spyOn(second!, "getBoundingClientRect").mockImplementation(() => {
+      const spacerHeight = Number.parseFloat(
+        root.querySelector<HTMLElement>("[data-document-page-break]")?.style
+          .height ?? "0"
+      )
+      return rect(850 + spacerHeight, 1070 + spacerHeight)
+    })
+    editor.view.dispatch(editor.state.tr.setMeta("test-page-layout", true))
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    )
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    )
+
+    const breaks = root.querySelectorAll<HTMLElement>(
+      "[data-document-page-break]"
+    )
+    expect(breaks).toHaveLength(1)
+    expect(Number.parseFloat(breaks[0]!.style.height)).toBeGreaterThan(0)
+    expect(breaks[0]!.contentEditable).toBe("false")
+  })
+
   it("hydrates artifact images without persisting a signed URL or dirtying content", async () => {
     const onUpdate = vi.fn()
     const editor = mount('![Chart](ditto://artifact/main/image-1 "Original")', {
@@ -427,6 +698,40 @@ describe("document editor engine", () => {
     expect(onUpdate).not.toHaveBeenCalled()
     expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
     await Promise.resolve()
+  })
+
+  it("keeps a changed assistant dispatch separate from the next manual undo group", () => {
+    const editor = mount("Original")
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const prepared = bridge.prepareProposal(snapshot, [
+      {
+        type: "replace_text",
+        blockId: snapshot.blocks[0].id,
+        before: "Original",
+        after: "Updated",
+      },
+    ])
+    editor.registerPlugin(
+      new Plugin({
+        appendTransaction(transactions, _old, state) {
+          if (
+            transactions.some((tx) => tx.docChanged) &&
+            state.doc.textContent === "Updated"
+          )
+            return state.tr.insertText("!", state.doc.content.size - 1)
+        },
+      })
+    )
+    expect(() => bridge.applyPreparedProposal(prepared)).toThrow(
+      /changed this proposal/
+    )
+    expect(documentEditorMarkdown(editor)).toBe("Updated!")
+    editor.commands.insertContentAt(1, "Later")
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe("Updated!")
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe("Original")
   })
 
   it("restores an external revision with fresh undo history", () => {
@@ -477,6 +782,99 @@ describe("document editor engine", () => {
     expect(documentEditorMarkdown(editor)).toBe(original)
   })
 
+  it.each([
+    "~~~",
+    "~~literal~~",
+    "---",
+    " ---",
+    "  ---",
+    "   ---",
+    "    Indented literal text",
+    "\tIndented literal text",
+    "--",
+    "===",
+    "=",
+    "# Literal heading",
+    "  # Indented literal heading",
+    "- Literal item",
+    "+ Literal item",
+    "1. Literal item",
+    "1) Literal item",
+    "A &copy; B",
+    "A &#35; B",
+    "A &#x41; B",
+    "A &amp; B",
+    "> Literal quote",
+  ])(
+    "preserves Find/Replace literal paragraph %s through repeated model saves",
+    (literal) => {
+      let current = mount(
+        "# Real heading\n\nTARGET\n\nFollowing paragraph\n\n- Real list\n\n~~Real strike~~\n\n```txt\nreal code\n```"
+      )
+      expect(replaceDocumentEditorMatch(current, "TARGET", literal)).toBe(true)
+      const expected = current.getJSON()
+      expect(current.state.doc.child(1).type.name).toBe("paragraph")
+      expect(current.state.doc.child(1).textContent).toBe(literal)
+      for (let round = 0; round < 3; round += 1) {
+        // Serialize the model directly on every cycle, including unchanged reopenings.
+        const source = serializeDocumentEditorNode(current.state.doc)
+        current = mount(source)
+        expect(current.getJSON()).toEqual(expected)
+        replaceDocumentEditorContent(current, source)
+        expect(current.getJSON()).toEqual(expected)
+        expect(current.state.doc.child(1).textContent).toBe(literal)
+        expect(current.state.doc.child(2).textContent).toBe(
+          "Following paragraph"
+        )
+        expect(current.view.dom.querySelector("h1")?.textContent).toBe(
+          "Real heading"
+        )
+        expect(current.view.dom.querySelector("li")?.textContent).toBe(
+          "Real list"
+        )
+        expect(current.view.dom.querySelector("s")?.textContent).toBe(
+          "Real strike"
+        )
+        expect(current.view.dom.querySelector("pre code")?.textContent).toBe(
+          "real code"
+        )
+      }
+    }
+  )
+  it.each(["replace_text", "replace_block"] as const)(
+    "preserves indented literal model in assistant %s proposals",
+    (type) => {
+      const editor = mount(
+        "<p>  # Original literal heading</p>\n\nFollowing paragraph"
+      )
+      const expected = mount(
+        "<p>  # Updated literal heading</p>\n\nFollowing paragraph"
+      ).getJSON()
+      const bridge = createDocumentAssistantEditorBridge(editor)
+      const snapshot = bridge.getSnapshot()
+      const prepared = bridge.prepareProposal(snapshot, [
+        type === "replace_text"
+          ? {
+              type,
+              blockId: snapshot.blocks[0].id,
+              before: "Original",
+              after: "Updated",
+            }
+          : {
+              type,
+              blockId: snapshot.blocks[0].id,
+              content: "<p>  # Updated literal heading</p>",
+            },
+      ])
+      expect(editor.getJSON()).toEqual(snapshot.documentJSON)
+      bridge.applyPreparedProposal(prepared)
+      expect(editor.getJSON()).toEqual(expected)
+      expect(mount(prepared.afterMarkdown).getJSON()).toEqual(expected)
+      replaceDocumentEditorContent(editor, prepared.afterMarkdown)
+      expect(editor.getJSON()).toEqual(expected)
+    }
+  )
+
   it("keeps literal Markdown punctuation literal after editing and reopening", () => {
     const editor = mount("Plain text")
     select(editor, "Plain text")
@@ -485,6 +883,60 @@ describe("document editor engine", () => {
       text: "# literal **stars** [brackets] <angle> `ticks`",
     })
     expect(roundtrip(editor).getHTML()).toBe(editor.getHTML())
+  })
+
+  it("preserves literal entity text in hyperlink labels across model save and restore", () => {
+    let current = mount(
+      '<p><a href="https://example.com">A &amp;copy; B</a></p>'
+    )
+    expect(current.state.doc.textContent).toBe("A &copy; B")
+    for (let round = 0; round < 3; round += 1) {
+      const expected = current.getJSON()
+      const saved = serializeDocumentEditorNode(current.state.doc)
+      current = mount(saved)
+      expect(current.state.doc.textContent).toBe("A &copy; B")
+      expect(current.getJSON()).toEqual(expected)
+      replaceDocumentEditorContent(current, saved)
+      expect(current.getJSON()).toEqual(expected)
+    }
+  })
+
+  it("reopens an edited nested list containing ordinary ampersands", () => {
+    const editor = mount(
+      "- Tom & Jerry\n  - amp child\n- plain parent\n  - plain child"
+    )
+    select(editor, "Tom & Jerry")
+    editor.commands.insertContent("Tom & Jerry!")
+    const saved = documentEditorMarkdown(editor)
+    expect(saved).not.toContain("<p>")
+    const reopened = mount(saved)
+    expect(reopened.getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("reopens a blockquote containing ordinary ampersands", () => {
+    const editor = mount("> quote & cite")
+    select(editor, "quote & cite")
+    editor.commands.insertContent("quote & cite!")
+    const saved = documentEditorMarkdown(editor)
+    expect(saved).not.toContain("<p>")
+    expect(mount(saved).getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("reopens a nested list when literal punctuation requires HTML", () => {
+    const editor = mount("- plain\n  - child\n- second")
+    select(editor, "plain")
+    editor.commands.insertContent("literal * marker")
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).getJSON()).toEqual(editor.getJSON())
+  })
+
+  it("reopens a task list containing literal entity text", () => {
+    const editor = mount("- [ ] A &copy; B\n  - child")
+    expect(editor.state.doc.textContent).toContain("A &copy; B")
+    select(editor, "A &copy; B")
+    editor.commands.insertContent("A &copy; B!")
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).getJSON()).toEqual(editor.getJSON())
   })
 
   it("refreshes command state for stored mark transactions and respects current read-only state", () => {
@@ -528,4 +980,118 @@ describe("document editor probe parsing", () => {
 
     expect(parses).toEqual([])
   })
+})
+
+describe("restack rich clipboard and insertion regressions", () => {
+  it("preserves a copied code block whose plain text looks like a heading", () => {
+    const editor = mount("Before")
+    editor.commands.selectAll()
+    const event = new Event("paste") as ClipboardEvent
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) =>
+          type === "text/html"
+            ? "<pre><code># comment</code></pre>"
+            : type === "text/plain"
+              ? "# comment"
+              : "",
+      },
+    })
+    editor.view.pasteHTML("<pre><code># comment</code></pre>", event)
+    expect(editor.view.dom.querySelector("pre")?.textContent).toBe("# comment")
+    expect(editor.view.dom.querySelector("h1")).toBeNull()
+    const markdown = "```\n# comment\n```"
+    expect(documentEditorMarkdown(editor)).toBe(markdown)
+    const restored = roundtrip(editor)
+    expect(restored.view.dom.querySelector("pre")?.textContent).toBe(
+      "# comment"
+    )
+    expect(documentEditorMarkdown(restored)).toBe(markdown)
+  })
+  it("combines insertions at the shared boundary of adjacent blocks in proposal order", () => {
+    const editor = mount("<p>First</p><p>Second</p>")
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const prepared = bridge.prepareProposal(snapshot, [
+      {
+        type: "insert_after",
+        blockId: snapshot.blocks[0]!.id,
+        content: "Inserted A",
+      },
+      {
+        type: "insert_before",
+        blockId: snapshot.blocks[1]!.id,
+        content: "Inserted B",
+      },
+    ])
+    bridge.applyPreparedProposal(prepared)
+    expect(
+      Array.from(editor.view.dom.querySelectorAll("p"), (p) => p.textContent)
+    ).toEqual(["First", "Inserted A", "Inserted B", "Second"])
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+})
+
+describe("late document review regressions", () => {
+  it("counts text rather than block positions for multi-paragraph replacement and insertion", () => {
+    const editor = mount("Original")
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const replacement = bridge.prepareProposal(snapshot, [
+      {
+        type: "replace_block",
+        blockId: snapshot.blocks[0]!.id,
+        content: "One\n\nTwo",
+      },
+    ])
+    expect(replacement.changedCharacters).toBe("OriginalOneTwo".length)
+    const insertion = bridge.prepareProposal(snapshot, [
+      {
+        type: "insert_after",
+        blockId: snapshot.blocks[0]!.id,
+        content: "One\n\nTwo",
+      },
+    ])
+    expect(insertion.changedCharacters).toBe("OneTwo".length)
+  })
+  it("does not reinterpret persisted HTML list wrappers as clipboard Markdown", () => {
+    const source = "<p>Literal</p>\n- <p>Existing</p>"
+    const html = documentEditorHTML(source)
+    expect(html).not.toContain("<ul>")
+    expect(html).toContain("Existing")
+    const editor = mount("Start")
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/html" ? source : ""),
+      },
+    })
+    editor.view.pasteText(source, event as ClipboardEvent)
+    expect(editor.view.dom.querySelector("ul")).not.toBeNull()
+  })
+})
+
+it("validates image candidates without creating live-document image elements", () => {
+  const editor = mount("Original")
+  const liveCreation = vi.spyOn(document, "createElement")
+  try {
+    const candidate = parseDocumentEditorContent(
+      editor,
+      '![Candidate](https://example.invalid/validation-only.png "Preview")'
+    )
+    const image = candidate.firstChild
+    expect(image?.type.name).toBe("documentImage")
+    expect(image?.attrs).toMatchObject({
+      src: "https://example.invalid/validation-only.png",
+      alt: "Candidate",
+      title: "Preview",
+    })
+    expect(
+      liveCreation.mock.calls.filter(([tag]) => tag.toLowerCase() === "img")
+    ).toEqual([])
+    expect(editor.state.doc.textContent).toBe("Original")
+    expect(editor.view.dom.querySelector("img")).toBeNull()
+  } finally {
+    liveCreation.mockRestore()
+  }
 })
