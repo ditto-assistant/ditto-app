@@ -17,7 +17,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
-import { hasErrorStatus } from "@/types/errors"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export function cleanupActionLabel(action: MCPCleanupProposal["action"]) {
@@ -95,6 +95,7 @@ function CleanupReview() {
       if (kg() !== input.kg || user()?.uid !== input.uid) return
       setCursor(result.nextCursor)
       setScanned(true)
+      decide.reset()
       await refresh()
     },
     onError: (error: unknown, input) => {
@@ -116,8 +117,16 @@ function CleanupReview() {
       if (kg() !== input.kg || user()?.uid !== input.uid) return
       await refresh()
     },
-    onError: (error: unknown, input) => {
+    onError: async (error: unknown, input) => {
       if (kg() !== input.kg || user()?.uid !== input.uid) return
+      if (hasErrorStatus(error, 409)) {
+        if (input.decision === "approve") {
+          setCursor("")
+          setScanned(false)
+        }
+        await refresh()
+        return
+      }
       notifyError(error, t, {
         operation: msg("Couldn't change the MCP session"),
         where: "mcp-cleanup-decision",
@@ -183,10 +192,20 @@ function CleanupReview() {
           <Show
             when={decide.variables?.decision === "undo"}
             fallback={
-              <T>
-                A session changed or is busy. Dismiss this suggestion and review
-                MCP history again.
-              </T>
+              <Show
+                when={getErrorCode(decide.error) === "mcp_cleanup_stale"}
+                fallback={
+                  <T>
+                    A session changed or is busy. Retry when it is idle, or
+                    dismiss this suggestion and review MCP history again.
+                  </T>
+                }
+              >
+                <T>
+                  This suggestion is out of date and was removed. Review MCP
+                  history again to see current suggestions.
+                </T>
+              </Show>
             }
           >
             <T>
