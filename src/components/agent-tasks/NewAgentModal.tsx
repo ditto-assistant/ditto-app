@@ -8,7 +8,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { createAgentJob } from "@/api/agentJobs"
 import {
   type AgentWorkflow,
@@ -245,14 +245,17 @@ export function SingleAgentTab(props: {
       <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
       <Show when={errorMsg()}>
-        <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
+        <div role="alert" class="v2-feedback-callout">
           {errorMsg()}
         </div>
       </Show>
 
       <WorkspaceWriteState reason={graphBlockedReason()} />
 
-      <div class="mt-auto flex items-center justify-end gap-2 pt-2">
+      <div
+        data-slot="dialog-footer"
+        class="mt-auto flex items-center gap-2 pt-2"
+      >
         <Button
           variant="outline"
           class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
@@ -437,14 +440,17 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
           <Show when={errorMsg()}>
-            <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
+            <div role="alert" class="v2-feedback-callout">
               {errorMsg()}
             </div>
           </Show>
 
           <WorkspaceWriteState reason={graphBlockedReason()} />
 
-          <div class="mt-auto flex items-center justify-end gap-2 pt-2">
+          <div
+            data-slot="dialog-footer"
+            class="mt-auto flex items-center gap-2 pt-2"
+          >
             <Button
               variant="outline"
               class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
@@ -483,12 +489,15 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           </Show>
 
           <Show when={errorMsg()}>
-            <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
+            <div role="alert" class="v2-feedback-callout">
               {errorMsg()}
             </div>
           </Show>
 
-          <div class="mt-auto flex items-center justify-between gap-2 pt-2">
+          <div
+            data-slot="dialog-footer"
+            class="mt-auto flex items-center gap-2 pt-2"
+          >
             <Button
               variant="outline"
               class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
@@ -562,8 +571,8 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
 
   return (
     <>
-      <div class="rounded-md border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950/20">
-        <div class="text-xs font-medium text-blue-700 dark:text-blue-300">
+      <div role="status" class="v2-feedback-callout">
+        <div class="text-xs font-medium text-muted-foreground">
           <T>Planned:</T>{" "}
           <Plural
             n={subtasks().length}

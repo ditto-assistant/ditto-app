@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ditto · Mobile notification comparison</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family:
+          Inter,
+          ui-sans-serif,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        color: #202226;
+        background: #f4f4f2;
+        font-synthesis: none;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      .solid-grab-badge {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        width: min(100%, 1680px);
+        margin: 0 auto;
+        padding: 24px;
+      }
+      header {
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 28px;
+        line-height: 1.15;
+        letter-spacing: -0.035em;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        line-height: 1.5;
+      }
+      .intro,
+      .count,
+      footer {
+        color: #62666b;
+        font-size: 13px;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      button,
+      a {
+        font: inherit;
+      }
+      .toolbar button,
+      .toolbar a {
+        min-height: 40px;
+        padding: 9px 12px;
+        border: 1px solid #cdd0d1;
+        border-radius: 7px;
+        background: transparent;
+        color: #31353a;
+        font-size: 13px;
+        line-height: 20px;
+        cursor: pointer;
+      }
+      .toolbar button[aria-pressed="true"] {
+        color: #fff;
+        background: #242629;
+        border-color: #242629;
+      }
+      .toolbar a {
+        border-color: transparent;
+        text-underline-offset: 3px;
+      }
+      .toolbar button:hover:not([aria-pressed="true"]),
+      .toolbar a:hover {
+        background: #e9ebed;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #333b46;
+        outline-offset: 3px;
+      }
+      .count {
+        margin-left: auto;
+      }
+      .status {
+        padding: 36px 0;
+        color: #62666b;
+        font-size: 14px;
+      }
+      section {
+        margin-bottom: 32px;
+      }
+      h2 {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        margin: 0 0 14px;
+      }
+      .group-count {
+        color: #777b80;
+        font-size: 13px;
+        font-weight: 400;
+        letter-spacing: 0;
+        margin-left: 8px;
+      }
+      .gallery {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 24px 16px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      .picture {
+        position: relative;
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: #e8e9e7;
+        aspect-ratio: var(--view-ratio, 390 / 844);
+        cursor: zoom-in;
+        outline: 1px solid #d7d9d9;
+        overflow: hidden;
+      }
+      .picture img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .picture .pending {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #777b80;
+        padding: 20px;
+        text-align: center;
+        font-size: 12px;
+      }
+      .picture .pending[hidden] {
+        display: none;
+      }
+      figcaption {
+        padding-top: 10px;
+      }
+      h3 {
+        margin: 0 0 4px;
+        font-size: 14px;
+        line-height: 1.35;
+        font-weight: 600;
+      }
+      figcaption p {
+        color: #62666b;
+        font-size: 12px;
+      }
+      .source {
+        margin-top: 5px;
+        font-size: 11px;
+        color: #7a7e83;
+        overflow-wrap: anywhere;
+      }
+      .is-full-size .gallery {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: 390px;
+        overflow-x: auto;
+        padding: 1px 1px 16px;
+        scroll-snap-type: x proximity;
+      }
+      .is-full-size figure {
+        scroll-snap-align: start;
+      }
+      footer {
+        padding-top: 16px;
+        border-top: 1px solid #d6d8d9;
+      }
+      footer p + p {
+        margin-top: 6px;
+      }
+      dialog {
+        max-width: min(96vw, 760px);
+        max-height: 94dvh;
+        padding: 16px;
+        border: 1px solid #d6d8d9;
+        border-radius: 10px;
+        color: #202226;
+        background: #f4f4f2;
+        overflow-y: auto;
+      }
+      dialog::backdrop {
+        background: rgb(0 0 0 / 0.5);
+      }
+      .zoom-heading {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 12px;
+      }
+      .zoom-heading h2 {
+        margin: 0;
+        flex: 1;
+      }
+      .zoom-heading button {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 8px;
+        border: 1px solid #cdd0d1;
+        border-radius: 7px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      #zoom-image {
+        display: block;
+        width: 390px;
+        max-width: 100%;
+        height: auto;
+        margin: auto;
+      }
+      #zoom-caption {
+        max-width: 390px;
+        margin: 12px auto 0;
+        font-size: 13px;
+        color: #62666b;
+      }
+      @media (min-width: 1000px) {
+        .gallery {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+      @media (min-width: 1360px) {
+        .gallery {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 680px) {
+        main {
+          padding: 20px 16px;
+        }
+        h1 {
+          font-size: 25px;
+        }
+        .count {
+          margin-left: 0;
+          width: 100%;
+        }
+      }
+      @media (max-width: 440px) {
+        .gallery {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Mobile notifications, side by side</h1>
+        <p class="intro">
+          390px mobile views · current local Ditto · sample events held for
+          comparison
+        </p>
+        <nav class="toolbar" aria-label="Comparison controls">
+          <button id="all" type="button" aria-pressed="true">All</button>
+          <button id="updates" type="button" aria-pressed="false">
+            Updates only
+          </button>
+          <button id="full-size" type="button" aria-pressed="false">
+            Full size
+          </button>
+          <a href="mobile-live.html">Play in Ditto →</a>
+          <span id="count" class="count" role="status"
+            >Loading captured views…</span
+          >
+        </nav>
+      </header>
+      <p id="status" class="status" role="status">
+        Preparing the current mobile captures…
+      </p>
+      <div id="groups"></div>
+      <footer>
+        <p>
+          Distinct visual cases are shown together. Source examples use sample
+          copy; real operations and update actions are not invoked.
+        </p>
+        <p id="captured"></p>
+      </footer>
+    </main>
+    <dialog
+      id="zoom"
+      aria-labelledby="zoom-title"
+      aria-describedby="zoom-caption"
+    >
+      <div class="zoom-heading">
+        <h2 id="zoom-title"></h2>
+        <button id="close-zoom" type="button" aria-label="Close enlarged view">
+          Close
+        </button>
+      </div>
+      <img id="zoom-image" alt="" />
+      <p id="zoom-caption"></p>
+    </dialog>
+    <script>
+      const groups = document.getElementById("groups")
+      const count = document.getElementById("count")
+      const status = document.getElementById("status")
+      const allButton = document.getElementById("all")
+      const updatesButton = document.getElementById("updates")
+      const fullSizeButton = document.getElementById("full-size")
+      const zoom = document.getElementById("zoom")
+      const groupNames = {
+        updates: "Updates and release notes",
+        general: "Receipts, notices and confirmations",
+        approvals: "Approvals and consent",
+        permissions: "Notification permission",
+        workflows: "Workflow questions",
+        history: "Notification history",
+        custom: "Other notification cases",
+      }
+      const updateOrder = [
+        "update-ready",
+        "update-required",
+        "update-applying",
+        "update-required-applying",
+        "update-error",
+        "update-required-error",
+        "update-completed",
+        "release-notes",
+        "release-notes-loading",
+        "release-notes-error",
+        "release-notes-retry-error",
+        "release-notes-reloading",
+        "release-notes-reload-error",
+        "release-notes-unavailable",
+        "history-updates",
+        "history-update-applying",
+        "history-update-error",
+      ]
+      let cards = []
+      let updatesOnly = false
+      let retry
+      let retries = 0
+
+      function imageURL(path) {
+        const url = new URL(path, location.href)
+        if (url.origin !== location.origin)
+          throw new Error("Expected a local capture")
+        return url.href
+      }
+
+      function openImage(card) {
+        document.getElementById("zoom-title").textContent = card.title
+        document.getElementById("zoom-caption").textContent = card.caption || ""
+        const image = document.getElementById("zoom-image")
+        image.alt = card.title
+        image.src = imageURL(card.image)
+        zoom.showModal()
+      }
+
+      function renderCard(card) {
+        const figure = document.createElement("figure")
+        const button = document.createElement("button")
+        button.type = "button"
+        button.className = "picture"
+        button.setAttribute("aria-label", `Enlarge ${card.title}`)
+        button.disabled = true
+        const pending = document.createElement("span")
+        pending.className = "pending"
+        pending.textContent = "Loading capture…"
+        const image = document.createElement("img")
+        image.alt = card.title
+        image.width = 390
+        image.height = card.height || 844
+        image.loading = "lazy"
+        image.decoding = "async"
+        image.style.opacity = "0"
+        image.addEventListener("load", () => {
+          image.style.opacity = "1"
+          pending.hidden = true
+          button.disabled = false
+        })
+        image.addEventListener("error", () => {
+          image.style.opacity = "0"
+          pending.hidden = false
+          pending.textContent = "Capture is not available yet. Reload shortly."
+        })
+        try {
+          image.src = imageURL(card.image)
+        } catch {
+          pending.textContent = "Capture is not available."
+        }
+        button.append(pending, image)
+        button.addEventListener("click", () => openImage(card))
+        const caption = document.createElement("figcaption")
+        const title = document.createElement("h3")
+        title.textContent = card.title
+        const detail = document.createElement("p")
+        detail.textContent = card.caption || ""
+        caption.append(title, detail)
+        if (card.source) {
+          const source = document.createElement("p")
+          source.className = "source"
+          source.textContent =
+            typeof card.source === "string"
+              ? card.source
+              : `${card.source.file || ""}${card.source.line ? `:${card.source.line}` : ""}`
+          caption.append(source)
+        }
+        figure.append(button, caption)
+        return figure
+      }
+
+      function render() {
+        groups.replaceChildren()
+        const visible = updatesOnly
+          ? cards.filter((card) => card.group === "updates")
+          : cards
+        const order = [
+          ...Object.keys(groupNames),
+          ...new Set(
+            visible
+              .map((card) => card.group)
+              .filter((group) => !(group in groupNames))
+          ),
+        ]
+        for (const group of order) {
+          let entries = visible.filter((card) => card.group === group)
+          if (!entries.length) continue
+          if (group === "updates")
+            entries = entries.slice().sort((a, b) => {
+              const aOrder = updateOrder.indexOf(a.id)
+              const bOrder = updateOrder.indexOf(b.id)
+              return (aOrder < 0 ? 99 : aOrder) - (bOrder < 0 ? 99 : bOrder)
+            })
+          const section = document.createElement("section")
+          const heading = document.createElement("h2")
+          heading.textContent = groupNames[group] || group
+          const groupCount = document.createElement("span")
+          groupCount.className = "group-count"
+          groupCount.textContent = entries.length
+          heading.append(groupCount)
+          const gallery = document.createElement("div")
+          gallery.className = "gallery"
+          for (const card of entries) gallery.append(renderCard(card))
+          section.append(heading, gallery)
+          groups.append(section)
+        }
+        allButton.setAttribute("aria-pressed", String(!updatesOnly))
+        updatesButton.setAttribute("aria-pressed", String(updatesOnly))
+        count.textContent = updatesOnly
+          ? `${visible.length} of ${cards.length} captured views`
+          : `${cards.length} captured views`
+      }
+
+      async function loadManifest() {
+        try {
+          const response = await fetch("comparison-manifest.json", {
+            cache: "no-store",
+          })
+          if (!response.ok) throw new Error("Captures pending")
+          const manifest = await response.json()
+          if (!Array.isArray(manifest.cards) || !manifest.cards.length)
+            throw new Error("Captures pending")
+          cards = manifest.cards.map((card) => ({
+            ...card,
+            height: card.height || manifest.viewport?.height || 844,
+            group: card.group || "general",
+          }))
+          if (manifest.viewport?.width > 0 && manifest.viewport?.height > 0) {
+            document.documentElement.style.setProperty(
+              "--view-ratio",
+              `${manifest.viewport.width} / ${manifest.viewport.height}`
+            )
+          }
+          const captured = new Date(manifest.capturedAt)
+          document.getElementById("captured").textContent = Number.isNaN(
+            captured.getTime()
+          )
+            ? ""
+            : `Captured locally ${captured.toLocaleString()}. Click any view to enlarge it; Full size shows 390px views in horizontally scrollable rows.`
+          status.hidden = true
+          render()
+        } catch {
+          status.textContent =
+            "The current mobile captures are being prepared. This page will load them when they are ready."
+          count.textContent = "Waiting for captures…"
+          if (++retries < 90) retry = setTimeout(loadManifest, 2000)
+          else
+            status.textContent =
+              "The captures are not available yet. Reload this page after capture completes, or use Play in Ditto."
+        }
+      }
+
+      allButton.addEventListener("click", () => {
+        updatesOnly = false
+        render()
+      })
+      updatesButton.addEventListener("click", () => {
+        updatesOnly = true
+        render()
+      })
+      fullSizeButton.addEventListener("click", () => {
+        const fullSize = groups.classList.toggle("is-full-size")
+        fullSizeButton.setAttribute("aria-pressed", String(fullSize))
+      })
+      document
+        .getElementById("close-zoom")
+        .addEventListener("click", () => zoom.close())
+      zoom.addEventListener("click", (event) => {
+        if (event.target === zoom) {
+          const box = zoom.getBoundingClientRect()
+          if (
+            event.clientX < box.left ||
+            event.clientX > box.right ||
+            event.clientY < box.top ||
+            event.clientY > box.bottom
+          )
+            zoom.close()
+        }
+      })
+      window.addEventListener("pagehide", () => clearTimeout(retry))
+      loadManifest()
+    </script>
+  </body>
+</html>

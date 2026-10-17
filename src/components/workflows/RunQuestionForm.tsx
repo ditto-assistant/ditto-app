@@ -57,6 +57,8 @@ export const RunQuestionForm: Component<{
   // Inside something that already says the run is waiting (the run's line in
   // a chat card): just the question, with no box or heading of its own.
   embedded?: boolean
+  /** Use the notification drawer's presentation only for its embedded form. */
+  notification?: boolean
 }> = (props) => {
   const t = useT()
   const questions = createMemo(() => props.form.questions.map(withFieldKind))
@@ -109,9 +111,11 @@ export const RunQuestionForm: Component<{
       }
       data-run-question
       class={
-        props.embedded
-          ? "mt-2"
-          : "rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
+        props.notification
+          ? "v2-notification-question mt-2 min-w-0 w-full text-[var(--v2-ink)]"
+          : props.embedded
+            ? "mt-2"
+            : "rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
       }
     >
       <Show when={!props.embedded}>
@@ -128,7 +132,11 @@ export const RunQuestionForm: Component<{
       </Show>
       <Show when={props.form.prompt}>
         <p
-          class="text-sm text-foreground"
+          class={
+            props.notification
+              ? "text-sm text-[var(--v2-ink)]"
+              : "text-sm text-foreground"
+          }
           classList={{ "mt-3": !props.embedded }}
         >
           {props.form.prompt}
@@ -136,18 +144,34 @@ export const RunQuestionForm: Component<{
       </Show>
       <Show when={shown().lines.length > 0}>
         <ul
-          class="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-background p-3 text-sm"
+          class={
+            props.notification
+              ? "mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto text-sm text-[var(--v2-muted)]"
+              : "mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-background p-3 text-sm"
+          }
           aria-label={t(msg("What the workflow found"))}
         >
           <For each={shown().lines}>
             {(line) => (
-              <li class="whitespace-pre-wrap break-words text-foreground">
+              <li
+                class={
+                  props.notification
+                    ? "whitespace-pre-wrap break-words"
+                    : "whitespace-pre-wrap break-words text-foreground"
+                }
+              >
                 {line}
               </li>
             )}
           </For>
           <Show when={shown().more > 0}>
-            <li class={helperText}>
+            <li
+              class={
+                props.notification
+                  ? "text-sm text-[var(--v2-muted)]"
+                  : helperText
+              }
+            >
               {t(msg("and {{n}} more"), { n: shown().more })}
             </li>
           </Show>
@@ -168,11 +192,38 @@ export const RunQuestionForm: Component<{
           )}
         </For>
       </div>
-      <ActionRow class="mt-3">
-        <PrimaryAction onClick={send} disabled={props.pending || blocked()}>
-          <T>Send answer</T>
-        </PrimaryAction>
-      </ActionRow>
+      <Show
+        when={props.notification}
+        fallback={
+          <ActionRow class="mt-3">
+            <PrimaryAction onClick={send} disabled={props.pending || blocked()}>
+              <T>Send answer</T>
+            </PrimaryAction>
+          </ActionRow>
+        }
+      >
+        <div class="mt-3 flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            class="v2-notification-action is-primary"
+            onClick={send}
+            disabled={props.pending || blocked()}
+            aria-busy={props.pending}
+          >
+            <span class="v2-notification-action-label">
+              <span class="is-reserved" aria-hidden="true">
+                <T>Send answer</T>
+              </span>
+              <span class="is-reserved" aria-hidden="true">
+                <T>Sending…</T>
+              </span>
+              <span class="is-current">
+                {props.pending ? <T>Sending…</T> : <T>Send answer</T>}
+              </span>
+            </span>
+          </button>
+        </div>
+      </Show>
     </section>
   )
 }

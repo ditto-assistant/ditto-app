@@ -1,18 +1,17 @@
 import { TranslationProvider } from "solid-translate"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import { render, waitFor } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nativeNotificationPermission } from "@/lib/nativeNotificationPermission"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
+  getV2Notification,
+  isV2NotificationUnread,
   resetV2NotificationsForTest,
   setV2VisibleThread,
+  v2NotificationPeekQueue,
   v2UnreadNotificationCount,
 } from "./v2/v2Notifications"
-import {
-  activityIslandNotifications,
-  resetActivityIslandNotificationsForTests,
-} from "@/lib/activityIslandNotifications"
 import {
   presentForegroundNotification,
   resetForegroundNotificationsForTest,
@@ -92,8 +91,9 @@ beforeEach(() => {
   resetActivityIslandPresentationForTests(true)
   resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
-  resetActivityIslandNotificationsForTests()
 })
+
+afterEach(() => resetV2NotificationsForTest())
 
 async function mount() {
   render(() => (
@@ -165,7 +165,8 @@ describe("native foreground completion delivery", () => {
     await mount()
     setV2VisibleThread("graph-a", "main")
     receive("active")
-    expect(activityIslandNotifications()).toHaveLength(0)
+    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(isV2NotificationUnread("srv:active")).toBe(false)
     expect(v2UnreadNotificationCount()).toBe(0)
     setV2VisibleThread("", "")
     expect(
@@ -192,7 +193,12 @@ describe("native foreground completion delivery", () => {
         scenario === "other-graph" ? "graph-b" : "graph-a",
         scenario === "task" ? "agent_job_completed" : "turn_completed"
       )
-      expect(activityIslandNotifications()).toHaveLength(1)
+      expect(v2NotificationPeekQueue()).toEqual([`srv:${scenario}`])
+      expect(getV2Notification(`srv:${scenario}`)).toMatchObject({
+        severity: "info",
+        feedback: { status: "info", retention: "history" },
+      })
+      expect(isV2NotificationUnread(`srv:${scenario}`)).toBe(true)
       expect(v2UnreadNotificationCount()).toBe(1)
     }
   )
@@ -202,12 +208,18 @@ describe("native foreground completion delivery", () => {
     setV2VisibleThread("graph-a", "main")
     mocks.listeners.get("appStateChange")!({ isActive: false })
     receive("background")
+    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(isV2NotificationUnread("srv:background")).toBe(true)
     expect(v2UnreadNotificationCount()).toBe(1)
-    expect(activityIslandNotifications()).toHaveLength(0)
     setV2VisibleThread("", "")
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
-    expect(activityIslandNotifications()).toHaveLength(1)
+    expect(v2NotificationPeekQueue()).toEqual(["srv:background"])
+    expect(getV2Notification("srv:background")).toMatchObject({
+      severity: "info",
+      feedback: { status: "info", retention: "history" },
+    })
+    expect(isV2NotificationUnread("srv:background")).toBe(true)
   })
 })
 

@@ -13,6 +13,8 @@ import {
   setV2VisibleThread,
   upsertV2Notification,
   v2KindFromServerKind,
+  v2NotificationPeek,
+  v2NotificationPeekQueue,
   v2Notifications,
   v2UnreadNotificationCount,
 } from "./v2Notifications"
@@ -31,6 +33,63 @@ describe("v2Notifications", () => {
     expect(v2KindFromServerKind("mcp_cleanup_suggested")).toBe("mcp")
     expect(v2KindFromServerKind("memory_merge_pending")).toBe("memory")
     expect(v2KindFromServerKind("folder_merge_suggested")).toBe("memory")
+  })
+
+  it("prioritizes required durable updates while no-close transient receipts remain FIFO", () => {
+    setV2NotificationScope("priority-test")
+    upsertV2Notification({
+      id: "earlier",
+      kind: "system",
+      title: "Earlier result",
+      body: "",
+      timestamp: 1,
+      feedback: {
+        status: "info",
+        retention: "transient",
+        dismissible: true,
+        duration: Infinity,
+      },
+    })
+    upsertV2Notification({
+      id: "receipt",
+      kind: "system",
+      title: "Saved",
+      body: "",
+      timestamp: 2,
+      feedback: {
+        status: "success",
+        retention: "transient",
+        dismissible: false,
+        duration: 3000,
+      },
+    })
+    expect(v2NotificationPeek()?.id).toBe("earlier")
+    expect(v2NotificationPeekQueue()).toEqual(["earlier", "receipt"])
+
+    upsertV2Notification({
+      id: "required-update",
+      kind: "system",
+      action: "apply_update",
+      severity: "critical",
+      title: "Update required",
+      body: "Update Ditto to continue.",
+      timestamp: 3,
+      feedback: {
+        status: "warning",
+        retention: "history",
+        dismissible: false,
+        duration: Infinity,
+      },
+    })
+    expect(v2NotificationPeek()?.id).toBe("required-update")
+    expect(v2NotificationPeekQueue()).toEqual([
+      "required-update",
+      "earlier",
+      "receipt",
+    ])
+    expect(v2Notifications().map((entry) => entry.id)).toEqual([
+      "required-update",
+    ])
   })
 
   it("counts unread and clears on mark-all-seen", () => {

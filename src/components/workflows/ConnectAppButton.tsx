@@ -1,5 +1,5 @@
 import { Component, createEffect, createSignal, on, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
 import { Button } from "@/components/ui/button"

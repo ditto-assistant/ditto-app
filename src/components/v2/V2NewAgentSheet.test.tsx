@@ -70,7 +70,7 @@ vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
 
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }))
 

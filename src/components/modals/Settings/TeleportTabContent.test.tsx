@@ -102,7 +102,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ setActiveThreadId: mocks.setActiveThreadId }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

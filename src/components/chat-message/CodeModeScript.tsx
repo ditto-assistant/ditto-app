@@ -8,7 +8,7 @@ import {
   onCleanup,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { formatCodeModeScript } from "@/lib/formatCodeModeScript"

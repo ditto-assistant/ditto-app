@@ -38,6 +38,7 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { T } from "@/i18n"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { downloadBlob } from "@/lib/artifactDownloads"
@@ -141,6 +142,12 @@ export default function WorkbookEditor(props: {
   canSave?: boolean
 }) {
   const { user } = useAuth()
+  const { requestConfirmation } = useConfirmationDialog()
+  let replacementPending = false
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const graph = useActiveGraphState()
   const [recoveryWarning, setRecoveryWarning] = createSignal<string>()
   const [localRecoveryNotice, setLocalRecoveryNotice] = createSignal(false)
@@ -550,44 +557,74 @@ export default function WorkbookEditor(props: {
     )
     setInput(String(rawValue(selected().row, selected().column) ?? ""))
   }
-  const replace = (workbook: ExcelJS.Workbook, filename: string) =>
-    batch(() => {
+  const replace = async (workbook: ExcelJS.Workbook, filename: string) => {
+    if (replacementPending) return
+    const startedScope = scope()
+    // Read-only Library files may start a local copy. A pending replacement
+    // must not outlive write access that was available when it was requested.
+    const writableAtStart = canWrite()
+    const startedRevision = revision()
+    const startedRestore = restoreVersion
+    replacementPending = true
+    try {
       if (
         hydrated() &&
         dirty() &&
-        !window.confirm(
-          "Starting over discards your unsaved changes in this workbook. Continue?"
-        )
+        !(await requestConfirmation({
+          drawerPriority: true,
+          title: "Start a new workbook?",
+          content:
+            "Starting over discards your unsaved changes in this workbook.",
+          confirmLabel: "Discard changes",
+          cancelLabel: "Keep editing",
+          variant: "destructive",
+        }))
       )
         return
-      stop()
-      restoreVersion++
-      setIsCopy(true)
-      setCopyArtifactId(undefined)
-      setBaseRevision(undefined)
-      setSaveConflict(false)
-      setLocalRecoveryNotice(false)
-      adoptedDraftScope = scope()
-      hydratedScope = scope()
-      setHydrated(true)
-      setBook(workbook)
-      setName(filename)
-      setSheetName(
-        workbook.worksheets.find((sheet) => sheet.state === "visible")?.name ??
-          workbook.worksheets[0].name
+      if (
+        disposed ||
+        (writableAtStart && !canWrite()) ||
+        scope() !== startedScope ||
+        revision() !== startedRevision ||
+        restoreVersion !== startedRestore
       )
-      setSelected({ row: 1, column: 1 })
-      setRangeEnd({ row: 1, column: 1 })
-      setFilterText("")
-      setRowStart(1)
-      setUndoStack([])
-      setRedoStack([])
-      setProposal(null)
-      setMessages([])
-      setError("")
-      changed()
-      setInput(String(rawValue(1, 1) ?? ""))
-    })
+        return
+      batch(() => {
+        stop()
+        restoreVersion++
+        setIsCopy(true)
+        setCopyArtifactId(undefined)
+        setBaseRevision(undefined)
+        setSaveConflict(false)
+        setLocalRecoveryNotice(false)
+        adoptedDraftScope = scope()
+        hydratedScope = scope()
+        setHydrated(true)
+        setBook(workbook)
+        setName(filename)
+        setSheetName(
+          workbook.worksheets.find((sheet) => sheet.state === "visible")
+            ?.name ?? workbook.worksheets[0].name
+        )
+        setSelected({ row: 1, column: 1 })
+        setRangeEnd({ row: 1, column: 1 })
+        setFilterText("")
+        setRowStart(1)
+        setUndoStack([])
+        setRedoStack([])
+        setProposal(null)
+        setMessages([])
+        setError("")
+        changed()
+        setInput(String(rawValue(1, 1) ?? ""))
+      })
+    } catch {
+      if (!disposed && scope() === startedScope)
+        setError("Could not replace this workbook. Try again.")
+    } finally {
+      replacementPending = false
+    }
+  }
   const importFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".xlsx")) {
       setError(
@@ -602,7 +639,7 @@ export default function WorkbookEditor(props: {
     setError("")
     try {
       const workbook = await readWorkbook(await file.arrayBuffer())
-      if (key === scope()) replace(workbook, file.name)
+      if (key === scope()) await replace(workbook, file.name)
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Could not open this workbook."
@@ -1681,7 +1718,7 @@ export default function WorkbookEditor(props: {
               class="v2-doc-menu-trigger"
               onClick={() => {
                 commit()
-                replace(newWorkbook(), "Untitled.xlsx")
+                void replace(newWorkbook(), "Untitled.xlsx")
               }}
             >
               <Plus size={16} />

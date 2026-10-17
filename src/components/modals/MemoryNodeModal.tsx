@@ -1,6 +1,6 @@
 import { Trash } from "lucide-solid"
 import { createMemo, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   createMemoryNodeViewer,
   getMemoryLinkStore,

@@ -150,9 +150,9 @@ export function isDecidableApproval(
 }
 
 /**
- * Turn a durable row into a store entry. `done` carries the server's read
+ * Turn a durable row into a store entry. `read` carries the server's read
  * state, which is what keeps the badge honest across devices: a row read on
- * another device arrives already `done` and never lights the bell here.
+ * another device arrives already `read` and never lights the bell here.
  */
 function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
@@ -218,7 +218,7 @@ function toStoreEntry(
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
       : Date.now(),
-    done: row.read,
+    read: row.read,
   }
 }
 
@@ -284,6 +284,9 @@ export function useNotificationInbox() {
     },
   }))
 
+  let appliedRows: typeof query.data
+  let appliedDecidable: typeof decidable.data
+  let appliedUid = ""
   createEffect(() => {
     if (!enabled()) {
       setV2NotificationReadSync(null)
@@ -311,8 +314,40 @@ export function useNotificationInbox() {
   createEffect(() => {
     // `.data` is read inside an effect, never during render — effects don't
     // participate in suspense, so this cannot blank the shell.
-    if (!enabled() || !query.isSuccess) return
-    const rows = query.data?.items ?? []
+    if (!enabled()) {
+      appliedRows = undefined
+      appliedDecidable = undefined
+      appliedUid = ""
+      return
+    }
+    if (!query.isSuccess) return
+    const uid = authUser()?.uid ?? ""
+    const inboxData = query.data
+    const decidableData = decidable.data
+    // TanStack updates its cache before Solid Query publishes the new
+    // observer result. During that gap this effect can see the old `.data`
+    // after the cache already holds the post-socket row. Wait for the observer
+    // to catch up instead of replacing the drawer with that stale snapshot.
+    if (
+      queryClient.getQueryData<typeof inboxData>([
+        ...notificationInboxKey,
+        uid,
+      ]) !== inboxData
+    )
+      return
+    // Invalidating either query can re-run this effect with the same settled
+    // snapshot. Reapplying that old list would erase a socket row and its peek
+    // while the post-frame refetch is still in flight.
+    if (
+      inboxData === appliedRows &&
+      decidableData === appliedDecidable &&
+      uid === appliedUid
+    )
+      return
+    appliedRows = inboxData
+    appliedDecidable = decidableData
+    appliedUid = uid
+    const rows = inboxData?.items ?? []
     // null until the approvals query has EVER resolved, which keeps a settled
     // approval from rendering answerable for the moment before it does. Both
     // queries are enabled together, so this window is one request long.
@@ -325,13 +360,11 @@ export function useNotificationInbox() {
     // later. Keeping the last known answer is both the honest reading and what
     // this repo's stability contract asks for — settled content stays mounted
     // when a background refresh fails (docs/ui-stability-ci.md).
-    const open = decidable.data
-      ? new Set(decidable.data.map((approval) => approval.id))
+    const open = decidableData
+      ? new Set(decidableData.map((approval) => approval.id))
       : null
     replaceV2ServerNotifications(
-      rows.map((row) =>
-        toStoreEntry(normalizeInboxRow(row), authUser()?.uid ?? "", open)
-      )
+      rows.map((row) => toStoreEntry(normalizeInboxRow(row), uid, open))
     )
   })
 

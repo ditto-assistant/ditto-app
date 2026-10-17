@@ -19,7 +19,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
 import { Button } from "@/components/ui/button"

@@ -8,7 +8,7 @@ import {
   on,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
@@ -501,18 +501,19 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     const outputCost = model.costPerMillionOutputTokens.toFixed(2)
 
     showConfirmationDialog({
+      drawerPriority: true,
       title: t(msg("Expensive Model")),
       content: (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-red-500">
-            <CircleAlert class="w-5 h-5 shrink-0" />
+          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
+            <CircleAlert class="w-5 h-5 shrink-0 text-[var(--v2-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="text-sm text-muted-foreground space-y-1">
+          <div class="text-sm text-[var(--v2-muted)] space-y-1">
             <div>
               <T>Input:</T> <span class="font-mono">${inputCost}</span>{" "}
               <T>/ million tokens</T>
@@ -522,7 +523,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               <T>/ million tokens</T>
             </div>
           </div>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-sm text-[var(--v2-muted)]">
             <T>
               Each message with this model will cost significantly more than
               standard options.

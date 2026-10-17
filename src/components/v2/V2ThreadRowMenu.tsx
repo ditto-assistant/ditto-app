@@ -1,5 +1,5 @@
 import { createSignal, type JSX, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import {
@@ -91,7 +91,7 @@ export default function V2ThreadRowMenu(props: {
     const slow = window.setTimeout(() => {
       status = toast.loading(t(msg("Drafting a workflow from this chat…")), {
         // Drafting can take a while: a way out, right on the status.
-        action: {
+        cancel: {
           label: t(msg("Cancel")),
           onClick: () => workflow.cancel(),
         },

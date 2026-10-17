@@ -1,0 +1,2133 @@
+[
+  {
+    "id": "approval-approved",
+    "groups": [],
+    "text": "Update README ran"
+  },
+  {
+    "id": "approval-declined",
+    "groups": [],
+    "text": "Update README was not run"
+  },
+  {
+    "id": "workflow-failure",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Send feedback",
+            "w": 123.7890625,
+            "x": 74.6953125,
+            "y": 280.796875
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Copy details",
+            "w": 108.8125,
+            "x": 206.484375,
+            "y": 280.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 376,
+        "x": 7
+      },
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Concise",
+            "w": 288,
+            "x": 51,
+            "y": 547.9921875
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Detailed",
+            "w": 288,
+            "x": 51,
+            "y": 597.9921875
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Send answer",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 818.7734375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 376,
+        "x": 7
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Send answer",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 818.7734375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nCouldn't send your answer\nTry again in a moment.\nnow\nUnread\nSend feedback\nCopy details\nProject summary needs your answer\nChoose how to prepare the summary.\nnow\nUnread\n\nHow should I prepare your project summary?\n\n3 documents reviewed\nNo changes have been sent.\nTone\nConcise\nDetailed\nNumber of highlights\nAnything to include?\nSend answer"
+  },
+  {
+    "id": "receipt",
+    "groups": [],
+    "text": "Link copied"
+  },
+  {
+    "id": "loading",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Cancel",
+            "w": 102.7734375,
+            "x": 143.609375,
+            "y": 156
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Importing your memories\n38 of 120 memories imported.\nCancel"
+  },
+  {
+    "id": "import-completed",
+    "groups": [],
+    "text": "Memories imported\nAll 120 memories are ready."
+  },
+  {
+    "id": "success",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Undo",
+            "w": 94.28125,
+            "x": 147.859375,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Chat archived\nYou can find it in Settings, under Archived.\nUndo"
+  },
+  {
+    "id": "error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Try again",
+            "w": 94.6171875,
+            "x": 89.28125,
+            "y": 161
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Copy details",
+            "w": 108.8125,
+            "x": 191.8984375,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Couldn't save your changes\nCheck your connection and try again. Your draft is kept.\nTry again\nCopy details"
+  },
+  {
+    "id": "action-pending",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Retrying…",
+            "w": 94.6171875,
+            "x": 89.28125,
+            "y": 161
+          },
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Copy details",
+            "w": 108.8125,
+            "x": 191.8984375,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Couldn't save your changes\nCheck your connection and try again. Your draft is kept.\nRetrying…\nCopy details"
+  },
+  {
+    "id": "warning",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Reconnect",
+            "w": 126.3359375,
+            "x": 131.828125,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "GitHub needs your attention\nReconnect GitHub to continue syncing your repositories.\nReconnect"
+  },
+  {
+    "id": "update-ready",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Update now",
+            "w": 108.28125,
+            "x": 105.34375,
+            "y": 140
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Later",
+            "w": 63.03125,
+            "x": 221.625,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Update available\nNew version ready. Drafts are kept.\nUpdate now\nLater"
+  },
+  {
+    "id": "update-required",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Update now",
+            "w": 108.28125,
+            "x": 140.859375,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Update required\nUpdate to continue. Drafts are kept.\nUpdate now"
+  },
+  {
+    "id": "update-applying",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Updating…",
+            "w": 108.28125,
+            "x": 105.34375,
+            "y": 140
+          },
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Later",
+            "w": 63.03125,
+            "x": 221.625,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Updating Ditto\nDrafts are kept. Ditto will reload when ready.\nUpdating…\nLater"
+  },
+  {
+    "id": "update-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Retry update",
+            "w": 113.1328125,
+            "x": 102.9140625,
+            "y": 161
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Later",
+            "w": 63.03125,
+            "x": 224.046875,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Update didn’t finish\nDitto couldn’t restart. Try updating again. Drafts are kept.\nRetry update\nLater"
+  },
+  {
+    "id": "update-required-applying",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Updating…",
+            "w": 108.28125,
+            "x": 140.859375,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Updating Ditto\nDrafts are kept. Ditto will reload when ready.\nUpdating…"
+  },
+  {
+    "id": "update-required-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Retry update",
+            "w": 113.1328125,
+            "x": 138.4296875,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Update didn’t finish\nDitto couldn’t restart. Try updating again. Drafts are kept.\nRetry update"
+  },
+  {
+    "id": "update-completed",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "See what changed",
+            "w": 147.96875,
+            "x": 121.015625,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Ditto updated\nSee what’s new in version 0.42.0.\nSee what changed"
+  },
+  {
+    "id": "history-updates",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Update now",
+            "w": 108.28125,
+            "x": 105.34375,
+            "y": 280.796875
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Later",
+            "w": 63.03125,
+            "x": 221.625,
+            "y": 280.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 376,
+        "x": 7
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nUpdate available\nNew version ready. Drafts are kept.\nnow\nUnread\nUpdate now\nLater\nDitto updated\nSee what’s new in version 0.42.0.\nnow"
+  },
+  {
+    "id": "history-update-applying",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Updating…",
+            "w": 108.28125,
+            "x": 105.34375,
+            "y": 280.796875
+          },
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Later",
+            "w": 63.03125,
+            "x": 221.625,
+            "y": 280.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 376,
+        "x": 7
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nUpdating Ditto\nDrafts are kept. Ditto will reload when ready.\nnow\nUnread\nUpdating…\nLater"
+  },
+  {
+    "id": "history-update-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Retry update",
+            "w": 113.1328125,
+            "x": 102.9140625,
+            "y": 301.796875
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Later",
+            "w": 63.03125,
+            "x": 224.046875,
+            "y": 301.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 376,
+        "x": 7
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nUpdate didn’t finish\nDitto couldn’t restart. Try updating again. Drafts are kept.\nnow\nUnread\nRetry update\nLater"
+  },
+  {
+    "id": "release-notes",
+    "groups": [],
+    "text": "What’s new\n\nDitto v0.42.0\n\nBring Your Own Model Keys\nNew\nMore provider keys\n\nAdd GM, OpenAI, Anthropic, and Chutes keys in Usage settings. Ditto uses your enabled key for matching BYOK models while keeping OpenRouter available by default.\n\nProvider-aware model lists\n\nSettings now shows model catalogs by provider, so the models you can pick line up with the keys you have enabled.\n\nImproved\nFaster model browsing\n\nModel lists now load more responsively, with cached provider catalogs and clearer fallback behavior when a provider is slow.\n\nSmarter Model Picking\nImproved\nCleaner quick switcher\n\nThe model picker now groups models by provider, trims noisy prefixes, and searches across loaded catalogs more reliably.\n\nDitto Code model support\n\nDitto Code can use tool-capable models from the new provider catalogs, not just OpenRouter models.\n\nFixed\nCompatibility guardrails\n\nModels that do not support files or images now disable those inputs, and TEE models skip unsupported multimedia context instead of failing mid-chat.\n\nProvider Reliability\nFixed\nNative provider routing\n\nChat sends now route through the selected provider key instead of falling back to OpenRouter-only assumptions.\n\nBetter provider pricing\n\nNative provider model prices now display with the right units, including Chutes prices from the live catalog.\n\nClaude thinking updates\n\nNewer Claude models use the right thinking settings so supported Anthropic models can stream successfully.\n\nClose"
+  },
+  {
+    "id": "release-notes-loading",
+    "groups": [],
+    "text": "What’s new\n\nDitto v0.42.0\n\nLoading release notes…\nClose"
+  },
+  {
+    "id": "release-notes-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Try again",
+            "w": 88.9140625,
+            "x": 150.5390625,
+            "y": 177
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "What’s new\n\nDitto v0.42.0\n\nRelease notes could not load.\n\nTry again\nClose"
+  },
+  {
+    "id": "release-notes-retry-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Reload Ditto",
+            "w": 110.140625,
+            "x": 139.9296875,
+            "y": 198
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "What’s new\n\nDitto v0.42.0\n\nRelease notes still couldn’t load. Reload Ditto to try again. Drafts are kept.\n\nReload Ditto\nClose"
+  },
+  {
+    "id": "release-notes-reloading",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Reloading…",
+            "w": 110.140625,
+            "x": 139.9296875,
+            "y": 198
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "What’s new\n\nDitto v0.42.0\n\nRelease notes still couldn’t load. Reload Ditto to try again. Drafts are kept.\n\nReloading…"
+  },
+  {
+    "id": "release-notes-reload-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Reload Ditto",
+            "w": 110.140625,
+            "x": 139.9296875,
+            "y": 198
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "What’s new\n\nDitto v0.42.0\n\nDitto couldn’t restart. Try updating again. Drafts are kept.\n\nReload Ditto\nClose"
+  },
+  {
+    "id": "release-notes-unavailable",
+    "groups": [
+      {
+        "buttons": [],
+        "lines": [],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "What’s new\n\nDitto v0.42.0\n\nRelease notes for this version are not available yet.\n\nClose"
+  },
+  {
+    "id": "approval",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Allow",
+            "w": 98.1953125,
+            "x": 91.859375,
+            "y": 161
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Don't run",
+            "w": 100.0859375,
+            "x": 198.0546875,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Allow this repository change?\nDitto wants to update the README in your project.\nAllow\nDon't run"
+  },
+  {
+    "id": "approval-history",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Allow",
+            "w": 98.1953125,
+            "x": 91.859375,
+            "y": 301.796875
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Don't run",
+            "w": 100.0859375,
+            "x": 198.0546875,
+            "y": 301.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 376,
+        "x": 7
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nAllow this repository change?\nDitto wants to update the README in your project.\nnow\nUnread\nAllow\nDon't run"
+  },
+  {
+    "id": "approval-pending",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Allowing…",
+            "w": 98.1953125,
+            "x": 91.859375,
+            "y": 161
+          },
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Don't run",
+            "w": 100.0859375,
+            "x": 198.0546875,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Allow this repository change?\nDitto wants to update the README in your project.\nAllowing…\nDon't run"
+  },
+  {
+    "id": "approval-declining",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Allow",
+            "w": 98.1953125,
+            "x": 91.859375,
+            "y": 161
+          },
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Declining…",
+            "w": 100.0859375,
+            "x": 198.0546875,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Allow this repository change?\nDitto wants to update the README in your project.\nAllow\nDeclining…"
+  },
+  {
+    "id": "approval-expired",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 155.6171875,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Notifications\nView all\nAllow this repository change?\nDitto wants to update the README in your project.\nnow"
+  },
+  {
+    "id": "approval-decided",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 155.6171875,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Notifications\nView all\nAllow this repository change?\nDitto wants to update the README in your project.\nnow"
+  },
+  {
+    "id": "approval-uncertain",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nAllow this repository change?\nCouldn’t confirm whether this tool ran. Checking its current status before another decision.\nnow\nUnread"
+  },
+  {
+    "id": "live-consent",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Approve",
+            "w": 84.4375,
+            "x": 109.859375,
+            "y": 233
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Decline",
+            "w": 77.84375,
+            "x": 202.296875,
+            "y": 233
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Send feedback to the Ditto team?\n\nNotification drawer feedback\n\nShare this sample description of the notification layout with the Ditto team.\n\nOnly tapping Approve sends this. Voice commands cannot approve it.\n\nApprove\nDecline\nClose"
+  },
+  {
+    "id": "live-consent-tool",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Approve",
+            "w": 84.4375,
+            "x": 109.859375,
+            "y": 233
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Decline",
+            "w": 77.84375,
+            "x": 202.296875,
+            "y": 233
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Allow share_project_summary?\n\nNotification drawer feedback\n\nShare this sample description of the notification layout with the Ditto team.\n\nOnly tapping Approve sends this. Voice commands cannot approve it.\n\nApprove\nDecline\nClose"
+  },
+  {
+    "id": "permission",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Allow notifications",
+            "w": 150.2109375,
+            "x": 119.890625,
+            "y": 182
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Not now",
+            "w": 84.7421875,
+            "x": 152.625,
+            "y": 234
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Don't ask again",
+            "w": 128.5625,
+            "x": 130.71875,
+            "y": 286
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          },
+          {
+            "center": 194.99609375,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Enable notifications?\n\nGet notified when replies and tasks are ready, even while Ditto is closed. You can change this in Settings anytime.\n\nAllow notifications\nNot now\nDon't ask again"
+  },
+  {
+    "id": "permission-pending",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Allowing…",
+            "w": 150.2109375,
+            "x": 119.890625,
+            "y": 182
+          },
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Not now",
+            "w": 84.7421875,
+            "x": 152.625,
+            "y": 234
+          },
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Don't ask again",
+            "w": 128.5625,
+            "x": 130.71875,
+            "y": 286
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          },
+          {
+            "center": 194.99609375,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Enable notifications?\n\nGet notified when replies and tasks are ready, even while Ditto is closed. You can change this in Settings anytime.\n\nAllowing…\nNot now\nDon't ask again"
+  },
+  {
+    "id": "permission-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Allow notifications",
+            "w": 150.2109375,
+            "x": 119.890625,
+            "y": 234
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Not now",
+            "w": 84.7421875,
+            "x": 152.625,
+            "y": 286
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Don't ask again",
+            "w": 128.5625,
+            "x": 130.71875,
+            "y": 338
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          },
+          {
+            "center": 194.99609375,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Enable notifications?\n\nGet notified when replies and tasks are ready, even while Ditto is closed. You can change this in Settings anytime.\n\nCouldn't request notification access. Please try again.\n\nAllow notifications\nNot now\nDon't ask again"
+  },
+  {
+    "id": "workflow-question",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Concise",
+            "w": 288,
+            "x": 51,
+            "y": 377.59375
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Detailed",
+            "w": 288,
+            "x": 51,
+            "y": 427.59375
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Send answer",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 648.375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 376,
+        "x": 7
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Send answer",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 648.375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nProject summary needs your answer\nChoose how to prepare the summary.\nnow\nUnread\n\nHow should I prepare your project summary?\n\n3 documents reviewed\nNo changes have been sent.\nTone\nConcise\nDetailed\nNumber of highlights\nAnything to include?\nSend answer"
+  },
+  {
+    "id": "workflow-validation",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Concise",
+            "w": 288,
+            "x": 51,
+            "y": 377.59375
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44,
+            "text": "Detailed",
+            "w": 288,
+            "x": 51,
+            "y": 427.59375
+          },
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Send answer",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 670.375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 376,
+        "x": 7
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Send answer",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 670.375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nProject summary needs your answer\nChoose how to prepare the summary.\nnow\nUnread\n\nHow should I prepare your project summary?\n\n3 documents reviewed\nNo changes have been sent.\nTone\nConcise\nDetailed\nNumber of highlights\nUse 1 or more.\nAnything to include?\nSend answer"
+  },
+  {
+    "id": "workflow-pending",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Concise",
+            "w": 288,
+            "x": 51,
+            "y": 377.59375
+          },
+          {
+            "busy": null,
+            "disabled": true,
+            "h": 44,
+            "text": "Detailed",
+            "w": 288,
+            "x": 51,
+            "y": 427.59375
+          },
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Sending…",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 648.375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          },
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 376,
+        "x": 7
+      },
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Sending…",
+            "w": 112.9375,
+            "x": 138.53125,
+            "y": 648.375
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 1
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nProject summary needs your answer\nChoose how to prepare the summary.\nnow\nUnread\n\nHow should I prepare your project summary?\n\n3 documents reviewed\nNo changes have been sent.\nTone\nConcise\nDetailed\nNumber of highlights\nAnything to include?\nSending…"
+  },
+  {
+    "id": "confirmation",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Delete memory",
+            "w": 128.609375,
+            "x": 67.46875,
+            "y": 161
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Keep memory",
+            "w": 118.4453125,
+            "x": 204.078125,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Delete this memory?\nThis removes the memory from your workspace. This action cannot be undone.\nDelete memory\nKeep memory\nClose"
+  },
+  {
+    "id": "confirmation-error",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Delete memory",
+            "w": 128.609375,
+            "x": 67.46875,
+            "y": 213
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Keep memory",
+            "w": 118.4453125,
+            "x": 204.078125,
+            "y": 213
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Delete this memory?\nThis removes the memory from your workspace. This action cannot be undone.\n\nCouldn't complete this action. Please try again.\n\nDelete memory\nKeep memory\nClose"
+  },
+  {
+    "id": "confirmation-pending",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Deleting…",
+            "w": 128.609375,
+            "x": 67.46875,
+            "y": 161
+          },
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Keep memory",
+            "w": 118.4453125,
+            "x": 204.078125,
+            "y": 161
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Delete this memory?\nThis removes the memory from your workspace. This action cannot be undone.\nDeleting…\nKeep memory"
+  },
+  {
+    "id": "history",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "Mark all read",
+            "w": 109.9375,
+            "x": 96.6484375,
+            "y": 112
+          },
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 214.5859375,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Try again",
+            "w": 94.6171875,
+            "x": 89.28125,
+            "y": 301.796875
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Copy details",
+            "w": 108.8125,
+            "x": 191.8984375,
+            "y": 301.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 376,
+        "x": 7
+      }
+    ],
+    "text": "Notifications\nMark all read\nView all\nCouldn't save your changes\nCheck your connection and try again. Your draft is kept.\nnow\nUnread\nTry again\nCopy details"
+  },
+  {
+    "id": "history-empty",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 155.6171875,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Notifications\nView all\nYou're all caught up\n\nAgent updates, approvals, and connection changes appear here."
+  },
+  {
+    "id": "history-expanded",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 155.6171875,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Try again",
+            "w": 94.6171875,
+            "x": 89.28125,
+            "y": 306.796875
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Copy details",
+            "w": 108.8125,
+            "x": 191.8984375,
+            "y": 306.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "Notifications\nView all\nCouldn't save your changes\nnow\n\nCheck your connection and try again. Your draft is kept.\n\nTry again\nCopy details\nTechnical details"
+  },
+  {
+    "id": "history-pending",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": null,
+            "disabled": false,
+            "h": 44.3984375,
+            "text": "View all",
+            "w": 78.7578125,
+            "x": 155.6171875,
+            "y": 112
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      },
+      {
+        "buttons": [
+          {
+            "busy": "true",
+            "disabled": true,
+            "h": 44,
+            "text": "Retrying…",
+            "w": 94.6171875,
+            "x": 89.28125,
+            "y": 306.796875
+          },
+          {
+            "busy": "false",
+            "disabled": true,
+            "h": 44,
+            "text": "Copy details",
+            "w": 108.8125,
+            "x": 191.8984375,
+            "y": 306.796875
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 2
+          }
+        ],
+        "width": 288,
+        "x": 51
+      }
+    ],
+    "text": "Notifications\nView all\nCouldn't save your changes\nnow\n\nCheck your connection and try again. Your draft is kept.\n\nRetrying…\nCopy details\nTechnical details"
+  },
+  {
+    "id": "long-message",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Review files",
+            "w": 109.1171875,
+            "x": 140.4375,
+            "y": 182
+          }
+        ],
+        "lines": [
+          {
+            "center": 194.99609375,
+            "count": 1
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Choose a workspace to finish importing\nYour imported memories are saved. Choose a workspace for the remaining files to finish the import.\nReview files"
+  },
+  {
+    "id": "queue-1",
+    "groups": [],
+    "text": "Link copied"
+  },
+  {
+    "id": "queue-2",
+    "groups": [],
+    "text": "Changes saved"
+  },
+  {
+    "id": "queue-3",
+    "groups": [],
+    "text": "GitHub needs your attention"
+  },
+  {
+    "id": "custom-1",
+    "groups": [],
+    "text": "Text size · 125%"
+  },
+  {
+    "id": "custom-2",
+    "groups": [],
+    "text": "Clipboard is empty"
+  },
+  {
+    "id": "custom-3",
+    "groups": [],
+    "text": "Pasted into remote browser"
+  },
+  {
+    "id": "custom-4",
+    "groups": [],
+    "text": "Couldn’t paste\nCheck clipboard permission and focus a field first."
+  },
+  {
+    "id": "custom-5",
+    "groups": [],
+    "text": "No text selected\nSelect text in the remote browser, then copy again."
+  },
+  {
+    "id": "custom-6",
+    "groups": [],
+    "text": "Copied from remote browser"
+  },
+  {
+    "id": "custom-7",
+    "groups": [],
+    "text": "Couldn’t copy\nCheck clipboard permission."
+  },
+  {
+    "id": "custom-8",
+    "groups": [
+      {
+        "buttons": [
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Show more",
+            "w": 109.1171875,
+            "x": 81.8828125,
+            "y": 140
+          },
+          {
+            "busy": "false",
+            "disabled": false,
+            "h": 44,
+            "text": "Dismiss",
+            "w": 109.1171875,
+            "x": 199,
+            "y": 140
+          }
+        ],
+        "lines": [
+          {
+            "center": 195,
+            "count": 2
+          }
+        ],
+        "width": 356,
+        "x": 17
+      }
+    ],
+    "text": "Ditto\nExample assistant reply for this file.\nShow more\nDismiss"
+  },
+  {
+    "id": "custom-9",
+    "groups": [],
+    "text": "Sending feedback…\nWaiting for confirmation."
+  },
+  {
+    "id": "custom-10",
+    "groups": [],
+    "text": "Declining request…\nWaiting for confirmation."
+  },
+  {
+    "id": "custom-11",
+    "groups": [],
+    "text": "Feedback sent"
+  },
+  {
+    "id": "custom-12",
+    "groups": [],
+    "text": "Feedback not sent\nYou declined the request."
+  },
+  {
+    "id": "custom-13",
+    "groups": [],
+    "text": "Result not confirmed\nThe connection changed during the action. We can’t confirm whether feedback was sent."
+  },
+  {
+    "id": "custom-14",
+    "groups": [],
+    "text": "Approval canceled\nConnection changed before approval. No feedback was sent."
+  },
+  {
+    "id": "custom-15",
+    "groups": [],
+    "text": "Approval expired\nApproval timed out. No feedback was sent."
+  },
+  {
+    "id": "custom-16",
+    "groups": [],
+    "text": "Couldn’t send feedback\nThe server couldn’t file the report."
+  },
+  {
+    "id": "custom-17",
+    "groups": [],
+    "text": "Updating Word preview\nProject brief.docx"
+  }
+]

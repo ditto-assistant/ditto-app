@@ -21,7 +21,6 @@ import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -103,9 +102,6 @@ const modalRegistry: ModalRegistry = {
         {(PersonalityOverlay) => <PersonalityOverlay />}
       </LazyShow>
     ),
-  },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
     component: () => (

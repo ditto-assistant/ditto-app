@@ -1,91 +1,164 @@
-import { readFileSync } from "node:fs"
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-  AppToaster,
-  labelToastCloseButtons,
-  TOAST_CLASS,
-  TOAST_CLOSE_BUTTON_CLASS,
-} from "./AppToaster"
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { AppToaster } from "./AppToaster"
+import { toast } from "@/lib/toast"
+import {
+  acquireTopDrawerDialog,
+  getTopDrawerPortalRoot,
+  observeTopDrawerGeometry,
+} from "@/lib/topDrawer"
+import {
+  resetV2NotificationsForTest,
+  v2NotificationPeek,
+  v2Notifications,
+} from "@/components/v2/v2Notifications"
 
-vi.mock("sonner-solid", () => ({
-  Toaster: (props: {
-    toastOptions?: { classNames?: { toast?: string; closeButton?: string } }
+vi.unmock("@/lib/toast")
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+)
+vi.mock("@/components/v2/V2NotificationsPanel", () => ({
+  V2NotificationActionLabel: (props: {
+    label: string
+    pendingLabel?: string
+    pending: boolean
   }) => (
-    <li
-      data-sonner-toast
-      data-testid="toast"
-      class={props.toastOptions?.classNames?.toast}
-    >
-      <button
-        data-close-button
-        class={props.toastOptions?.classNames?.closeButton}
-      >
-        <svg aria-hidden="true" />
-      </button>
-    </li>
+    <span>
+      {props.pending ? (props.pendingLabel ?? "Processing…") : props.label}
+    </span>
   ),
+  V2NotificationApprovalActions: () => null,
+  V2NotificationsPopover: () => null,
+}))
+vi.mock("@/components/WhatsNew/WhatsNew", () => ({ default: () => null }))
+vi.mock("@/lib/updateService", () => ({
+  applyUpdate: vi.fn(),
+  updateApplying: () => false,
+  updateApplyError: () => undefined,
 }))
 
-describe("AppToaster", () => {
-  afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  resetV2NotificationsForTest()
+  vi.useRealTimers()
+})
 
-  it("names the shared close control and applies its target class", async () => {
-    render(() => <AppToaster offset={50} />)
+describe("shared top notification drawer", () => {
+  it.each([
+    ["carbon", "light", "#ffffff"],
+    ["carbon", "dark", "#111111"],
+    ["vermilion", "dark", "#ef765a"],
+  ])(
+    "keeps %s %s theme paint out of header geometry",
+    (theme, mode, headerPaint) => {
+      const root = getTopDrawerPortalRoot()
+      root.style.setProperty("--v2-surface", "stale-header-color")
+      root.style.setProperty("--ditto-action", "stale-action-color")
+      const header = document.createElement("header")
+      header.className = "v2-shell-header"
+      header.dataset.dittoTheme = theme
+      header.dataset.dittoMode = mode
+      header.style.setProperty("--v2-surface", headerPaint)
+      header.getBoundingClientRect = () =>
+        ({ left: 16, bottom: 76, width: 358 }) as DOMRect
+      document.body.append(header)
+      const stop = observeTopDrawerGeometry()
+      try {
+        expect(root).toHaveClass("v2-portal-scope")
+        expect(root.style.getPropertyValue("--v2-surface")).toBe("")
+        expect(root.style.getPropertyValue("--ditto-action")).toBe("")
+        expect(root.style.getPropertyValue("--drawer-left")).toBe("16px")
+        expect(root.style.getPropertyValue("--drawer-top")).toBe("75px")
+        expect(root.style.getPropertyValue("--drawer-width")).toBe("358px")
+      } finally {
+        stop()
+        header.remove()
+      }
+    }
+  )
 
-    const closeButton = await screen.findByRole("button", {
-      name: "Dismiss",
+  it("renders receipts in the top drawer without moving input focus", async () => {
+    render(() => (
+      <>
+        <input aria-label="Message" />
+        <AppToaster />
+      </>
+    ))
+    const input = screen.getByRole("textbox", { name: "Message" })
+    input.focus()
+    toast.success("Copied")
+    expect(await screen.findByText("Copied")).toBeInTheDocument()
+    expect(input).toHaveFocus()
+    expect(
+      document.querySelector("#v2-top-drawer-root .v2-top-drawer-peek")
+    ).not.toBeNull()
+    expect(document.querySelector("[data-sonner-toaster]")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Dismiss: Copied" })).toBeNull()
+    toast.dismiss()
+    expect(v2NotificationPeek()).toBeUndefined()
+    expect(v2Notifications()).toHaveLength(0)
+  })
+
+  it("preserves an action and runs it once", async () => {
+    const action = vi.fn()
+    render(() => <AppToaster />)
+    toast.error("Could not save", {
+      action: { label: "Try again", onClick: action },
     })
-
-    expect(closeButton).toHaveClass(TOAST_CLOSE_BUTTON_CLASS)
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Try again" })
+    )
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1))
   })
 
-  it("names close controls added by later toasts", async () => {
-    const { container } = render(() => <AppToaster offset={50} />)
-    const closeButton = document.createElement("button")
-    closeButton.setAttribute("data-close-button", "")
-    container.querySelector(".contents")!.append(closeButton)
+  it("queues passive receipts behind decisions", async () => {
+    render(() => <AppToaster />)
+    const release = acquireTopDrawerDialog()
+    toast.success("Saved")
+    expect(screen.queryByText("Saved")).toBeNull()
+    release()
+    expect(await screen.findByText("Saved")).toBeInTheDocument()
+  })
 
-    await waitFor(() => {
-      expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(2)
+  it("keeps the timer paused while keyboard focus remains after pointer exit", () => {
+    vi.useFakeTimers()
+    render(() => <AppToaster />)
+    toast.success("Saved with focus", {
+      duration: 1000,
+      action: { label: "Undo", onClick: vi.fn() },
     })
+    const drawer = screen.getByRole("region", { name: "Notification" })
+    const action = screen.getByRole("button", {
+      name: "Undo",
+    })
+    fireEvent.pointerEnter(drawer)
+    action.focus()
+    fireEvent.pointerLeave(drawer)
+    vi.advanceTimersByTime(1500)
+    expect(screen.getByText("Saved with focus")).toBeInTheDocument()
+    action.blur()
+    vi.advanceTimersByTime(1500)
+    expect(v2NotificationPeek()).toBeUndefined()
   })
 
-  it("preserves a future upstream accessible name", () => {
-    const root = document.createElement("div")
-    root.innerHTML =
-      '<button data-close-button aria-label="Close toast"></button>'
-
-    labelToastCloseButtons(root, "Dismiss")
-
-    expect(root.querySelector("button")).toHaveAccessibleName("Close toast")
-  })
-
-  it("keeps the mobile close target at least 44 by 44 pixels", () => {
-    const globalStyles = readFileSync("src/styles/global.css", "utf8")
-
-    expect(globalStyles).toMatch(
-      /\.ditto-toast-close-button\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s
-    )
-  })
-
-  it("stacks a toast's buttons under its text at phone width", () => {
-    render(() => <AppToaster offset={50} />)
-    expect(screen.getByTestId("toast")).toHaveClass(TOAST_CLASS)
-
-    const globalStyles = readFileSync("src/styles/global.css", "utf8")
-    const phone = globalStyles.match(
-      /@media \(max-width: 480px\) \{([\s\S]*?)\n\}/
-    )?.[1]
-    expect(phone).toBeDefined()
-    // The toast wraps, the text takes the full first row...
-    expect(phone).toMatch(/\.ditto-toast \{[^}]*flex-wrap:\s*wrap;/)
-    expect(phone).toMatch(
-      /\.ditto-toast \[data-content\] \{[^}]*flex:\s*1 1 calc\(100% - 40px\);/
-    )
-    // ...and the buttons share the row beneath it as 44px targets.
-    expect(phone).toMatch(
-      /\.ditto-toast \[data-button\] \{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*44px;/
-    )
+  it("updates loading feedback in the same drawer", async () => {
+    render(() => <AppToaster />)
+    const id = toast.loading("Importing", { id: "import" })
+    expect(await screen.findByText("Importing")).toBeInTheDocument()
+    toast.success("Import complete", { id })
+    expect(await screen.findByText("Import complete")).toBeInTheDocument()
+    expect(screen.queryByText("Importing")).toBeNull()
+    expect(document.querySelectorAll(".v2-top-drawer-peek")).toHaveLength(1)
   })
 })

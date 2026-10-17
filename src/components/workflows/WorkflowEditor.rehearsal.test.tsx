@@ -104,7 +104,7 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string, vars?: Record<string, unknown>) =>

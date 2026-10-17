@@ -1,6 +1,6 @@
 import { Check, Copy, RefreshCw } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {

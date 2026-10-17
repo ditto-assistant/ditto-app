@@ -1,11 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  enqueueActivityIslandNotification,
-  resetActivityIslandNotificationsForTests,
-} from "@/lib/activityIslandNotifications"
-import V2ActivityIsland from "./V2ActivityIsland"
+import ActivityControl from "./V2ActivityIsland"
+import { V2NotificationsPopover } from "./V2NotificationsPanel"
+import { Portal } from "solid-js/web"
+import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
+const V2ActivityIsland = () => (
+  <>
+    <ActivityControl />
+    <Portal mount={getTopDrawerPortalRoot()}>
+      <V2NotificationsPopover />
+    </Portal>
+  </>
+)
 import {
   resetV2NotificationsForTest,
   upsertV2Notification,
@@ -53,7 +59,6 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 afterEach(() => {
   resetV2NotificationsForTest()
-  resetActivityIslandNotificationsForTests()
   mocks.flags = { gen_ui: true, notifications: false }
   mocks.count.mockReturnValue(0)
   mocks.requestAgentTasks.mockClear()
@@ -62,15 +67,15 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe("V2ActivityIsland", () => {
-  it("keeps notifications inside the header and closes on Escape or outside press", async () => {
-    const { container } = render(() => (
+  it("keeps notifications in the shared header drawer and closes on Escape or outside press", async () => {
+    render(() => (
       <header>
         <V2ActivityIsland />
       </header>
     ))
     const bell = screen.getByRole("button", { name: "Notifications" })
     await fireEvent.click(bell)
-    expect(container.querySelector("header")).toContainElement(
+    expect(document.getElementById("v2-top-drawer-root")).toContainElement(
       screen.getByRole("dialog", { name: "Notifications" })
     )
     await fireEvent.pointerDown(
@@ -260,225 +265,24 @@ describe("V2ActivityIsland", () => {
     expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
-  it("reveals a native iOS notification and runs its contextual action", async () => {
+  it("uses the same notification drawer on native iOS without a second overlay", async () => {
     mocks.runtime = "native-ios"
     mocks.presentationMode = "physical"
-    mocks.count.mockReturnValue(1)
-    const onAction = vi.fn()
-    enqueueActivityIslandNotification({
-      id: "notification-1",
-      kind: "file_shared",
-      eyebrow: "Files",
-      title: "Ada shared a file",
-      body: "Project notes",
-      actionLabel: "View file",
-      onAction,
+    upsertV2Notification({
+      id: "native",
+      kind: "friend",
+      title: "Friend request",
+      body: "Ada sent a request",
+      timestamp: Date.now(),
     })
-
     const { container } = render(() => <V2ActivityIsland />)
-
-    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
-      "is-physical"
-    )
-    expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
-      "has-foreground-activity"
-    )
-    expect(container.querySelector(".v2-island-task-activity")).toBeNull()
-    const bell = screen.getByRole("button", { name: "Notifications" })
-    expect(bell).toBeEnabled()
-    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
-      "data-island-presentation",
-      "physical"
-    )
-    expect(
-      container.querySelector(".v2-island-physical-bridge")
-    ).toBeInTheDocument()
-    expect(screen.getByText("File shared")).toBeInTheDocument()
-    expect(screen.queryByText("Ada shared a file")).toBeNull()
-    expect(screen.queryByText("Project notes")).toBeNull()
-    expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
-
-    await fireEvent.click(bell)
-    expect(v2NotificationsPopoverOpen()).toBe(true)
-    await fireEvent.click(bell)
-    expect(v2NotificationsPopoverOpen()).toBe(false)
-
     await fireEvent.click(
-      screen.getByRole("button", { name: /Open notification/ })
+      screen.getByRole("button", { name: "Notifications, 1 unread" })
     )
-    expect(v2NotificationsPopoverOpen()).toBe(false)
-    expect(screen.getByText("Ada shared a file")).toBeInTheDocument()
-    expect(screen.getByText("Project notes")).toBeInTheDocument()
-    await fireEvent.click(screen.getByRole("button", { name: "View file" }))
-
-    expect(onAction).toHaveBeenCalledOnce()
-    expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
-    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
-      "has-foreground-activity"
-    )
-    expect(
-      container.querySelector(".v2-island-task-activity")
-    ).toBeInTheDocument()
-    expect(screen.getByText("Working")).toBeInTheDocument()
-  })
-
-  it("keeps the notification control while a software notification grows", async () => {
-    vi.useFakeTimers()
-    mocks.runtime = "native-ios"
-    enqueueActivityIslandNotification({
-      id: "notification-growing",
-      kind: "friend_request",
-      eyebrow: "Friends",
-      title: "Ada sent a friend request",
-      body: "Tap to review",
-    })
-
-    const { container } = render(() => <V2ActivityIsland />)
-    const notification = container.querySelector(".v2-island-notification")
-
-    expect(
-      screen.getByRole("button", { name: "Notifications" })
-    ).toBeInTheDocument()
-    expect(notification).toHaveAttribute("data-island-phase", "growing")
     expect(screen.getByText("Friend request")).toBeInTheDocument()
-    expect(screen.queryByText("Ada sent a friend request")).toBeNull()
-    expect(screen.queryByText("Tap to review")).toBeNull()
-    expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
-    expect(container.querySelector(".v2-island-liquid-shoulders")).toBeNull()
-    expect(
-      screen.getByRole("button", { name: "Dismiss notification" })
-    ).toBeInTheDocument()
-
-    await vi.advanceTimersByTimeAsync(2_000)
-
-    expect(notification).toHaveAttribute("data-island-phase", "preview")
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Dismiss notification" })
-    )
-    expect(screen.queryByText("Friend request")).toBeNull()
-  })
-
-  it("localizes dismissal in both preview and expanded notification states", async () => {
-    mocks.runtime = "native-ios"
-    enqueueActivityIslandNotification({
-      id: "notification-localized",
-      kind: "friend_request",
-      eyebrow: "Friends",
-      title: "Ada sent a friend request",
-      body: "Tap to review",
-    })
-    render(() => (
-      <TranslationProvider
-        translations={{
-          es: { "Dismiss notification": "Descartar notificación" },
-        }}
-        locale="es"
-        sourceLocale="en"
-      >
-        <V2ActivityIsland />
-      </TranslationProvider>
-    ))
-    expect(
-      screen.getByRole("button", { name: "Descartar notificación" })
-    ).toBeInTheDocument()
-    await fireEvent.click(
-      screen.getByRole("button", { name: /Open notification/ })
-    )
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Descartar notificación" })
-    )
-    expect(screen.queryByText("Ada sent a friend request")).toBeNull()
-  })
-
-  it("expires software previews normally while the notification drawer is open", async () => {
-    vi.useFakeTimers()
-    mocks.runtime = "native-ios"
-    const { container } = render(() => <V2ActivityIsland />)
-    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
-    enqueueActivityIslandNotification({
-      id: "notification-drawer-open",
-      kind: "friend_request",
-      eyebrow: "Friends",
-      title: "Ada sent a friend request",
-      body: "Tap to review",
-    })
-    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
-      "has-notification-drawer"
-    )
-    expect(container.querySelector(".v2-island-notification")).not.toBeNull()
-    await vi.advanceTimersByTimeAsync(8_000)
     expect(container.querySelector(".v2-island-notification")).toBeNull()
-    expect(v2NotificationsPopoverOpen()).toBe(true)
-  })
-
-  it("keeps an opened notification until the user explicitly dismisses it", async () => {
-    vi.useFakeTimers()
-    mocks.runtime = "native-ios"
-    enqueueActivityIslandNotification({
-      id: "notification-persistent",
-      kind: "friend_request",
-      eyebrow: "Friends",
-      title: "Ada sent a friend request",
-      body: "Tap to review",
-      actionLabel: "Review request",
-    })
-
-    render(() => <V2ActivityIsland />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: /Open notification/ })
-    )
-    await vi.advanceTimersByTimeAsync(16_000)
-
-    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Dismiss notification" })
-    )
     expect(
-      screen.queryByText("Ada sent a friend request")
-    ).not.toBeInTheDocument()
-  })
-
-  it("dismisses an expanded notification when tapped outside", async () => {
-    mocks.runtime = "native-ios"
-    enqueueActivityIslandNotification({
-      id: "notification-outside-tap",
-      kind: "friend_request",
-      eyebrow: "Friends",
-      title: "Ada sent a friend request",
-      body: "Tap to review",
-      actionLabel: "Review request",
-    })
-
-    render(() => <V2ActivityIsland />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: /Open notification/ })
-    )
-
-    const detail = screen.getByText("Tap to review")
-    await fireEvent.pointerDown(detail)
-    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
-
-    await fireEvent.pointerDown(document.body)
-    expect(
-      screen.queryByText("Ada sent a friend request")
-    ).not.toBeInTheDocument()
-  })
-
-  it("automatically dismisses a notification that remains a preview", async () => {
-    vi.useFakeTimers()
-    mocks.runtime = "native-ios"
-    enqueueActivityIslandNotification({
-      id: "notification-timeout",
-      kind: "friend_request",
-      eyebrow: "Friends",
-      title: "Ada sent a friend request",
-      body: "Tap to review",
-    })
-
-    render(() => <V2ActivityIsland />)
-    expect(screen.getByText("Friend request")).toBeInTheDocument()
-    await vi.advanceTimersByTimeAsync(8_000)
-
-    expect(screen.queryByText("Friend request")).not.toBeInTheDocument()
+      document.querySelectorAll("#v2-header-notifications-drawer")
+    ).toHaveLength(1)
   })
 })

@@ -8,7 +8,7 @@ import {
   X,
 } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"

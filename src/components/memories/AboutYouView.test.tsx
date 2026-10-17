@@ -39,7 +39,7 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 }))
 vi.mock("@/lib/analytics", () => ({ track: state.track }))
 vi.mock("@/lib/errors", () => ({ notifyError: state.notifyError }))
-vi.mock("sonner-solid", () => ({ toast: state.toast }))
+vi.mock("@/lib/toast", () => ({ toast: state.toast }))
 vi.mock("@/components/ui/button", () => ({
   Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props} />

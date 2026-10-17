@@ -28,7 +28,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   AI_DATA_CONSENT_PRIVACY_POLICY_URL,
   AI_DATA_CONSENT_VERSION,

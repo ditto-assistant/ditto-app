@@ -1,174 +1,200 @@
 #!/usr/bin/env bun
-/** WebKit geometry regression with shipped CSS and the alert's DOM structure.
- * Does not emulate Apple's physical cutout; hardware QA remains required.
- * NOTIFICATION_BASELINE=1 uses the pinned pre-fix CSS to reproduce the overflow.
- * NOTIFICATION_BASELINE_REF=<git ref> checks any explicit historical revision.
+/** WebKit geometry checks against the running simulator's production drawers.
+ * Start `bun run simulator --host 127.0.0.1 --port 3010`, or set SIMULATOR_URL.
+ * This is browser geometry coverage, not proof of a physical Apple cutout.
  */
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { readFile } from "node:fs/promises"
 import { type Page, webkit } from "playwright"
+import type { FeedbackReviewState } from "../../src/simulator/feedbackReview"
 
-const path = "src/components/v2/v2.css"
-const baselineRef =
-  process.env.NOTIFICATION_BASELINE_REF ||
-  (process.env.NOTIFICATION_BASELINE
-    ? "3379d69f4e74b5a9ada23388317f21308e879a0f"
-    : undefined)
-const css = (
-  baselineRef
-    ? execFileSync("git", ["show", `${baselineRef}:${path}`], {
-        encoding: "utf8",
-      })
-    : await readFile(path, "utf8")
-).replace(/@import\s+[^;]+;/g, "")
+if (process.env.NOTIFICATION_BASELINE || process.env.NOTIFICATION_BASELINE_REF)
+  throw new Error(
+    "Synthetic notification baselines have been retired. Start the current simulator and set SIMULATOR_URL; review docs/design/notification-catalog/audit-live.html for actual production surfaces."
+  )
 
-const settleLayout = async (page: Page) => {
+const origin = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3010/"
+const url = new URL(origin)
+url.search = new URLSearchParams({
+  snapshot: "chat",
+  snapshotTheme: "light",
+  feedback: "update-ready",
+}).toString()
+const simulatorRequired = `A running Ditto simulator is required at ${origin}. Start bun run simulator --host 127.0.0.1 --port 3010, or set SIMULATOR_URL to its address.`
+try {
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+} catch (error) {
+  throw new Error(simulatorRequired, { cause: error })
+}
+
+const settleLayout = async (page: Page): Promise<void> => {
   await page.evaluate(async () => {
-    // Shipped reduced-motion CSS still gives every descendant a 1ms transition
-    // (including width). Flush style, then await those real transitions before
-    // comparing drawer states; otherwise an expanded alert can measure at its
-    // preview width in the first sample and its final width in the second.
-    void document.body.getBoundingClientRect()
+    const drawer = document.querySelector(".v2-top-drawer-peek")
+    if (!drawer) throw new Error("The production drawer did not render")
+    void drawer.getBoundingClientRect()
     await Promise.all(
-      document
-        .getAnimations()
+      drawer
+        .getAnimations({ subtree: true })
         .map((animation) => animation.finished.catch(() => {}))
     )
   })
 }
 
+const states: FeedbackReviewState[] = [
+  "receipt",
+  "card-receipt",
+  "error",
+  "update-ready",
+  "update-required",
+]
 const browser = await webkit.launch({ headless: true })
 try {
   for (const width of [320, 390, 768]) {
-    for (const physical of [false, true]) {
-      const page = await browser.newPage({
-        viewport: { width, height: 844 },
-        hasTouch: true,
-      })
-      await page.emulateMedia({ reducedMotion: "reduce" })
-      await page.setContent(`
-        <style>* {box-sizing:border-box} body {margin:0} button {font:inherit}</style>
-        <div class="v2-product-shell">
-          <header class="v2-shell-header">
-            <span>Menu</span><span>Main Memory</span>
-            <div class="v2-card-indicator-anchor v2-island-anchor has-notification-control has-liquid-notification ${physical ? "is-physical" : "is-software"}">
-              <button class="v2-card-indicator-toggle has-count">Bell 2</button>
-              <section class="v2-island-notification" data-island-presentation="${physical ? "physical" : "software"}" data-island-phase="preview">
-                <button class="v2-island-notification-preview"><span class="v2-island-mark">●</span><span class="v2-island-summary">Reply ready</span></button>
-                ${physical ? "" : '<button class="v2-island-notification-close v2-island-notification-preview-close" aria-label="Dismiss notification">×</button>'}
-              </section>
-            </div>
-          </header>
-        </div>`)
-      await page.addStyleTag({ content: css })
-      for (const phase of ["preview", "expanded"]) {
-        if (phase === "expanded") {
-          await page.locator(".v2-island-notification").evaluate((node) => {
-            node.setAttribute("data-island-phase", "expanded")
-            node.innerHTML =
-              '<div class="v2-island-notification-detail"><div class="v2-island-notification-heading"><span><strong>Ditto replied in another chat</strong></span><button class="v2-island-notification-close" aria-label="Dismiss notification">×</button></div><p>Your reply is ready. Open the conversation to read it.</p><button class="v2-island-notification-action">Open chat</button></div>'
-          })
-        }
+    const page = await browser.newPage({
+      viewport: { width, height: 844 },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    })
+    try {
+      await page.goto(url.href, { waitUntil: "domcontentloaded" })
+      try {
+        await page.waitForFunction(
+          () =>
+            !!document.getElementById("main-content") &&
+            window.__dittoFeedbackReview?.snapshot().caseId ===
+              "update-ready" &&
+            window.__dittoFeedbackReview.snapshot().ready
+        )
+      } catch (error) {
+        throw new Error(
+          `${simulatorRequired} The real app/review API did not become ready.`,
+          { cause: error }
+        )
+      }
+      for (const state of states) {
+        const ready = await page.evaluate(async (name) => {
+          const review = window.__dittoFeedbackReview!
+          review.show(name, { duration: 60_000 })
+          await review.whenReady()
+          return review.snapshot()
+        }, state)
+        assert(
+          ready.ready && !ready.preparationError,
+          `${state}: ${ready.preparationError ?? "fixture not ready"}`
+        )
+        const drawer = page.locator("#v2-top-drawer-root .v2-top-drawer-peek")
+        await drawer.waitFor({ state: "visible" })
         await settleLayout(page)
-        const geometry = await page
-          .locator(".v2-island-notification")
-          .evaluate((node) => {
-            const rect = node.getBoundingClientRect()
-            const bell = document
-              .querySelector(".v2-card-indicator-toggle")!
-              .getBoundingClientRect()
-            const close = node
-              .querySelector(".v2-island-notification-close")
-              ?.getBoundingClientRect()
+        const geometry = await drawer.evaluate((node) => {
+          const box = (element: Element) => {
+            const rect = element.getBoundingClientRect()
             return {
               left: rect.left,
               right: rect.right,
               top: rect.top,
-              bellBottom: bell.bottom,
-              bellRight: bell.right,
-              close: close && {
-                left: close.left,
-                right: close.right,
-                width: close.width,
-                height: close.height,
-              },
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
             }
-          })
-        assert(
-          geometry.left >= 0 && geometry.right <= width,
-          `${width} ${physical ? "physical" : "software"} ${phase} must fit: ${JSON.stringify(geometry)}`
+          }
+          const header = document.querySelector(".v2-shell-header")
+          if (!header) throw new Error("The actual app header is missing")
+          const close = node.querySelector(".v2-top-drawer-dismiss")
+          const actions = [
+            ...node.querySelectorAll(".v2-top-drawer-feedback-actions button"),
+          ]
+            .filter((element) => element.getClientRects().length > 0)
+            .map(box)
+          return {
+            drawer: box(node),
+            header: box(header),
+            attached: node.parentElement?.dataset.attached,
+            close: close ? box(close) : null,
+            actions,
+            legacyCount: document.querySelectorAll(
+              ".v2-card-receipt-list, .v2-island-notification, [data-sonner-toaster]"
+            ).length,
+          }
+        })
+        const label = `${width}px ${state}`
+        assert.equal(
+          geometry.attached,
+          "true",
+          `${label}: drawer must attach to the real header`
         )
-        if (physical) {
-          assert.equal(
-            geometry.right - geometry.left,
-            phase === "expanded" ? Math.min(348, width - 28) : 176,
-            "Physical alert reaches the requested phase width before comparison"
-          )
-          assert(
-            Math.abs((geometry.left + geometry.right) / 2 - width / 2) < 1,
-            "Physical island stays viewport-centered"
-          )
-        } else {
-          assert(
-            geometry.top >= geometry.bellBottom + 7,
-            "Software alert must not connect to/overlap the bell"
-          )
-          assert(
-            Math.abs(geometry.right - geometry.bellRight) < 1,
-            "Software alert must align inward from the bell"
-          )
+        assert(
+          geometry.drawer.left >= -1 && geometry.drawer.right <= width + 1,
+          `${label}: drawer must fit the viewport`
+        )
+        assert(
+          Math.abs(geometry.drawer.top - (geometry.header.bottom - 1)) < 1,
+          `${label}: drawer must meet the header`
+        )
+        assert(
+          Math.abs(geometry.drawer.left - geometry.header.left) < 1 &&
+            Math.abs(geometry.drawer.right - geometry.header.right) < 1,
+          `${label}: drawer must share header bounds`
+        )
+        assert.equal(
+          geometry.legacyCount,
+          0,
+          `${label}: retired renderers must be absent`
+        )
+        if (state === "error" || state === "update-ready") {
           assert(
             geometry.close &&
               geometry.close.width >= 44 &&
-              geometry.close.height >= 44 &&
-              geometry.close.right <= width,
-            "Dismiss is reachable and at least 44x44"
+              geometry.close.height >= 44,
+            `${label}: dismissal must have a 44px target`
+          )
+          assert(
+            geometry.close.left >= geometry.drawer.left &&
+              geometry.close.right <= geometry.drawer.right,
+            `${label}: dismissal must remain inside the drawer`
+          )
+        } else {
+          assert.equal(
+            geometry.close,
+            null,
+            `${label}: receipts and required updates must not have a close control`
           )
         }
-        // Opening the inbox changes the bell anchor to position:static. A
-        // software banner must yield to that drawer instead of jumping to a
-        // different containing block (and covering the inbox).
-        await page.locator(".v2-island-anchor").evaluate((node) => {
-          node.classList.add("has-notification-drawer")
-        })
-        await settleLayout(page)
-        const drawerGeometry = await page
-          .locator(".v2-island-notification")
-          .evaluate((node) => {
-            const rect = node.getBoundingClientRect()
-            const bell = document
-              .querySelector(".v2-card-indicator-toggle")!
-              .getBoundingClientRect()
-            return {
-              top: rect.top,
-              right: rect.right,
-              bellBottom: bell.bottom,
-              bellRight: bell.right,
-            }
-          })
-        assert.equal(
-          await page.locator(".v2-island-notification").isVisible(),
-          physical,
-          `Software banners yield to the open drawer; physical alerts remain visible: ${JSON.stringify(drawerGeometry)}`
-        )
-        if (physical) {
-          assert.equal(drawerGeometry.top, geometry.top)
-          assert.equal(drawerGeometry.right, geometry.right)
+        if (state === "update-required")
+          assert.equal(
+            geometry.actions.length,
+            1,
+            `${label}: required update must have only its update action`
+          )
+        for (const action of geometry.actions) {
+          assert(
+            action.width >= 44 && action.height >= 44,
+            `${label}: actions must have 44px targets`
+          )
+          assert(
+            action.left >= geometry.drawer.left &&
+              action.right <= geometry.drawer.right,
+            `${label}: actions must stay inside the drawer`
+          )
         }
-        await page.locator(".v2-island-anchor").evaluate((node) => {
-          node.classList.remove("has-notification-drawer")
-        })
-        await settleLayout(page)
-        assert(
-          await page.locator(".v2-island-notification").isVisible(),
-          "Closing the drawer restores any unexpired banner"
-        )
+        if (width <= 390 && geometry.actions.length) {
+          const left = Math.min(
+            ...geometry.actions.map((action) => action.left)
+          )
+          const right = Math.max(
+            ...geometry.actions.map((action) => action.right)
+          )
+          assert(
+            Math.abs(
+              (left + right) / 2 -
+                (geometry.drawer.left + geometry.drawer.right) / 2
+            ) < 1,
+            `${label}: mobile actions must be centered`
+          )
+        }
+        console.log(`PASS ${label}: production drawer geometry`)
       }
+    } finally {
       await page.close()
-      console.log(
-        `PASS ${width}px ${physical ? "physical" : "software"}: preview and expanded bounds`
-      )
     }
   }
 } finally {

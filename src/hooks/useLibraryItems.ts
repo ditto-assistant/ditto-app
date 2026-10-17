@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo, createSignal, untrack } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   LIBRARY_PROVIDER_GOOGLE_DRIVE,
   type LibraryItem,

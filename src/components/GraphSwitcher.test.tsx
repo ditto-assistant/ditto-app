@@ -103,7 +103,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -396,7 +396,7 @@ it.each([false, true])(
     const { registerSurfaceLeaveGuard } =
       await import("@/lib/surfaceLeaveGuard")
     const { setActiveGraphAlias } = await import("@/hooks/activeGraphParam")
-    const { toast } = await import("sonner-solid")
+    const { toast } = await import("@/lib/toast")
     vi.mocked(setActiveGraphAlias).mockClear()
     vi.mocked(toast.success).mockClear()
     render(() => <GraphSwitcher />)

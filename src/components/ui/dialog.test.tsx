@@ -87,6 +87,18 @@ describe("DialogContent", () => {
     expect(appRoot.inert).toBe(false)
   })
 
+  it("does not mount a page-blocking overlay for a non-modal drawer", async () => {
+    render(() => (
+      <Dialog defaultOpen modal={false}>
+        <DialogContent>Insert link</DialogContent>
+      </Dialog>
+    ))
+
+    await screen.findByRole("dialog")
+    expect(document.querySelector("[data-slot='dialog-overlay']")).toBeNull()
+    expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
+  })
+
   it("releases the app-root lock for controlled dialogs that stay mounted", async () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"

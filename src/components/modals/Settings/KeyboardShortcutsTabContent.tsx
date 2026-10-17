@@ -1,8 +1,8 @@
 import { createHotkeyRecorder } from "@tanstack/solid-hotkeys"
 import { RotateCcw } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
 import { msg, useT } from "@/i18n"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
   V2SettingsGroup,

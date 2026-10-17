@@ -1480,7 +1480,7 @@ vi.mock("lucide-solid", () => ({
 // Import the component AFTER all mocks are set up
 // ============================================================================
 
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   cancelQueuedConversationMove,
   queueConversationMove,
@@ -11147,17 +11147,26 @@ describe("local card submission", () => {
       typeOnHome(text)
       fireEvent.click(screen.getByLabelText("Send message"))
     }
-    /** Draws the "Added to …" corner card the way the Toaster would. */
+    beforeEach(() => vi.mocked(toast.info).mockReturnValue("placement-notice"))
+    /** Read the shared receipt's explicit action; AppToaster tests own rendering. */
     const openPlacementNotice = async () => {
       await waitFor(() =>
-        expect(toast.custom).toHaveBeenCalledWith(
-          expect.any(Function),
-          expect.objectContaining({ position: "bottom-right" })
+        expect(toast.info).toHaveBeenCalledWith(
+          expect.stringMatching(/^Added to /),
+          expect.objectContaining({
+            duration: 10_000,
+            retention: "transient",
+            action: expect.objectContaining({ label: "Move to new chat" }),
+            cancel: expect.objectContaining({ label: "Keep it here" }),
+          })
         )
       )
-      const [draw] = vi.mocked(toast.custom).mock.calls.at(-1)!
-      render(() => draw("placement-notice"))
-      return screen.getByTestId("home-placement-notice")
+      return vi
+        .mocked(toast.info)
+        .mock.calls.find(
+          ([message]) =>
+            typeof message === "string" && message.startsWith("Added to ")
+        )!
     }
     /** Longer than the pause after typing that asks for a draft's placement. */
     const PAST_PREFETCH_DEBOUNCE_MS = 1_000
@@ -11208,11 +11217,9 @@ describe("local card submission", () => {
       sendFromHome("how do I get from the airport to Alfama")
 
       const notice = await openPlacementNotice()
-      expect(notice).toHaveTextContent("Added to Lisbon trip in May")
+      expect(notice[0]).toBe("Added to Lisbon trip in May")
 
-      fireEvent.click(
-        within(notice).getByRole("button", { name: "Move to new chat" })
-      )
+      notice[1]!.action!.onClick!(new MouseEvent("click"))
       expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
 
       // The request is held for the chat the message went to; the feed carries
@@ -11233,6 +11240,22 @@ describe("local card submission", () => {
       )
     })
 
+    it("keeps the placed chat when the receipt's secondary action is chosen", async () => {
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({
+        kind: "thread",
+        threadId: "thread-lisbon",
+        title: "Lisbon trip in May",
+      })
+      sendFromHome("how do I get from the airport to Alfama")
+      const notice = await openPlacementNotice()
+      expect(queuedConversationMove()).toBeNull()
+      notice[1]!.cancel!.onClick!(new MouseEvent("click"))
+      expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
+      expect(queuedConversationMove()).toBeNull()
+      expect(agentThreads.create).not.toHaveBeenCalled()
+    })
+
     describe("when the placed message fails", () => {
       const placeIntoLisbon = async () => {
         homePlacement.enabled = true
@@ -11250,9 +11273,7 @@ describe("local card submission", () => {
         sendFromHome("how do I get from the airport to Alfama")
         const notice = await openPlacementNotice()
         const moveFromNotice = () =>
-          fireEvent.click(
-            within(notice).getByRole("button", { name: "Move to new chat" })
-          )
+          notice[1]!.action!.onClick!(new MouseEvent("click"))
         return { fail, moveFromNotice }
       }
 
@@ -11281,7 +11302,7 @@ describe("local card submission", () => {
         expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
         expect(queuedConversationMove()).toBeNull()
         // The card that said it was added is taken back too.
-        expect(toast.dismiss).toHaveBeenCalledWith("custom-toast")
+        expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
       })
 
       it("keeps a move asked for since for another conversation in that chat", async () => {
@@ -11312,7 +11333,10 @@ describe("local card submission", () => {
       sendFromHome("start something new")
 
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-      expect(toast.custom).not.toHaveBeenCalled()
+      expect(toast.info).not.toHaveBeenCalledWith(
+        expect.stringMatching(/^Added to /),
+        expect.anything()
+      )
       expect(queuedConversationMove()).toBeNull()
     })
 
