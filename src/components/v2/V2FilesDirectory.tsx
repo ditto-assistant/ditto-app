@@ -1198,6 +1198,21 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
           extension?.toLowerCase() ?? ""
         )
+      const textArtifactType =
+        file.type === "text/html" ||
+        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
+          ? "html"
+          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
+            ? "csv"
+            : "markdown"
+      const textSuffix =
+        textArtifactType === "markdown" ? "md" : textArtifactType
+      // Text imports become editable documents. The backend requires a suffix
+      // matching that document kind; retain the original name as the title.
+      const uploadPath =
+        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
+          ? `${file.name}.${textSuffix}`
+          : file.name
       if (extension?.toLowerCase() === "xlsx") {
         try {
           const { readWorkbook, workbookLibrarySnapshot } =
@@ -1245,11 +1260,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
           kg: kgID,
           agentId: "main",
           title: file.name,
-          path: file.name,
+          path: uploadPath,
           artifactType: file.type.startsWith("image/")
             ? "image"
             : isTextFile
-              ? "document"
+              ? textArtifactType
               : "attachment",
           fileType: extension || file.type,
           contentType: file.type || "application/octet-stream",

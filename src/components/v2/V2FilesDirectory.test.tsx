@@ -678,23 +678,32 @@ describe("V2FilesDirectory", () => {
       )
     )
   })
-  it("skips unsupported text files and continues with a creatable Markdown file", async () => {
+  it("normalizes plain-text uploads and continues with Markdown beside workbook support", async () => {
     render(() => (
       <V2FilesDirectoryProvider>
         <div />
       </V2FilesDirectoryProvider>
     ))
-    const unsupported = new File(["skip"], "notes.txt", {
+    const plainText = new File(["skip"], "notes.txt", {
       type: "text/plain",
     })
     const supported = new File(["keep"], "notes.md", {
       type: "text/markdown",
     })
+    Object.defineProperty(plainText, "text", { value: async () => "skip" })
     Object.defineProperty(supported, "text", { value: async () => "keep" })
     await fireEvent.change(screen.getByLabelText("Upload files from device"), {
-      target: { files: [unsupported, supported] },
+      target: { files: [plainText, supported] },
     })
-    await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledTimes(2))
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "notes.txt",
+        path: "notes.txt.md",
+        artifactType: "markdown",
+        content: "skip",
+      })
+    )
     expect(mocks.createArtifact).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "notes.md",
@@ -746,7 +755,7 @@ describe("V2FilesDirectory", () => {
     expect(new Set(paths).size).toBe(2)
     expect(
       paths.every(
-        (path) => path.startsWith("documents/") && path.endsWith(".md")
+        (path) => path.startsWith("Untitled document ") && path.endsWith(".md")
       )
     ).toBe(true)
   })
@@ -777,7 +786,7 @@ describe("V2FilesDirectory", () => {
       expect(mocks.createArtifact).toHaveBeenNthCalledWith(
         1,
         expect.objectContaining({
-          path: expect.stringMatching(/^documents\/[a-f0-9]+\.md$/),
+          path: expect.stringMatching(/^Untitled document [a-f0-9]+\.md$/),
         })
       )
       expect(mocks.createArtifact).toHaveBeenNthCalledWith(
