@@ -82,6 +82,7 @@ export const agentArtifactKeys = {
       filters.fileType ?? "",
       filters.contentType ?? "",
       filters.path ?? "",
+      filters.surface ?? "",
       filters.project ? "project" : "",
       filters.compact ? "compact" : "",
       filters.kind ?? "",
@@ -436,6 +437,7 @@ export type AgentArtifactListFilters = Pick<
   | "fileType"
   | "contentType"
   | "path"
+  | "surface"
   | "project"
   | "compact"
   | "kind"
@@ -465,6 +467,7 @@ export function useAgentArtifacts(
         currentFilters.fileType ?? "",
         currentFilters.contentType ?? "",
         currentFilters.path ?? "",
+        currentFilters.surface ?? "",
         currentFilters.project ? "project" : "",
         currentPageSize,
         kg,
