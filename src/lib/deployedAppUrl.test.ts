@@ -366,6 +366,8 @@ describe("watchDeployedAppUrl", () => {
     expect(urls).toEqual([SESSION, null])
     // Only the selected instance is watched from now on.
     expect(previous.size).toBe(0)
+    // Its observer reports the user (Firebase calls it once the state is known).
+    switchAccount("member-b")
     await new Promise((r) => setTimeout(r, 0))
     expect(urls).toEqual([SESSION, null, null])
     // member-b signing out inside the selected instance is still seen.
@@ -376,6 +378,29 @@ describe("watchDeployedAppUrl", () => {
     stop()
     expect(auth.listeners.size).toBe(0)
     expect(auth.activeListeners.size).toBe(0)
+  })
+
+  it("waits for a selected account to restore before resolving", async () => {
+    openDeployedApp.mockResolvedValue({
+      url: SESSION,
+      access: "space",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const urls: (string | null)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // member-b's persisted session is still being restored: no current user.
+    selectAccount(null)
+    await new Promise((r) => setTimeout(r, 0))
+    // Cleared, but not resolved as though signed out (the refusing URL).
+    expect(urls).toEqual([SESSION, null])
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+    const sessionB = SESSION.replace("~s.a", "~s.b")
+    openDeployedApp.mockResolvedValue({ url: sessionB, access: "space" })
+    switchAccount("member-b")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, null, sessionB])
+    stop()
   })
 
   it("delivers nothing after it is stopped", async () => {

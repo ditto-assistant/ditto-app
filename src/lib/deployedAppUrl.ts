@@ -179,11 +179,13 @@ export function watchDeployedAppUrl(
   // whether by an in-app switch (a different active Auth instance) or a
   // sign-in or sign-out within the active one, the page already holding the
   // old session is cleared at once, then resolved again for the new account.
-  let uid = signedInUID()
+  // undefined: an account was just selected and has not reported its user.
+  let uid: string | undefined = signedInUID()
   const accountIs = (next: string) => {
     if (next === uid) return
+    const shown = uid !== undefined
     uid = next
-    if (!stopped) onUrl(null)
+    if (shown && !stopped) onUrl(null)
     resolve()
   }
   const watchUser = (activeAuth: ReturnType<typeof getActiveAuth>) =>
@@ -191,8 +193,15 @@ export function watchDeployedAppUrl(
   let unsubscribeUser = watchUser(getActiveAuth())
   const unsubscribeActive = onActiveAuthChanged((nextAuth) => {
     unsubscribeUser()
+    // The previous account's session goes at once, and a resolution still in
+    // flight for it is dropped. The newly selected instance may still be
+    // restoring its user (currentUser null until then), so nothing resolves
+    // until its observer reports who is signed in: resolving now could load
+    // a space app's refusing URL as though signed out.
+    uid = undefined
+    generation++
+    if (!stopped) onUrl(null)
     unsubscribeUser = watchUser(nextAuth)
-    accountIs(nextAuth.currentUser?.uid ?? "")
   })
   resolve()
   return () => {
