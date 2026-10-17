@@ -14,6 +14,8 @@ import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
+import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
+import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
   navigateMobilePrimary,
@@ -2051,7 +2053,11 @@ async function main() {
 
   for (const viewport of VIEWPORTS) {
     let page: Page
-    const createScenarioPage = async (android = false) => {
+    const createScenarioPage = async (
+      android = false,
+      ios = false,
+      pwa = false
+    ) => {
       const nextPage = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
         ...(android
@@ -2061,8 +2067,23 @@ async function main() {
               isMobile: true,
               hasTouch: true,
             }
-          : {}),
+          : ios
+            ? {
+                userAgent:
+                  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+                isMobile: true,
+                hasTouch: true,
+              }
+            : {}),
       })
+      if (pwa) {
+        await nextPage.addInitScript(() => {
+          Object.defineProperty(navigator, "standalone", {
+            configurable: true,
+            value: true,
+          })
+        })
+      }
       const throttle = Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "0")
       if (throttle > 1) {
         const cdp = await nextPage.context().newCDPSession(nextPage)
@@ -2116,6 +2137,8 @@ async function main() {
     const scenarios: Array<{
       id: string
       android?: boolean
+      ios?: boolean
+      pwa?: boolean
       prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
@@ -2199,6 +2222,23 @@ async function main() {
             anchorPreserved: true,
           }
         },
+      },
+      {
+        id: "v2-mobile-compaction-uses-bottom-drawer",
+        android: true,
+        pwa: true,
+        run: () => runMobileCompactionDrawer(page, viewport.id),
+      },
+      {
+        id: "v2-android-keyboard-scroll-keeps-composer-docked",
+        android: true,
+        pwa: true,
+        run: () => runMobileKeyboardDock(page, viewport.id),
+      },
+      {
+        id: "v2-ios-keyboard-scroll-keeps-composer-docked",
+        ios: true,
+        run: () => runMobileKeyboardDock(page, viewport.id),
       },
       {
         id: "v2-android-keyboard-keeps-composer-visible",
@@ -12820,7 +12860,11 @@ async function main() {
     }
 
     for (const scenario of selectedScenarios) {
-      page = await createScenarioPage(scenario.android)
+      page = await createScenarioPage(
+        scenario.android,
+        scenario.ios,
+        scenario.pwa
+      )
       try {
         await scenario.prepare?.()
         results.push(

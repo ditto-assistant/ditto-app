@@ -16,6 +16,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import {
   compactionEntryKey,
   hasCompactedContent,
@@ -43,7 +44,9 @@ import { cn } from "@/lib/utils"
  * - `CompactionLiveIndicator` sits at the bottom of the feed while a pass is
  *   pending/running, then lingers briefly on completion.
  * - `CompactionSummaryDialog` shows one summary and lets the user step through
- *   the thread's compactions as an index.
+ *   the thread's compactions as an index. Its drawer presentation shares that
+ *   pager inside the mobile composer, without a portal or focus trap.
+ * - `CompactionDrawerEntry` moves mobile history/progress off the timeline.
  *
  * None of these carry the `message-pair` class: the scroll machinery and the
  * simulator probe treat that class as an anchor row.
@@ -122,6 +125,7 @@ const SummaryContent: Component<{
 
 interface CompactionSummaryDialogProps {
   open: boolean
+  presentation?: "dialog" | "drawer"
   onOpenChange: (open: boolean) => void
   /** Newest first, as returned by the history endpoint. */
   entries: ThreadCompactionEntry[]
@@ -138,6 +142,33 @@ export const CompactionSummaryDialog: Component<
   CompactionSummaryDialogProps
 > = (props) => {
   const t = useT()
+  const isDrawer = () => props.presentation === "drawer"
+  // Density and text scale change rem/Tailwind spacing, not touch targets.
+  const drawerTargetStyle = {
+    width: "44px",
+    height: "44px",
+    "min-width": "44px",
+    "min-height": "44px",
+  } as const
+  const drawerPointerTargets = new WeakSet<EventTarget>()
+  const beginDrawerButton = (event: PointerEvent) => {
+    if (!isDrawer()) return
+    if (event.currentTarget) drawerPointerTargets.add(event.currentTarget)
+    if (document.activeElement instanceof HTMLTextAreaElement)
+      event.preventDefault()
+  }
+  const activateDrawerButton = (event: MouseEvent, action: () => void) => {
+    // Opening this attached drawer during pointerup can put a new control
+    // under that finger before the browser's compatibility click. A pointer
+    // click belongs only to the button that received its own pointerdown.
+    const pointerStartedHere =
+      !!event.currentTarget && drawerPointerTargets.delete(event.currentTarget)
+    if (!isDrawer() || event.detail === 0 || pointerStartedHere) action()
+    else {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
   const index = createMemo(() => {
     if (!props.activeKey) return 0
     const i = props.entries.findIndex(
@@ -281,10 +312,22 @@ export const CompactionSummaryDialog: Component<
   }
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent
-        class="max-w-lg"
-        hideCloseButton
-        data-testid="compaction-summary-dialog"
+      <Dynamic
+        component={isDrawer() ? "section" : DialogContent}
+        class={isDrawer() ? "v2-composer-summary-content" : "max-w-lg"}
+        hideCloseButton={isDrawer() ? undefined : true}
+        role={isDrawer() ? "region" : undefined}
+        aria-label={isDrawer() ? t(msg("Conversation summary")) : undefined}
+        data-testid={
+          isDrawer() ? "compaction-summary-drawer" : "compaction-summary-dialog"
+        }
+        onKeyDown={(event: KeyboardEvent) => {
+          if (isDrawer() && event.key === "Escape" && !event.isComposing) {
+            event.preventDefault()
+            event.stopPropagation()
+            props.onOpenChange(false)
+          }
+        }}
         style={{ "touch-action": "pan-y pinch-zoom" }}
         onPointerDown={startSwipe}
         onPointerMove={moveSwipe}
@@ -305,18 +348,45 @@ export const CompactionSummaryDialog: Component<
           }
         }}
       >
-        <DialogClose
+        <Dynamic
+          component={isDrawer() ? "button" : DialogClose}
+          type="button"
+          onClick={
+            isDrawer()
+              ? (event: MouseEvent) =>
+                  activateDrawerButton(event, () => props.onOpenChange(false))
+              : undefined
+          }
+          onPointerDown={beginDrawerButton}
+          style={
+            isDrawer()
+              ? { ...drawerTargetStyle, top: "12px", right: "12px" }
+              : undefined
+          }
           class="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t(msg("Close"))}
         >
           <XIcon class="h-5 w-5" aria-hidden="true" />
-        </DialogClose>
-        <DialogHeader class="pr-12">
-          <DialogTitle class="flex items-center gap-2">
+        </Dynamic>
+        <DialogHeader
+          class={isDrawer() ? "pr-14" : "pr-12"}
+          style={isDrawer() ? { "padding-right": "68px" } : undefined}
+        >
+          <Dynamic
+            component={isDrawer() ? "h2" : DialogTitle}
+            class={
+              isDrawer()
+                ? "flex items-center gap-2 text-base font-semibold"
+                : "flex items-center gap-2"
+            }
+          >
             <Layers class="h-4 w-4 text-muted-foreground" />
             <T>Conversation summary</T>
-          </DialogTitle>
-          <DialogDescription>
+          </Dynamic>
+          <Dynamic
+            component={isDrawer() ? "p" : DialogDescription}
+            class="text-sm text-muted-foreground"
+          >
             <T>
               Ditto folded the earlier part of this conversation into this
               working summary so it can keep the recent turns in full.
@@ -339,7 +409,7 @@ export const CompactionSummaryDialog: Component<
                 </>
               )}
             </Show>
-          </DialogDescription>
+          </Dynamic>
         </DialogHeader>
         <Show when={props.entries.length > 1}>
           <div
@@ -349,9 +419,11 @@ export const CompactionSummaryDialog: Component<
             <Button
               variant="ghost"
               size="sm"
-              class="h-7 px-2"
+              class={isDrawer() ? "h-11 min-w-11 px-2" : "h-7 px-2"}
+              style={isDrawer() ? drawerTargetStyle : undefined}
               disabled={index() >= props.entries.length - 1}
-              onClick={() => step(1)}
+              onPointerDown={beginDrawerButton}
+              onClick={(event) => activateDrawerButton(event, () => step(1))}
               aria-label={t(msg("Older compaction"))}
             >
               <ChevronLeft class="h-4 w-4" />
@@ -365,9 +437,11 @@ export const CompactionSummaryDialog: Component<
             <Button
               variant="ghost"
               size="sm"
-              class="h-7 px-2"
+              class={isDrawer() ? "h-11 min-w-11 px-2" : "h-7 px-2"}
+              style={isDrawer() ? drawerTargetStyle : undefined}
               disabled={index() <= 0}
-              onClick={() => step(-1)}
+              onPointerDown={beginDrawerButton}
+              onClick={(event) => activateDrawerButton(event, () => step(-1))}
               aria-label={t(msg("Newer compaction"))}
             >
               <ChevronRight class="h-4 w-4" />
@@ -409,6 +483,7 @@ export const CompactionSummaryDialog: Component<
               }}
               data-testid="compaction-summary-body"
               class="max-h-[60vh] space-y-4 overflow-y-auto pr-1"
+              style={{ "touch-action": "pan-y pinch-zoom" }}
             >
               <SummaryContent state={state()} />
             </div>
@@ -427,8 +502,113 @@ export const CompactionSummaryDialog: Component<
             </Show>
           </div>
         </div>
-      </DialogContent>
+      </Dynamic>
     </Dialog>
+  )
+}
+
+interface CompactionDrawerEntryProps {
+  latest: ThreadCompactionEntry | null
+  live: LiveCompaction | null
+  onOpen: (key: string) => void
+  compact?: boolean
+  enabled?: boolean
+  active?: boolean
+  onPointerDown?: (
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ) => void
+  onPointerUp?: (event: PointerEvent) => void
+  onPointerCancel?: (event: PointerEvent) => void
+  onClick?: (event: MouseEvent) => void
+}
+
+/** Compact entry on the composer's attached drawer, never a message row. */
+export const CompactionDrawerEntry: Component<CompactionDrawerEntryProps> = (
+  props
+) => {
+  const t = useT()
+  const pending = () =>
+    props.live?.status === "pending" || props.live?.status === "running"
+  const liveVisible = () =>
+    props.live !== null && props.live.status !== "skipped"
+  const label = () => {
+    if (!liveVisible()) return t(msg("Conversation summary"))
+    if (pending())
+      return props.live?.scope === "turn"
+        ? t(msg("Compacting working context…"))
+        : t(msg("Compacting conversation…"))
+    if (props.live?.status === "completed") {
+      return props.live.scope === "turn"
+        ? t(msg("Working context compacted. Continuing."))
+        : t(msg("Compacted {{count}} turns into a summary."), {
+            count: props.live.pairs,
+          })
+    }
+    if (props.live?.status === "failed")
+      return t(msg("Compaction didn't finish. Ditto will try again later."))
+    return t(msg("Conversation summary"))
+  }
+  return (
+    <Show when={props.latest || liveVisible()}>
+      <Show
+        when={props.latest}
+        fallback={
+          <div
+            class="v2-composer-context-chip min-w-0"
+            role="status"
+            aria-live="polite"
+          >
+            <Show when={pending()}>
+              <Loader2
+                class="size-4 shrink-0 animate-spin"
+                aria-hidden="true"
+              />
+            </Show>
+            <span class="truncate">{label()}</span>
+          </div>
+        }
+      >
+        <button
+          type="button"
+          class={cn(
+            "v2-composer-context-chip v2-composer-summary-chip",
+            props.compact && "is-compact"
+          )}
+          data-testid="compaction-drawer-trigger"
+          aria-label={t(msg("Conversation summary"))}
+          aria-expanded={props.active ?? false}
+          aria-controls="v2-composer-summary-drawer"
+          tabIndex={props.enabled === false ? -1 : 0}
+          disabled={props.enabled === false}
+          title={label()}
+          onClick={(event) => {
+            if (props.onClick) props.onClick(event)
+            else if (props.latest)
+              props.onOpen(compactionEntryKey(props.latest))
+          }}
+          onPointerDown={props.onPointerDown}
+          onPointerUp={props.onPointerUp}
+          onPointerCancel={props.onPointerCancel}
+        >
+          <Show
+            when={pending()}
+            fallback={<Layers class="size-4 shrink-0" aria-hidden="true" />}
+          >
+            <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+          </Show>
+          <Show when={props.compact && props.enabled !== false}>
+            <span class="sr-only" role="status" aria-live="polite">
+              {label()}
+            </span>
+          </Show>
+          <Show when={!props.compact}>
+            <span class="truncate" role="status" aria-live="polite">
+              {label()}
+            </span>
+          </Show>
+        </button>
+      </Show>
+    </Show>
   )
 }
 

@@ -1,3 +1,9 @@
+import { compactionEntryKey } from "@/api/threadCompaction"
+import {
+  CompactionDrawerEntry,
+  CompactionSummaryDialog,
+} from "@/components/chat/ThreadCompactionGhost"
+import { useThreadCompactions } from "@/hooks/useThreadCompaction"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -760,6 +766,9 @@ export default function SendMessage(props: SendMessageProps) {
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
+  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
+    null
+  )
   const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
   const [isV2ContextFocused, setIsV2ContextFocused] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
@@ -900,6 +909,7 @@ export default function SendMessage(props: SendMessageProps) {
       entry,
     })
     updateModelDrawerLayout(() => {
+      setOpenCompactionKey(null)
       setModelSwitchReturnFocusTo(returnFocusTo)
       setIsModelSwitchOpen(true)
     })
@@ -942,6 +952,7 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     updateModelDrawerLayout(() => {
+      setOpenCompactionKey(null)
       const opening = !isV2ContextMenuOpen()
       if (opening) setIsV2RecallMenuOpen(false)
       setIsV2ContextMenuOpen(opening)
@@ -1515,29 +1526,38 @@ export default function SendMessage(props: SendMessageProps) {
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
-  const [modelPickerViewportHeight, setModelPickerViewportHeight] =
+  const [composerDrawerViewportHeight, setComposerDrawerViewportHeight] =
     createSignal<number | undefined>()
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(() => {
+    if (
+      !isMobileModelPickerOpen() &&
+      (isDesktopViewport() || openCompactionKey() === null)
+    )
+      return
+    // Every expanded bottom drawer uses the visible viewport. Read afresh on
+    // open so a keyboard transition or previous picker cannot leave stale room.
+    const updateViewport = () =>
+      updateModelDrawerLayout(() =>
+        setComposerDrawerViewportHeight(
+          window.visualViewport?.height ?? window.innerHeight
+        )
+      )
+    updateViewport()
+    window.visualViewport?.addEventListener("resize", updateViewport)
+    window.addEventListener("resize", updateViewport)
+    onCleanup(() => {
+      window.visualViewport?.removeEventListener("resize", updateViewport)
+      window.removeEventListener("resize", updateViewport)
+    })
+  })
+  createEffect(() => {
     if (isMobileModelPickerOpen()) {
       setIsMobileModelPickerMounted(true)
-      const updateViewport = () =>
-        updateModelDrawerLayout(() =>
-          setModelPickerViewportHeight(
-            window.visualViewport?.height ?? window.innerHeight
-          )
-        )
-      updateViewport()
       const frame = requestAnimationFrame(() =>
         mobileModelPickerRef?.focus({ preventScroll: true })
       )
-      window.visualViewport?.addEventListener("resize", updateViewport)
-      window.addEventListener("resize", updateViewport)
-      onCleanup(() => {
-        cancelAnimationFrame(frame)
-        window.visualViewport?.removeEventListener("resize", updateViewport)
-        window.removeEventListener("resize", updateViewport)
-      })
+      onCleanup(() => cancelAnimationFrame(frame))
       return
     }
     // Keep the outgoing content mounted until the shared card has retracted.
@@ -2436,6 +2456,90 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Uses the same guarded query/cache as ChatFeed. Mobile compaction belongs
+  // to this attached drawer so it cannot change the timeline's row geometry.
+  const threadCompaction = useThreadCompactions(activeAgentId)
+  const hasDrawerCompaction = () =>
+    !isDesktopViewport() &&
+    !temporaryComposerActive() &&
+    !pendingAgentThread() &&
+    (threadCompaction.latest() !== null ||
+      (threadCompaction.live() !== null &&
+        threadCompaction.live()?.status !== "skipped"))
+  const closeSummaryDrawer = () => {
+    const focusWasInDrawer = composerBodyRef
+      ?.querySelector("#v2-composer-summary-drawer")
+      ?.contains(document.activeElement)
+    updateModelDrawerLayout(() => {
+      setOpenCompactionKey(null)
+      if (focusWasInDrawer) setIsV2ContextFocused(true)
+    })
+    if (focusWasInDrawer)
+      requestAnimationFrame(() => {
+        // A deliberate outside click may already have focused another control.
+        // Restore only when removing this drawer left focus on the document.
+        if (
+          document.activeElement !== document.body &&
+          document.activeElement?.isConnected
+        )
+          return
+        const trigger = composerBodyRef?.querySelector<HTMLButtonElement>(
+          '[data-testid="compaction-drawer-trigger"]:not([disabled])'
+        )
+        if (trigger) trigger.focus({ preventScroll: true })
+        else textAreaRef?.focus({ preventScroll: true })
+      })
+  }
+  const toggleSummaryDrawer = (key: string) =>
+    updateModelDrawerLayout(() => {
+      setIsV2ContextMenuOpen(false)
+      setIsV2RecallMenuOpen(false)
+      setIsModelSwitchOpen(false)
+      setOpenCompactionKey((current) => (current === null ? key : null))
+    })
+  const summaryEntry = (
+    compact: boolean,
+    layout: "context" | "scroll" | "summary-preview"
+  ) => (
+    <Show when={hasDrawerCompaction()}>
+      <CompactionDrawerEntry
+        latest={threadCompaction.latest()}
+        live={threadCompaction.live()}
+        compact={compact}
+        enabled={
+          layout === "context"
+            ? isV2ContextPanelVisible()
+            : v2ComposerLayout() === layout
+        }
+        active={openCompactionKey() !== null}
+        onOpen={toggleSummaryDrawer}
+        onClick={(event) => {
+          if (event.detail === 0) {
+            const latest = threadCompaction.latest()
+            if (latest) toggleSummaryDrawer(compactionEntryKey(latest))
+          } else {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+        }}
+        onPointerDown={(event) => {
+          event.stopPropagation()
+          preserveV2ComposerContextFocus(event)
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation()
+          if (completeV2ComposerContextTap(event)) {
+            const latest = threadCompaction.latest()
+            if (latest) toggleSummaryDrawer(compactionEntryKey(latest))
+          }
+        }}
+        onPointerCancel={(event) => {
+          event.stopPropagation()
+          cancelV2ComposerContextTap(event)
+        }}
+      />
+    </Show>
+  )
   const composerScopeKey = (): string =>
     JSON.stringify([
       authUser()?.uid ?? "",
@@ -2444,6 +2548,11 @@ export default function SendMessage(props: SendMessageProps) {
       activeAgentId(),
       mainSurface(),
     ])
+  createEffect(on(composerScopeKey, () => setOpenCompactionKey(null)))
+  createEffect(() => {
+    if (openCompactionKey() !== null && !hasDrawerCompaction())
+      setOpenCompactionKey(null)
+  })
   const composerRevisions = createComposerRevisionTracker()
   const observeComposerRevision = (): ComposerRevision =>
     composerRevisions.observe(composerScopeKey(), {
@@ -2603,6 +2712,7 @@ export default function SendMessage(props: SendMessageProps) {
     const control = props.scrollToBottomControl
     return control?.visible &&
       !isV2ContextMenuOpen() &&
+      openCompactionKey() === null &&
       !isV2RecallMenuOpen() &&
       !isModelSwitchOpen()
       ? control
@@ -2612,9 +2722,17 @@ export default function SendMessage(props: SendMessageProps) {
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
   const v2ComposerLayout = createMemo<
-    "idle" | "context" | "model" | "picker" | "scroll" | "blocked"
+    | "idle"
+    | "context"
+    | "model"
+    | "picker"
+    | "scroll"
+    | "summary-preview"
+    | "summary"
+    | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
+    if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
     if (visibleScrollToBottomControl()) return "scroll"
     if (isMobileModelPickerOpen()) return "picker"
     if (isV2ContextMenuOpen()) return "model"
@@ -2628,7 +2746,9 @@ export default function SendMessage(props: SendMessageProps) {
       isV2RecallMenuOpen() ||
       isModelSwitchOpen()
       ? "context"
-      : "idle"
+      : hasDrawerCompaction()
+        ? "summary-preview"
+        : "idle"
   })
   const isV2ContextPanelVisible = () =>
     v2ComposerLayout() === "context" ||
@@ -4973,7 +5093,12 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(() => {
-    if (!isV2ContextMenuOpen() && !isMobileModelPickerOpen()) return
+    if (
+      !isV2ContextMenuOpen() &&
+      !isMobileModelPickerOpen() &&
+      openCompactionKey() === null
+    )
+      return
 
     const closeFromOutside = (event: PointerEvent): void => {
       if (
@@ -4984,13 +5109,15 @@ export default function SendMessage(props: SendMessageProps) {
       if (isMobileModelPickerOpen()) {
         if (hasActiveModalRoot()) return
         closeModelSwitch()
-      } else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
+      } else if (openCompactionKey() !== null) closeSummaryDrawer()
+      else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
     }
     const closeFromKeyboard = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.defaultPrevented) return
       if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
       event.preventDefault()
       if (isMobileModelPickerOpen()) closeModelSwitch()
+      else if (openCompactionKey() !== null) closeSummaryDrawer()
       else closeV2ModelDrawer()
     }
 
@@ -7770,8 +7897,8 @@ export default function SendMessage(props: SendMessageProps) {
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={v2ComposerLayout()}
           style={{
-            "--v2-picker-viewport-height": modelPickerViewportHeight()
-              ? `${modelPickerViewportHeight()}px`
+            "--v2-picker-viewport-height": composerDrawerViewportHeight()
+              ? `${composerDrawerViewportHeight()}px`
               : undefined,
           }}
         >
@@ -8839,6 +8966,42 @@ export default function SendMessage(props: SendMessageProps) {
                           />
                         </button>
                       </Show>
+                      {summaryEntry(true, "context")}
+                    </div>
+
+                    <div
+                      class="v2-composer-deck-panel v2-composer-summary-preview"
+                      data-active={
+                        v2ComposerLayout() === "summary-preview"
+                          ? "true"
+                          : "false"
+                      }
+                      aria-hidden={v2ComposerLayout() !== "summary-preview"}
+                      inert={v2ComposerLayout() !== "summary-preview"}
+                    >
+                      {summaryEntry(false, "summary-preview")}
+                    </div>
+                    <div
+                      id="v2-composer-summary-drawer"
+                      class="v2-composer-deck-panel v2-composer-summary-panel"
+                      data-active={
+                        v2ComposerLayout() === "summary" ? "true" : "false"
+                      }
+                      aria-hidden={v2ComposerLayout() !== "summary"}
+                      inert={v2ComposerLayout() !== "summary"}
+                    >
+                      <Show when={v2ComposerLayout() === "summary"}>
+                        <CompactionSummaryDialog
+                          open
+                          presentation="drawer"
+                          entries={threadCompaction.entries()}
+                          activeKey={openCompactionKey()}
+                          onActiveKeyChange={setOpenCompactionKey}
+                          onOpenChange={(open) => {
+                            if (!open) closeSummaryDrawer()
+                          }}
+                        />
+                      </Show>
                     </div>
 
                     <div
@@ -9007,6 +9170,7 @@ export default function SendMessage(props: SendMessageProps) {
                           {visibleScrollToBottomControl()?.description}
                         </span>
                       </button>
+                      {summaryEntry(true, "scroll")}
                     </div>
                   </div>
                 </>

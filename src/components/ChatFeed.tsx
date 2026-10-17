@@ -253,6 +253,7 @@ export interface LoadOlderMessagesControl {
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
+  composerSupportsCompactionDrawer: boolean
   onScrollToBottomControlChange?: (
     control: ScrollToBottomControl | null
   ) => void
@@ -446,6 +447,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     v2CardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
+  const hasMobileCompactionDrawer = () =>
+    !isDesktop() &&
+    mainSurface() === "chat" &&
+    showComposer() &&
+    props.composerSupportsCompactionDrawer &&
+    !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -469,9 +476,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Thread compaction: the history (markers in the timeline where each pass
-  // folded the conversation) and the live pass progress (indicator at the
-  // bottom of the feed).
+  // Desktop keeps compaction history in the timeline. On mobile the composer
+  // owns both its history entry and live progress in the attached bottom drawer.
   const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
@@ -1975,8 +1981,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                             )
                           }
                           isSummarizing={liveMode.isSummarizing()}
-                          compactions={threadCompaction.entries()}
-                          liveCompaction={threadCompaction.live()}
+                          compactions={
+                            hasMobileCompactionDrawer()
+                              ? []
+                              : threadCompaction.entries()
+                          }
+                          liveCompaction={
+                            hasMobileCompactionDrawer()
+                              ? null
+                              : threadCompaction.live()
+                          }
                           hasEarlierMessages={
                             conversationHistory.hasNextPage() ||
                             conversationHistory.hasUnrevealedPages()
