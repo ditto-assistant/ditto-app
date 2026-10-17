@@ -1517,16 +1517,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
 
   let feedRoot: HTMLDivElement | undefined
+  const composerSpaces = {
+    sessionId: "",
+    native: 0,
+    nativeNatural: 0,
+    private: 0,
+  }
   createEffect(() => {
-    if (!connectorChatSession() || !feedRoot) return
+    const sessionId = connectorChatSession()?.id
+    if (!sessionId || !feedRoot) return
+    if (composerSpaces.sessionId !== sessionId) {
+      composerSpaces.sessionId = sessionId
+      composerSpaces.native = 0
+      composerSpaces.nativeNatural = 0
+      composerSpaces.private = 0
+    }
     const root = feedRoot
-    let nativeHeight = 0
-    let privateHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
-      // Private context drawers can grow while focused. Returning to the
-      // provider must reclaim that space rather than leave an empty shelf.
-      if (!connectorDittoSession()) privateHeight = 0
       const bottom = root.getBoundingClientRect().bottom
       const destination = root.querySelector<HTMLElement>(
         ".connector-destination-shelf"
@@ -1570,14 +1578,49 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (isPrivate) privateContent = Math.max(privateContent, height)
         else nativeContent = Math.max(nativeContent, height)
       }
-      // Retain the hidden destination's natural height, not the largest draft
-      // ever typed. Clearing a draft can reclaim space without mode jumps.
-      if (nativeContent) nativeHeight = nativeContent
-      if (privateContent) privateHeight = privateContent
+      const nativeComposer = root.querySelector<HTMLElement>(
+        ".v2-connector-composer"
+      )
+      const nativeBounds = nativeComposer?.getBoundingClientRect()
+      if (nativeComposer && !measured.has(nativeComposer)) {
+        measured.add(nativeComposer)
+        observer.observe(nativeComposer)
+      }
+      // The idle state removes its destination shelf padding. Measuring that
+      // short state as the natural focused height makes the first focus paint
+      // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+      const expandedNativeDock =
+        nativeComposer?.parentElement &&
+        Number.parseFloat(
+          getComputedStyle(nativeComposer.parentElement).minHeight
+        ) >= 188
+      if (
+        expandedNativeDock &&
+        nativeComposer &&
+        nativeBounds?.width &&
+        nativeBounds.height
+      ) {
+        const style = getComputedStyle(nativeComposer)
+        const outerHeight =
+          nativeBounds.height +
+          Number.parseFloat(style.marginTop) +
+          Number.parseFloat(style.marginBottom)
+        composerSpaces.nativeNatural = Math.ceil(outerHeight)
+        nativeContent = Math.max(nativeContent, composerSpaces.nativeNatural)
+      }
+      if (composerSpaces.nativeNatural)
+        root.style.setProperty(
+          "--connector-native-natural-space",
+          `${composerSpaces.nativeNatural}px`
+        )
+      // Keep both destinations' measured heights across a toggle while
+      // allowing a changed draft to replace its previous measurement.
+      if (nativeContent) composerSpaces.native = nativeContent
+      if (privateContent) composerSpaces.private = privateContent
       const reserved = Math.max(
         isDesktop() ? 86 : 64,
-        nativeHeight,
-        privateHeight
+        composerSpaces.native,
+        composerSpaces.private
       )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
     }
@@ -1590,6 +1633,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       mutations.disconnect()
       root.style.removeProperty("--connector-composer-space")
       root.style.removeProperty("--connector-destination-space")
+      root.style.removeProperty("--connector-native-natural-space")
     })
   })
 
@@ -1599,7 +1643,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         feedRoot = element
       }}
       class="chat-feed-container"
-      classList={{ "has-inline-connector": !!connectorChatSession() }}
+      classList={{
+        "has-inline-connector": !!connectorChatSession(),
+        "is-private-connector": !!connectorDittoSession(),
+      }}
     >
       {/*
         Coarse, polite status announcer. The transcript itself is held quiet

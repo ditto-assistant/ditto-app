@@ -11821,6 +11821,17 @@ async function main() {
               const threadComposer = await page
                 .locator(".v2-connector-composer-row")
                 .boundingBox()
+              const statusHeight = await page
+                .locator(".v2-connector-composer-meta")
+                .evaluate((element) => element.getBoundingClientRect().height)
+              const transcriptToInput =
+                before && threadComposer
+                  ? threadComposer.y - (before.y + before.height) - statusHeight
+                  : Number.POSITIVE_INFINITY
+              if (transcriptToInput > (viewport.id === "desktop" ? 44 : 24))
+                throw new Error(
+                  `${provider} leaves ${transcriptToInput}px between the transcript and input`
+                )
               const toggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
@@ -12197,6 +12208,10 @@ async function main() {
             field.evaluate((element) => {
               const wrapper = element.parentElement!
               const composer = element.closest(".v2-connector-composer")!
+              const dock = composer.parentElement!
+              const meta = composer.querySelector(
+                ".v2-connector-composer-meta"
+              )!
               const wrapperBox = wrapper.getBoundingClientRect()
               const center = wrapperBox.top + wrapperBox.height / 2
               const fieldStyle = getComputedStyle(element)
@@ -12249,6 +12264,11 @@ async function main() {
                 field: element.getBoundingClientRect().height,
                 wrapper: wrapper.getBoundingClientRect().height,
                 composer: composer.getBoundingClientRect().height,
+                dock: dock.getBoundingClientRect().height,
+                blankAbove:
+                  wrapper.getBoundingClientRect().top -
+                  composer.getBoundingClientRect().top -
+                  meta.getBoundingClientRect().height,
                 shadow: getComputedStyle(wrapper).boxShadow,
                 focusBorder: getComputedStyle(
                   window.innerWidth < 1024 ? wrapper : composer
@@ -12271,8 +12291,9 @@ async function main() {
           const typingGeometry = await composerGeometry()
           for (const geometry of [focusedGeometry, typingGeometry]) {
             if (
-              geometry.composer < 187.5 ||
-              geometry.composer > 189 ||
+              geometry.dock < 187.5 ||
+              geometry.dock > 189 ||
+              geometry.blankAbove > (viewport.id === "desktop" ? 32 : 24) ||
               Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
               geometry.shadow !== "none" ||
               geometry.caretFontHeight > 17 ||
@@ -12290,6 +12311,7 @@ async function main() {
           // Focus intentionally discloses the 188px dock. Short typing must
           // retain that documented size instead of creating another reflow.
           if (
+            Math.abs(typingGeometry.dock - focusedGeometry.dock) > 1 ||
             Math.abs(typingGeometry.composer - focusedGeometry.composer) > 1
           ) {
             throw new Error(
@@ -12299,7 +12321,7 @@ async function main() {
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
-            restingGeometry.composer > focusedGeometry.composer
+            restingGeometry.dock > focusedGeometry.dock
           ) {
             throw new Error(
               `Resting composer pill is not centered around its toggle: ${JSON.stringify(restingGeometry)}`
