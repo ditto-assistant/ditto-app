@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { FLAG_AGENT_TELEPHONY } from "@/api/features"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -11,8 +12,10 @@ import {
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
+import { AgentPhoneDialog } from "@/components/agents/AgentPhoneDialog"
 import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
 import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -37,6 +40,8 @@ export default function V2AgentRowMenu(props: {
   // The dialog owns the projects queries: a row menu per agent must not.
   const [projectsOpen, setProjectsOpen] = createSignal(false)
   const [skillsOpen, setSkillsOpen] = createSignal(false)
+  const [phoneOpen, setPhoneOpen] = createSignal(false)
+  const telephony = useFeature(FLAG_AGENT_TELEPHONY)
   let request: AbortController | undefined
 
   const cancel = () => {
@@ -147,12 +152,28 @@ export default function V2AgentRowMenu(props: {
           <V2Icon name="sliders" aria-hidden="true" />
           <T>Skills…</T>
         </DropdownMenuItem>
+        <Show when={telephony()}>
+          <DropdownMenuItem
+            onSelect={() => setPhoneOpen(true)}
+            data-testid="agent-phone-menu-item"
+          >
+            <V2Icon name="phone" aria-hidden="true" />
+            <T>Phone…</T>
+          </DropdownMenuItem>
+        </Show>
       </DropdownMenuContent>
       <Show when={projectsOpen()}>
         <AgentProjectsDialog
           agentId={props.agentId}
           agentName={props.agentName}
           onClose={() => setProjectsOpen(false)}
+        />
+      </Show>
+      <Show when={phoneOpen()}>
+        <AgentPhoneDialog
+          agentId={props.agentId}
+          agentName={props.agentName}
+          onClose={() => setPhoneOpen(false)}
         />
       </Show>
       <Show when={skillsOpen()}>

@@ -432,6 +432,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({ dataUpdatedAt: 0 }),
+  useFeature: () => () => false,
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
