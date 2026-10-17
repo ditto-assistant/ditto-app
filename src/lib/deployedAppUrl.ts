@@ -1,8 +1,8 @@
-import { getAuth } from "firebase/auth"
 import { toast } from "sonner-solid"
 import { openDeployedApp } from "@/api/deployedApps"
 import { msg, type TranslateFn } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { getActiveAuth, onActiveAuthChanged } from "@/lib/firebase"
 import { hasErrorStatus } from "@/types/errors"
 
 const SERVICE_RE = /\b(ditto-app-[a-f0-9]{12})\b/
@@ -42,8 +42,10 @@ const cache = new Map<
 
 const cacheKey = (uid: string, service: string) => uid + "\n" + service
 
+// The account selected in Ditto (an in-app switch replaces the active Auth
+// instance; Firebase's default app keeps the previous account).
 function signedInUID(): string {
-  return getAuth().currentUser?.uid ?? ""
+  return getActiveAuth().currentUser?.uid ?? ""
 }
 
 // Watchers to tell when a service's address may have changed.
@@ -173,21 +175,30 @@ export function watchDeployedAppUrl(
     if (changed === service) resolve()
   }
   if (service) changeListeners.add(listener)
-  // A space session is the signed-in member's. When the account changes, the
-  // page already holding the old one is cleared at once, then resolved again
-  // for the new account.
+  // A space session is the signed-in member's. When the account changes,
+  // whether by an in-app switch (a different active Auth instance) or a
+  // sign-in or sign-out within the active one, the page already holding the
+  // old session is cleared at once, then resolved again for the new account.
   let uid = signedInUID()
-  const unsubscribeAuth = getAuth().onAuthStateChanged((user) => {
-    const next = user?.uid ?? ""
+  const accountIs = (next: string) => {
     if (next === uid) return
     uid = next
     if (!stopped) onUrl(null)
     resolve()
+  }
+  const watchUser = (activeAuth: ReturnType<typeof getActiveAuth>) =>
+    activeAuth.onAuthStateChanged((user) => accountIs(user?.uid ?? ""))
+  let unsubscribeUser = watchUser(getActiveAuth())
+  const unsubscribeActive = onActiveAuthChanged((nextAuth) => {
+    unsubscribeUser()
+    unsubscribeUser = watchUser(nextAuth)
+    accountIs(nextAuth.currentUser?.uid ?? "")
   })
   resolve()
   return () => {
     stopped = true
-    unsubscribeAuth()
+    unsubscribeActive()
+    unsubscribeUser()
     changeListeners.delete(listener)
   }
 }

@@ -15,23 +15,46 @@ vi.mock("sonner-solid", () => ({
     success: (m: string) => toastSuccess(m),
   },
 }))
+type TestUser = { uid: string } | null
+// The Auth instance selected in Ditto (src/lib/firebase.ts). An in-app
+// account switch replaces the instance; Firebase's default app is never read.
 const auth = vi.hoisted(() => ({
   uid: "member-a" as string | null,
-  listeners: new Set<(user: { uid: string } | null) => void>(),
+  listeners: new Set<(user: TestUser) => void>(),
+  activeListeners: new Set<(next: unknown) => void>(),
 }))
-vi.mock("firebase/auth", () => ({
-  getAuth: () => ({
+function activeAuth() {
+  const listeners = auth.listeners
+  return {
     currentUser: auth.uid ? { uid: auth.uid } : null,
-    onAuthStateChanged: (cb: (user: { uid: string } | null) => void) => {
-      auth.listeners.add(cb)
-      return () => auth.listeners.delete(cb)
+    onAuthStateChanged: (cb: (user: TestUser) => void) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
     },
-  }),
+  }
+}
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => activeAuth(),
+  onActiveAuthChanged: (cb: (next: unknown) => void) => {
+    auth.activeListeners.add(cb)
+    return () => auth.activeListeners.delete(cb)
+  },
 }))
-/** Signs in as uid (null: signs out) and tells every auth listener. */
+/** Signs in as uid (null: signs out) within the active Auth instance. */
 function switchAccount(uid: string | null) {
   auth.uid = uid
   for (const cb of [...auth.listeners]) cb(uid ? { uid } : null)
+}
+/**
+ * Selects another account in Ditto: a new active Auth instance. Returns the
+ * previous instance's listeners.
+ */
+function selectAccount(uid: string | null) {
+  const previous = auth.listeners
+  auth.uid = uid
+  auth.listeners = new Set()
+  for (const cb of [...auth.activeListeners]) cb(activeAuth())
+  return previous
 }
 const copyText = vi.fn()
 vi.mock("@/lib/clipboard", () => ({
@@ -65,7 +88,8 @@ afterEach(() => {
   copyText.mockReset()
   forgetAllDeployedApps()
   auth.uid = "member-a"
-  auth.listeners.clear()
+  auth.listeners = new Set()
+  auth.activeListeners.clear()
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -325,6 +349,33 @@ describe("watchDeployedAppUrl", () => {
     expect(openDeployedApp).toHaveBeenCalledTimes(2)
     stop()
     expect(auth.listeners.size).toBe(0)
+  })
+
+  it("clears a mounted session when another account is selected in Ditto", async () => {
+    openDeployedApp.mockResolvedValue({
+      url: SESSION,
+      access: "space",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const urls: (string | null)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // member-b is not a member: member-a's session goes at once.
+    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    const previous = selectAccount("member-b")
+    expect(urls).toEqual([SESSION, null])
+    // Only the selected instance is watched from now on.
+    expect(previous.size).toBe(0)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, null, null])
+    // member-b signing out inside the selected instance is still seen.
+    switchAccount(null)
+    expect(urls).toEqual([SESSION, null, null, null])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, null, null, null, RUN_APP])
+    stop()
+    expect(auth.listeners.size).toBe(0)
+    expect(auth.activeListeners.size).toBe(0)
   })
 
   it("delivers nothing after it is stopped", async () => {
