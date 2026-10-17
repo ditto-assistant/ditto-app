@@ -120,7 +120,10 @@ function CleanupReview() {
     onError: async (error: unknown, input) => {
       if (kg() !== input.kg || user()?.uid !== input.uid) return
       if (hasErrorStatus(error, 409)) {
-        if (input.decision === "approve") {
+        if (
+          input.decision === "approve" &&
+          getErrorCode(error) === "mcp_cleanup_stale"
+        ) {
           setCursor("")
           setScanned(false)
         }

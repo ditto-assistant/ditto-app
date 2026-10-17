@@ -144,6 +144,28 @@ it("refreshes a stale approval and restarts review without reapplying it", async
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
 })
 
+it("preserves review progress when an approval is temporarily busy", async () => {
+  mocks.scan.mockResolvedValueOnce({
+    nextCursor: "later-session",
+    proposals: [],
+  })
+  mocks.decide.mockRejectedValueOnce(
+    new DittoBackendError({ status: 409, message: "conflict" })
+  )
+  show()
+  fireEvent.click(screen.getByRole("button", { name: "Review MCP history" }))
+  await screen.findByRole("button", { name: "Continue reviewing history" })
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await screen.findByText(/A session changed or is busy/)
+  expect(notifyError).not.toHaveBeenCalled()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue reviewing history" })
+  )
+  await waitFor(() =>
+    expect(mocks.scan).toHaveBeenLastCalledWith("app-team", "later-session")
+  )
+})
+
 it("keeps undo conflicts distinct and reports unexpected errors", async () => {
   mocks.rows = [{ ...proposal, status: "applied" }]
   mocks.decide.mockRejectedValueOnce(
