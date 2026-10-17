@@ -44,7 +44,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openFiles: mocks.openFiles }),
 }))
-vi.mock("sonner-solid", () => ({ toast: { error: mocks.error } }))
+vi.mock("@/lib/toast", () => ({ toast: { error: mocks.error } }))
 
 import V2StudioEntrySurface from "./V2StudioEntrySurface"
 
