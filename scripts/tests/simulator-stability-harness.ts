@@ -2973,6 +2973,8 @@ async function runSettingsPassportResetStability(page: Page) {
   })
   await verify.waitFor()
   await panel.getByText("Memories", { exact: true }).waitFor()
+  await panel.getByText("Show technical details", { exact: true }).click()
+  await panel.getByRole("list", { name: "Passport contents" }).waitFor()
   await verify.focus()
   await page.waitForTimeout(500)
   await page.evaluate(async () => {

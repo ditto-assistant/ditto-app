@@ -3721,6 +3721,7 @@
   "Legal and privacy": "법률 및 개인정보 보호",
   "Legend": "범례",
   "Less": "줄이기",
+  "Less than {{amount}}": "{{amount}} 미만",
   "Let Ditto Code clone and work on the repositories you choose.": "Ditto Code가 선택한 리포지토리를 복제하고 작업할 수 있도록 허용하세요.",
   "Let Ditto Code clone and work on your repositories.": "Ditto Code가 리포지토리를 복제하고 작업할 수 있도록 허용하세요.",
   "Let Ditto remember channel conversations in this workspace, saved to one shared workspace the whole team can search. Off by default. Your DMs always save to your personal memory, regardless of this setting.": "Ditto가 이 작업 공간의 채널 대화를 기억하도록 허용하여 팀 전체가 검색할 수 있는 하나의 공유 작업 공간에 저장합니다. 기본적으로 꺼져 있습니다. 이 설정과 관계없이 DM은 항상 개인 메모리에 저장됩니다.",

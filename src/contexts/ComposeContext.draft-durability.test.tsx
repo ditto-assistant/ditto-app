@@ -13,6 +13,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
+import {
+  consumeComposerPrefill,
+  queueComposerPrefill,
+} from "@/lib/pendingComposerPrefill"
 
 const api = vi.hoisted(() => ({
   save: vi.fn(
@@ -95,6 +99,7 @@ const mountComposer = () => {
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
   api.save.mockClear()
   api.remove.mockClear()
   currentUser = () => ({ uid: "user-a" })
@@ -112,6 +117,18 @@ afterEach(() => {
 })
 
 describe("Ditto composer draft durability", () => {
+  it("keeps a queued starter when the restored destination already has a draft", async () => {
+    const first = mountComposer()
+    first.compose().setMessage("Existing main draft")
+    first.view.unmount()
+    queueComposerPrefill("user-a", "main", "Template starter")
+    const second = mountComposer()
+    await waitFor(() =>
+      expect(second.compose().message()).toBe("Existing main draft")
+    )
+    expect(consumeComposerPrefill("user-a", "main")).toBe("Template starter")
+  })
+
   it("restores the exact draft after a reload, with no server answer at all", async () => {
     const first = mountComposer()
     first.compose().setMessage("a prompt I never got to send")
