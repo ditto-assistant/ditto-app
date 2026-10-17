@@ -247,9 +247,10 @@ export function useNotificationTapRouter() {
     if (notificationID) {
       suppressForegroundNotification(notificationID)
       markV2NotificationSeen(`srv:${notificationID}`)
-      void markNotificationRead(notificationID).finally(() =>
-        refreshNotificationInbox()
-      )
+      // A tap made offline still refreshes the inbox; the next sync marks it.
+      void markNotificationRead(notificationID)
+        .catch(() => undefined)
+        .finally(() => refreshNotificationInbox())
     }
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
