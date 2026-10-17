@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   getToken: vi.fn(),
   registerDevice: vi.fn(),
   listeners: new Map<string, (event: any) => void>(),
+  markRead: vi.fn(),
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
@@ -66,6 +67,10 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: vi.fn(),
 }))
+vi.mock("@/api/notifications", async (importActual) => ({
+  ...(await importActual<typeof import("@/api/notifications")>()),
+  markNotificationRead: mocks.markRead,
+}))
 vi.mock("@/hooks/useNotifications", () => ({
   handleIncomingNotification: vi.fn(),
   openFileNotification: vi.fn(),
@@ -82,6 +87,7 @@ beforeEach(() => {
   mocks.checkPermissions.mockResolvedValue({ receive: "prompt" })
   mocks.getToken.mockResolvedValue({ token: "same-token" })
   mocks.registerDevice.mockResolvedValue(undefined)
+  mocks.markRead.mockResolvedValue(undefined)
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetV2NotificationsForTest()
@@ -121,6 +127,38 @@ function receive(
     },
   })
 }
+
+describe("tapped notifications", () => {
+  it("still refreshes the inbox when marking the tapped alert read fails", async () => {
+    const { refreshNotificationInbox } =
+      await import("@/hooks/useNotificationInbox")
+    const unhandled = vi.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      // Offline taps fail the read request; that must not surface as an
+      // unhandled rejection.
+      mocks.markRead.mockRejectedValueOnce(new Error("offline"))
+      await mount()
+      await waitFor(() =>
+        expect(mocks.listeners.has("notificationActionPerformed")).toBe(true)
+      )
+      mocks.listeners.get("notificationActionPerformed")!({
+        notification: {
+          id: "n-9",
+          title: "Ada",
+          body: "Shared",
+          data: { notification_id: "n-9", kind: "notification" },
+        },
+      })
+      await waitFor(() => expect(refreshNotificationInbox).toHaveBeenCalled())
+      expect(mocks.markRead).toHaveBeenCalledWith("n-9")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
+  })
+})
 
 describe("native foreground completion delivery", () => {
   it("suppresses the visible thread through the real FCM callback and deduplicates a later socket delivery", async () => {

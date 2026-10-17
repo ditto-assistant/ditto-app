@@ -55,6 +55,7 @@ import {
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { isNativePlatform } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
@@ -167,7 +168,8 @@ export default function OnboardingScreen() {
       mode: mode(),
       template: templateMode(),
       codingAgent: codingAgent(),
-      native: isNativePlatform(),
+      // Device notifications: the native apps or an installed web app.
+      native: isNativePlatform() || isWebPushSupported(),
     })
   )
 

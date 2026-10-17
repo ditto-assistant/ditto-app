@@ -16,6 +16,7 @@ import {
   requestNativeNotificationPermission,
 } from "@/lib/nativeNotificationPermission"
 import { isNativePlatform } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 
 const IGNORE_KEY = "ditto.notifications.ignore-permission-prompt"
 // In-memory launch state survives shell remounts and foreground transitions,
@@ -35,7 +36,9 @@ function shouldIgnore(): boolean {
 export default function NativeNotificationPermissionPrompt(props: {
   enabled: boolean
 }) {
-  if (!isNativePlatform()) return null
+  // Capacitor's App plugin reports foreground changes on the web too, so the
+  // same prompt serves an installed web app that supports push.
+  if (!isNativePlatform() && !isWebPushSupported()) return null
 
   const [open, setOpen] = createSignal(false)
   const [busy, setBusy] = createSignal(false)

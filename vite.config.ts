@@ -204,6 +204,10 @@ export default defineConfig(({ mode }) => ({
                 "icons/splash/*.png",
               ],
               cleanupOutdatedCaches: true,
+              // Web push for the installed app: `push` shows FCM messages as
+              // system notifications and `notificationclick` routes the tap
+              // back into the app (src/lib/webPush.ts).
+              importScripts: ["push-sw.js"],
               // A freshly-installed worker WAITS instead of taking over. This
               // is what makes deferring an update safe: the running page keeps
               // the exact asset set it booted with, so a lazy import after

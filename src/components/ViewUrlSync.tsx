@@ -22,6 +22,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
 
 declare global {
@@ -94,6 +95,12 @@ export default function ViewUrlSync() {
             const firstHydration = !hydrated()
             const initialLaunch = !window.__dittoInitialViewHydrated
             window.__dittoInitialViewHydrated = true
+            // A tapped alert opened this window and WebPushLaunchTap routes it;
+            // the launch path must not open its own surface over that.
+            if (initialLaunch && takeWebPushLaunchSurface()) {
+              setHydrated(true)
+              return
+            }
             // Do not replay startup after a shell remount, or turn Back to chats
             // into another draft. An existing pending target also survives reloads
             // of this component; its identity is deliberately absent from the URL.

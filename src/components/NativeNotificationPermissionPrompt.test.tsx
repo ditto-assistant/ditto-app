@@ -14,6 +14,7 @@ import NativeNotificationPermissionPrompt, {
 
 const mocks = vi.hoisted(() => ({
   native: true,
+  pwa: false,
   active: true,
   listener: undefined as undefined | ((state: { isActive: boolean }) => void),
   remove: vi.fn(),
@@ -21,7 +22,10 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   settings: vi.fn(),
 }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.native,
+  getPlatformInfo: () => ({ isPWA: mocks.pwa }),
+}))
 vi.mock("@capacitor/app", () => ({
   App: {
     getState: async () => ({ isActive: mocks.active }),
@@ -46,13 +50,17 @@ beforeEach(() => {
   localStorage.clear()
   resetNativeNotificationPromptForTests()
   mocks.native = true
+  mocks.pwa = false
   mocks.active = true
   mocks.listener = undefined
   mocks.check.mockResolvedValue({ receive: "prompt" })
   mocks.request.mockResolvedValue({ receive: "granted" })
   mocks.settings.mockResolvedValue(true)
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 const mount = (enabled = () => true) =>
   render(() => (
     <TranslationProvider translations={{}}>
@@ -90,6 +98,23 @@ describe("native notification permission prompt", () => {
     mount()
     expect(dialog()).toBeNull()
     expect(mocks.check).not.toHaveBeenCalled()
+  })
+  it("asks in an installed web app and requests browser permission on Allow", async () => {
+    mocks.native = false
+    mocks.pwa = true
+    const requestPermission = vi.fn(async () => "granted")
+    vi.stubGlobal("Notification", { permission: "default", requestPermission })
+    vi.stubGlobal("PushManager", function PushManager() {})
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: new EventTarget(),
+    })
+    mount()
+    fireEvent.click(await prompt())
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(requestPermission).toHaveBeenCalledTimes(1)
+    expect(mocks.check).not.toHaveBeenCalled()
+    expect(mocks.request).not.toHaveBeenCalled()
   })
   it("does not ask when already granted", async () => {
     mocks.check.mockResolvedValue({ receive: "granted" })
