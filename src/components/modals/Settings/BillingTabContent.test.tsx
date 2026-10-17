@@ -39,7 +39,6 @@ const mocks = vi.hoisted(() => ({
   readUserID: undefined as (() => string) | undefined,
   isPWA: true,
   revision: (() => 0) as () => number,
-  userPending: false,
   isNative: false,
   isNativeIOS: false,
   userData: {

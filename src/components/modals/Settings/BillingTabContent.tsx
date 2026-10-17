@@ -577,6 +577,7 @@ const WebBillingTabContent: Component<{
                             const planLabelID = `billing-plan-${tier.planTier}-label`
                             const planDescriptionID = `billing-plan-${tier.planTier}-description`
                             const planPriceID = `billing-plan-${tier.planTier}-price`
+                            const planStateID = `billing-plan-${tier.planTier}-state`
                             return (
                               <V2SettingsRow
                                 as="li"
@@ -591,7 +592,12 @@ const WebBillingTabContent: Component<{
                                       type="button"
                                       class="v2-settings-row-open cursor-pointer bg-transparent"
                                       aria-labelledby={`${planLabelID} ${planPriceID}`}
-                                      aria-describedby={planDescriptionID}
+                                      aria-describedby={
+                                        isSelected() ||
+                                        currentPlanTier() === tier.planTier
+                                          ? `${planDescriptionID} ${planStateID}`
+                                          : planDescriptionID
+                                      }
                                       aria-pressed={isSelected()}
                                       onClick={() =>
                                         setSelectedPlanTier(tier.planTier)
@@ -647,10 +653,15 @@ const WebBillingTabContent: Component<{
                                         currentPlanTier() === tier.planTier
                                       }
                                     >
-                                      <span class="flex items-center gap-1 text-xs font-medium text-primary">
+                                      <span
+                                        id={planStateID}
+                                        class="flex items-center gap-1 text-xs font-medium text-primary"
+                                      >
                                         <Check class="h-3.5 w-3.5" />
                                         {currentPlanTier() === tier.planTier ? (
                                           <T>Current plan</T>
+                                        ) : canManageStripeSubscription() ? (
+                                          <T>Previewing</T>
                                         ) : (
                                           <T>Selected</T>
                                         )}
@@ -718,9 +729,18 @@ const WebBillingTabContent: Component<{
                   <>
                     <V2SettingsRow
                       class="[&>.v2-settings-row-action]:w-full"
+                      description={
+                        <span id={portalDescriptionID}>
+                          <T>
+                            Plan selections here are for comparison. Choose and
+                            confirm changes in the billing portal.
+                          </T>
+                        </span>
+                      }
                       action={
                         <Button
                           class="w-full"
+                          aria-describedby={portalDescriptionID}
                           variant="outline"
                           disabled={billingAction() !== null || !isUserReady()}
                           onClick={() =>

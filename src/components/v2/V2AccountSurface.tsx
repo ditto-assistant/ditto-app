@@ -440,8 +440,7 @@ function V2AccountLanding(props: {
     !resourceBilling.snapshot() && !resourceBilling.query.isError
   const plan = createMemo(() => {
     if (profile.isError) return t(msg("Plan unavailable"))
-    if (profile.isPending || profile.isLoading || billingResolving())
-      return t(msg("Loading plan…"))
+    if (billingResolving()) return t(msg("Loading plan…"))
     const versioned = versionedPlan()
     if (versioned) {
       if (versioned.planKey === "free") return t(msg("Free plan"))
@@ -481,8 +480,7 @@ function V2AccountLanding(props: {
   })
   const hasPaidPlan = createMemo(() => {
     if (profile.isError) return false
-    if (profile.isPending || profile.isLoading || billingResolving())
-      return false
+    if (billingResolving()) return false
     const versioned = versionedPlan()
     if (versioned) return versioned.planKey !== "free"
     return (
