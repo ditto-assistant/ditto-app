@@ -799,6 +799,65 @@ describe("resource plans and voluntary migrations", () => {
       )
     }
   )
+  it.each(["seat", "downgrade"])(
+    "sends a current Pro %s change straight to hosted Stripe confirmation",
+    async (kind) => {
+      mocks.plans.mockResolvedValue({
+        ...plansFixture(),
+        hostedSubscriptions: true,
+      })
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({
+          legacy: false,
+          planKey: "pro",
+          paidSeats: 4,
+          status: "active",
+          price: {
+            available: true,
+            amountCents: 9700,
+            currency: "usd",
+            interval: "month",
+          },
+        })
+      )
+      let reject!: (reason: Error) => void
+      mocks.hostedCheckout.mockImplementation(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail
+          })
+      )
+      renderCard()
+      await choosePlan(kind === "seat" ? "Pro" : "Plus")
+      if (kind === "seat")
+        fireEvent.input(screen.getByLabelText("Total licensed seats"), {
+          target: { value: "5" },
+        })
+      const button = await screen.findByRole("button", {
+        name: "Continue to Stripe",
+      })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() =>
+        expect(mocks.hostedCheckout).toHaveBeenCalledExactlyOnceWith(
+          kind === "seat" ? "pro" : "solo",
+          kind === "seat" ? 5 : 1,
+          undefined,
+          "month"
+        )
+      )
+      expect(mocks.preview).not.toHaveBeenCalled()
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(mocks.fundingSetup).not.toHaveBeenCalled()
+      reject(new Error("Stop before provider navigation"))
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Continue to Stripe" })
+        ).toBeEnabled()
+      )
+    }
+  )
+
   it("keeps a hosted subscription error out of the save-card loop", async () => {
     mocks.plans.mockResolvedValue({
       ...plansFixture(),
