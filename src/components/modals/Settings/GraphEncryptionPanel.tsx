@@ -33,6 +33,7 @@ import {
   useUnsealGraph,
 } from "@/hooks/useMemoryEncryption"
 import { msg, T, useAppLocale, useT, Var } from "@/i18n"
+import ForgotPassphraseLink from "./secrets/ForgotPassphraseLink"
 
 /**
  * Memory encryption for one graph.
@@ -578,6 +579,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                         <T>Encrypt this graph</T>
                       </Button>
                     </form>
+                    <ForgotPassphraseLink context="graph_encryption" />
                     <p
                       id={enrolNoteId}
                       class="mt-2 text-xs text-muted-foreground"

@@ -127,6 +127,12 @@ export function outcomeLabel(outcome: string): string {
       return msg("No such secret")
     case "failed_unlock":
       return msg("Failed unlock attempt")
+    case "failed_recovery":
+      return msg("Wrong recovery code")
+    case "passphrase_recovered":
+      return msg("Passphrase reset with recovery kit")
+    case "recovery_kit_reissued":
+      return msg("Recovery kit replaced")
     default:
       return outcome
   }
@@ -155,7 +161,12 @@ export function isNotableOutcome(entry: AccessLogEntry): boolean {
   return (
     entry.outcome === "denied_host" ||
     entry.outcome === "denied_sealed" ||
-    entry.outcome === "failed_unlock"
+    entry.outcome === "failed_unlock" ||
+    // Either of these, if the owner did not do it, means their recovery kit
+    // is in someone else's hands: the recovery path has no lockout, so the
+    // log is the only place it shows.
+    entry.outcome === "failed_recovery" ||
+    entry.outcome === "passphrase_recovered"
   )
 }
 
@@ -167,6 +178,7 @@ export function outcomeVariant(
       return "success"
     case "denied_host":
     case "failed_unlock":
+    case "failed_recovery":
       return "destructive"
     case "denied_not_found":
       return "outline"

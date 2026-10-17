@@ -1,4 +1,5 @@
 import { msg } from "@/i18n"
+import { isVaultLockedError, vaultLockedMessage } from "@/api/secretsErrors"
 import {
   getErrorCode,
   getErrorStatus,
@@ -29,7 +30,7 @@ const CODE_COPY: Record<string, string> = {
     "Set up your secrets vault first. Its passphrase is what unlocks this graph's key."
   ),
   bad_passphrase: msg(
-    "That isn't your vault passphrase. Check it and try again."
+    "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit."
   ),
   not_owner: msg("Only this graph's owner can change how it is stored."),
   company_graph: msg(
@@ -100,6 +101,8 @@ export function memoryEncryptionErrorMessage(
   error: unknown,
   t: TranslateFn
 ): string {
+  // Needs the wait from the response, so it cannot be a fixed CODE_COPY line.
+  if (isVaultLockedError(error)) return vaultLockedMessage(error, t)
   const code = getErrorCode(error)
   const copy = code && code !== "invalid_request" ? copyFor(code) : undefined
   if (copy) return t(copy)

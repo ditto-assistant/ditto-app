@@ -1876,6 +1876,10 @@ const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
 const SIMULATOR_BACKFILL_STEP = 500
 
 let simulatorVaultConfigured = false
+// The passphrase the simulated vault was created with, so the recovery-kit
+// replacement can refuse a wrong one the way the backend does.
+let simulatorVaultPassphrase = ""
+let simulatorRecoveryKitGeneration = 0
 const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
 
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
@@ -1983,6 +1987,7 @@ const handleSimulatorRequest = (
         }
       }
       simulatorVaultConfigured = true
+      simulatorVaultPassphrase = passphrase
       return {
         handled: true,
         status: 200,
@@ -1991,6 +1996,42 @@ const handleSimulatorRequest = (
           keyring: keyring(),
         },
       }
+    }
+  }
+
+  // Replacing the recovery kit (Settings > Secrets > Recovery kit), so the
+  // recovery-kit browser smoke can drive the whole flow. Each call issues a
+  // new, distinct code, like the backend.
+  if (path === "/api/v5/secrets/keyring/recovery-kit" && method === "POST") {
+    const { currentPassphrase = "" } = (options.body ?? {}) as {
+      currentPassphrase?: string
+    }
+    if (!simulatorVaultConfigured) {
+      return {
+        handled: true,
+        status: 409,
+        body: { status: 409, message: "secrets vault is not set up" },
+      }
+    }
+    if (currentPassphrase !== simulatorVaultPassphrase) {
+      return {
+        handled: true,
+        status: 403,
+        body: {
+          status: 403,
+          message: "incorrect secrets passphrase",
+          code: "bad_passphrase",
+        },
+      }
+    }
+    simulatorRecoveryKitGeneration += 1
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        recoveryCode: `ditto_rec_${String(simulatorRecoveryKitGeneration).padStart(64, "0")}`,
+        issuedAt: new Date().toISOString(),
+      },
     }
   }
 

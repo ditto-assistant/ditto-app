@@ -1,11 +1,10 @@
 import { ShieldCheck } from "lucide-solid"
 import { createSignal, onCleanup, Show } from "solid-js"
-import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
 import { useSetupVault } from "@/hooks/useSecrets"
-import RecoveryKit from "./RecoveryKit"
+import RecoveryCodeHandoff from "./RecoveryCodeHandoff"
 
 /** Mirrors the backend's ValidatePassphrase floor. */
 const MIN_PASSPHRASE_LENGTH = 12
@@ -30,18 +29,8 @@ interface VaultSetupCardProps {
  * - `mutate` is not given its own `onError`, because useSetupVault already
  *   toasts — passing both showed every failure twice;
  * - `onRecoveryCodeShown`, see above;
- * - a second acknowledgement of what losing both the passphrase and the code
- *   actually costs. "I've saved it" is a claim about the present; this one is
- *   about what happens if that claim turns out to be wrong. It must not
- *   overstate: the keyring keeps a server wrapping of the DEK, so standard-tier
- *   encrypted memories stay readable through Ditto. What is lost is the user's
- *   own ability to unlock the vault — and with it anything sealed in it.
- *
- * The recovery code is shown EXACTLY once — the server keeps only a wrapping
- * made from it, never the code — so if the user navigates away without saving
- * it, a forgotten passphrase means the vault is gone. The UI therefore refuses
- * to move on until they have actively acknowledged it, rather than relying on
- * them reading a paragraph.
+ * - the code screen is RecoveryCodeHandoff, shared with "replace my recovery
+ *   kit" — see it for the acknowledgements and the dismissal guards.
  */
 export default function VaultSetupCard(props: VaultSetupCardProps) {
   const t = useT()
@@ -49,8 +38,6 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const [passphrase, setPassphrase] = createSignal("")
   const [confirm, setConfirm] = createSignal("")
   const [recoveryCode, setRecoveryCode] = createSignal<string | null>(null)
-  const [saved, setSaved] = createSignal(false)
-  const [understoodLoss, setUnderstoodLoss] = createSignal(false)
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -77,22 +64,6 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
         props.onRecoveryCodeShown?.()
       },
     })
-  }
-
-  const copyRecovery = async () => {
-    const code = recoveryCode()
-    if (!code) return
-    try {
-      await navigator.clipboard.writeText(code)
-      toast.success(t(msg("Recovery code copied")))
-    } catch {
-      // Clipboard can be unavailable (insecure context, denied permission).
-      // The code is on screen and selectable, so this is not fatal — but say
-      // so rather than silently doing nothing.
-      toast.error(
-        t(msg("Couldn't copy. Select the code and copy it manually."))
-      )
-    }
   }
 
   return (
@@ -123,10 +94,14 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
                 disabled={setup.isPending}
               />
               <Show when={tooShort()}>
+                {/* Not "there's no attempt limit": wrong guesses now lock the
+                    vault for a while. Length is what still matters against
+                    someone holding a copy of the database, where no lock
+                    applies. */}
                 <p class="mt-1 text-xs text-destructive">
                   <T>
-                    Use at least 12 characters. There's no attempt limit on this
-                    passphrase, so length is what protects it.
+                    Use at least 12 characters. A few unrelated words work well,
+                    and a longer passphrase is much harder to guess.
                   </T>
                 </p>
               </Show>
@@ -167,67 +142,22 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
     >
       {(code) => (
         <div class="mx-auto max-w-lg rounded-lg border border-[var(--status-warning,theme(colors.amber.500))] bg-card p-6">
-          <h3 class="text-base font-semibold">
-            <T>Save your recovery kit</T>
-          </h3>
-          <p class="mt-2 text-sm text-muted-foreground">
-            <T>
-              This is shown only once. Download the PDF to print or store in
-              your password manager. It contains a QR code and readable backup
-              text so you can recover your vault if you forget your passphrase.
-            </T>
-          </p>
-          <RecoveryKit code={code()} />
-          <code
-            class="mt-4 block w-full select-all break-all rounded-md bg-muted p-3 font-mono text-sm"
-            data-testid="secrets-recovery-code"
-          >
-            {code()}
-          </code>
-          <div class="mt-4 flex gap-2">
-            <Button variant="outline" class="flex-1" onClick={copyRecovery}>
-              <T>Copy code</T>
-            </Button>
-          </div>
-          <label class="mt-4 flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="mt-0.5"
-              checked={saved()}
-              onChange={(e) => setSaved(e.currentTarget.checked)}
-              data-testid="secrets-recovery-ack"
-            />
-            <span>
-              <T>I've saved my recovery code somewhere safe.</T>
-            </span>
-          </label>
-          <label class="mt-2 flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="mt-0.5"
-              checked={understoodLoss()}
-              onChange={(e) => setUnderstoodLoss(e.currentTarget.checked)}
-              data-testid="secrets-recovery-loss-ack"
-            />
-            <span>
+          <RecoveryCodeHandoff
+            code={code()}
+            title={<T>Save your recovery kit</T>}
+            intro={
               <T>
-                I understand that if I lose both my passphrase and this recovery
-                code, I can't unlock my vault again. Encrypted memories stay
-                readable in Ditto, but anything I sealed in my vault is gone for
-                good.
+                This is shown only once. Download the PDF to print or store in
+                your password manager. It contains a QR code and readable backup
+                text so you can recover your vault if you forget your
+                passphrase.
               </T>
-            </span>
-          </label>
-          <Button
-            class="mt-4 w-full"
-            disabled={!saved() || !understoodLoss()}
-            onClick={() => {
+            }
+            onDone={() => {
               setRecoveryCode(null)
               props.onCreated()
             }}
-          >
-            <T>Continue</T>
-          </Button>
+          />
         </div>
       )}
     </Show>

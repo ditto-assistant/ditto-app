@@ -3,6 +3,7 @@ import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { isNativePlatform } from "@/lib/platform"
 import { recoveryPdf, recoveryQr } from "@/lib/vaultRecoveryKit"
 
 export default function RecoveryKit(props: { code: string }) {
@@ -46,8 +47,30 @@ export default function RecoveryKit(props: { code: string }) {
             })
           : await (await fetch(image)).blob()
       if (current !== generation) return
-      downloadBlob(blob, `ditto-recovery-kit.${format}`)
-    } catch {
+      const filename = `ditto-recovery-kit.${format}`
+      if (!isNativePlatform()) {
+        downloadBlob(blob, filename)
+        return
+      }
+      // The iOS/Android shells do not handle <a download>: Capacitor hands a
+      // blob: URL to the OS (iOS) or drops it (Android), so a "download"
+      // there does nothing at all. Use the share sheet where the webview has
+      // one, and otherwise say so instead of pretending it worked.
+      const file = new File([blob], filename, { type: blob.type })
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] })
+        return
+      }
+      toast.error(
+        t(
+          msg(
+            "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit."
+          )
+        )
+      )
+    } catch (error) {
+      // Closing the share sheet is a choice, not a failure.
+      if (error instanceof DOMException && error.name === "AbortError") return
       if (current === generation)
         toast.error(
           t(

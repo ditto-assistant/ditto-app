@@ -24,7 +24,8 @@ function problem(code: string, detail = "server detail", status = 400) {
 
 const CODES: Array<[string, RegExp]> = [
   ["vault_not_configured", /Set up your secrets vault first/],
-  ["bad_passphrase", /isn't your vault passphrase/],
+  // A wrong passphrase must also say where the way back in is.
+  ["bad_passphrase", /isn't your vault passphrase.*Settings > Secrets/],
   ["not_owner", /Only this graph's owner/],
   ["company_graph", /Company graphs can't be encrypted/],
   ["shared_graph", /Shared graphs can't be encrypted/],
@@ -124,5 +125,26 @@ describe("enrolBlockedMessage", () => {
     expect(enrolBlockedMessage("some_future_reason", t)).toMatch(
       /can't be turned on for this graph right now/
     )
+  })
+})
+
+describe("memoryEncryptionErrorMessage for a locked vault", () => {
+  // Enrolment behind a lockout used to come back as a generic 500 ("couldn't
+  // change this graph's encryption"), which a locked-out user cannot act on.
+  it("says to wait or use the recovery kit, with the wait", () => {
+    const err = new ProblemDetailError({
+      type: "https://heyditto.ai/problems/memory-encryption/vault_locked",
+      title: "Vault locked for now",
+      status: 429,
+      detail: "Too many wrong passphrases. Try again in 2 minutes.",
+      code: "vault_locked",
+      retryAfterMs: 2 * 60_000,
+    })
+    const ti = (key: string, params?: Record<string, string | number>) =>
+      params ? key.replace("{{minutes}}", String(params.minutes)) : key
+    const copy = memoryEncryptionErrorMessage(err, ti)
+    expect(copy).toMatch(/Try again in 2 minutes/)
+    expect(copy).toMatch(/recovery kit/)
+    expect(copy).not.toMatch(/busy/)
   })
 })
