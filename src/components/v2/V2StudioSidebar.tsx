@@ -1359,7 +1359,8 @@ function V2StudioRecentChats(props: {
         (left, right) =>
           Number(right.id === mainThreadId) -
             Number(left.id === mainThreadId) ||
-          Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
+          activityAt(right) - activityAt(left) ||
+          left.id.localeCompare(right.id)
       )
     })
     const listId = () =>

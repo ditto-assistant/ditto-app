@@ -1924,6 +1924,13 @@ function StreamingSubtitle(props: { streaming: boolean; text: string }) {
   )
 }
 
+type DittoImageState = {
+  agentId: string
+  pending: boolean
+  hasImages: boolean
+  hasMore: boolean
+}
+
 export function ContactImages(props: {
   contact: V2ChatContact
   activeThreadId: string | null
@@ -1936,11 +1943,28 @@ export function ContactImages(props: {
       ) ?? props.contact.conversations[0]
   )
   const hasDittoImages = () => Boolean(props.contact.resourceAgentId)
+  const [dittoImageState, setDittoImageState] = createSignal<DittoImageState>({
+    agentId: "",
+    pending: true,
+    hasImages: false,
+    hasMore: false,
+  })
+  const hideConnectorEmptyState = () => {
+    const agentId = props.contact.resourceAgentId
+    if (!agentId) return false
+    const state = dittoImageState()
+    return (
+      state.agentId !== agentId ||
+      state.pending ||
+      state.hasImages ||
+      state.hasMore
+    )
+  }
   const connectorSessionId = () => {
     const session = activeConversation()?.session
     return props.contact.kind === "app" &&
       session?.type === "external" &&
-      session.metadata != null
+      Boolean(session.metadata?.provider?.trim())
       ? session.id
       : null
   }
@@ -1951,6 +1975,7 @@ export function ContactImages(props: {
           agentId={props.contact.resourceAgentId!}
           mode="images"
           hideEmptyState={Boolean(connectorSessionId())}
+          onImageState={setDittoImageState}
         />
       </Show>
       <Show when={connectorSessionId()}>
@@ -1958,6 +1983,7 @@ export function ContactImages(props: {
           <ConnectorConversationImages
             sessionId={sessionId()}
             title={activeConversation()?.title ?? t(msg("Connected chat"))}
+            hideEmptyState={hideConnectorEmptyState()}
           />
         )}
       </Show>
@@ -1977,6 +2003,7 @@ const CONNECTOR_IMAGE_PAGE_SIZE = 50
 function ConnectorConversationImages(props: {
   sessionId: string
   title: string
+  hideEmptyState?: boolean
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -2048,6 +2075,7 @@ function ConnectorConversationImages(props: {
       </Show>
       <Show
         when={
+          !props.hideEmptyState &&
           (!user()?.uid || !query.isPending) &&
           !query.isError &&
           !query.hasNextPage &&
@@ -2187,6 +2215,13 @@ export function ConnectorChatImage(props: {
             loading="lazy"
             decoding="async"
             onError={() => {
+              if (imageURL() !== source.url || retryCount() !== source.attempt)
+                return
+              if (objectURL) {
+                URL.revokeObjectURL(objectURL)
+                objectURL = ""
+              }
+              imageBlob = undefined
               setFailed(true)
               setImageURL("")
             }}
@@ -2264,6 +2299,7 @@ function ContactArtifacts(props: {
   agentId: string
   mode: "files" | "images"
   hideEmptyState?: boolean
+  onImageState?: (state: DittoImageState) => void
 }) {
   const t = useT()
   const query = useAgentArtifactsInfinite(
@@ -2281,6 +2317,15 @@ function ContactArtifacts(props: {
           (artifact) =>
             !isImageArtifact(artifact) && !isBookmarkArtifact(artifact)
         )
+  })
+  createEffect(() => {
+    if (props.mode !== "images" || !props.onImageState) return
+    props.onImageState({
+      agentId: props.agentId,
+      pending: query.isPending,
+      hasImages: artifacts().length > 0,
+      hasMore: query.hasNextPage,
+    })
   })
 
   return (
