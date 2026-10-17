@@ -27,7 +27,9 @@ export default function V2StudioEntrySurface() {
     const uid = user()?.uid
     return uid && graph().ready ? { uid, graphKgID: graph().kgID } : null
   }
+  const [recentRevision, setRecentRevision] = createSignal(0)
   const recent = createMemo(() => {
+    void recentRevision()
     const current = scope()
     return current
       ? recentStudioDocumentDrafts(current)
@@ -62,7 +64,9 @@ export default function V2StudioEntrySurface() {
     )
     if (result.status !== "saved") {
       toast.error("Document created, but its Studio note was not saved here.")
+      return
     }
+    setRecentRevision((revision) => revision + 1)
   }
 
   return (

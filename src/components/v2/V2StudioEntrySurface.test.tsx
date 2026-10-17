@@ -54,7 +54,10 @@ const artifact = {
   kgId: "app_42_owner",
   revision: 1,
   title: "Workshop notes",
-  artifactType: "document",
+  artifactType: "markdown",
+  fileType: "md",
+  contentType: "text/markdown",
+  path: "documents/document-1.md",
 }
 const draftScope = {
   uid: "member-a",
@@ -87,17 +90,17 @@ function seedDraft(brief = "First note") {
 
 describe("V2 Studio document entry", () => {
   it("saves a local project for a created artifact and reopens through Library by ID", async () => {
-    const view = render(() => <V2StudioEntrySurface />)
+    render(() => <V2StudioEntrySurface />)
     await fireEvent.click(screen.getByRole("button", { name: "New document" }))
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
 
-    view.unmount()
-    render(() => <V2StudioEntrySurface />)
-    expect(
-      screen.getByRole("heading", { name: "Continue a document" })
-    ).toBeTruthy()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Continue a document" })
+      ).toBeTruthy()
+    )
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Project brief" }),
       {

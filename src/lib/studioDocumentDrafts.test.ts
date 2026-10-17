@@ -53,6 +53,25 @@ describe("Studio document drafts", () => {
     ).toBeNull()
   })
 
+  it("anchors the Library markdown document without changing its canonical type", () => {
+    const markdown = {
+      ...artifact,
+      artifactType: "markdown",
+      fileType: "md",
+      contentType: "text/markdown",
+      path: "documents/document-1.md",
+    }
+    expect(
+      documentProjectForArtifact(scope.graphKgID, markdown, 100)
+    ).toMatchObject({
+      projectId: markdown.id,
+      medium: "document",
+      selectedOutput: { artifactId: markdown.id, revision: markdown.revision },
+    })
+    expect(markdown.artifactType).toBe("markdown")
+    expect(documentProjectForArtifact("another-graph", markdown)).toBeNull()
+  })
+
   it("discovers only the current account and graph's recent canonical drafts", () => {
     const storage = memoryStorage()
     const project = documentProjectForArtifact(scope.graphKgID, artifact, 100)!

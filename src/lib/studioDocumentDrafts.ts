@@ -24,7 +24,8 @@ export function documentProjectForArtifact(
   now = Date.now()
 ): CreativeProjectManifestV1 | null {
   if (
-    artifact.artifactType !== "document" ||
+    (artifact.artifactType !== "document" &&
+      artifact.artifactType !== "markdown") ||
     (artifact.kgId !== undefined && artifact.kgId !== graphKgID)
   )
     return null
