@@ -602,6 +602,19 @@
     opacity: 1;
   }
 }
+@media (pointer: coarse) {
+  .v2-agent-row-menu {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+  }
+  .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle {
+    min-height: 44px;
+  }
+  .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle span {
+    padding-right: 56px;
+  }
+}
 .v2-studio-agent-threads {
   padding-left: 16px;
 }
@@ -673,6 +686,14 @@
   color: var(--v2-muted);
   opacity: 0;
   background: transparent;
+}
+@media (pointer: coarse) {
+  .v2-studio-recent-row .v2-thread-row-menu {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    flex-basis: 44px;
+  }
 }
 .v2-studio-recent-row .v2-thread-row-menu > svg {
   width: 17px;
@@ -818,7 +839,7 @@
 }
 .v2-studio-account-copy small {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--v2-muted);
 }
 .v2-studio-account > .v2-icon {
@@ -994,7 +1015,7 @@
   font: inherit;
   cursor: pointer;
 }
-/* The shell's button reset sets 400; the section is the page title (600). */
+/* The active section owns the page title in both sidebar states. */
 html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
   font-weight: 600;
 }
@@ -1602,12 +1623,21 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     ) {
     min-height: 44px;
   }
-  .v2-studio-sidebar.is-mobile .v2-studio-recent {
-    min-height: 40px;
+  .v2-studio-sidebar.is-mobile
+    :is(.v2-studio-recent, .v2-studio-agent-toggle, .v2-studio-section-toggle) {
+    min-height: 44px;
   }
-  .v2-studio-sidebar.is-mobile .v2-thread-row-menu {
-    min-height: 40px;
-    width: 36px;
+  .v2-studio-sidebar.is-mobile
+    :is(
+      .v2-thread-row-menu,
+      .v2-agent-row-menu,
+      .v2-studio-section-action,
+      .v2-studio-group-actions .v2-studio-icon-button
+    ) {
+    min-height: 44px;
+    height: 44px;
+    width: 44px;
+    flex-basis: 44px;
     opacity: 1;
   }
   .v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {
