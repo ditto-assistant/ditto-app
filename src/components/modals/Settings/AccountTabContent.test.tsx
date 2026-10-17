@@ -580,7 +580,7 @@ describe("AccountTabContent", () => {
     async (allowed) => {
       const { registerSurfaceLeaveGuard } =
         await import("@/lib/surfaceLeaveGuard")
-      const { toast } = await import("sonner-solid")
+      const { toast } = await import("@/lib/toast")
       mocks.accountSessions = [
         ...mocks.accountSessions,
         {

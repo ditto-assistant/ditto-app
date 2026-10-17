@@ -33,7 +33,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "space-owner" }) }),
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
 vi.mock("@/api/appStore", async (importOriginal) => ({

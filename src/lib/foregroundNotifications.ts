@@ -1,11 +1,13 @@
-import { toast } from "sonner-solid"
 import {
-  enqueueActivityIslandNotification,
-  liquidActivityIslandAlertsEnabled,
-} from "@/lib/activityIslandNotifications"
-import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
+  enqueueV2NotificationPeek,
+  getV2Notification,
+  onV2NotificationScopeReset,
+  setV2NotificationRuntime,
+  suppressV2NotificationPeek,
+  upsertV2Notification,
+  v2KindFromServerKind,
+} from "@/components/v2/v2Notifications"
 import { plainText } from "@/lib/plainText"
-import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   isViewedTurnCompletion,
   nativeNotificationAppIsActive,
@@ -68,6 +70,7 @@ export function setNativeNotificationAppActive(isActive: boolean): void {
 
 export function suppressForegroundNotification(id: string): void {
   remember(id)
+  suppressV2NotificationPeek(`srv:${id}`)
 }
 
 export function presentForegroundNotification(
@@ -86,45 +89,43 @@ export function presentForegroundNotification(
   )
     return false
 
-  if (
-    notification.preferLiquid !== false &&
-    isNativeIOSPlatform() &&
-    activityIslandPresentationMode() === "physical" &&
-    liquidActivityIslandAlertsEnabled()
-  ) {
-    enqueueActivityIslandNotification({
-      ...notification,
-      eyebrow: notification.eyebrow ?? "Ditto",
+  const id = `srv:${notification.id}`
+  const existing = getV2Notification(id)
+  const body = notification.body
+    ? plainText(notification.body, TOAST_BODY_MAX) ||
+      notification.body.trim().slice(0, TOAST_BODY_MAX)
+    : ""
+  const hasAction = !!notification.actionLabel && !!notification.onAction
+  if (hasAction) {
+    setV2NotificationRuntime(id, {
+      actions: { open: () => notification.onAction?.() },
     })
-    return true
   }
-
-  const options = {
-    id: notification.id,
-    // A toast is a heads-up, not the result: a workflow alert's body can be
-    // a whole markdown document, which belongs on the page the toast opens.
-    // A body that is all markup (a lone code block) has no plain words: its
-    // first characters are shown as they are rather than nothing.
-    description: notification.body
-      ? plainText(notification.body, TOAST_BODY_MAX) ||
-        notification.body.trim().slice(0, TOAST_BODY_MAX)
-      : notification.body,
-    action:
-      notification.actionLabel && notification.onAction
-        ? {
-            label: notification.actionLabel,
-            onClick: notification.onAction,
-          }
-        : undefined,
-    duration: notification.duration ?? 10_000,
-  }
-  if (notification.severity === "critical") {
-    toast.error(notification.title, options)
-  } else if (notification.severity === "warning") {
-    toast.warning(notification.title, options)
-  } else {
-    toast(notification.title, options)
-  }
+  upsertV2Notification({
+    ...existing,
+    id,
+    kind: existing?.kind ?? v2KindFromServerKind(notification.kind),
+    serverKind: notification.kind,
+    title: existing?.title ?? notification.title,
+    body: existing?.body ?? body,
+    timestamp: existing?.timestamp ?? Date.now(),
+    severity: notification.severity ?? existing?.severity ?? "info",
+    feedback: {
+      status:
+        notification.severity === "critical"
+          ? "error"
+          : notification.severity === "warning"
+            ? "warning"
+            : "info",
+      retention: "history",
+      duration: notification.duration ?? 8000,
+      dismissible: true,
+      actions: hasAction
+        ? [{ id: "open", label: notification.actionLabel!, role: "primary" }]
+        : existing?.feedback?.actions,
+    },
+  })
+  enqueueV2NotificationPeek(id)
   return true
 }
 
@@ -134,3 +135,5 @@ export function resetForegroundNotificationsForTest(): void {
   presentedOrder.splice(0)
   setNotificationAppActive(true)
 }
+
+onV2NotificationScopeReset(resetForegroundNotificationsForTest)

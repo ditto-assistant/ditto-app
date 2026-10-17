@@ -8,7 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { TranslationProvider } from "solid-translate"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Referral, ReferralsMe } from "@/api/referrals"
 import ReferralsTabContent from "./ReferralsTabContent"

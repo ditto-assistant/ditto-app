@@ -4,9 +4,14 @@ import {
   reportErrorNotification,
 } from "@/api/notifications"
 import {
+  getV2NotificationScopeRevision,
+  onV2NotificationScopeReset,
   removeV2Notification,
+  replaceV2NotificationIdentity,
+  setV2NotificationRuntime,
   upsertV2Notification,
   type V2Notification,
+  type V2NotificationRuntime,
 } from "@/components/v2/v2Notifications"
 import type { UserErrorAction, UserFacingError } from "./userFacingError"
 
@@ -105,14 +110,21 @@ export function errorReportFor(
 /** File one toasted error into the notification drawer. Never throws. */
 export function fileErrorNotification(
   ue: UserFacingError,
-  context: { where?: string } = {}
+  context: {
+    where?: string
+    id?: string
+    runtime?: V2NotificationRuntime
+    actions?: { id: string; label: string; role: "primary" | "secondary" }[]
+  } = {}
 ): void {
   try {
     const now = Date.now()
     const key = coalesceKey(ue, context.where)
     if (seenRecently(key, now)) return
 
-    const localId = `err:${key}`
+    const revision = getV2NotificationScopeRevision()
+    const localId = context.id ? `err:${context.id}` : `err:${key}`
+    if (context.runtime) setV2NotificationRuntime(localId, context.runtime)
     upsertV2Notification({
       id: localId,
       kind: "error",
@@ -121,6 +133,13 @@ export function fileErrorNotification(
       body: ue.message,
       severity: ue.reportable ? "critical" : "warning",
       timestamp: now,
+      feedback: {
+        status: "error",
+        retention: "history",
+        duration: 8000,
+        dismissible: true,
+        actions: context.actions,
+      },
       error: {
         ref: ue.referenceId,
         code: ue.code,
@@ -136,12 +155,17 @@ export function fileErrorNotification(
     if (!durable) return
     void reportErrorNotification(errorReportFor(ue, context.where))
       .then((response) => {
+        if (revision !== getV2NotificationScopeRevision()) return
         // The server's row replaces the local one either way: stored, or not
         // stored because the person muted errors (respect that here too).
-        removeV2Notification(localId)
         if (response.notification) {
-          upsertV2Notification(durable.toEntry(response.notification))
+          replaceV2NotificationIdentity(
+            localId,
+            durable.toEntry(response.notification)
+          )
           durable.refresh()
+        } else {
+          removeV2Notification(localId)
         }
       })
       .catch((error: unknown) => {
@@ -180,3 +204,5 @@ export function resetErrorInboxForTest(): void {
   sink = null
   recentlyFiled.clear()
 }
+
+onV2NotificationScopeReset(resetErrorInboxForTest)

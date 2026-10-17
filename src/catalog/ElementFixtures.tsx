@@ -8,7 +8,7 @@ import {
   onMount,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { Plus, Search } from "lucide-solid"

@@ -1,4 +1,5 @@
-import { For, Match, Switch } from "solid-js"
+import { createMemo, For } from "solid-js"
+import { msg, useT } from "@/i18n"
 
 // Feature types
 type FeatureType = "new" | "improved" | "fixed"
@@ -16,53 +17,62 @@ export interface Section {
   features: Feature[]
 }
 
-// Icons for each feature type
-const FeatureIcon = (props: { type: FeatureType }) => {
-  return (
-    <Switch fallback={null}>
-      <Match when={props.type === "new"}>
-        <span>✨</span>
-      </Match>
-      <Match when={props.type === "improved"}>
-        <span>⚡️</span>
-      </Match>
-      <Match when={props.type === "fixed"}>
-        <span>🐛</span>
-      </Match>
-    </Switch>
-  )
-}
-
-// Feature item component
+// Preserve every entry while presenting its category once per related group.
 const FeatureItem = (props: Feature) => (
   <li class={`whats-new-feature-item feature-${props.type}`}>
-    <div class="whats-new-feature-icon">
-      <FeatureIcon type={props.type} />
-    </div>
     <div class="whats-new-feature-text">
-      <h4>{props.title}</h4>
+      <h5>{props.title}</h5>
       <p>{props.description}</p>
     </div>
   </li>
 )
 
-// Section component
-export const VersionSection = (props: Section) => (
-  <div class="whats-new-section">
-    <h3>{props.title}</h3>
-    <ul class="whats-new-feature-list">
-      <For each={props.features}>
-        {(feature) => (
-          <FeatureItem
-            type={feature.type}
-            title={feature.title}
-            description={feature.description}
-          />
+export const VersionSection = (props: Section) => {
+  const t = useT()
+  const groups = createMemo(() => {
+    const result: { type: FeatureType; features: Feature[] }[] = []
+    for (const feature of props.features) {
+      const group = result.find((candidate) => candidate.type === feature.type)
+      if (group) group.features.push(feature)
+      else result.push({ type: feature.type, features: [feature] })
+    }
+    return result
+  })
+  const label = (type: FeatureType): string => {
+    switch (type) {
+      case "new":
+        return t(msg("New"))
+      case "improved":
+        return t(msg("Improved"))
+      case "fixed":
+        return t(msg("Fixed"))
+    }
+  }
+
+  return (
+    <section class="whats-new-section">
+      <h3>{props.title}</h3>
+      <For each={groups()}>
+        {(group) => (
+          <div class="whats-new-feature-group">
+            <h4 class="whats-new-feature-type">{label(group.type)}</h4>
+            <ul class="whats-new-feature-list">
+              <For each={group.features}>
+                {(feature) => (
+                  <FeatureItem
+                    type={feature.type}
+                    title={feature.title}
+                    description={feature.description}
+                  />
+                )}
+              </For>
+            </ul>
+          </div>
         )}
       </For>
-    </ul>
-  </div>
-)
+    </section>
+  )
+}
 
 /**
  * Instructions for creating a new version component:
@@ -98,10 +108,6 @@ export const VersionSection = (props: Section) => (
  *    );
  *    export default V0_11_55;
  *
- * 5. Add the component to the imports and versionComponents map in WhatsNew.tsx:
- *    import V0_11_55 from './versions/V0_11_55';
- *    const versionComponents = {
- *      '0.11.55': V0_11_55,
- *      // Other versions...
- *    };
+ * 5. versionsList.ts discovers version files automatically.
+ *    Keep headings and descriptions plain text; do not add decorative emoji.
  */

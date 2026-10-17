@@ -82,7 +82,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 vi.mock("@/hooks/usePlanTierName", () => ({
   usePlanTierName: () => () => "Hero",
 }))
-vi.mock("sonner-solid", () => ({ toast: mocks.toast }))
+vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
 
 const localOnline: SessionControl = {
   placement: { kind: "local", hostId: "laptop" },

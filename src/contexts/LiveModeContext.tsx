@@ -5,11 +5,12 @@ import {
   createEffect,
   createSignal,
   type JSX,
+  on,
   onCleanup,
   onMount,
   useContext,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/firebaseConfig"
@@ -60,7 +61,7 @@ export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
-export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 5000
+export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
 const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
 
 export function liveModeReconnectDelayMs(
@@ -149,6 +150,57 @@ const TERMINAL_APPROVAL_STATUSES = new Set<ApprovalResolutionStatus>([
   "interrupted",
   "failed",
 ])
+
+function resolutionHeading(
+  resolution: ApprovalResolution,
+  t: ReturnType<typeof useT>
+): string {
+  switch (resolution.status) {
+    case "sending":
+      return t(msg("Sending feedback…"))
+    case "declining":
+      return t(msg("Declining request…"))
+    case "sent":
+      return t(msg("Feedback sent"))
+    case "declined":
+      return t(msg("Feedback not sent"))
+    case "interrupted":
+      return t(msg("Result not confirmed"))
+    case "canceled":
+      return t(msg("Approval canceled"))
+    case "expired":
+      return t(msg("Approval expired"))
+    case "failed":
+      return t(msg("Couldn’t send feedback"))
+  }
+}
+
+function resolutionDescription(
+  resolution: ApprovalResolution,
+  t: ReturnType<typeof useT>
+): string {
+  switch (resolution.status) {
+    case "sending":
+    case "declining":
+      return t(msg("Waiting for confirmation."))
+    case "sent":
+      return ""
+    case "declined":
+      return t(msg("You declined the request."))
+    case "interrupted":
+      return t(
+        msg(
+          "The connection changed during the action. We can’t confirm whether feedback was sent."
+        )
+      )
+    case "canceled":
+      return t(msg("Connection changed before approval. No feedback was sent."))
+    case "expired":
+      return t(msg("Approval timed out. No feedback was sent."))
+    case "failed":
+      return t(msg("The server couldn’t file the report."))
+  }
+}
 
 function approvalStatusFromServer(
   value: unknown
@@ -294,21 +346,77 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     },
   })
 
-  createEffect(() => {
-    const resolution = approvalResolution()
-    if (!resolution || !TERMINAL_APPROVAL_STATUSES.has(resolution.status)) {
-      return
+  let lastApprovalFeedback:
+    | { id: string; status: ApprovalResolutionStatus }
+    | undefined
+
+  const dismissPendingApprovalFeedback = () => {
+    if (
+      lastApprovalFeedback &&
+      !TERMINAL_APPROVAL_STATUSES.has(lastApprovalFeedback.status)
+    ) {
+      toast.dismiss(lastApprovalFeedback.id)
+      lastApprovalFeedback = undefined
     }
+  }
 
-    const { id, status } = resolution
-    const dismissTimer = setTimeout(() => {
-      setApprovalResolution((current) =>
-        current?.id === id && current.status === status ? null : current
-      )
-    }, LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS)
+  createEffect(
+    on(approvalResolution, (resolution) => {
+      if (!resolution) {
+        dismissPendingApprovalFeedback()
+        return
+      }
 
-    onCleanup(() => clearTimeout(dismissTimer))
-  })
+      const id = `live-approval:${resolution.id}`
+      const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
+      // Brief success receipts settle quickly; explanations need reading time.
+      // Use the same lifetime for the drawer and its resolution bookkeeping.
+      const duration = !terminal
+        ? Infinity
+        : resolution.status === "sent"
+          ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
+          : resolution.status === "interrupted"
+            ? 8000
+            : 6000
+      if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
+      if (
+        lastApprovalFeedback?.id !== id ||
+        lastApprovalFeedback.status !== resolution.status
+      ) {
+        const publish = !terminal
+          ? toast.loading
+          : resolution.status === "sent"
+            ? toast.success
+            : resolution.status === "failed"
+              ? toast.error
+              : resolution.status === "interrupted"
+                ? toast.warning
+                : toast.info
+        publish(resolutionHeading(resolution, t), {
+          id,
+          description: resolutionDescription(resolution, t),
+          retention: "transient",
+          duration,
+        })
+        lastApprovalFeedback = { id, status: resolution.status }
+      }
+      if (!terminal) return
+
+      const { status } = resolution
+      const dismissTimer = setTimeout(() => {
+        setApprovalResolution((current) =>
+          current?.id === resolution.id && current.status === status
+            ? null
+            : current
+        )
+      }, duration)
+
+      // The shared drawer owns visible expiry, including time queued behind a
+      // decision. Clearing bookkeeping must not discard an unseen result.
+      onCleanup(() => clearTimeout(dismissTimer))
+    })
+  )
+  onCleanup(dismissPendingApprovalFeedback)
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null

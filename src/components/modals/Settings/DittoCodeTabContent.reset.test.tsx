@@ -72,7 +72,7 @@ vi.mock("@/hooks/useAllServices", () => ({
   },
 }))
 vi.mock("@/api/userPreferences", () => ({ updateUserPreferences: vi.fn() }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const profile = {
   preferences: {
     dittoCode: {

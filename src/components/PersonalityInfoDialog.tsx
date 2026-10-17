@@ -1,7 +1,6 @@
 import {
   Coffee,
   Heart,
-  X as LucideX,
   MessageSquare,
   Sparkles,
   Target,
@@ -16,7 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { msg, T, useT } from "@/i18n"
+import { T } from "@/i18n"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 
 interface PersonalityInfoDialogProps {
@@ -28,7 +27,6 @@ interface PersonalityInfoDialogProps {
 export default function PersonalityInfoDialog(
   props: PersonalityInfoDialogProps
 ) {
-  const t = useT()
   return (
     <Dialog
       open={props.isOpen}
@@ -53,15 +51,6 @@ export default function PersonalityInfoDialog(
               </T>
             </DialogDescription>
           </DialogHeader>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={props.onClose}
-            class="text-muted-foreground hover:text-foreground"
-            aria-label={t(msg("Close dialog"))}
-          >
-            <LucideX class="h-4 w-4" />
-          </Button>
         </div>
 
         <div class="p-6 space-y-6">

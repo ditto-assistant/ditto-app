@@ -24,7 +24,7 @@ import {
   Switch,
 } from "solid-js"
 import { useSearchParams } from "@solidjs/router"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { createStore, reconcile } from "solid-js/store"
 import {
   commitPassportImport,
@@ -57,6 +57,7 @@ import {
 } from "@/hooks/useActiveGraph"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { notify } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 import {
   filesFromDataTransfer,
@@ -222,22 +223,46 @@ export default function ImportTabContent() {
     return current.id
   })
 
-  // One-shot completion toast, guarded by job id so a late/duplicate setJob for
-  // an already-finished job cannot re-fire it.
-  let toastedJobId: string | null = null
+  // Passport jobs can finish after a long parse or commit. Keep the milestones
+  // in the notification drawer so the result is still available if the user
+  // has moved to another surface by the time polling sees it.
+  let previewNotifiedJobId: string | null = null
+  let completionNotifiedJobId: string | null = null
   createEffect(() => {
     const current = job()
-    if (!current || current.status !== "done") return
-    if (toastedJobId === current.id) return
-    toastedJobId = current.id
-    toast.success(
-      current.skipped
-        ? t(msg("Imported {{n}} memories ({{skipped}} already present)."), {
-            n: current.imported,
-            skipped: current.skipped,
-          })
-        : t(msg("Imported {{n}} memories."), { n: current.imported })
-    )
+    if (!current) return
+
+    if (
+      current.status === "preview_ready" &&
+      previewNotifiedJobId !== current.id
+    ) {
+      previewNotifiedJobId = current.id
+      notify({
+        id: `passport-preview-${current.id}`,
+        kind: "system",
+        surface: "notification",
+        title: t(msg("Import preview ready")),
+        body: t(msg("Your {{vendor}} export is ready to review."), {
+          vendor: current.vendor,
+        }),
+      })
+    }
+
+    if (current.status === "done" && completionNotifiedJobId !== current.id) {
+      completionNotifiedJobId = current.id
+      notify({
+        id: `passport-import-${current.id}`,
+        kind: "system",
+        surface: "notification",
+        title: t(msg("Memory import finished")),
+        body: current.skipped
+          ? t(msg("Imported {{n}} memories ({{skipped}} already present)."), {
+              n: current.imported,
+              skipped: current.skipped,
+            })
+          : t(msg("Imported {{n}} memories."), { n: current.imported }),
+      })
+    }
   })
 
   /**
@@ -371,9 +396,8 @@ export default function ImportTabContent() {
       }
       setJobTarget(target)
       setJob(result.ok)
-      toast.success(
-        t(msg("Passport parsed — review the preview before committing."))
-      )
+      // The job panel shows parsing progress and its preview-ready transition
+      // becomes a drawer notification from the polling effect above.
     } finally {
       setUploading(false)
     }

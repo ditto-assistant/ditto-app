@@ -4,6 +4,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   companyGraphDepth,
   companyGraphParentPath,
+  type GraphSwitcherGroup,
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -20,9 +21,7 @@ import {
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { track } from "@/lib/analytics"
 
-// Prod leaves the main-memory group unlabelled because a command palette gives
-// the row plenty of room to speak for itself. In the sidebar the two buckets
-// sit right on top of each other, so the personal one is named too.
+// Main Memory and personal spaces share one section in both memory menus.
 const PERSONAL_GROUP_LABEL = "Personal"
 
 function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
@@ -63,11 +62,24 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
-  const groups = createMemo(() => {
+  const groups = createMemo<GraphSwitcherGroup[]>(() => {
     const grouped = groupGraphSwitcherGraphs(directory.workspaces())
-    return grouped.map((group) =>
-      group.kind === "main" ? { ...group, label: PERSONAL_GROUP_LABEL } : group
+    const personal = grouped.filter(
+      (group) => group.kind === "main" || group.kind === "personal"
     )
+    const remaining = grouped.filter(
+      (group) => group.kind !== "main" && group.kind !== "personal"
+    )
+    if (!personal.length) return remaining
+    return [
+      {
+        key: "personal",
+        label: PERSONAL_GROUP_LABEL,
+        kind: "personal",
+        items: personal.flatMap((group) => group.items),
+      },
+      ...remaining,
+    ]
   })
 
   const activeLabel = createMemo(() => {

@@ -12,7 +12,7 @@ import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { openWorkflowTarget } from "./workflowNavigation"
 
 type Deferred<T> = {

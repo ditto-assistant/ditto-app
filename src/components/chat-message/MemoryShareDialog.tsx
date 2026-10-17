@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type AgentArtifactShareState,
   publishAgentArtifactShare,

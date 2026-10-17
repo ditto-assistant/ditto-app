@@ -68,7 +68,8 @@ const mount = (enabled = () => true) =>
     </TranslationProvider>
   ))
 const dialog = () => screen.queryByRole("dialog")
-const prompt = () => screen.findByRole("button", { name: "Allow" })
+const prompt = () =>
+  screen.findByRole("button", { name: "Allow notifications" })
 async function returnToForeground() {
   const checks = mocks.check.mock.calls.length
   mocks.listener!({ isActive: false })
@@ -85,10 +86,10 @@ describe("native notification permission prompt", () => {
       mount()
       await prompt()
       expect(
-        screen.getByRole("button", { name: "Ignore for now" })
+        screen.getByRole("button", { name: "Not now" })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("button", { name: "Ignore forever" })
+        screen.getByRole("button", { name: "Don't ask again" })
       ).toBeInTheDocument()
       expect(mocks.request).not.toHaveBeenCalled()
     }
@@ -130,10 +131,10 @@ describe("native notification permission prompt", () => {
     setEnabled(true)
     await prompt()
   })
-  it("ignores temporary inactivity and backgrounding after Ignore for now", async () => {
+  it("ignores temporary inactivity and backgrounding after Not now", async () => {
     mount()
     await prompt()
-    fireEvent.click(screen.getByRole("button", { name: "Ignore for now" }))
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
     await waitFor(() => expect(dialog()).toBeNull())
     await returnToForeground()
     expect(dialog()).toBeNull()
@@ -141,10 +142,10 @@ describe("native notification permission prompt", () => {
     expect(dialog()).toBeNull()
     expect(mocks.request).not.toHaveBeenCalled()
   })
-  it("keeps Ignore for now through shell remounts until a cold launch", async () => {
+  it("keeps Not now through shell remounts until a cold launch", async () => {
     const view = mount()
     await prompt()
-    fireEvent.click(screen.getByRole("button", { name: "Ignore for now" }))
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
     await waitFor(() => expect(dialog()).toBeNull())
     view.unmount()
     mocks.check.mockClear()
@@ -158,10 +159,10 @@ describe("native notification permission prompt", () => {
     mount()
     await prompt()
   })
-  it("persists Ignore forever across cold launches and foreground transitions", async () => {
+  it("persists Don't ask again across cold launches and foreground transitions", async () => {
     const view = mount()
     await prompt()
-    fireEvent.click(screen.getByRole("button", { name: "Ignore forever" }))
+    fireEvent.click(screen.getByRole("button", { name: "Don't ask again" }))
     await waitFor(() => expect(dialog()).toBeNull())
     view.unmount()
     resetNativeNotificationPromptForTests()
@@ -172,7 +173,7 @@ describe("native notification permission prompt", () => {
     expect(dialog()).toBeNull()
     expect(mocks.request).not.toHaveBeenCalled()
   })
-  it("requests OS permission only after Allow", async () => {
+  it("requests OS permission only after Allow notifications", async () => {
     mount()
     fireEvent.click(await prompt())
     await waitFor(() => expect(dialog()).toBeNull())
@@ -189,7 +190,7 @@ describe("native notification permission prompt", () => {
     )
     const view = mount()
     fireEvent.click(await prompt())
-    for (const name of ["Allow", "Ignore for now", "Ignore forever"]) {
+    for (const name of ["Allowing…", "Not now", "Don't ask again"]) {
       expect(screen.getByRole("button", { name })).toBeDisabled()
     }
     mocks.check.mockResolvedValue({ receive: "denied" })
@@ -252,10 +253,12 @@ describe("native notification permission prompt", () => {
       new Error("Permission bridge unavailable")
     )
     mocks.check.mockRejectedValueOnce(new Error("Permission check unavailable"))
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+    fireEvent.click(screen.getByRole("button", { name: "Allow notifications" }))
     await screen.findByRole("alert")
-    expect(screen.getByRole("button", { name: "Allow" })).not.toBeDisabled()
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+    expect(
+      screen.getByRole("button", { name: "Allow notifications" })
+    ).not.toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Allow notifications" }))
     await waitFor(() => expect(dialog()).toBeNull())
     expect(mocks.request).toHaveBeenCalledTimes(2)
   })

@@ -23,7 +23,6 @@ import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkelet
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
@@ -188,9 +187,6 @@ const modalRegistry: ModalRegistry = {
         {(PersonalityOverlay) => <PersonalityOverlay />}
       </LazyShow>
     ),
-  },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
     component: () => (

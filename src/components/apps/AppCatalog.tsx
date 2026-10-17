@@ -51,7 +51,7 @@ import {
   untrack,
 } from "solid-js"
 import { createMutable, modifyMutable, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type {
   ComposioApp,
   ComposioAppConnectionStatus,
@@ -836,6 +836,7 @@ export const AppCatalog: Component<{
   ) => {
     const accountName = privateConnectionName(connection, "this account")
     showConfirmationDialog({
+      drawerPriority: true,
       title: t(msg("Disconnect {{account}} from {{name}}?"), {
         account: accountName,
         name: app.name,

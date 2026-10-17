@@ -15,7 +15,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 afterEach(() => {

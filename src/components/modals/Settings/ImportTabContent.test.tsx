@@ -48,7 +48,7 @@ vi.mock("@/hooks/useInsightReport", () => ({
 
 vi.mock("@/components/InsightReport", () => ({ default: () => null }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 

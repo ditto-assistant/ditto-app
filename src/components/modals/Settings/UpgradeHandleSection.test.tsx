@@ -8,7 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import UpgradeHandleSection from "./UpgradeHandleSection"
 
@@ -89,7 +89,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

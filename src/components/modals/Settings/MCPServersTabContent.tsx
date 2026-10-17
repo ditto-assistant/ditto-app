@@ -22,7 +22,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"

@@ -17,7 +17,7 @@ vi.mock("@/api/oauth", async (original) => ({
   ...(await original<typeof import("@/api/oauth")>()),
   revokeOAuthGrant: mocks.revoke,
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.success, error: mocks.error },
 }))
 afterEach(() => {

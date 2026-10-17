@@ -1,4 +1,4 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, type TranslateFn } from "@/i18n"
 import type { ModelRouting } from "@/api/LLM"
 

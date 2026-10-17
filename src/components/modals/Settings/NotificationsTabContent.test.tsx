@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
 import { NOTIFICATION_KINDS } from "@/hooks/useNotificationInbox"
 const mocks = vi.hoisted(() => ({
@@ -40,13 +41,13 @@ vi.mock("@/components/NativeNotificationsController", () => ({
 afterEach(cleanup)
 describe("native notification setting visibility", () => {
   it.each([
-    ["web", false, false, false],
-    ["android", false, false, false],
-    ["ios", false, true, false],
-    ["ios", true, true, true],
+    ["web", false, false],
+    ["android", false, false],
+    ["ios", false, true],
+    ["ios", true, true],
   ] as const)(
     "%s physical=%s shows appropriate controls",
-    (platform, physical, live, liquid) => {
+    (platform, physical, live) => {
       mocks.platform = platform
       mocks.physical = physical
       render(() => (
@@ -56,10 +57,17 @@ describe("native notification setting visibility", () => {
       ))
       expect(screen.queryByText("Device connection")).not.toBeInTheDocument()
       expect(!!screen.queryByText("Live Activities")).toBe(live)
-      expect(!!screen.queryByText("Liquid in-app alerts")).toBe(liquid)
+      expect(screen.queryByText("Liquid in-app alerts")).not.toBeInTheDocument()
       expect(
-        !!screen.queryByRole("button", { name: "Preview liquid alert" })
-      ).toBe(liquid)
+        screen.queryByRole("button", { name: "Preview liquid alert" })
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Preview notification" })
+      )
+      expect(toast.info).toHaveBeenCalledWith(
+        "Notifications appear here",
+        expect.objectContaining({ id: "notification-preview" })
+      )
     }
   )
 })

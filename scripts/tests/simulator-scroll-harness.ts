@@ -2149,6 +2149,16 @@ async function main() {
       {
         id: "visible-chat-completion-stays-quiet",
         run: async () => {
+          const peek = page.locator(".v2-top-drawer-peek")
+          // Startup connector notices occupy the same FIFO lane. Clear them
+          // before checking which of this scenario's frames earns a peek.
+          for (let i = 0; i < 15 && (await peek.isVisible()); i++) {
+            const dismiss = peek.locator(".v2-top-drawer-dismiss")
+            if (await dismiss.isVisible()) await dismiss.click()
+            else await peek.waitFor({ state: "hidden", timeout: 10_000 })
+          }
+          if (await peek.isVisible())
+            throw new Error("Seeded notification peeks did not clear")
           const before = await setScrollFraction(page, 0.45)
           const emit = async (
             id: string,
@@ -2182,37 +2192,28 @@ async function main() {
           // A positive control on the same transport establishes delivery before
           // checking the absent alert; do not pass on an unconnected socket.
           await emit("qa-other-completion", "unattended-thread")
+          await peek.filter({ hasText: "qa-other-completion" }).waitFor()
+          if (await peek.filter({ hasText: "qa-visible-completion" }).count()) {
+            throw new Error("Visible chat completion raised a drawer peek")
+          }
+          await peek.locator(".v2-top-drawer-dismiss").click()
+          if (await peek.filter({ hasText: "qa-visible-completion" }).count()) {
+            throw new Error("Visible chat completion queued a drawer peek")
+          }
           await emit(
             "qa-other-graph-completion",
             "sim-history-long",
             "turn_completed",
             "company-graph"
           )
-          await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: "qa-other-graph-completion" })
-            .waitFor()
-          await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: "qa-other-completion" })
-            .waitFor()
-          if (
-            await page
-              .locator("[data-sonner-toast]")
-              .filter({ hasText: "qa-visible-completion" })
-              .count()
-          ) {
-            throw new Error("Visible chat completion raised a toast")
-          }
+          await peek.filter({ hasText: "qa-other-graph-completion" }).waitFor()
+          await peek.locator(".v2-top-drawer-dismiss").click()
           await emit(
             "qa-background-task",
             "sim-history-long",
             "agent_job_completed"
           )
-          await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: "qa-background-task" })
-            .waitFor()
+          await peek.filter({ hasText: "qa-background-task" }).waitFor()
           assertAnchorPreserved(before, await readScroll(page))
           return {
             visibleChatQuiet: true,
