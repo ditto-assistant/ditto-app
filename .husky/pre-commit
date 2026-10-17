@@ -7,5 +7,7 @@ export PATH="$(git rev-parse --show-toplevel)/node_modules/.bin:/opt/homebrew/bi
 # Pin the config to this checkout: without -c, oxlint's nested-config walk can
 # climb past a worktree root and validate against another checkout's older
 # copy of the ditto-solid-query JS plugin.
-oxlint -c "$(git rev-parse --show-toplevel)/.oxlintrc.json" || exit 1
-oxfmt --check || exit 1
+# A bounded worker count keeps commits reliable when multiple issue worktrees
+# lint concurrently on the same host. Full-repository coverage is unchanged.
+oxlint -c "$(git rev-parse --show-toplevel)/.oxlintrc.json" --threads=1 || exit 1
+oxfmt --check --threads=1 || exit 1
