@@ -406,6 +406,14 @@ const toolStatusParts: ContentV2[] = [
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
+const makeGeneratedImageReaderMemory = (number: number) =>
+  makeSimulatorMemory(
+    `sim-generated-image-reader-${number}`,
+    `Follow-up ${number}: review the generated memory map.`,
+    `Keep the sketch in context while I read the notes below it. ${"This paragraph gives the reader a stable message anchor after the generated image. ".repeat(6)}`,
+    `2026-04-30T01:${String(12 + number).padStart(2, "0")}:00.000Z`
+  )
+
 export const simulatorSessions: Session[] = [
   ...Array.from(
     { length: 12 },
@@ -441,6 +449,18 @@ export const simulatorSessions: Session[] = [
     threadKind: "normal",
     createdAt: "2026-04-29T19:00:00.000Z",
     updatedAt: "2026-04-30T01:10:00.000Z",
+  },
+  {
+    id: "sim-generated-image-qa",
+    type: "chat",
+    title: "Generated Image QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-29T19:10:00.000Z",
+    updatedAt: "2026-04-30T01:12:00.000Z",
   },
   {
     id: "sim-history-long",
@@ -1416,6 +1436,35 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
       ),
+    ],
+  ],
+  [
+    "sim-generated-image-qa",
+    [
+      ...[6, 5, 4].map(makeGeneratedImageReaderMemory),
+      makeSimulatorPartsMemory(
+        "sim-generated-image-qa-1",
+        [makeText("Create a memory map sketch I can inspect in Files.")],
+        [
+          makeText(
+            "Here is the [finished sketch](ditto://artifact/main/sim-image-1)."
+          ),
+          {
+            type: "tool_result_image",
+            content: slowImage("slow-portrait", "generated-image-qa"),
+            toolCallResponse: {
+              id: "sim-generated-image-result",
+              output: JSON.stringify({
+                title: "Generated memory map sketch",
+                artifactId: "sim-image-1",
+                agentId: "main",
+              }),
+            },
+          },
+        ],
+        "2026-04-30T01:15:30.000Z"
+      ),
+      ...[3, 2, 1].map(makeGeneratedImageReaderMemory),
     ],
   ],
   [

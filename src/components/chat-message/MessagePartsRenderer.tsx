@@ -34,6 +34,7 @@ import {
   Waypoints,
   Wrench,
 } from "@/components/v2/V2AppIcons"
+import { ExternalLink } from "lucide-solid"
 import {
   Accessor,
   children,
@@ -64,6 +65,7 @@ import {
   parseAskUserQuestions,
 } from "@/lib/askUserQuestion"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { removeDuplicateArtifactLinks } from "@/lib/removeDuplicateArtifactLinks"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -73,8 +75,7 @@ import Spinner from "@/components/ui/Spinner"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
-  CHAT_GENERATED_IMAGE_FRAME_CLASS,
-  CHAT_GENERATED_IMAGE_FRAME_STYLE,
+  CHAT_GENERATED_IMAGE_OBJECT_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 import { ImageCarousel } from "./ImageCarousel"
@@ -751,6 +752,76 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   const footer = children(() => props.footer)
 
+  // Keep generated images in the message flow. Artifact navigation belongs
+  // beside the normal message actions, not in a second card around the image.
+  const imageResultActions = createMemo(() =>
+    props.parts.flatMap((part, index) => {
+      if (part.type !== "tool_result_image" || !part.toolCallResponse) {
+        return []
+      }
+      try {
+        const parsed = CreateImageResultSchema.safeParse(
+          JSON.parse(part.toolCallResponse.output)
+        )
+        if (!parsed.success) return []
+        const metadata = parsed.data
+        const artifactLink = parseDittoLink(metadata.artifactURI)
+        const artifactId =
+          metadata.artifactId ||
+          (artifactLink?.kind === "artifact" ? artifactLink.id : "")
+        return [
+          {
+            key: `${props.keyPrefix}-image-action-${index}`,
+            title: metadata.title || t(msg("Image Generated")),
+            artifactId,
+            agentId:
+              (artifactLink?.kind === "artifact"
+                ? artifactLink.agentId
+                : undefined) ?? metadata.agentId,
+          },
+        ]
+      } catch {
+        return []
+      }
+    })
+  )
+  const renderImageResultActions = () => (
+    <For each={imageResultActions()}>
+      {(image) => (
+        <Show when={image.artifactId}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            class="chat-image-result-open"
+            aria-label={t(msg("Open artifact {{title}}"), {
+              title: image.title,
+            })}
+            onClick={() =>
+              image.agentId
+                ? viewArtifact(image.artifactId, image.agentId)
+                : viewArtifact(image.artifactId)
+            }
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+            <T>Open artifact</T>
+          </Button>
+        </Show>
+      )}
+    </For>
+  )
+  const removeInlineGeneratedImageArtifactLinks = (content: string) => {
+    const artifactIds = new Set(
+      imageResultActions()
+        .map((image) => image.artifactId)
+        .filter(Boolean)
+    )
+    if (!artifactIds.size) return content
+    if (!props.compactAssistant) return content
+    if (!/ditto(?:-context)?:/i.test(content)) return content
+    return removeDuplicateArtifactLinks(content, artifactIds)
+  }
+
   const displayItems = createMemo<DisplayItem[]>((previous) => {
     // Appending a token/detail must not remount an already visible approval
     // card and steal focus from its fields. Reuse unchanged display records.
@@ -1267,7 +1338,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
       }
       case "text":
-        return <MarkdownRenderer>{part.content}</MarkdownRenderer>
+        return (
+          <MarkdownRenderer>
+            {props.isMessageStreaming
+              ? part.content
+              : removeInlineGeneratedImageArtifactLinks(part.content)}
+          </MarkdownRenderer>
+        )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
       case "tool_call": {
         if (!part.toolCall) return null
@@ -1589,6 +1666,87 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageURL = () => part.content
         const isCompleted = () =>
           !!imageURL() && !imageURL()!.startsWith("data:")
+        let imageScrollSnapshot: ReturnType<typeof captureChatScrollState> =
+          null
+        let imageScrollContainer: HTMLElement | null = null
+        const [imageElement, setImageElement] = createSignal<HTMLImageElement>()
+        const captureImageReaderState = (
+          container: HTMLElement,
+          image: HTMLImageElement
+        ) => {
+          const snapshot = captureChatScrollState(container)
+          const imageRow = image.closest<HTMLElement>(
+            ".message-pair[data-message-id]"
+          )
+          if (
+            !snapshot?.anchor ||
+            !imageRow ||
+            snapshot.anchor.messageId !== imageRow.dataset.messageId
+          )
+            return snapshot
+
+          // The image row may still touch the viewport while the reader has
+          // moved to the next row. Anchor that nearby row before image decode.
+          const rows = Array.from(
+            container.querySelectorAll<HTMLElement>(
+              ".message-pair[data-message-id]"
+            )
+          )
+          const containerTop = container.getBoundingClientRect().top
+          const imageRowIndex = rows.indexOf(imageRow)
+          if (
+            imageRowIndex < 0 ||
+            imageRow.getBoundingClientRect().top >= containerTop + 4
+          )
+            return snapshot
+          const nearbyTopLimit = Math.min(240, container.clientHeight / 3)
+          const nextReader = rows.slice(imageRowIndex + 1).find((row) => {
+            const offsetTop = row.getBoundingClientRect().top - containerTop
+            return offsetTop >= 4 && offsetTop <= nearbyTopLimit
+          })
+          if (!nextReader?.dataset.messageId) return snapshot
+          return {
+            ...snapshot,
+            anchor: {
+              messageId: nextReader.dataset.messageId,
+              offsetTop: nextReader.getBoundingClientRect().top - containerTop,
+            },
+          }
+        }
+        // Image content can mount again after its disclosure is reopened.
+        // Track both the open state and the mounted element so a late load
+        // captures the reader's current feed, not a stale earlier position.
+        const getImageOpen = () =>
+          collapsedStates()[imageToolResultKey] !== undefined
+            ? collapsedStates()[imageToolResultKey]
+            : true
+        createEffect(() => {
+          const image = imageElement()
+          if (
+            !props.compactAssistant ||
+            !getImageOpen() ||
+            !imageURL() ||
+            !image
+          )
+            return
+          const container = image.closest<HTMLElement>(".messages-scroll-view")
+          if (!container) return
+          const refreshSnapshot = () => {
+            if (!image.complete) {
+              imageScrollSnapshot = captureImageReaderState(container, image)
+            }
+          }
+          imageScrollContainer = container
+          refreshSnapshot()
+          container.addEventListener("scroll", refreshSnapshot, {
+            passive: true,
+          })
+          onCleanup(() => {
+            container.removeEventListener("scroll", refreshSnapshot)
+            imageScrollSnapshot = null
+            imageScrollContainer = null
+          })
+        })
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -1607,129 +1765,118 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageArtifactId =
           metadata?.artifactId ||
           (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
+        const imageTitle = metadata?.title || t(msg("Generated image"))
 
-        // Image blocks should default to open (expanded)
-        // Use getter function to maintain reactivity when accessing signal
-        const getImageOpen = () =>
-          collapsedStates()[imageToolResultKey] !== undefined
-            ? collapsedStates()[imageToolResultKey]
-            : true
         return (
           <Collapsible
+            class="chat-generated-image-disclosure"
             open={getImageOpen()}
             onOpenChange={(isOpen) => setOpenState(imageToolResultKey, isOpen)}
           >
-            <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
-              <CollapsibleTrigger asChild>
-                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
-                  <ImageIcon
-                    size={16}
-                    class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
-                  />
-                  <div class="flex-1 text-left">
-                    <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                      {metadata?.title || t(msg("Image Generated"))}
-                    </div>
-                    <div class="text-xs text-muted-foreground">
-                      {isCompleted() ? (
-                        <T>Image generation completed</T>
-                      ) : (
-                        <T>Generating image...</T>
-                      )}
-                    </div>
-                  </div>
-                  <Show when={imageArtifactId}>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      class="h-7 px-2 text-xs text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-950/50"
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        const agentId =
-                          imageArtifactLink?.kind === "artifact"
-                            ? imageArtifactLink.agentId
-                            : undefined
-                        if (agentId) viewArtifact(imageArtifactId, agentId)
-                        else viewArtifact(imageArtifactId)
-                      }}
-                    >
-                      <T>Open artifact</T>
-                    </Button>
-                  </Show>
-                  <Show
-                    when={getImageOpen()}
-                    fallback={
-                      <ChevronRight
-                        size={16}
-                        class="text-green-600 dark:text-green-400"
-                      />
-                    }
-                  >
-                    <ChevronDown
+            <div class="chat-generated-image-disclosure-inner space-y-2">
+              <CollapsibleTrigger class="chat-generated-image-toggle">
+                <ImageIcon
+                  size={16}
+                  class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
+                />
+                <span class="chat-generated-image-toggle-copy">
+                  <span class="chat-image-result-title" title={imageTitle}>
+                    {imageTitle}
+                  </span>{" "}
+                  <span class="chat-image-result-status">
+                    {isCompleted() ? (
+                      <T>Image generation completed</T>
+                    ) : (
+                      <T>Generating image...</T>
+                    )}
+                  </span>
+                </span>
+                <Show
+                  when={getImageOpen()}
+                  fallback={
+                    <ChevronRight
                       size={16}
-                      class="text-green-600 dark:text-green-400"
+                      class="chat-generated-image-chevron"
+                      aria-hidden="true"
                     />
-                  </Show>
-                </div>
+                  }
+                >
+                  <ChevronDown
+                    size={16}
+                    class="chat-generated-image-chevron"
+                    aria-hidden="true"
+                  />
+                </Show>
               </CollapsibleTrigger>
-              <CollapsibleContent class="px-3 pb-3">
-                <div class="space-y-2">
-                  <Show
-                    when={imageURL()}
-                    fallback={
-                      <div
-                        data-chat-image-frame
-                        class={cn(
-                          CHAT_GENERATED_IMAGE_FRAME_CLASS,
-                          "flex-col gap-3 animate-pulse"
-                        )}
-                        style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
-                      >
-                        <div class="relative">
-                          <ImageIcon
-                            size={32}
-                            class="text-muted-foreground/50"
-                          />
-                          <div class="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 rounded-full animate-ping" />
-                        </div>
-                        <div class="flex flex-col items-center gap-1">
-                          <span class="text-sm font-medium text-muted-foreground">
-                            <T>Generating image...</T>
-                          </span>
-                          <span class="text-xs text-muted-foreground/70">
-                            <T>This may take a moment</T>
-                          </span>
-                        </div>
+              <CollapsibleContent>
+                <Show
+                  when={imageURL()}
+                  fallback={
+                    <div class="flex min-h-12 items-center gap-2 text-sm text-muted-foreground">
+                      <div class="relative">
+                        <ImageIcon size={32} class="text-muted-foreground/50" />
+                        <div class="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 rounded-full animate-ping" />
                       </div>
-                    }
-                  >
-                    <div
-                      data-chat-image-frame
-                      class={CHAT_GENERATED_IMAGE_FRAME_CLASS}
-                      style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
-                    >
-                      <img
-                        src={imageURL()!}
-                        alt={metadata?.title || t(msg("Generated image"))}
-                        loading="lazy"
-                        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-                        draggable={false}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          const agentId =
-                            imageArtifactLink?.kind === "artifact"
-                              ? imageArtifactLink.agentId
-                              : undefined
-                          if (imageArtifactId)
-                            viewArtifact(imageArtifactId, agentId)
-                          else handleImageClick(imageURL()!)
-                        }}
-                      />
+                      <div class="flex flex-col items-center gap-1">
+                        <span class="text-sm font-medium text-muted-foreground">
+                          <T>Generating image...</T>
+                        </span>
+                        <span class="text-xs text-muted-foreground/70">
+                          <T>This may take a moment</T>
+                        </span>
+                      </div>
                     </div>
-                  </Show>
-                </div>
+                  }
+                >
+                  <img
+                    ref={(element) => {
+                      setImageElement(element)
+                    }}
+                    src={imageURL()!}
+                    alt={metadata?.title || t(msg("Generated image"))}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={imageTitle}
+                    loading="lazy"
+                    class={cn(
+                      "block max-w-full rounded-sm",
+                      CHAT_GENERATED_IMAGE_OBJECT_CLASS
+                    )}
+                    draggable={false}
+                    onLoad={(event) => {
+                      const snapshot = imageScrollSnapshot
+                      const container = imageScrollContainer
+                      const image = event.currentTarget
+                      imageScrollSnapshot = null
+                      if (!snapshot || !container) return
+                      // Load changes image geometry before the next paint. A
+                      // current anchor preserves the reader even when the
+                      // browser provides no native scroll anchoring.
+                      if (!image.isConnected || !container.contains(image))
+                        return
+                      restoreReaderScrollAfterLayout(snapshot, {
+                        container,
+                        frames: 0,
+                      })
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault()
+                        event.currentTarget.click()
+                      }
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      const agentId =
+                        (imageArtifactLink?.kind === "artifact"
+                          ? imageArtifactLink.agentId
+                          : undefined) ?? metadata?.agentId
+                      if (imageArtifactId)
+                        viewArtifact(imageArtifactId, agentId)
+                      else handleImageClick(imageURL()!)
+                    }}
+                  />
+                </Show>
               </CollapsibleContent>
             </div>
           </Collapsible>
@@ -2007,6 +2154,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               : typeof parsedOutput.artifactId === "string"
                 ? parsedOutput.artifactId
                 : "")
+          // Generated-image results already expose this artifact in the
+          // message action row; do not repeat it as a separate artifact card.
+          const cardArtifactIds: string[] =
+            artifactCount > 0
+              ? listedArtifacts.map(
+                  (item: unknown) => artifactOpenTarget(item).artifactId
+                )
+              : [primaryArtifactId]
+          if (
+            props.compactAssistant &&
+            cardArtifactIds.length > 0 &&
+            cardArtifactIds.every(
+              (id) =>
+                !!id &&
+                imageResultActions().some((image) => image.artifactId === id)
+            )
+          ) {
+            return null
+          }
           const title =
             artifact?.title ||
             artifact?.path ||
@@ -3179,11 +3345,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
-          <Show when={compactDetails()}>
-            {(group) => (
-              <ActivityGroup groupKey={group().key} items={group().items} />
-            )}
-          </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
             <Show
@@ -3229,16 +3390,42 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               !displayItems().some((item) => item.type === "activity")
             }
           >
-            {footer()}
+            {/* Keep footer nodes under one parent when an artifact id arrives mid-stream. */}
+            <Show when={props.compactAssistant} fallback={footer()}>
+              <div
+                class={
+                  imageResultActions().some((image) => !!image.artifactId)
+                    ? "chat-response-utility-row not-prose"
+                    : undefined
+                }
+              >
+                {footer()}
+                {renderImageResultActions()}
+              </div>
+            </Show>
           </Show>
-          <Key each={compactUsageItems()} by="key">
-            {(item) => {
-              const usage = item()
-              return usage.type === "part" ? (
-                <RenderedPart part={usage.part} index={usage.index} />
-              ) : null
-            }}
-          </Key>
+          <Show
+            when={
+              props.compactAssistant &&
+              (compactUsageItems().length > 0 || compactDetails())
+            }
+          >
+            <div class="chat-response-billing-row not-prose">
+              <Key each={compactUsageItems()} by="key">
+                {(item) => {
+                  const usage = item()
+                  return usage.type === "part" ? (
+                    <RenderedPart part={usage.part} index={usage.index} />
+                  ) : null
+                }}
+              </Key>
+              <Show when={compactDetails()}>
+                {(group) => (
+                  <ActivityGroup groupKey={group().key} items={group().items} />
+                )}
+              </Show>
+            </div>
+          </Show>
         </div>
       </Show>
     </>
