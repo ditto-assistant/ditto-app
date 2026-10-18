@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
@@ -567,6 +568,23 @@ describe("Login", () => {
     expect(
       screen.getByRole("button", { name: "Try again in a minute" })
     ).toBeDisabled()
+    const inboxNav = screen.getByRole("navigation", { name: "Open your inbox" })
+    expect(
+      within(inboxNav)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("aria-label"))
+    ).toEqual([
+      "Open Gmail",
+      "Open Outlook",
+      "Open Yahoo Mail",
+      "Open iCloud Mail",
+    ])
+    expect(
+      within(inboxNav).getByRole("link", { name: "Open Gmail" })
+    ).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/u/?authuser=new%40example.com"
+    )
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
