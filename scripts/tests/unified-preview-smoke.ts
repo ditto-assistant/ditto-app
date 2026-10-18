@@ -5,7 +5,12 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs"
-import { chromium, type Page } from "playwright"
+import {
+  chromium,
+  type ConsoleMessage,
+  type Page,
+  type Response,
+} from "playwright"
 import {
   assertConsentOrigin,
   assertLaneDiscovery,
@@ -23,6 +28,18 @@ import {
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
 import { passOnboardingIfShown } from "./onboardingFlow"
+import {
+  consoleSignInCode,
+  describeShareBridgeFailure,
+  LabelledFailure,
+  readIdentityToolkitError,
+  type ShareBridgeObservations,
+} from "./shareBridgeDiagnosis"
+import {
+  laneCookieGeneration,
+  LEGACY_GUARDED_SHARE,
+  sessionCookieScope,
+} from "./sessionCookieScope"
 import {
   defaultOrgSlug,
   derivePassword,
@@ -84,6 +101,10 @@ const email = previewTestEmail(scope, account)
 const uid = previewTestUID(scope, account)
 const api = `https://pr-${pr}-api.heyditto.ai`
 const origin = (name: string) => `https://pr-${pr}-${name}.heyditto.ai`
+// The hosts a lane's session cookies may sit on (DITTO-325).
+const apiHost = new URL(api).hostname
+const shareHost = new URL(origin("share")).hostname
+const laneHosts = new Set([apiHost, shareHost])
 const firebasePreviewURL = process.env.FIREBASE_PREVIEW_URL
 const output = "test-results/unified-preview"
 mkdirSync(output, { recursive: true })
@@ -281,6 +302,274 @@ async function backroomOAuthChecks(): Promise<void> {
   }
 }
 
+/**
+ * A lane's session cookies must stay on the lane's own hosts (DITTO-325). A
+ * Domain=heyditto.ai lane cookie rides along on every heyditto.ai request,
+ * production included, and those piled up across previews until Cloudflare
+ * answered 431. Files a second account into the roster and switches back, so
+ * the create, enroll and switch writers have all set cookies before the jar
+ * is read. Records its own rows and never throws; details carry cookie names,
+ * hosts and HTTP statuses only, never values. A lane whose backend predates
+ * host-only lane cookies gets a warning row rather than a failure (see
+ * sessionCookieScope).
+ */
+async function cookieScopeChecks(): Promise<void> {
+  const password = derivePassword(secret!, scope)
+  const second =
+    roster.accounts.find((spec) => spec.handle === "friend") ??
+    roster.accounts.find((spec) => spec.handle !== account)
+  const webKey = process.env.FIREBASE_WEB_API_KEY
+  let secondToken = ""
+  let current = "cookie scope: second account and switch"
+  const redact = (text: string) =>
+    [password, secondToken]
+      .filter(Boolean)
+      .reduce((out, value) => out.split(value).join("[redacted]"), text)
+  try {
+    if (second && webKey) {
+      const response = await fetch(
+        "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" +
+          encodeURIComponent(webKey),
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            // The web key only accepts heyditto.ai referrers.
+            Referer: origin("app") + "/",
+          },
+          body: JSON.stringify({
+            email: previewTestEmail(scope, second.handle),
+            password,
+            returnSecureToken: true,
+          }),
+        }
+      )
+      const body = (await response.json().catch(() => ({}))) as {
+        idToken?: string
+      }
+      if (!response.ok || !body.idToken)
+        throw new Error(`${second.handle} sign-in HTTP ${response.status}`)
+      secondToken = body.idToken
+    }
+    // From the app page, so the real browser stores whatever the lane sets.
+    const writes = await page.evaluate(
+      async ({ api, token, activeUID }) => {
+        const post = async (path: string, init: RequestInit) =>
+          (
+            await fetch(api + path, {
+              ...init,
+              method: "POST",
+              credentials: "include",
+            })
+          ).status
+        const bearer = { Authorization: `Bearer ${token}` }
+        const created = token
+          ? await post("/api/v5/auth/session", { headers: bearer })
+          : 0
+        const enrolled = token
+          ? await post("/api/v5/auth/session/enroll", { headers: bearer })
+          : 0
+        const switched = await post("/api/v5/auth/session/switch", {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userID: activeUID }),
+        })
+        const response = await fetch(api + "/api/v5/auth/session", {
+          credentials: "include",
+        })
+        const body = (await response.json().catch(() => ({}))) as {
+          userID?: string
+          accounts?: Array<{ userID?: string }>
+        }
+        return {
+          created,
+          enrolled,
+          switched,
+          userID: body.userID ?? "",
+          accounts: (body.accounts ?? []).map((entry) => entry.userID ?? ""),
+        }
+      },
+      { api, token: secondToken, activeUID: uid }
+    )
+    const statuses = `create ${writes.created}, enroll ${writes.enrolled}, switch ${writes.switched}`
+    if (
+      writes.switched !== 204 ||
+      (secondToken && (writes.created !== 204 || writes.enrolled !== 204))
+    )
+      throw new Error(`session writes answered ${statuses}`)
+    if (writes.userID !== uid)
+      throw new Error("switch did not return the session to the first account")
+    if (
+      second &&
+      secondToken &&
+      !writes.accounts.includes(previewTestUID(scope, second.handle))
+    )
+      throw new Error(`${second.handle} missing from the session roster`)
+    checks.push({
+      service: current,
+      status: secondToken ? "pass" : "skipped",
+      detail: secondToken
+        ? `${second?.handle} added (${statuses}); roster holds ${writes.accounts.length}`
+        : `${second ? "FIREBASE_WEB_API_KEY unset" : "roster has one account"}; first account only (switch ${writes.switched})`,
+    })
+
+    current = "cookie scope"
+    const verdict = sessionCookieScope(
+      await context.cookies(),
+      apiHost,
+      laneHosts
+    )
+    checks.push({ service: current, ...verdict })
+    if (verdict.status === "fail") process.exitCode = 1
+  } catch (error) {
+    checks.push({
+      service: current,
+      status: "fail",
+      detail: redact(
+        (error instanceof Error ? error.message : String(error)).split("\n")[0]
+      ),
+    })
+    process.exitCode = 1
+  }
+}
+
+/**
+ * Continues as the primary account through the share sign-in page's "Continue
+ * as" bridge (DITTO-325), then reloads the sign-in page. When it does not
+ * finish, throws a LabelledFailure naming the wait it was on and what the
+ * page and network showed: the bridge's data-state, the handoff, the
+ * custom-token sign-in and share POST statuses, Firebase's error code and the
+ * page's #sign-in-error text. A Firebase web key that refuses the share host
+ * is called out by name. Never reads a token, cookie or key.
+ */
+async function shareSessionBridge(
+  sharePage: Page,
+  shareSignIn: string
+): Promise<void> {
+  const shareOrigin = origin("share")
+  const seen: ShareBridgeObservations = {
+    step: "the bridge to list the primary account",
+    timedOut: false,
+    bridgeState: null,
+    accountListed: null,
+    handoff: [],
+    identityToolkit: [],
+    consoleCodes: [],
+    shareSession: null,
+    signInError: null,
+    shareHost,
+    firebaseProject: null,
+  }
+  const reads: Array<Promise<void>> = []
+  const onResponse = (response: Response) => {
+    const url = new URL(response.url())
+    const method = response.request().method()
+    if (
+      url.origin === api &&
+      url.pathname === "/api/v5/auth/session/handoff" &&
+      method === "POST"
+    )
+      seen.handoff.push(response.status())
+    else if (
+      url.origin === shareOrigin &&
+      url.pathname === "/auth/session" &&
+      method === "POST"
+    )
+      seen.shareSession = response.status()
+    else if (
+      url.hostname === "identitytoolkit.googleapis.com" &&
+      url.pathname.endsWith(":signInWithCustomToken") &&
+      method === "POST"
+    ) {
+      // A successful answer carries ID and refresh tokens: read error bodies only.
+      if (response.ok())
+        seen.identityToolkit.push({ status: response.status() })
+      else
+        reads.push(
+          response
+            .json()
+            .catch(() => null)
+            .then((body) => {
+              seen.identityToolkit.push(
+                readIdentityToolkitError(response.status(), body)
+              )
+            })
+        )
+    }
+  }
+  const onConsole = (message: ConsoleMessage) => {
+    const code = consoleSignInCode(message.text())
+    if (code) seen.consoleCodes.push(code)
+  }
+  sharePage.on("response", onResponse)
+  sharePage.on("console", onConsole)
+  const bridge = sharePage.locator("#preview-session-bridge")
+  const errorLine = sharePage.locator("#sign-in-error")
+  const continueAs = bridge
+    .locator("#preview-session-accounts")
+    .getByText(email, { exact: true })
+  try {
+    await continueAs.waitFor()
+    seen.step = "the share host's POST /auth/session"
+    // The page shows #sign-in-error instead of posting when the Firebase
+    // sign-in or the handoff fails, so stop at whichever comes first.
+    const posted = sharePage
+      .waitForResponse(
+        (response) =>
+          response.url() === shareOrigin + "/auth/session" &&
+          response.request().method() === "POST"
+      )
+      .then((response) => response.status())
+    const refused = errorLine
+      .waitFor({ state: "visible" })
+      .then(() => "sign-in error" as const)
+    // The loser keeps waiting; mark both handled so a later rejection, or one
+    // left behind when the click throws, cannot crash the report.
+    for (const pending of [posted, refused]) pending.catch(() => {})
+    await continueAs.click()
+    const answer = await Promise.race([posted, refused])
+    if (answer !== 204) throw new Error("bridge did not get a share session")
+    seen.step = "the redirect after the share session"
+    // The page returns to the redirect path once the share host has a session.
+    await sharePage.waitForURL(shareOrigin + "/")
+    seen.step = "the share sign-in page reload"
+    if (!(await sharePage.goto(shareSignIn))?.ok())
+      throw new Error("share sign-in document unavailable after the bridge")
+  } catch (error) {
+    seen.timedOut = error instanceof Error && error.name === "TimeoutError"
+    const brief = { timeout: 2_000 }
+    seen.bridgeState = await bridge
+      .getAttribute("data-state", brief)
+      .catch(() => null)
+    seen.accountListed = await continueAs
+      .count()
+      .then((count) => count > 0)
+      .catch(() => null)
+    seen.signInError = (await errorLine.isVisible().catch(() => false))
+      ? await errorLine.textContent(brief).catch(() => null)
+      : null
+    seen.firebaseProject = await sharePage
+      .locator("#firebase-web-config")
+      .textContent(brief)
+      .then((text) => {
+        const projectId = (JSON.parse(text ?? "{}") as { projectId?: unknown })
+          .projectId
+        return typeof projectId === "string" ? projectId : null
+      })
+      .catch(() => null)
+    await Promise.race([
+      Promise.allSettled(reads),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ])
+    const password = derivePassword(secret!, scope)
+    throw new LabelledFailure(
+      describeShareBridgeFailure(seen).split(password).join("[redacted]")
+    )
+  } finally {
+    sharePage.off("response", onResponse)
+    sharePage.off("console", onConsole)
+  }
+}
+
 try {
   stage = "firebase preview redirect"
   if (!firebasePreviewURL)
@@ -465,13 +754,34 @@ try {
     })
     await servicePage.close()
   }
+  stage = "cookie scope"
+  await cookieScopeChecks()
   stage = "share"
+  const shareSignIn = origin("share") + "/auth/sign-in?redirect=%2F"
+  // A DITTO-325 lane keeps the share host's sessions apart from the API's, so
+  // its sign-in page renders no roster until this browser signs in there
+  // too. Its "Continue as" bridge does that from the API's roster.
+  const generation = laneCookieGeneration(await context.cookies())
+  const shareBridge = generation === "host-only"
   const sharePage = await context.newPage()
-  const shareDocument = await sharePage.goto(
-    origin("share") + "/auth/sign-in?redirect=%2F"
-  )
+  sharePage.setDefaultTimeout(45_000)
+  const shareDocument = await sharePage.goto(shareSignIn)
   if (!shareDocument?.ok())
     throw new Error("Share sign-in document unavailable")
+  if (shareBridge) {
+    stage = "share session bridge"
+    await shareSessionBridge(sharePage, shareSignIn)
+    // The share host's own cookies are held to the same scope, and it must
+    // now hold a session of its own.
+    const shareScope = sessionCookieScope(
+      await context.cookies(),
+      shareHost,
+      laneHosts
+    )
+    checks.push({ service: "share cookie scope", ...shareScope })
+    if (shareScope.status !== "pass") process.exitCode = 1
+    stage = "share"
+  }
   const rosterEntry = sharePage.locator(
     'form[action="/auth/switch"] input[name="uid"]'
   )
@@ -484,7 +794,9 @@ try {
       uid
     ))
   )
-    throw new Error("Share server did not recognize the preview account roster")
+    throw generation === "legacy-guarded"
+      ? new LabelledFailure(LEGACY_GUARDED_SHARE)
+      : new Error("Share server did not recognize the preview account roster")
   const shareLinks = await sharePage
     .locator("a[href]")
     .evaluateAll((anchors) =>
@@ -506,19 +818,29 @@ try {
     service: "share",
     status: "pass",
     detail:
+      (shareBridge
+        ? `Bridge continued as ${account} from the lane API roster; `
+        : "") +
       "Server-rendered signed-in account roster and canonical app backlink",
   })
   await sharePage.close()
   if (wrongBackend) throw new Error("Cross-environment API request blocked")
   if (services.backroom) await backroomOAuthChecks()
-} catch {
+} catch (error) {
+  // A LabelledFailure's detail was written by this smoke from statuses, codes
+  // and hosts; every other error may carry credentials and stays suppressed.
   checks.push({
     service: stage,
     status: "fail",
     detail:
-      "UI/session assertion failed; session HTTP " +
+      (error instanceof LabelledFailure
+        ? error.detail
+        : "UI/session assertion failed") +
+      "; session HTTP " +
       sessionHTTP.join(", ") +
-      "; raw error suppressed to protect credentials",
+      (error instanceof LabelledFailure
+        ? ""
+        : "; raw error suppressed to protect credentials"),
   })
   const failedPage = context.pages().at(-1) ?? page
   await failedPage
