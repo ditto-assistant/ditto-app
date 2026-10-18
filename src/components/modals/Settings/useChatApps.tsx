@@ -21,6 +21,7 @@ import { flexiblePlanRestricts } from "@/api/billingResources"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { announceConnectionBonus } from "@/lib/connectionBonus"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
 
@@ -290,13 +291,13 @@ export function useChatApps(
       return { kind: "error" }
     }
     track("connectors", { action: "connect_succeeded", provider })
-    toast.success(
-      t(msg("Connected {{name}}."), {
-        name: conn.displayName || conn.name || provider,
-      })
-    )
+    const name = conn.displayName || conn.name || provider
+    toast.success(t(msg("Connected {{name}}."), { name }))
+    announceConnectionBonus(result.ok.connectionBonus, name, t)
     void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     void refetchConnections()
+    // The catalog carries the bonus offer; a first connection uses it up.
+    if (result.ok.connectionBonus > 0) void refetchConnectors()
     return { kind: "done" }
   }
 

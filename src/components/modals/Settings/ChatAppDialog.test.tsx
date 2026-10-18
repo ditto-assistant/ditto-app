@@ -17,6 +17,11 @@ import {
 
 vi.mock("@/i18n", () => ({
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
+  msg: (key: string) => key,
+  useT:
+    () =>
+    (key: string, params: Record<string, string> = {}): string =>
+      key.replace(/\{\{(\w+)\}\}/g, (_, name: string) => params[name] ?? ""),
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
@@ -433,5 +438,65 @@ describe("Slack reconnect", () => {
     const signal = onConnect.mock.calls[0][2] as AbortSignal
     result.unmount()
     expect(signal.aborted).toBe(true)
+  })
+})
+
+describe("ChatAppDialog chat app bonus offer (DITTO-1070)", () => {
+  const unconnected = (connectionBonus: number): ChatApp => ({
+    id: "telegram",
+    name: "Telegram",
+    logoKey: "telegram",
+    description: "",
+    connector: {
+      id: "telegram",
+      name: "Telegram",
+      authKind: "phone",
+      logoKey: "telegram",
+      description: "",
+      enabled: true,
+      comingSoon: false,
+      officialApi: false,
+      setupSummary: "",
+      setupUrl: "",
+      connectionBonus,
+    },
+    bot: null,
+    botInstalls: 0,
+    connected: false,
+    needsAttention: false,
+    comingSoon: false,
+  })
+
+  it("offers the bonus before the first connection", () => {
+    renderDialog(() => unconnected(1_000_000_000))
+    expect(screen.getByTestId("chat-app-connection-bonus").textContent).toBe(
+      "Earn 1B free credits when you connect Telegram for the first time."
+    )
+  })
+
+  it("offers nothing once the bonus cannot be earned", () => {
+    renderDialog(() => unconnected(0))
+    expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
+  })
+
+  it("offers nothing on a connected app or behind the paid-plan gate", () => {
+    renderDialog(() => ({
+      ...unconnected(1_000_000_000),
+      connection: makeConnection(),
+      connected: true,
+    }))
+    expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
+    cleanup()
+    render(() => (
+      <ChatAppDialog
+        app={unconnected(1_000_000_000)}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
   })
 })

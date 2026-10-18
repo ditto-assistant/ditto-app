@@ -45,6 +45,10 @@ export const ConnectorSchema = z.object({
   risk: ConnectorRiskSchema.optional(),
   setupSummary: z.string().optional().default(""),
   setupUrl: z.string().optional().default(""),
+  // Tokens this account can still earn by connecting this app for the first
+  // time (the chat app bonus). Not part of the catalog entry on the wire:
+  // listConnectors copies it in from the response's connectionBonuses map.
+  connectionBonus: z.number().optional().default(0),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
 
@@ -53,6 +57,11 @@ export const ConnectorListSchema = z.object({
     .array(ConnectorSchema)
     .nullable()
     .transform((v) => v ?? []),
+  connectionBonuses: z
+    .record(z.string(), z.number())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? {}),
 })
 
 export const ConnectionStatusSchema = z.enum([
@@ -152,6 +161,9 @@ export type Challenge = z.infer<typeof ChallengeSchema>
 export const ConnectOutcomeSchema = z.object({
   connection: ConnectionSchema.optional(),
   challenge: ChallengeSchema.optional(),
+  // Tokens granted by the chat app bonus for this connection; 0 when none
+  // (a reconnect, an app already rewarded, or an older backend).
+  connectionBonus: z.number().optional().default(0),
 })
 export type ConnectOutcome = z.infer<typeof ConnectOutcomeSchema>
 
@@ -182,7 +194,16 @@ export function listConnectors(): Promise<Result<Connector[]>> {
   return fetchDittoAPI(
     (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,
     ConnectorListSchema
-  ).then((r) => (r.err ? r : { ok: r.ok.connectors }))
+  ).then((r) =>
+    r.err
+      ? r
+      : {
+          ok: r.ok.connectors.map((c) => ({
+            ...c,
+            connectionBonus: r.ok.connectionBonuses[c.id] ?? 0,
+          })),
+        }
+  )
 }
 
 /**

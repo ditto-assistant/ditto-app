@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Coins,
   ExternalLink,
   Loader2,
   MessageSquareDashed,
@@ -32,7 +33,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
-import { T } from "@/i18n"
+import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
@@ -93,6 +95,35 @@ export function chatAppStatus(app: ChatApp): SettingsAppStatus {
   if (app.connected) return "connected"
   if (app.comingSoon) return "coming-soon"
   return "available"
+}
+
+/**
+ * The chat app bonus offer, shown before the first connection. The catalog
+ * only carries an amount while this account can still earn it: never for a
+ * provider it has connected before (a reconnect earns nothing) or an app it
+ * was already rewarded for.
+ */
+export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
+  const t = useT()
+  const amount = () => props.app.connector?.connectionBonus ?? 0
+  return (
+    <Show when={amount() > 0}>
+      <p
+        class="mb-3 flex items-start gap-2 rounded-lg border border-border bg-muted/25 p-3 text-sm"
+        data-testid="chat-app-connection-bonus"
+      >
+        <Coins class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          {t(
+            msg(
+              "Earn {{amount}} free credits when you connect {{name}} for the first time."
+            ),
+            { amount: formatTokens(amount()), name: props.app.name }
+          )}
+        </span>
+      </p>
+    </Show>
+  )
 }
 
 type QRConnector = Pick<Connector, "id" | "name">
@@ -220,6 +251,9 @@ export const ChatAppDialog: Component<{
               </T>
             }
           >
+            <Show when={billingAvailable() && !app().connection}>
+              <ConnectionBonusOffer app={app()} />
+            </Show>
             <Show when={billingAvailable() || app().connection}>
               <ConnectPanel
                 app={app()}

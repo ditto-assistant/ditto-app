@@ -1,7 +1,11 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
 import { createSignal, For, Match, onMount, Show, Switch } from "solid-js"
-import { type Challenge, connectProvider } from "@/api/connectors"
+import {
+  type Challenge,
+  type ConnectOutcome,
+  connectProvider,
+} from "@/api/connectors"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
@@ -11,6 +15,8 @@ import {
 } from "@/lib/connectorOAuth"
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
+import { announceConnectionBonus } from "@/lib/connectionBonus"
+import { useT } from "@/i18n"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 
 type Phase = "working" | "choose" | "done" | "error"
@@ -32,6 +38,7 @@ type Phase = "working" | "choose" | "done" | "error"
 export default function ConnectorOAuthCallback() {
   const params = useParams<{ provider: string }>()
   const navigate = useNavigate()
+  const t = useT()
   const [phase, setPhase] = createSignal<Phase>("working")
   const [detail, setDetail] = createSignal("")
   const [selectChallenge, setSelectChallenge] = createSignal<Challenge | null>(
@@ -59,8 +66,15 @@ export default function ConnectorOAuthCallback() {
     navigate("/", { replace: true })
   }
 
-  const succeed = (code: string) => {
+  const succeed = (code: string, outcome: ConnectOutcome) => {
     markConnectorOAuthComplete(params.provider, code)
+    announceConnectionBonus(
+      outcome.connectionBonus,
+      outcome.connection?.displayName ||
+        outcome.connection?.name ||
+        params.provider,
+      t
+    )
     track("connectors", {
       action: "oauth_callback_succeeded",
       provider: params.provider,
@@ -145,7 +159,7 @@ export default function ConnectorOAuthCallback() {
         )
         return
       }
-      succeed(code)
+      succeed(code, result.ok)
     } finally {
       setSubmitting(false)
     }
@@ -214,7 +228,7 @@ export default function ConnectorOAuthCallback() {
         )
         return
       }
-      succeed(code)
+      succeed(code, result.ok)
     })()
   })
 

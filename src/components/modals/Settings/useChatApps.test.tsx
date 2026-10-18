@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
+import { toast } from "@/lib/toast"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
@@ -330,6 +331,36 @@ describe("useChatApps connector thread refresh", () => {
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["sessions"],
     })
+  })
+
+  it("announces a granted chat app bonus and refreshes the offer", async () => {
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    const success = vi.spyOn(toast, "success")
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+    render(() => <Probe />)
+    await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
+    const catalogLoads = mocks.listConnectors.mock.calls.length
+
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection, connectionBonus: 0 },
+    })
+    await chatApps?.handleConnect("googlemessages", {})
+    expect(success.mock.calls.flat().join(" ")).not.toMatch(/free credits/)
+    expect(mocks.listConnectors).toHaveBeenCalledTimes(catalogLoads)
+
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection, connectionBonus: 1_000_000_000 },
+    })
+    await chatApps?.handleConnect("googlemessages", {})
+    expect(success).toHaveBeenCalledWith(
+      expect.stringMatching(/1B free credits for connecting/)
+    )
+    expect(mocks.listConnectors).toHaveBeenCalledTimes(catalogLoads + 1)
+    success.mockRestore()
   })
 
   it("refreshes sessions for an already-paired connection on Apps load", async () => {
