@@ -12,6 +12,8 @@
     "build:dev": "vite build --mode development",
     "simulator": "VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true vite --mode simulator",
     "build:simulator": "VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true vite build --mode simulator",
+    "mockups": "VITE_SIMULATOR=true vite --config vite.config.mockups.ts --mode simulator",
+    "build:mockups": "VITE_SIMULATOR=true vite build --config vite.config.mockups.ts --mode simulator",
     "build:simulator-lib": "VITE_SIMULATOR=true vite build --config vite.config.simulator.ts --mode simulator",
     "serve": "vite preview",
     "clean": "rm -rf build",

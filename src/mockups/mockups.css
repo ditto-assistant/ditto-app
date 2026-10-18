@@ -1,0 +1,188 @@
+/* Picker chrome only. Versions style themselves with app classes/tokens. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.mockup-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.mockup-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklch, var(--background) 92%, transparent);
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+}
+
+.mockup-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.mockup-home {
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+
+.mockup-home::after {
+  content: " /";
+}
+
+.mockup-title {
+  font-weight: 600;
+}
+
+.mockup-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.mockup-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline: auto;
+}
+
+.mockup-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.mockup-version:hover {
+  background: var(--muted);
+}
+
+.mockup-version[aria-current="page"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.mockup-version__key {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+.mockup-tools,
+.mockup-playback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mockup-playback {
+  flex-wrap: wrap;
+}
+
+.mockup-button,
+.mockup-select {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mockup-button[aria-pressed="true"] {
+  background: var(--muted);
+}
+
+.mockup-button--primary {
+  min-width: 72px;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.mockup-button:focus-visible,
+.mockup-version:focus-visible,
+.mockup-select:focus-visible,
+.mockup-scrub:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.mockup-scrub {
+  flex: 1 1 160px;
+  max-width: 420px;
+  accent-color: var(--primary);
+}
+
+.mockup-time {
+  min-width: 92px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.mockup-idea {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.mockup-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.mockup-frame {
+  height: 100%;
+  margin-inline: auto;
+}
+
+.mockup-shell[data-viewport="mobile"] .mockup-frame {
+  width: 390px;
+  max-width: 100%;
+  border-inline: 1px solid var(--border);
+}
+
+.mockup-index {
+  max-width: 640px;
+  margin: 48px auto;
+  padding: 0 16px;
+}
+
+.mockup-index a {
+  color: var(--foreground);
+}
+
+.mockup-index li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-block: 6px;
+}
