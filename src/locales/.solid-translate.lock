@@ -30150,10 +30150,6 @@
       "hash": "f8c2a16b4e69150a",
       "source": "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off."
     },
-    ", plus once for each item it goes through": {
-      "hash": "1941dd3093fb997e",
-      "source": ", plus once for each item it goes through"
-    },
     "“{0}” is ready as a workflow": {
       "hash": "5fb10a3d42745890",
       "source": "“{0}” is ready as a workflow"
@@ -30409,18 +30405,6 @@
     "After": {
       "hash": "7b68fe5510851da3",
       "source": "After"
-    },
-    "AI is not used in a run": {
-      "hash": "e686f3a0e38f0737",
-      "source": "AI is not used in a run"
-    },
-    "AI is used {{n}} times per run": {
-      "hash": "ea1717ba50ca0bb7",
-      "source": "AI is used {{n}} times per run"
-    },
-    "AI is used once per run": {
-      "hash": "0e564438930227ec",
-      "source": "AI is used once per run"
     },
     "AI step (a goal in plain words)": {
       "hash": "4b740510b0e3ec49",
@@ -33017,6 +33001,30 @@
     "Your wallet funds usage. There is no monthly credit reset.": {
       "hash": "583523721b9d07c6",
       "source": "Your wallet funds usage. There is no monthly credit reset."
+    },
+    "AI is not used in a run.": {
+      "hash": "599b3faaab2c35fa",
+      "source": "AI is not used in a run."
+    },
+    "AI is used once per run.": {
+      "hash": "ea3c2f5b09aade07",
+      "source": "AI is used once per run."
+    },
+    "AI is used {{n}} times per run.": {
+      "hash": "000f1e09210305de",
+      "source": "AI is used {{n}} times per run."
+    },
+    "AI is used once for each item it goes through, with no other AI calls.": {
+      "hash": "85a8390777510063",
+      "source": "AI is used once for each item it goes through, with no other AI calls."
+    },
+    "AI is used once per run, plus once for each item it goes through.": {
+      "hash": "9cd384eea94f6347",
+      "source": "AI is used once per run, plus once for each item it goes through."
+    },
+    "AI is used {{n}} times per run, plus once for each item it goes through.": {
+      "hash": "ddc48e7d73bd295d",
+      "source": "AI is used {{n}} times per run, plus once for each item it goes through."
     }
   }
 }
