@@ -40,6 +40,15 @@ export function probeChatDetailsLayout({
     }
   }
   for (const expected of rows) {
+    if (!["text", "inlineImage", "generatedImage"].includes(expected.kind)) {
+      failures.push({
+        id: expected.id,
+        reason: "bad-kind",
+        detail: expected.kind,
+      })
+      results.push({ id: expected.id, kind: expected.kind, measured: false })
+      continue
+    }
     const row = [...document.querySelectorAll("[data-message-id]")].find(
       (el) => el.getAttribute("data-message-id") === expected.id
     )
@@ -93,7 +102,12 @@ export function probeChatDetailsLayout({
         measured = false
       }
     }
-    const image = root.querySelector("img")
+    const image =
+      expected.kind === "inlineImage"
+        ? answer
+        : expected.kind === "generatedImage"
+          ? answer?.querySelector("img")
+          : null
     const imageBox = box(image)
     if (expected.kind !== "text" && requireImages) {
       if (!imageBox?.rendered) {
@@ -158,18 +172,25 @@ export function selftestChatDetailsLayoutProbe() {
     "empty",
     "missing-structure",
     "hidden",
+    "unsupported-kind",
+    "generated-image-good",
+    "generated-image-unrelated",
   ]) {
     const host = document.createElement("div")
     host.style.cssText =
       "position:fixed;top:0;left:0;width:500px;background:white;z-index:999999"
     const detail =
       '<div class="chat-response-details" style="height:40px"><button class="chat-activity-group-trigger" style="height:40px">Details</button></div>'
-    const answer =
-      '<div class="markdown-content" style="height:80px">Answer</div>'
+    const image =
+      '<img alt="Probe image" src="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2720%27%20height=%2720%27/%3E" style="display:block;width:20px;height:20px">'
+    const generated = mode.startsWith("generated-image-")
+    const answer = generated
+      ? `<div class="chat-generated-image-disclosure" style="height:80px">${mode === "generated-image-good" ? image : "Empty disclosure"}</div>`
+      : `<div class="markdown-content" style="height:80px">Answer${mode === "unsupported-kind" ? image : ""}</div>`
     host.innerHTML =
       mode === "empty"
         ? ""
-        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="More actions" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div>`
+        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="More actions" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div>`
     if (mode === "missing-structure")
       host.querySelector('[aria-label="More actions"]').remove()
     if (mode === "hidden")
@@ -177,7 +198,17 @@ export function selftestChatDetailsLayoutProbe() {
     document.body.append(host)
     try {
       const result = probeChatDetailsLayout({
-        rows: [{ id: "probe-selftest", kind: "text" }],
+        rows: [
+          {
+            id: "probe-selftest",
+            kind:
+              mode === "unsupported-kind"
+                ? "typo"
+                : generated
+                  ? "generatedImage"
+                  : "text",
+          },
+        ],
       })
       const expected = {
         good: null,
@@ -185,11 +216,30 @@ export function selftestChatDetailsLayoutProbe() {
         empty: "missing-structure",
         "missing-structure": "missing-structure",
         hidden: "not-rendered",
+        "unsupported-kind": "bad-kind",
+        "generated-image-good": null,
+        "generated-image-unrelated": "not-rendered",
       }[mode]
-      const passed = expected
+      const matchesExpected = expected
         ? !result.ok && result.failures.some((f) => f.reason === expected)
         : result.ok
-      outcomes.push({ mode, passed, expected, failures: result.failures })
+      const coverageCorrect =
+        mode === "unsupported-kind"
+          ? result.measured === 0 &&
+            Object.keys(result.counts).length === 5 &&
+            Object.values(result.counts).every((count) => count === 0)
+          : !generated ||
+            (mode === "generated-image-good"
+              ? result.measured === 1 && result.counts.images === 1
+              : result.measured === 0 && result.counts.images === 0)
+      outcomes.push({
+        mode,
+        passed: matchesExpected && coverageCorrect,
+        expected,
+        measured: result.measured,
+        counts: result.counts,
+        failures: result.failures,
+      })
     } finally {
       host.remove()
     }
