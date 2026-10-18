@@ -45,9 +45,9 @@ const registration = await fetch(api + "/register", {
 })
 if (!registration.ok)
   throw new Error(`/register answered ${registration.status}`)
-const { client_id: clientId } = (await registration.json()) as {
-  client_id: string
-}
+const registered = (await registration.json()) as { client_id?: string }
+const clientId = registered.client_id
+if (!clientId) throw new Error("/register answered without client_id")
 
 const authorize = new URL(api + "/authorize")
 for (const [key, value] of Object.entries({
