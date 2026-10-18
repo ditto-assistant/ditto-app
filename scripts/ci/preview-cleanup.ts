@@ -183,6 +183,56 @@ export async function cleanupPreview(
   return true
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * GitHub REST client for cleanup. A close event runs this job once, so a
+ * transient 5xx or network error used to drop that PR's cleanup for good
+ * (a `discover` 500 for ditto-app#2799 did; DITTO-1051). GETs are retried with
+ * backoff on 5xx/429 and network errors; 4xx answers and POSTs are not, so a
+ * receipt comment is never posted twice.
+ */
+export function githubAPI(
+  token: string,
+  fetcher: typeof fetch = fetch,
+  wait: (ms: number) => Promise<unknown> = sleep,
+  delays: readonly number[] = [2_000, 5_000, 15_000]
+): API {
+  return async <T>(route: string, body?: unknown): Promise<T> => {
+    const method = body ? "POST" : "GET"
+    for (let attempt = 0; ; attempt++) {
+      const retry = method === "GET" && attempt < delays.length
+      let response: Response
+      try {
+        response = await fetcher(`https://api.github.com/${route}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        })
+      } catch (error) {
+        if (!retry) throw error
+        console.log(`GitHub ${route}: ${error}; retrying`)
+        await wait(delays[attempt])
+        continue
+      }
+      if (response.ok) return (await response.json()) as T
+      if (retry && (response.status >= 500 || response.status === 429)) {
+        console.log(`GitHub API ${response.status} for ${route}; retrying`)
+        await wait(delays[attempt])
+        continue
+      }
+      throw Object.assign(
+        new Error(`GitHub API ${response.status} for ${route}`),
+        { status: response.status }
+      )
+    }
+  }
+}
+
 function accessToken(): string {
   const result = spawnSync("bun", ["scripts/firebase-auth-access-token.ts"], {
     encoding: "utf8",
@@ -224,23 +274,7 @@ async function main() {
     throw new Error("Unexpected repository")
   const token = process.env.GITHUB_TOKEN
   if (!token) throw new Error("GITHUB_TOKEN is required")
-  const api: API = async <T>(route: string, body?: unknown): Promise<T> => {
-    const response = await fetch(`https://api.github.com/${route}`, {
-      method: body ? "POST" : "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    })
-    if (!response.ok)
-      throw Object.assign(
-        new Error(`GitHub API ${response.status} for ${route}`),
-        { status: response.status }
-      )
-    return (await response.json()) as T
-  }
+  const api = githubAPI(token)
   if (process.argv[2] === "discover") {
     const event = JSON.parse(
       readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")
