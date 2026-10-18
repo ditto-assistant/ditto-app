@@ -42,4 +42,30 @@ describe("emailInboxLinks", () => {
     )
     expect(links[1].url).toBe("https://outlook.office.com/mail/")
   })
+
+  it("offers every provider for corporate subdomains that start with a provider name", () => {
+    for (const email of [
+      "ops@outlook.acme.com",
+      "support@yahoo.internal-corp.com",
+      "a@live.example.co.uk",
+    ]) {
+      expect(emailInboxLinks(email).map((l) => l.id)).toEqual([
+        "gmail",
+        "outlook",
+        "yahoo",
+        "icloud",
+      ])
+    }
+  })
+
+  it("ignores inherited object properties when matching domains", () => {
+    for (const email of ["a@constructor", "a@__proto__"]) {
+      expect(emailInboxLinks(email).map((l) => l.id)).toEqual([
+        "gmail",
+        "outlook",
+        "yahoo",
+        "icloud",
+      ])
+    }
+  })
 })

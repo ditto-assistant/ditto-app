@@ -39,10 +39,15 @@ function emailDomain(email: string): string {
         .toLowerCase()
 }
 
+/** Country-code TLD, optionally behind co./com. (fr, co.uk, com.au). */
+const REGIONAL_SUFFIX = /^(?:(?:co|com)\.)?[a-z]{2}$/
+
 /** Matches regional variants such as hotmail.co.uk or yahoo.co.jp. */
 function consumerProviderFor(domain: string): EmailInboxProviderId | null {
-  if (CONSUMER_DOMAINS[domain]) return CONSUMER_DOMAINS[domain]
-  const [label] = domain.split(".")
+  if (Object.hasOwn(CONSUMER_DOMAINS, domain)) return CONSUMER_DOMAINS[domain]
+  const dot = domain.indexOf(".")
+  if (dot < 0 || !REGIONAL_SUFFIX.test(domain.slice(dot + 1))) return null
+  const label = domain.slice(0, dot)
   if (label === "hotmail" || label === "outlook" || label === "live") {
     return "outlook"
   }
