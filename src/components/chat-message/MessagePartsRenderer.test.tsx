@@ -232,6 +232,115 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it.each([
+    ["capability_walkthrough", false],
+    ["capability_walkthrough", true],
+    ["capability_discovery", false],
+    ["capability_discovery", true],
+  ] as const)(
+    "keeps direct and Code Mode %s results collapsed with compactAssistant=%s",
+    async (kind, compactAssistant) => {
+      const discovery = {
+        kind,
+        capabilities: [
+          {
+            title: "Plans & pricing",
+            summary: "Reference facts for choosing a plan",
+            category: "about",
+            kind: "concept",
+            how_to: ["Plan reference details remain inspectable"],
+            deep_link: "/settings/usage",
+          },
+        ],
+      }
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          keyPrefix="discovery-details"
+          compactAssistant={compactAssistant}
+          parts={[
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: "discovery",
+                name: "discover_capabilities",
+                args: "{}",
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: "discovery",
+                output: JSON.stringify(discovery),
+              },
+            },
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: "code",
+                name: "run_code",
+                args: JSON.stringify({
+                  code: "return mcp.discover_capabilities({query: 'plans'});",
+                }),
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: "code",
+                output: JSON.stringify({
+                  return: discovery,
+                  tool_calls: 1,
+                }),
+              },
+            },
+            {
+              type: "text",
+              content: "My plan recommendation is in this answer.",
+            },
+          ]}
+        />
+      ))
+      expect(
+        screen.getByText("My plan recommendation is in this answer.")
+      ).toBeVisible()
+      expect(
+        container.querySelector(
+          '[data-generative-card-kind="capability_walkthrough"]'
+        )
+      ).toBeNull()
+      expect(
+        screen.queryByRole("tablist", { name: "Matching features" })
+      ).toBeNull()
+      const details = screen.getByRole("button", { name: /Details/i })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+      expect(container).not.toHaveTextContent(
+        "Plan reference details remain inspectable"
+      )
+      fireEvent.click(details)
+      const result = screen.getByRole("button", {
+        name: /^Looked up Ditto features/i,
+      })
+      fireEvent.click(result)
+      expect(container).toHaveTextContent(
+        "Plan reference details remain inspectable"
+      )
+      const ranCode = screen.getByRole("button", { name: /^Ran code/i })
+      fireEvent.click(ranCode)
+      const output = screen.getByRole("button", { name: "Output" })
+      expect(output).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(output)
+      expect(container.querySelectorAll("pre").length).toBeGreaterThan(1)
+      expect(
+        container.querySelector(
+          '[data-generative-card-kind="capability_walkthrough"]'
+        )
+      ).toBeNull()
+    }
+  )
   it.each([false, true])(
     "keeps compaction snapshots inspectable with compactAssistant=%s",
     (compactAssistant) => {
