@@ -438,19 +438,30 @@ describe("Firebase admin REST", () => {
     const calls: { url: string; init?: RequestInit }[] = []
     const result = await deleteFirebaseUsers(
       admin,
-      ["a", "b", "c"],
+      ["a", "b", "c", "d"],
       fakeFetch(
-        [{ body: { errors: [{ index: 1, message: "USER_NOT_FOUND" }] } }],
+        [
+          {
+            body: {
+              errors: [
+                { index: 1, message: "INSUFFICIENT_PERMISSION" },
+                { index: 3, message: "USER_NOT_FOUND" },
+              ],
+            },
+          },
+        ],
         calls
       )
     )
+    // An already-deleted user is not a failure, and is not counted as
+    // deleted by this call either.
     expect(result).toEqual({
       deleted: 2,
-      failed: [{ uid: "b", message: "USER_NOT_FOUND" }],
+      failed: [{ uid: "b", message: "INSUFFICIENT_PERMISSION" }],
     })
     expect(calls[0].url).toMatch(/accounts:batchDelete$/)
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({
-      localIds: ["a", "b", "c"],
+      localIds: ["a", "b", "c", "d"],
       force: true,
     })
   })

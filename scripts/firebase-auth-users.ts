@@ -114,11 +114,15 @@ export async function deleteFirebaseUsers(
       fetcher
     )
     const errors = response.errors ?? []
-    for (const error of errors)
+    for (const error of errors) {
+      // Already gone (e.g. deleted between listing and this call) is the
+      // outcome we wanted, not a failure.
+      if (/USER_NOT_FOUND/.test(error.message ?? "")) continue
       result.failed.push({
         uid: error.localId ?? chunk[error.index] ?? "?",
         message: error.message ?? "unknown error",
       })
+    }
     result.deleted += chunk.length - errors.length
   }
   return result

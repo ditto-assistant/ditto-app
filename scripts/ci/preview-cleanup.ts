@@ -222,6 +222,8 @@ export function githubAPI(
       if (response.ok) return (await response.json()) as T
       if (retry && (response.status >= 500 || response.status === 429)) {
         console.log(`GitHub API ${response.status} for ${route}; retrying`)
+        // Release the connection instead of leaving it to the GC.
+        await response.body?.cancel().catch(() => {})
         await wait(delays[attempt])
         continue
       }

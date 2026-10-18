@@ -268,13 +268,20 @@ test("Auth domain cleanup runs once per preview site and stops on failure", () =
 test("GitHub GETs retry transient failures; 4xx and POSTs fail at once", async () => {
   const waits: number[] = []
   const wait = async (ms: number) => void waits.push(ms)
+  let cancelled = 0
   const script = (...steps: (number | Error)[]) => {
     const calls: string[] = []
     const fetcher = (async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method} ${url}`)
       const step = steps.shift()!
       if (step instanceof Error) throw step
-      return new Response(JSON.stringify({ step }), { status: step })
+      const response = new Response(JSON.stringify({ step }), { status: step })
+      const cancel = response.body!.cancel.bind(response.body)
+      response.body!.cancel = async (reason?: unknown) => {
+        cancelled++
+        return cancel(reason)
+      }
+      return response
     }) as unknown as typeof fetch
     return { calls, api: githubAPI("t", fetcher, wait, [1, 2, 3]) }
   }
@@ -284,6 +291,8 @@ test("GitHub GETs retry transient failures; 4xx and POSTs fail at once", async (
   assert.deepEqual(await flaky.api(`${root}/pulls/2799`), { step: 200 })
   assert.equal(flaky.calls.length, 3)
   assert.deepEqual(waits, [1, 2])
+  // The discarded 500 body was released before retrying.
+  assert.equal(cancelled, 1)
 
   // Retries are bounded and the final status is reported.
   const down = script(502, 502, 502, 503)

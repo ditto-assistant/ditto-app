@@ -113,6 +113,9 @@ async function resolveStates(
               Accept: "application/vnd.github+json",
               ...(token ? { Authorization: "Bearer " + token } : {}),
             },
+            // A stalled lookup would hold Promise.all forever; time it out
+            // so the scope lands in the catch below as UNKNOWN (spared).
+            signal: AbortSignal.timeout(30_000),
           }
         )
         if (response.ok)
