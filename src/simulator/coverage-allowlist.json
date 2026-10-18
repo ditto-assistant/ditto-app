@@ -193,6 +193,12 @@
       "kind": "fetch",
       "target": "`http://127.0.0.1:${p}/callback`",
       "reason": "Hands a login token to the CLI on the visitor's own machine from the /cli-auth route, which a terminal login opens; not reachable in the demo."
+    },
+    {
+      "file": "src/components/v2/WorkbookEditor.tsx",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Downloads workbook bytes from a presigned storage URL or imported file URL, not the Ditto API. Ditto authentication headers must not be sent to third-party file origins."
     }
   ],
   "unresolved": [

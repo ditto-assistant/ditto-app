@@ -59,8 +59,8 @@ import type {
 import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
 import {
   canAutoApplyDocumentProposal,
-  documentInstructionAllowsFormatting,
   type DocumentAssistantSubmission,
+  documentInstructionAllowsFormatting,
 } from "@/lib/documentAssistant"
 import { Button } from "@/components/ui/button"
 import {
@@ -144,6 +144,13 @@ const artifactImageURLCacheKey = (
  * File identity and save state share one bar. Markdown owns a document
  * workspace with a live outline and the same guarded editor used elsewhere.
  */
+const WorkbookEditor = lazy(() => import("./WorkbookEditor"))
+const WorkbookLoading = () => (
+  <div class="v2-directory-state" role="status">
+    Opening workbook…
+  </div>
+)
+
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
   onBack: () => void
@@ -153,6 +160,22 @@ export default function V2FilePreview(props: {
   focusDocument?: boolean
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
+  if (
+    import.meta.env.DEV &&
+    new URLSearchParams(window.location.search).get("workbook-preview") === "1"
+  ) {
+    return (
+      <Suspense fallback={<WorkbookLoading />}>
+        <WorkbookEditor
+          onBack={() => {
+            const url = new URL(window.location.href)
+            url.searchParams.delete("workbook-preview")
+            window.location.assign(url.href)
+          }}
+        />
+      </Suspense>
+    )
+  }
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const documentReturnFocus =
@@ -1247,6 +1270,15 @@ export default function V2FilePreview(props: {
       classList={{
         "is-fullscreen": fullscreen(),
         "is-document": displayKind() === "markdown",
+        "has-workbook":
+          artifact()?.metadata?.workbookFormat === "xlsx" ||
+          (/\.xlsx$/i.test(
+            artifact()?.originalFilename ||
+              artifact()?.path ||
+              artifact()?.title ||
+              ""
+          ) &&
+            !!artifactOpenURL(artifact(), attachment())),
       }}
       ref={(element) => {
         rootRef = element
@@ -1849,6 +1881,35 @@ export default function V2FilePreview(props: {
               aria-label={`${canEditContent() && isEditing() ? "Edit" : "Read"} ${title()}`}
             />
           </Match>
+          <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
+            <Suspense fallback={<WorkbookLoading />}>
+              <WorkbookEditor
+                initialContent={artifact()?.content}
+                artifactId={artifact()?.id}
+                artifactAgentId={artifact()?.agentId}
+                artifactRevision={artifact()?.revision}
+                canSave={canEditContent()}
+                initialURL={
+                  safeBrowserURL(
+                    artifact()?.content?.match(
+                      /^\[workbook-source\]: (https?:\/\/\S+)$/m
+                    )?.[1]
+                  ) ||
+                  (typeof artifact()?.metadata?.workbookFileURL === "string"
+                    ? safeBrowserURL(
+                        artifact()!.metadata!.workbookFileURL as string
+                      )
+                    : undefined)
+                }
+                initialFilename={String(
+                  artifact()?.metadata?.workbookFilename ||
+                    artifact()?.title ||
+                    "Untitled.xlsx"
+                )}
+                onBack={props.onBack}
+              />
+            </Suspense>
+          </Match>
           <Match when={displayKind() === "markdown"}>
             <V2DocumentWorkspace controlsHost={documentOutlineHost()}>
               <div class="v2-preview-wysiwyg">
@@ -1878,6 +1939,7 @@ export default function V2FilePreview(props: {
                 displayKind={displayKind()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
+                onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
                     contentType: file().contentType,
@@ -2008,6 +2070,7 @@ function V2ArtifactPreview(props: {
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
   plainText: boolean
   docxEnabled: boolean
+  onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
   const openURL = () => artifactOpenURL(props.artifact, props.attachment)
@@ -2053,6 +2116,38 @@ function V2ArtifactPreview(props: {
         </div>
       }
     >
+      <Match
+        when={
+          /\.xlsx$/i.test(
+            props.artifact.originalFilename ||
+              props.artifact.path ||
+              props.artifact.title
+          ) && !!openURL()
+        }
+      >
+        <Suspense fallback={<WorkbookLoading />}>
+          <WorkbookEditor
+            sourceId={JSON.stringify([
+              props.artifact.agentId,
+              props.artifact.id,
+            ])}
+            initialURL={safeBrowserURL(
+              props.artifact.fileURL ||
+                props.attachment?.fileURL ||
+                props.artifact.downloadURL ||
+                props.attachment?.url ||
+                openURL()
+            )}
+            initialFilename={
+              props.artifact.originalFilename || props.artifact.title
+            }
+            onBack={() => {
+              if (props.onBack) props.onBack()
+              else window.history.back()
+            }}
+          />
+        </Suspense>
+      </Match>
       <Match when={props.displayKind === "html" && !!storedHtml()}>
         <iframe
           class="v2-html-preview"

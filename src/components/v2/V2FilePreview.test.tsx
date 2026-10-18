@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
   viewMemory: vi.fn(),
@@ -73,6 +74,21 @@ const mocks = vi.hoisted(() => ({
     }
   >(),
 }))
+
+vi.mock("./WorkbookEditor", async () => {
+  await new Promise<void>((resolve) => {
+    mocks.releaseWorkbook = resolve
+  })
+  return {
+    default: (props: { sourceId?: string; artifactId?: string }) => (
+      <div
+        data-testid="workbook-ready"
+        data-source-id={props.sourceId}
+        data-artifact-id={props.artifactId}
+      />
+    ),
+  }
+})
 
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
@@ -278,6 +294,93 @@ describe("V2FilePreview", () => {
 
   // The point of the redesign: chrome is one bar, not header + segmented
   // control + footer.
+  it("retains preview actions for legacy XLSX without workbook metadata or a source URL", async () => {
+    const legacy = {
+      ...artifact,
+      title: "Legacy.xlsx",
+      path: "Legacy.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = { artifact: legacy }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: legacy.id,
+          agentId: legacy.agentId,
+          artifact: legacy,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector(".v2-file-preview")).not.toHaveClass(
+        "has-workbook"
+      )
+    )
+    expect(document.querySelector(".v2-preview-bar")).toBeInTheDocument()
+  })
+  it("shows a workbook loading state until the editor chunk resolves", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Budget.xlsx",
+      metadata: { workbookFormat: "xlsx" },
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    try {
+      await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+      expect(screen.getByText("Opening workbook…")).toHaveAttribute(
+        "role",
+        "status"
+      )
+    } finally {
+      mocks.releaseWorkbook?.()
+    }
+    expect(await screen.findByTestId("workbook-ready")).toBeInTheDocument()
+  })
+  it("passes a stable legacy attachment identity without making it a writable artifact target", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Same.xlsx",
+      path: "Same.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      fileURL: "https://example.com/source.xlsx",
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+    mocks.releaseWorkbook?.()
+    const editor = await screen.findByTestId("workbook-ready")
+    expect(editor).toHaveAttribute(
+      "data-source-id",
+      JSON.stringify([workbook.agentId, workbook.id])
+    )
+    expect(editor).not.toHaveAttribute("data-artifact-id")
+  })
   it("spends a single bar on chrome", () => {
     renderPreview()
     expect(document.querySelectorAll(".v2-preview-bar")).toHaveLength(1)

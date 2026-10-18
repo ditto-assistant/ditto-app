@@ -653,6 +653,65 @@ describe("V2FilesDirectory", () => {
     expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
   })
 
+  it("continues uploading selected files after a workbook read fails", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const invalid = new File(["not XLSX"], "broken.xlsx")
+    Object.defineProperty(invalid, "arrayBuffer", {
+      value: async () => new TextEncoder().encode("not XLSX").buffer,
+    })
+    const next = new File(["keep"], "notes.md", { type: "text/markdown" })
+    Object.defineProperty(next, "text", { value: async () => "keep" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [invalid, next] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "notes.md",
+          artifactType: "markdown",
+          content: "keep",
+        })
+      )
+    )
+  })
+  it("normalizes plain-text uploads and continues with Markdown beside workbook support", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const plainText = new File(["skip"], "notes.txt", {
+      type: "text/plain",
+    })
+    const supported = new File(["keep"], "notes.md", {
+      type: "text/markdown",
+    })
+    Object.defineProperty(plainText, "text", { value: async () => "skip" })
+    Object.defineProperty(supported, "text", { value: async () => "keep" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [plainText, supported] },
+    })
+    await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledTimes(2))
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "notes.txt",
+        path: "notes.txt.md",
+        artifactType: "markdown",
+        content: "skip",
+      })
+    )
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "notes.md",
+        artifactType: "markdown",
+        content: "keep",
+      })
+    )
+  })
   it("creates ordinary documents using the backend Markdown artifact contract", async () => {
     let directory!: ReturnType<typeof useV2FilesDirectory>
     const Capture = () => {
@@ -696,11 +755,11 @@ describe("V2FilesDirectory", () => {
     expect(new Set(paths).size).toBe(2)
     expect(
       paths.every(
-        (path) => path.startsWith("documents/") && path.endsWith(".md")
+        (path) => path.startsWith("Untitled document ") && path.endsWith(".md")
       )
     ).toBe(true)
   })
-  it("creates a document when randomUUID is unavailable", async () => {
+  it("creates documents and workbooks when randomUUID is unavailable", async () => {
     const originalCrypto = globalThis.crypto
     vi.stubGlobal("crypto", {
       getRandomValues: (bytes: Uint8Array) => {
@@ -714,19 +773,27 @@ describe("V2FilesDirectory", () => {
         directory = useV2FilesDirectory()
         return <div />
       }
-      mocks.createArtifact.mockResolvedValueOnce({
-        ...artifact,
-        agentId: "main",
-      })
+      mocks.createArtifact
+        .mockReset()
+        .mockResolvedValue({ ...artifact, agentId: "main" })
       render(() => (
         <V2FilesDirectoryProvider>
           <Capture />
         </V2FilesDirectoryProvider>
       ))
       await directory.createDocument()
-      expect(mocks.createArtifact).toHaveBeenCalledWith(
+      await directory.createDocument("spreadsheet")
+      expect(mocks.createArtifact).toHaveBeenNthCalledWith(
+        1,
         expect.objectContaining({
-          path: expect.stringMatching(/^documents\/[a-f0-9]+\.md$/),
+          path: expect.stringMatching(/^Untitled document [a-f0-9]+\.md$/),
+        })
+      )
+      expect(mocks.createArtifact).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          path: expect.stringMatching(/^workbooks\/[a-f0-9]+\.md$/),
+          metadata: expect.objectContaining({ workbookFormat: "xlsx" }),
         })
       )
     } finally {

@@ -1,0 +1,859 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor as waitForDOM,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { IDBFactory } from "fake-indexeddb"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import WorkbookEditor from "./WorkbookEditor"
+import { newWorkbook } from "./workbookEngine"
+import * as workbookEngine from "./workbookEngine"
+import { within } from "@solidjs/testing-library"
+
+const mocks = vi.hoisted(() => ({
+  uid: "qa-user",
+  upload: vi.fn(),
+  update: vi.fn(),
+  create: vi.fn(),
+  request: vi.fn(),
+  graph: vi.fn<() => { ready: boolean; canWrite: boolean; kgID: string }>(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => mocks.graph,
+}))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useCreateAgentArtifact: () => ({
+    isPending: false,
+    mutateAsync: mocks.create,
+  }),
+  useUpdateAgentArtifactContent: () => ({
+    isPending: false,
+    mutateAsync: mocks.update,
+  }),
+}))
+vi.mock("@/api/userContent", () => ({ uploadFile: mocks.upload }))
+vi.mock("@/api/documentAssistant", () => ({
+  requestDocumentAssistant: mocks.request,
+}))
+vi.mock("@tanstack/solid-query", () => ({
+  createMutation: (
+    options: () => { mutationFn: (input: unknown) => unknown }
+  ) => ({
+    isPending: false,
+    mutateAsync: (input: unknown) => options().mutationFn(input),
+  }),
+}))
+// These functional assertions include real XLSX compression and IndexedDB
+// transactions; the full suite can exceed the DOM helper's default one second.
+const waitFor: typeof waitForDOM = (callback, options) =>
+  waitForDOM(callback, { timeout: 5000, ...options })
+let accountSequence = 0
+function mount(canSave = true) {
+  render(() => (
+    <WorkbookEditor
+      onBack={() => {}}
+      artifactId="qa-workbook"
+      artifactRevision={3}
+      canSave={canSave}
+    />
+  ))
+  return screen.getByRole("button", { name: "Save workbook to Library" })
+}
+async function seedDraft(
+  baseRevision?: number,
+  dirty?: boolean,
+  overrides: { isCopy?: boolean; copyArtifactId?: string } = {},
+  artifactKey = "qa-workbook"
+) {
+  const book = newWorkbook()
+  book.worksheets[0].getCell("A1").value = 42
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("ditto-local-workbooks", 1)
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore("workbooks")
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("workbooks", "readwrite")
+    tx.objectStore("workbooks").put(
+      { name: "QA.xlsx", model: book.model, baseRevision, dirty, ...overrides },
+      `${mocks.uid}::${artifactKey}`
+    )
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
+}
+describe("Workbook editor persistence and permissions", () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    // A save/cleanup transaction from the previous fixture must not adopt the
+    // next fixture's fake database or count as its Library request.
+    mocks.uid = `qa-user-${++accountSequence}`
+    vi.stubGlobal("indexedDB", new IDBFactory())
+    mocks.graph.mockReturnValue({ ready: true, canWrite: true, kgID: "" })
+    mocks.upload.mockResolvedValue({
+      fileURL: "https://example.com/qa.xlsx",
+      fileID: "qa-file",
+    })
+    mocks.create.mockResolvedValue({ id: "qa-copy", revision: 1 })
+    mocks.update.mockResolvedValue({ revision: 4 })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+  async function propose(sheet = "Sheet1") {
+    mocks.request.mockResolvedValueOnce(
+      JSON.stringify({
+        type: "proposal",
+        title: "QA change",
+        message: "Set A1",
+        edits: [{ sheet, address: "A1", value: 99 }],
+      })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: "Set A1 to 99" } }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Apply changes" })
+      ).toBeVisible()
+    )
+  }
+  async function attachmentSource(value: number) {
+    const workbook = newWorkbook()
+    workbook.worksheets[0].getCell("A1").value = value
+    return new Uint8Array(await workbook.xlsx.writeBuffer())
+  }
+  it("recovers an untagged new-workbook draft without reusing its old canonical copy target", async () => {
+    await seedDraft(
+      1,
+      true,
+      { isCopy: true, copyArtifactId: "old-copy" },
+      "new"
+    )
+    const open = () => render(() => <WorkbookEditor onBack={() => {}} />)
+    open()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    )
+    expect(screen.getByText(/Recovered an older local workbook/)).toBeVisible()
+    cleanup()
+    // The migration preserves unsaved content across another remount.
+    open()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    )
+    await saveAttachment()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.update).not.toHaveBeenCalled()
+  }, 15000)
+  const openAttachment = (sourceId: string, url: string) =>
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        sourceId={sourceId}
+        initialURL={url}
+        initialFilename="Same.xlsx"
+      />
+    ))
+  async function saveAttachment() {
+    const save = screen.getByRole("button", {
+      name: "Save workbook copy to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() =>
+      expect(screen.getByText(/Copy saved to Library/)).toBeVisible()
+    )
+  }
+  it("keeps attachment copies separate with equal filenames and no artifact URL parameter", async () => {
+    expect(new URLSearchParams(window.location.search).has("artifact")).toBe(
+      false
+    )
+    const a = await attachmentSource(12)
+    const b = await attachmentSource(34)
+    const fetchSource = vi.fn((url: string) =>
+      Promise.resolve(new Response(url.endsWith("a.xlsx") ? a : b))
+    )
+    vi.stubGlobal("fetch", fetchSource)
+    mocks.create
+      .mockResolvedValueOnce({ id: "copy-a", revision: 1 })
+      .mockResolvedValueOnce({ id: "copy-b", revision: 1 })
+    openAttachment("attachment-a", "https://example.com/a.xlsx")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+    )
+    await saveAttachment()
+    cleanup()
+
+    openAttachment("attachment-b", "https://example.com/b.xlsx")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 34" })).toBeVisible()
+    )
+    await saveAttachment()
+    expect(mocks.create).toHaveBeenCalledTimes(2)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(fetchSource).toHaveBeenCalledWith("https://example.com/b.xlsx")
+    cleanup()
+
+    fetchSource.mockClear()
+    // The originating attachment still reopens its own canonical copy.
+    openAttachment("attachment-a", "https://example.com/a.xlsx?refreshed=1")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+    )
+    expect(fetchSource).not.toHaveBeenCalled()
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "19" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save workbook copy to Library" })
+    )
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artifactId: "copy-a",
+          baseRevision: 1,
+        })
+      )
+    )
+  }, 15000)
+  it.each(["user", "graph"])(
+    "does not adopt a saved attachment copy after a %s switch",
+    async (changedScope) => {
+      const bytes = await attachmentSource(12)
+      const fetchSource = vi.fn(() => Promise.resolve(new Response(bytes)))
+      vi.stubGlobal("fetch", fetchSource)
+      openAttachment("attachment-a", "https://example.com/a.xlsx")
+      await saveAttachment()
+      cleanup()
+      if (changedScope === "user") mocks.uid += "-other"
+      else
+        mocks.graph.mockReturnValue({
+          ready: true,
+          canWrite: true,
+          kgID: "other-graph",
+        })
+      fetchSource.mockClear()
+      openAttachment("attachment-a", "https://example.com/a.xlsx")
+      await saveAttachment()
+      expect(fetchSource).toHaveBeenCalledTimes(1)
+      expect(mocks.create).toHaveBeenCalledTimes(2)
+      expect(mocks.update).not.toHaveBeenCalled()
+    },
+    15000
+  )
+  it("rejects a stored copy whose recorded source does not match its recovery slot", async () => {
+    const bytes = await attachmentSource(12)
+    const fetchSource = vi.fn(() => Promise.resolve(new Response(bytes)))
+    vi.stubGlobal("fetch", fetchSource)
+    openAttachment("attachment-a", "https://example.com/a.xlsx")
+    await saveAttachment()
+    cleanup()
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("ditto-local-workbooks", 1)
+      request.onsuccess = () => resolve(request.result)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("workbooks", "readwrite")
+      const store = tx.objectStore("workbooks")
+      const request = store.openCursor()
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        cursor.update({
+          ...cursor.value,
+          sourceIdentity: "another-source",
+          copyArtifactId: "foreign-copy",
+        })
+        cursor.continue()
+      }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+    fetchSource.mockClear()
+    openAttachment("attachment-a", "https://example.com/a.xlsx")
+    await saveAttachment()
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+    expect(mocks.create).toHaveBeenCalledTimes(2)
+    expect(mocks.update).not.toHaveBeenCalled()
+  }, 15000)
+  it("accepts case-only dropdown matches through the cell editor and rejects other values", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(screen.getByRole("button", { name: "Data" }))
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Dropdown values" }),
+      {
+        target: { value: "Apple, Pear" },
+      }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Apply dropdown" })
+    )
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "apple" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
+    expect(
+      screen.queryByText("Choose a value from the dropdown.")
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "A1: apple" }))
+    await fireEvent.input(input, { target: { value: "Banana" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    expect(screen.getByText("Choose a value from the dropdown.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "A1: Banana" })
+    ).not.toBeInTheDocument()
+  })
+  it("keeps a failed proposal available and only marks successful edits applied", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await propose()
+    const action = vi
+      .spyOn(workbookEngine, "applyEdits")
+      .mockImplementationOnce(() => {
+        throw new Error("QA rejected edit")
+      })
+    await fireEvent.click(screen.getByRole("button", { name: "Apply changes" }))
+    await waitFor(() =>
+      expect(screen.getByText("QA rejected edit")).toBeVisible()
+    )
+    expect(screen.getByRole("button", { name: "Discard" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Apply changes" })).toBeEnabled()
+    action.mockRestore()
+    await fireEvent.click(screen.getByRole("button", { name: "Apply changes" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+    )
+    expect(
+      screen.getByRole("button", { name: "A1: 99", hidden: true })
+    ).toBeInTheDocument()
+  }, 15000)
+  it("does not render a stale proposal after undo removes its sheet", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    await propose("Sheet2")
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Undo workbook changes",
+        hidden: true,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+    )
+    expect(
+      screen.getAllByText(/workbook changed after this proposal/i).length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.getByRole("table", { name: "Sheet1 sheet", hidden: true })
+    ).toBeInTheDocument()
+  }, 15000)
+  it("uses unique sheet names from the sidebar after renaming a sheet", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Workbook sheets" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "New sheet name" }),
+      { target: { value: "Sheet2" } }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename current sheet" })
+    )
+    const sidebar = document.querySelector(".workbook-sidebar") as HTMLElement
+    await fireEvent.click(
+      within(sidebar).getByRole("button", { name: "Add sheet" })
+    )
+    expect(screen.getByRole("table", { name: "Sheet3 sheet" })).toBeVisible()
+  })
+  it("preserves dirty drafts when replacement is cancelled and replaces only on confirmation", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "73" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true)
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("button", { name: "A1: 73" })).toBeNull()
+    expect(input).toHaveValue("")
+  })
+  it("keeps malformed legacy validation recovery view-only", async () => {
+    const content =
+      "```univer\n" +
+      JSON.stringify({
+        id: "one",
+        styles: {},
+        sheetOrder: ["one"],
+        sheets: {
+          one: { name: "Keep", cellData: { 0: { 0: { v: "Recover me" } } } },
+        },
+        resources: [{ name: "SHEET_DATA_VALIDATION_PLUGIN", data: "{broken" }],
+      }) +
+      "\n```"
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="legacy"
+        initialContent={content}
+        artifactRevision={1}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "A1: Recover me" })
+      ).toBeVisible()
+    )
+    expect(
+      screen.getByText(/validation rules could not be recovered/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Save workbook to Library" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    ).toBeDisabled()
+    await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    expect(screen.queryByRole("button", { name: "Sheet2" })).toBeNull()
+    expect(mocks.upload).not.toHaveBeenCalled()
+  })
+  it("blocks Library writes for a read-only file", async () => {
+    const save = mount(false)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Download Excel workbook" })
+      ).toBeEnabled()
+    )
+    expect(save).toBeDisabled()
+    await fireEvent.click(save)
+    expect(mocks.upload).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+  it("keeps upload failures retryable without writing the Library entry", async () => {
+    mocks.upload.mockRejectedValueOnce(new Error("QA disconnected"))
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() =>
+      expect(screen.getByText("QA disconnected")).toBeVisible()
+    )
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(save).toBeEnabled()
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ artifactId: "qa-workbook", baseRevision: 3 })
+    )
+    await waitFor(() => expect(save).toBeEnabled())
+  })
+  it("does not write after access is revoked during an upload", async () => {
+    const [graph, setGraph] = createSignal({
+      ready: true,
+      canWrite: true,
+      kgID: "",
+    })
+    mocks.graph.mockImplementation(graph)
+    let finish!: (value: { fileURL: string; fileID: string }) => void
+    mocks.upload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(1))
+    setGraph({ ready: true, canWrite: false, kgID: "" })
+    finish({ fileURL: "https://example.com/qa.xlsx", fileID: "qa-file" })
+    await waitFor(() =>
+      expect(screen.getByText(/write access changed/i)).toBeVisible()
+    )
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+  it("does not offer AI editing for a read-only file", async () => {
+    mount(false)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Download Excel workbook" })
+      ).toBeEnabled()
+    )
+    expect(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    ).toBeDisabled()
+  })
+  it("rejects AI results after cells changed during the request", async () => {
+    let finish!: (value: string) => void
+    mocks.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: "Set A1 to 99" } }
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+      hidden: true,
+    })
+    await fireEvent.input(input, { target: { value: "7" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    finish(
+      JSON.stringify({
+        type: "proposal",
+        title: "QA",
+        message: "Change A1",
+        edits: [{ sheet: "Sheet1", address: "A1", value: 99 }],
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/workbook changed while Ditto was working/i).length
+      ).toBeGreaterThan(0)
+    )
+    expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+  })
+  it("keeps cells after a failed Library save and component reopen", async () => {
+    mocks.update.mockRejectedValueOnce(new Error("QA save failed"))
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "42" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+    await fireEvent.click(save)
+    await waitFor(() =>
+      expect(screen.getByText("QA save failed")).toBeVisible()
+    )
+    cleanup()
+    const nextSave = mount()
+    await waitFor(() => expect(nextSave).toBeEnabled())
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+  })
+  it.each(["qa-workbook", undefined])(
+    "recovers imported edits after remount under artifact scope %s and saves a copy",
+    async (artifactId) => {
+      const imported = newWorkbook()
+      imported.worksheets[0].getCell("A1").value = 12
+      const bytes = await imported.xlsx.writeBuffer()
+      const file = new File([bytes], "Imported.xlsx", {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })
+      Object.defineProperty(file, "arrayBuffer", {
+        value: async () => bytes,
+      })
+      const open = (artifactRevision: number) =>
+        render(() => (
+          <WorkbookEditor
+            onBack={() => {}}
+            artifactId={artifactId}
+            artifactAgentId="qa-agent"
+            artifactRevision={artifactRevision}
+            initialFilename="Original.xlsx"
+          />
+        ))
+      open(3)
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", {
+            name: /Save workbook(?: copy)? to Library/,
+          })
+        ).toBeEnabled()
+      )
+      await fireEvent.change(screen.getByLabelText("Open Excel workbook"), {
+        target: { files: [file] },
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+      )
+      const input = screen.getByRole("textbox", {
+        name: "Selected cell value or formula",
+      })
+      await fireEvent.input(input, { target: { value: "71" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      await waitFor(() =>
+        expect(screen.getByText("Saved locally")).toBeVisible()
+      )
+      cleanup()
+      // A Library revision change must not discard an imported local copy or
+      // attach its contents to that remote revision for an overwrite.
+      open(4)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "A1: 71" })).toBeVisible()
+      )
+      expect(screen.getByText("Imported.xlsx")).toBeVisible()
+      const save = screen.getByRole("button", {
+        name: /Save workbook(?: copy)? to Library/,
+      })
+      expect(save).toBeEnabled()
+      await fireEvent.click(save)
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+      expect(mocks.update).not.toHaveBeenCalled()
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "qa-agent",
+          title: "Imported.xlsx",
+        })
+      )
+      await waitFor(() => expect(save).toBeEnabled())
+      await fireEvent.click(save)
+      await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "qa-agent",
+          artifactId: "qa-copy",
+          baseRevision: 1,
+        })
+      )
+      expect(mocks.create).toHaveBeenCalledTimes(1)
+    }
+  )
+  it("does not clear a cell when the clipboard has no plain text", async () => {
+    await seedDraft(3, false)
+    mount()
+    const cell = await screen.findByRole("button", { name: "A1: 42" })
+    await fireEvent.paste(cell, {
+      clipboardData: { getData: () => "" },
+    })
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Undo workbook changes" })
+    ).toBeDisabled()
+  })
+  it("does not copy a read-only cell when Cut is pressed", async () => {
+    await seedDraft(3, false)
+    mount(false)
+    const cell = await screen.findByRole("button", { name: "A1: 42" })
+    const setData = vi.fn()
+    await fireEvent.cut(cell, { clipboardData: { setData } })
+    expect(setData).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+  })
+  it("prevents new AI requests when write access is revoked", async () => {
+    const [graph, setGraph] = createSignal({
+      ready: true,
+      canWrite: true,
+      kgID: "",
+    })
+    mocks.graph.mockImplementation(graph)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: "Set A1 to 99" } }
+    )
+    expect(
+      screen.getByRole("button", { name: "Send editing request" })
+    ).toBeEnabled()
+    setGraph({ ready: true, canWrite: false, kgID: "" })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeNull()
+    )
+    expect(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    ).toBeDisabled()
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+  it("downloads the latest source instead of reopening a clean stale cache", async () => {
+    await seedDraft(3, false)
+    const latest = newWorkbook()
+    latest.worksheets[0].getCell("A1").value = 99
+    const bytes = await latest.xlsx.writeBuffer()
+    const fetchSource = vi
+      .fn()
+      .mockImplementation(() => new Response(new Uint8Array(bytes)))
+    vi.stubGlobal("fetch", fetchSource)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={4}
+        initialFilename="QA.xlsx"
+        initialURL="https://example.com/latest.xlsx"
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 99" })).toBeVisible()
+    )
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+  })
+  it("uses a source workbook instead of an older embedded legacy snapshot", async () => {
+    const latest = newWorkbook()
+    latest.worksheets[0].getCell("A1").value = 99
+    const bytes = await latest.xlsx.writeBuffer()
+    const fetchSource = vi
+      .fn()
+      .mockImplementation(() => new Response(new Uint8Array(bytes)))
+    vi.stubGlobal("fetch", fetchSource)
+    const legacy = {
+      id: "old",
+      sheetOrder: ["old"],
+      styles: {},
+      sheets: {
+        old: { name: "Sheet1", cellData: { 0: { 0: { v: 12 } } } },
+      },
+    }
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={4}
+        initialContent={`\`\`\`univer\n${JSON.stringify(legacy)}\n\`\`\``}
+        initialFilename="QA.xlsx"
+        initialURL="https://example.com/latest.xlsx"
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 99" })).toBeVisible()
+    )
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+  })
+  it.each([3, undefined])(
+    "preserves a dirty draft from revision %s without writing over the current Library version",
+    async (base) => {
+      await seedDraft(base, true)
+      const fetchSource = vi.fn()
+      vi.stubGlobal("fetch", fetchSource)
+      render(() => (
+        <WorkbookEditor
+          onBack={() => {}}
+          artifactId="qa-workbook"
+          artifactRevision={4}
+          initialFilename="Renamed.xlsx"
+          initialURL="https://example.com/latest.xlsx"
+        />
+      ))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+      )
+      expect(
+        screen.getByRole("button", { name: "Save workbook to Library" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Download Excel workbook" })
+      ).toBeEnabled()
+      expect(screen.getByText(/Library version changed/i)).toBeVisible()
+      expect(fetchSource).not.toHaveBeenCalled()
+      expect(mocks.upload).not.toHaveBeenCalled()
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
+  it("holds a dirty open workbook when another revision arrives", async () => {
+    const [remoteRevision, setRemoteRevision] = createSignal(3)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={remoteRevision()}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save workbook to Library" })
+      ).toBeEnabled()
+    )
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "42" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    setRemoteRevision(4)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save workbook to Library" })
+      ).toBeDisabled()
+    )
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+  it("uses the acknowledged revision for the next save", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
+    expect(mocks.update.mock.calls[1][0].baseRevision).toBe(4)
+    await waitFor(() => expect(save).toBeEnabled())
+  })
+  it("blocks undo after write access is revoked", async () => {
+    const [graph, setGraph] = createSignal({
+      ready: true,
+      canWrite: true,
+      kgID: "",
+    })
+    mocks.graph.mockImplementation(graph)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "42" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    setGraph({ ready: true, canWrite: false, kgID: "" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Undo workbook changes" })
+      ).toBeDisabled()
+    )
+    await fireEvent.keyDown(input, { key: "z", ctrlKey: true })
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+  })
+})
