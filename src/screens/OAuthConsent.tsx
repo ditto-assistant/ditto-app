@@ -470,6 +470,20 @@ export default function OAuthConsent() {
       ),
     })
   )
+  // A dynamically registered client's name comes from its consent profile,
+  // which loads after the form is built; until then the name above is the
+  // generated client id. Adopt the registered name unless the person has
+  // already typed their own (DITTO-1057).
+  const fallbackConnectionName = untrack(() => connection().name)
+  createEffect(() => {
+    const registered = profile()?.name?.trim()
+    if (!registered) return
+    setConnection((current) =>
+      current.name === fallbackConnectionName
+        ? { ...current, name: registered }
+        : current
+    )
+  })
   const routingFeatures = useDittoQuery({
     queryKey: () => ["oauth-consent-features", apiBase() ?? ""],
     url: () => consentAPIURL("/api/v5/features", apiBase()),

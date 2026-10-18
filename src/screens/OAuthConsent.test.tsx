@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
     endpoints: never[]
   },
   agentsFetch: vi.fn(),
+  profileGate: null as Promise<void> | null,
   contextGate: null as Promise<void> | null,
   context: null as null | {
     isApp: boolean
@@ -135,7 +136,8 @@ vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
-  getConsentProfile: () => Promise.resolve(mocks.profile),
+  getConsentProfile: () =>
+    (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
   getConsentContext: () =>
     (mocks.contextGate ?? Promise.resolve()).then(() => mocks.context),
 }))
@@ -1066,5 +1068,62 @@ describe("OAuth consent for an organization's app", () => {
     expect(skipsConsent({ ...member, trusted: false }, "openid")).toBe(false)
     expect(skipsConsent({ ...member, allowed: false }, "openid")).toBe(false)
     expect(skipsConsent(null, "openid")).toBe(false)
+  })
+})
+
+describe("OAuth consent connection name", () => {
+  const dcrClient = "ditto-3f2a9c0e8b7d"
+  beforeEach(() => {
+    mocks.authorize.mockReset()
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.client_id = dcrClient
+    mocks.params.redirect_uri = "http://localhost:6274/oauth/callback"
+    mocks.params.scope = "memory:read memory:write offline_access"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.profile = {
+      appID: dcrClient,
+      name: "MCP Inspector",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.profileGate = null
+    mocks.context = null
+  })
+  afterEach(() => {
+    mocks.profile = null
+    mocks.profileGate = null
+    cleanup()
+  })
+
+  it("names a registered client's connection after the client, not its id", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const name = (await screen.findByLabelText(
+      "Connection name"
+    )) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe("MCP Inspector"))
+    expect(name.value).not.toContain(dcrClient)
+  })
+
+  it("keeps a name the person typed before the client's name loaded", async () => {
+    let release = () => {}
+    mocks.profileGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    render(withQuery(() => <OAuthConsent />))
+    const name = (await screen.findByLabelText(
+      "Connection name"
+    )) as HTMLInputElement
+    expect(name.value).toBe(dcrClient)
+    fireEvent.input(name, { target: { value: "Laptop inspector" } })
+    release()
+    // The profile has arrived once the heading names the client.
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("MCP Inspector")
+    )
+    await Promise.resolve()
+    expect(name.value).toBe("Laptop inspector")
   })
 })
