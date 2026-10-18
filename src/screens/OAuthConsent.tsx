@@ -218,17 +218,26 @@ export function consentScopeLine(scope: string, t: TranslateFn): string {
 }
 
 /**
- * Scopes the backend drops for a client that is not a registered app (an MCP
- * connector's dynamic registration or a client-metadata URL): sign-in
- * identity, organization membership and acting as the member. Mirrors backend
- * appOnlyScopes (pkg/oauth/scopes.go).
+ * Scopes a client that is not a registered app (an MCP connector's dynamic
+ * registration or a client-metadata URL) is never granted. Authorize drops
+ * the app-only ones (backend appOnlyScopes in pkg/oauth/scopes.go: sign-in
+ * identity, organization membership, acting as the member) and refuses
+ * credits:spend unless the client is an enabled registered app.
  */
-const APP_ONLY_SCOPES = ["openid", "email", "profile", "org", "operator"]
+const NOT_FOR_BARE_CLIENTS = [
+  "openid",
+  "email",
+  "profile",
+  "org",
+  "operator",
+  "credits:spend",
+]
 
 /**
  * The scopes to list on the consent screen: what the client will actually be
- * granted. A bare client (`bareClient`) asks for everything discovery
- * advertises, but authorize keeps only its non-identity scopes, so listing
+ * granted, one line per distinct permission (the legacy mcp:* scopes read the
+ * same as memory:*). A bare client (`bareClient`) asks for everything
+ * discovery advertises, but authorize grants it only memory access, so listing
  * the rest would promise access it never gets. A bare client asking for
  * nothing else is refused by the backend; its request is shown unfiltered.
  */
@@ -237,9 +246,18 @@ export function grantedConsentScopes(
   bareClient: boolean
 ): string[] {
   const requested = consentScopes(scope)
-  if (!bareClient) return requested
-  const kept = requested.filter((s) => !APP_ONLY_SCOPES.includes(s))
-  return kept.some((s) => s !== "offline_access") ? kept : requested
+  const kept = bareClient
+    ? requested.filter((s) => !NOT_FOR_BARE_CLIENTS.includes(s))
+    : requested
+  const granted = kept.some((s) => s !== "offline_access") ? kept : requested
+  const labels = new Set<string>()
+  return granted.filter((s) => {
+    const label = consentScopeLabel(s)
+    if (label === null) return true
+    if (labels.has(label)) return false
+    labels.add(label)
+    return true
+  })
 }
 
 /**
@@ -1008,7 +1026,7 @@ export default function OAuthConsent() {
                     <Show
                       when={
                         (profile() !== null || signInOnly()) &&
-                        requestsSpending(scope())
+                        listedScopes().includes("credits:spend")
                       }
                     >
                       <fieldset

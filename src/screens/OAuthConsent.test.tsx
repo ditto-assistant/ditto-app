@@ -1129,21 +1129,32 @@ describe("OAuth consent scope labels", () => {
     warn.mockRestore()
   })
 
-  it("lists only what a bare client is granted", () => {
+  it("lists only what a bare client is granted, once per permission", () => {
     expect(grantedConsentScopes(advertised, true)).toEqual([
-      "credits:spend",
       "memory:read",
-      "mcp:read",
       "memory:write",
-      "mcp:write",
       "memory:delete",
       "memory:publish",
       "offline_access",
     ])
-    // A registered app, or an audience not yet known, keeps the identity lines.
-    expect(grantedConsentScopes(advertised, false)).toEqual(
-      consentScopes(advertised)
-    )
+    // A registered app, or an audience not yet known, keeps the identity and
+    // spending lines; the legacy mcp:* scopes still read as one line each.
+    expect(grantedConsentScopes(advertised, false)).toEqual([
+      "openid",
+      "email",
+      "profile",
+      "org",
+      "credits:spend",
+      "memory:read",
+      "memory:write",
+      "memory:delete",
+      "memory:publish",
+      "offline_access",
+    ])
+    expect(grantedConsentScopes("mcp:read mcp:write", true)).toEqual([
+      "mcp:read",
+      "mcp:write",
+    ])
     // The backend refuses a bare client asking only for identity; show what
     // it asked for rather than an empty list.
     expect(grantedConsentScopes("openid org offline_access", true)).toEqual([
@@ -1172,13 +1183,17 @@ describe("OAuth consent scope labels", () => {
     expect(list.textContent).toContain("Read your memories")
     expect(list.textContent).toContain("Publish memories")
     expect(list.textContent).toContain("Stay connected while you're away")
-    // authorize drops identity and organization scopes for a DCR client.
+    // authorize drops identity and organization scopes for a DCR client and
+    // refuses it spending, so neither is listed or offered.
     expect(list.textContent).not.toContain("organizations")
     expect(list.textContent).not.toContain("email address")
+    expect(list.textContent).not.toContain("credits")
+    expect(screen.queryByLabelText("Spend your Ditto credits")).toBeNull()
     const lines = [...list.querySelectorAll("li > p:first-child")].map(
       (p) => p.textContent?.trim() ?? ""
     )
     expect(lines.length).toBeGreaterThan(0)
+    expect(new Set(lines).size).toBe(lines.length)
     for (const line of lines) {
       expect(backendScopes.grantable).not.toContain(line)
     }
