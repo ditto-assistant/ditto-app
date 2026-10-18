@@ -167,8 +167,8 @@ const BillingPriceSummary: Component<{
         </p>
         <p class="text-xs text-muted-foreground">
           <T>
-            Additional usage varies and requires funded credits and spending
-            consent. Auto-top-up is opt-in.
+            Additional usage uses existing purchased credits without a separate
+            opt-in. Auto-top-up is optional.
           </T>
         </p>
       </Show>
@@ -178,8 +178,8 @@ const BillingPriceSummary: Component<{
           <div class="space-y-2 border-t bg-background/50 px-4 py-3 text-xs text-muted-foreground">
             <p>
               <T>
-                Usage consumes credits at the quoted resource rate. Overages
-                require funded credits and spending consent.
+                Usage consumes credits at the quoted resource rate. Overages use
+                your existing purchased credits. Auto-top-up is optional.
               </T>
             </p>
             <Show

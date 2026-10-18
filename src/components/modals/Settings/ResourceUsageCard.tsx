@@ -1,16 +1,9 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js"
-import {
-  type BillingResources,
-  dollarsToCreditUnits,
-  updateResourceSpending,
-} from "@/api/billingResources"
+import { type Component, For, Show } from "solid-js"
+import { type BillingResources } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
-import { notifyError } from "@/lib/errors"
-import { isNativePlatform } from "@/lib/platform"
 
 export function resourceBillingLabel(
   key: string,
@@ -43,193 +36,12 @@ export function resourceBillingLabel(
 export const displayedCapacity = (resource: string) =>
   resource !== "managed_object_bytes"
 
-// Compare the displayed decimal exactly: float equality can collapse a nearby
-// edited cap into the same value and authorize credit units the user did not enter.
-function canonicalBudgetInput(value: string): string | null {
-  const input = value.trim()
-  if (input.length > 100 || !/^\d+(?:\.\d{1,18})?$/.test(input)) return null
-  const [whole, fraction = ""] = input.split(".")
-  const normalizedWhole = whole!.replace(/^0+(?=\d)/, "")
-  const normalizedFraction = fraction.replace(/0+$/, "")
-  return normalizedFraction
-    ? `${normalizedWhole}.${normalizedFraction}`
-    : normalizedWhole
-}
-
 const ResourceUsageCard: Component<{
   companyId?: string
   canManage?: boolean
 }> = (props) => {
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
-  const [budget, setBudget] = createSignal("")
-  const [overage, setOverage] = createSignal(false)
-  const [dirty, setDirty] = createSignal(false)
-  const [busy, setBusy] = createSignal(false)
-  const [draftSettings, setDraftSettings] = createSignal("")
-  const settingsKey = (current = billing.snapshot()) => {
-    return current
-      ? JSON.stringify([
-          current.payerScope,
-          current.payerId,
-          current.creditUnitsPerUSD,
-          current.wallet.spendingBudgetCreditUnits,
-          current.wallet.overageEnabled,
-        ])
-      : ""
-  }
-  const spendingConflict = () => dirty() && draftSettings() !== settingsKey()
-  let payer = ""
-  // Bumped on every payer change, so a save started before A->B->A is stale.
-  let payerGeneration = 0
-  createEffect(() => {
-    const current = billing.snapshot()
-    const nextPayer = current ? `${current.payerScope}:${current.payerId}` : ""
-    if (nextPayer !== payer) {
-      payer = nextPayer
-      payerGeneration++
-      setDirty(false)
-      setBudget("")
-      setOverage(false)
-      setBusy(false)
-    }
-    if (current && !dirty()) {
-      setDraftSettings(settingsKey())
-      setBudget(
-        String(
-          current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
-        )
-      )
-      setOverage(current.wallet.overageEnabled)
-    }
-  })
-  const budgetCreditUnits = () => {
-    const current = billing.snapshot()
-    const displayed = current
-      ? String(
-          current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
-        )
-      : ""
-    const canonical = canonicalBudgetInput(budget())
-    if (
-      current &&
-      Number.isSafeInteger(current.wallet.spendingBudgetCreditUnits) &&
-      (budget() === displayed ||
-        (canonical !== null && canonical === canonicalBudgetInput(displayed)))
-    )
-      return current.wallet.spendingBudgetCreditUnits
-    if (!current) return null
-    const units = dollarsToCreditUnits(budget(), current.creditUnitsPerUSD)
-    return units !== null && Number.isSafeInteger(units) ? units : null
-  }
-  const reloadLimits = async () => {
-    if (busy() || !spendingConflict()) return
-    const owner = payerGeneration
-    const ownerPayer = payer
-    setBusy(true)
-    try {
-      const result = await billing.query.refetch()
-      const fresh = result?.data
-      if (
-        owner !== payerGeneration ||
-        !result?.isSuccess ||
-        !fresh ||
-        `${fresh.payerScope}:${fresh.payerId}` !== ownerPayer ||
-        settingsKey(fresh) !== settingsKey()
-      )
-        return
-      setDirty(false)
-    } catch (error) {
-      if (owner === payerGeneration)
-        notifyError(error, t, {
-          operation: t(msg("Unable to reload current limits")),
-          where: "Settings › Usage",
-        })
-    } finally {
-      if (owner === payerGeneration) setBusy(false)
-    }
-  }
-  const saveBudget = async () => {
-    const current = billing.snapshot()
-    const units = budgetCreditUnits()
-    if (
-      !current ||
-      !current.enabled ||
-      billing.query.isError ||
-      busy() ||
-      units === null ||
-      spendingConflict()
-    )
-      return
-    const owner = payerGeneration
-    const savedBudget = budget()
-    const savedOverage = overage()
-    setBusy(true)
-    try {
-      await updateResourceSpending(
-        {
-          overageEnabled: savedOverage,
-          spendingBudgetCreditUnits: units,
-        },
-        props.companyId
-      )
-      if (owner !== payerGeneration) return
-      const result = await billing.query.refetch()
-      if (owner !== payerGeneration) return
-      const refreshed = result?.data
-      const savedAsSent =
-        !!refreshed &&
-        refreshed.payerScope === current.payerScope &&
-        refreshed.payerId === current.payerId &&
-        refreshed.creditUnitsPerUSD === current.creditUnitsPerUSD &&
-        refreshed.wallet.overageEnabled === savedOverage &&
-        refreshed.wallet.spendingBudgetCreditUnits === units
-      if (savedAsSent) {
-        setDraftSettings(settingsKey(refreshed))
-        if (budget() === savedBudget && overage() === savedOverage)
-          setDirty(false)
-      } else if (!result?.isSuccess) {
-        // The save committed; adopt it as the baseline so a later refresh that
-        // shows it is not mistaken for a change made elsewhere.
-        setDraftSettings(
-          settingsKey({
-            ...current,
-            wallet: {
-              ...current.wallet,
-              overageEnabled: savedOverage,
-              spendingBudgetCreditUnits: units,
-            },
-          })
-        )
-        if (budget() === savedBudget && overage() === savedOverage)
-          setDirty(false)
-      } else if (
-        result.isSuccess &&
-        refreshed?.payerScope === current.payerScope &&
-        refreshed?.payerId === current.payerId &&
-        refreshed?.creditUnitsPerUSD === current.creditUnitsPerUSD
-      ) {
-        notifyError(
-          new Error(
-            "The refreshed spending settings did not match the saved budget."
-          ),
-          t,
-          {
-            operation: t(msg("Unable to save the usage budget")),
-            where: "Settings › Usage",
-          }
-        )
-      }
-    } catch (error) {
-      if (owner === payerGeneration)
-        notifyError(error, t, {
-          operation: t(msg("Unable to save the usage budget")),
-          where: "Settings › Usage",
-        })
-    } finally {
-      if (owner === payerGeneration) setBusy(false)
-    }
-  }
   const money = (current: BillingResources, value: number) =>
     `$${((Math.sign(value) * Math.round(Math.abs(value) / (current.creditUnitsPerUSD / 100))) / 100).toFixed(2)}`
   const ready = () =>
@@ -422,87 +234,14 @@ const ResourceUsageCard: Component<{
                       <dd>{money(current(), current().wallet.debt)}</dd>
                     </Show>
                   </dl>
-                </Show>
-                <Show
-                  when={
-                    (props.canManage ?? !props.companyId) &&
-                    !isNativePlatform() &&
-                    current().enabled &&
-                    current().purchaseType !== "free" &&
-                    current().purchaseType !== "deposit" &&
-                    !(props.companyId && current().ownerFunded)
-                  }
-                >
-                  <form
-                    class="space-y-3 border-t pt-3"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void saveBudget()
-                    }}
-                  >
-                    <label class="flex items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={overage()}
-                        onChange={(e) => {
-                          setOverage(e.currentTarget.checked)
-                          setDirty(true)
-                        }}
-                      />
-                      <span>
-                        <T>
-                          Allow purchased credits to fund usage after the
-                          included allowance is exhausted
-                        </T>
-                      </span>
-                    </label>
-                    <label class="block text-sm">
-                      <T>Monthly paid usage budget (USD)</T>
-                      <Input
-                        inputmode="decimal"
-                        value={budget()}
-                        onInput={(e) => {
-                          setBudget(e.currentTarget.value)
-                          setDirty(true)
-                        }}
-                      />
-                    </label>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        This caps paid overage execution, including reserved
-                        work. A $0 budget blocks paid overage while included
-                        allowances remain available. The automatic recharge
-                        budget separately caps new payment charges.
-                      </T>
-                    </p>
-                    <Show when={spendingConflict()}>
-                      <p role="alert" class="text-sm">
-                        <T>
-                          Spending settings changed elsewhere. Reload current
-                          limits before saving.
-                        </T>
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={busy()}
-                        onClick={() => void reloadLimits()}
-                      >
-                        <T>Reload current limits</T>
-                      </Button>
-                    </Show>
-                    <Button
-                      type="submit"
-                      disabled={
-                        spendingConflict() ||
-                        busy() ||
-                        billing.query.isError ||
-                        budgetCreditUnits() === null
-                      }
-                    >
-                      <T>Save usage budget</T>
-                    </Button>
-                  </form>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Plan credits are used first, then purchased credits. Use
+                      your existing credits without setting a spend limit or
+                      enabling auto-top-up. Purchase limits apply only to buying
+                      more credits.
+                    </T>
+                  </p>
                 </Show>
               </>
             )}
