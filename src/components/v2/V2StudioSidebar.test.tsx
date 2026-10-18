@@ -204,6 +204,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "sidebar-user" }) }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () => mocks.featureFlags[key] === true,
   useFeatures: () => ({
     get dataUpdatedAt() {
       return mocks.featureVersion()
@@ -1100,6 +1101,81 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     expect(mocks.scopedCalls).toContain("ditto")
   })
+  it.each([true, false])(
+    "gates client logos beneath Ditto (flag %s) and retains saved-thread navigation",
+    async (enabled) => {
+      mocks.featureFlags = { mcp_auto_routing: enabled }
+      mocks.agents = ["codex", "claude-code", "cursor", "unverified"].map(
+        (id) => ({
+          id,
+          kind: "chat",
+          name:
+            (
+              {
+                codex: "Codex",
+                "claude-code": "Claude Code",
+                cursor: "Cursor",
+              } as Record<string, string>
+            )[id] ?? "Codex lookalike",
+          mainThreadId: `${id}-main`,
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 2,
+          lastActivityAt: null,
+          connections: [],
+          metadata:
+            id === "unverified"
+              ? { source: "codex" }
+              : { mcpHarness: { id, evidence: "initialize" } },
+        })
+      )
+      mocks.rows = () =>
+        mocks.agents.flatMap((agent) => [
+          session(agent.mainThreadId, {
+            agentId: agent.id,
+            threadKind: "main",
+          }),
+          session(`${agent.id}-saved`, {
+            title: `${agent.id} task memory`,
+            agentId: agent.id,
+            threadKind: "mcp_session",
+          }),
+        ])
+      render(() => <V2StudioSidebar />)
+      const ditto = screen.getByRole("region", { name: "Ditto" })
+      await fireEvent.click(
+        within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+      )
+      for (const [id, name] of [
+        ["codex", "Codex"],
+        ["claude-code", "Claude Code"],
+        ["cursor", "Cursor"],
+      ]) {
+        const group = within(ditto).getByRole("region", {
+          name: `${name} threads`,
+        })
+        expect(
+          group.querySelector(
+            ".v2-studio-agent-toggle span[aria-hidden='true'] svg"
+          ) !== null
+        ).toBe(enabled)
+        expect(within(group).queryByRole("img")).toBeNull()
+        await fireEvent.click(
+          within(group).getByRole("button", { name: `Expand ${name} threads` })
+        )
+        await fireEvent.click(
+          within(group).getByRole("button", { name: `${id} task memory` })
+        )
+        expect(mocks.openThread).toHaveBeenCalledWith(`${id}-saved`)
+      }
+      const unverified = within(ditto).getByRole("region", {
+        name: "Codex lookalike threads",
+      })
+      expect(within(unverified).queryByRole("img")).toBeNull()
+    }
+  )
+
   it("nests native and MCP threads under their owning agents, including older pages", async () => {
     mocks.agents = [
       {
