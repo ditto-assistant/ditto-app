@@ -45,35 +45,42 @@ export function createTimeline(options: {
   let frame: ReturnType<typeof setTimeout> | undefined
   let last = 0
 
-  const applyUntil = (ms: number) => {
-    while (next < steps.length && steps[next].at <= ms) {
-      steps[next].run()
-      next++
+  // Every play() starts a new run and every stop() ends it. A tick, or a
+  // step loop, that finds its run gone stops at once, so a step that pauses,
+  // restarts or seeks can never leave a second timer chain behind.
+  let run = 0
+
+  const applyUntil = (ms: number, owner = run) => {
+    while (owner === run && next < steps.length && steps[next].at <= ms) {
+      // Advance first: the step may reset the cursor (restart, seek).
+      steps[next++].run()
     }
   }
 
-  const tick = () => {
+  const tick = (owner: number) => {
+    if (owner !== run) return
     const now = performance.now()
     const ms = elapsed() + (now - last) * speed()
     last = now
     setElapsed(Math.min(ms, duration))
     try {
-      applyUntil(ms)
+      applyUntil(ms, owner)
     } catch (error) {
-      // A throwing step must not leave the bar saying "Pause" on a dead clock.
-      setPlaying(false)
+      // Restore the pre-Play store and cursor before surfacing the failure,
+      // so Play never resumes from a half-applied step.
+      reset()
       throw error
     }
-    // A step may pause (or restart) the timeline; don't re-arm behind it.
-    if (!playing()) return
+    if (owner !== run) return
     if (ms >= duration) {
-      setPlaying(false)
+      stop()
       return
     }
-    frame = setTimeout(tick, 16)
+    frame = setTimeout(() => tick(owner), 16)
   }
 
   const stop = () => {
+    run++
     clearTimeout(frame)
     setPlaying(false)
   }
@@ -88,9 +95,10 @@ export function createTimeline(options: {
   const play = () => {
     if (playing()) return
     if (elapsed() >= duration) reset()
+    const owner = ++run
     setPlaying(true)
     last = performance.now()
-    frame = setTimeout(tick, 16)
+    frame = setTimeout(() => tick(owner), 16)
   }
 
   onCleanup(stop)
