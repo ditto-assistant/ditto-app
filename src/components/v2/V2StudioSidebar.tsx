@@ -233,6 +233,11 @@ export default function V2StudioSidebar(props: {
             <V2FilesSidebarDirectory />
           </Suspense>
         </Show>
+        <Show when={mainSurface() === "studio"}>
+          <p class="v2-studio-sidebar-status">
+            Documents created in Studio open in the Library editor.
+          </p>
+        </Show>
         <div hidden={!showChatHistory()}>
           <Suspense
             fallback={
@@ -318,6 +323,7 @@ function V2StudioRailedSidebar(props: {
   const customizeActive = () =>
     destination() === "ai" || destination() === "connections"
   const filesActive = () => destination() === "files"
+  const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
   const [chatOptionsSlot, setChatOptionsSlot] = createSignal<HTMLElement>()
   const panelTitle = () =>
@@ -329,9 +335,11 @@ function V2StudioRailedSidebar(props: {
           ? t(msg("Code"))
           : filesActive()
             ? t(msg("Library"))
-            : destination() === "friends"
-              ? t(msg("Friends"))
-              : t(msg("Chats"))
+            : studioActive()
+              ? t(msg("Studio"))
+              : destination() === "friends"
+                ? t(msg("Friends"))
+                : t(msg("Chats"))
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -432,9 +440,19 @@ function V2StudioRailedSidebar(props: {
             <V2CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
           </div>
         </Show>
+        <Show when={studioActive()}>
+          <p class="v2-studio-sidebar-status">
+            Documents created here open in the Library editor.
+          </p>
+        </Show>
         <div
           class="v2-studio-panel-home"
-          hidden={settingsActive() || customizeActive() || codeActive()}
+          hidden={
+            settingsActive() ||
+            customizeActive() ||
+            codeActive() ||
+            studioActive()
+          }
         >
           {/* Like Code's "New task": the list's organize menu sits beside
               New chat, always visible, rather than on a hover-only header. */}

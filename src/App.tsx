@@ -92,11 +92,18 @@ const UpdateNotificationWrapper = () => {
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
 const FullApp = lazy(() => import("./FullApp"))
 const OnboardingApp = lazy(() => import("./OnboardingApp"))
+const StudioPrototype = import.meta.env.VITE_SIMULATOR
+  ? lazy(() => import("./simulator/studio/StudioPrototype"))
+  : null
 
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
+const isStudioPrototypeEntry =
+  import.meta.env.VITE_SIMULATOR &&
+  typeof window !== "undefined" &&
+  window.location.pathname === "/studio-prototype"
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
@@ -321,7 +328,13 @@ function App() {
               <ConfirmationDialogProvider>
                 <AppErrorBoundary>
                   <Suspense fallback={<PageLoader />}>
-                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                    {isStudioPrototypeEntry && StudioPrototype ? (
+                      <StudioPrototype />
+                    ) : isOnboardingEntry ? (
+                      <OnboardingApp />
+                    ) : (
+                      <FullApp />
+                    )}
                   </Suspense>
                 </AppErrorBoundary>
                 <PinchTextScale />

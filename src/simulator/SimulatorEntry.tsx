@@ -53,6 +53,7 @@ import { installSimulatorScrollProbe } from "./simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "./snapshotController"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
+const StudioPrototype = lazy(() => import("@/simulator/studio/StudioPrototype"))
 
 function applySnapshotThemeOverride() {
   if (typeof window === "undefined") return
@@ -165,7 +166,13 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                                   fallback={<AppSkeleton />}
                                                 >
                                                   <Layout class="main-layout simulator-layout">
-                                                    <HomeScreen />
+                                                    {window.location
+                                                      .pathname ===
+                                                    "/studio-prototype" ? (
+                                                      <StudioPrototype />
+                                                    ) : (
+                                                      <HomeScreen />
+                                                    )}
                                                   </Layout>
                                                 </Suspense>
                                                 <Portal
