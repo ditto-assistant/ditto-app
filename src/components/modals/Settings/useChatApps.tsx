@@ -143,12 +143,14 @@ export function useChatApps(
     if (state !== "ready" && state !== "refreshing") return previous
     return unwrap(connectorsResource.latest) ?? previous
   }, [])
-  const hasCatalog = createMemo(() => {
+  // Sticky: once a catalog has loaded, a later failed refresh still leaves
+  // allConnectors showing it, so a further refresh is not a first load.
+  const hasCatalog = createMemo<boolean>((previous) => {
     const state = connectorsResource.state
-    if (state !== "ready" && state !== "refreshing") return false
+    if (state !== "ready" && state !== "refreshing") return previous
     const outcome = connectorsResource.latest
-    return !!outcome && "ok" in outcome
-  })
+    return previous || (!!outcome && "ok" in outcome)
+  }, false)
 
   /** The first failed list load, if either list errored. */
   const listError = createMemo<Error | null>(() => {

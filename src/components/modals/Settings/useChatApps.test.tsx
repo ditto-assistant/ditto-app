@@ -418,6 +418,45 @@ describe("useChatApps connector thread refresh", () => {
     )
   })
 
+  it("does not treat a refresh after a failed refresh as a first load", async () => {
+    mocks.listConnectors.mockResolvedValue({
+      ok: [
+        {
+          id: "telegram",
+          name: "Telegram",
+          authKind: "phone",
+          logoKey: "telegram",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+          connectionBonus: 0,
+        },
+      ],
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+    render(() => <Probe />)
+    await waitFor(() =>
+      expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
+    )
+
+    mocks.listConnectors.mockResolvedValue({ err: new Error("catalog down") })
+    chatApps?.retryLists()
+    await waitFor(() => expect(chatApps?.error()).toBeTruthy())
+
+    mocks.listConnectors.mockReturnValue(new Promise(() => {}))
+    chatApps?.retryLists()
+    await Promise.resolve()
+    expect(chatApps?.loading()).toBe(false)
+    expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
+  })
+
   it("refreshes sessions for an already-paired connection on Apps load", async () => {
     mocks.listConnections.mockResolvedValue({ ok: [connection] })
 
