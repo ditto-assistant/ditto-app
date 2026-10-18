@@ -123,6 +123,16 @@ async function runGenericFlow(
   await shot(page, `${label}-03-handle`)
   await page.getByTestId("onboarding-handle-claim").click()
 
+  await waitForStep(page, "guide")
+  await assertNoModal(page, "guide")
+  assert.equal(
+    await page.locator("[data-guide-concept]").count(),
+    4,
+    "The guide does not show what a workspace holds"
+  )
+  await shot(page, `${label}-03b-guide`)
+  await page.getByTestId("onboarding-guide-continue").click()
+
   await waitForStep(page, "apps")
   await assertNoModal(page, "apps")
   const google = page.locator('[data-onboarding-app="google_workspace"]')
@@ -244,6 +254,8 @@ async function runTemplateFlow(label: string) {
   await page.getByRole("button", { name: "Skip for now" }).click()
   await waitForStep(page, "handle")
   await page.getByRole("button", { name: "Skip for now" }).click()
+  await waitForStep(page, "guide")
+  await page.getByRole("button", { name: "Skip", exact: true }).click()
   await waitForStep(page, "template")
   await page.getByRole("button", { name: /Create agent/ }).waitFor()
   assert.equal(

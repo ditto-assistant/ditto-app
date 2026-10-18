@@ -24,6 +24,7 @@ import AppsStep from "@/components/onboarding/steps/AppsStep"
 import DoneStep, {
   type DoneSummaryItem,
 } from "@/components/onboarding/steps/DoneStep"
+import GuideStep from "@/components/onboarding/steps/GuideStep"
 import HandleStep from "@/components/onboarding/steps/HandleStep"
 import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
 import RoleStep from "@/components/onboarding/steps/RoleStep"
@@ -641,6 +642,13 @@ export default function OnboardingScreen() {
                           currentHandle={handle()}
                           onClaimed={() => answer("handle", "completed")}
                           onSkip={() => answer("handle", "skipped")}
+                        />
+                      </Match>
+                      <Match when={step() === "guide"}>
+                        <GuideStep
+                          eyebrow={eyebrow()}
+                          onContinue={() => answer("guide", "completed")}
+                          onSkip={() => answer("guide", "skipped")}
                         />
                       </Match>
                       <Match when={step() === "apps"}>

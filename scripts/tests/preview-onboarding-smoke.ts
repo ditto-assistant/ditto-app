@@ -152,6 +152,9 @@ async function freshAccount() {
   await page.getByTestId("onboarding-role-continue").click()
   await claimHandle(page)
 
+  await waitForStep(page, "guide")
+  await page.getByTestId("onboarding-guide-continue").click()
+
   await waitForStep(page, "apps")
   await page.locator('[data-onboarding-app="github"]').waitFor()
   const profileAtApps = await api<Profile>(FRESH, "/api/v5/onboarding/profile")
@@ -179,7 +182,7 @@ async function freshAccount() {
   }
   assert(profile.exists, "no onboarding record was written")
   assert.equal(profile.role, "developer")
-  for (const step of ["terms", "role", "handle"])
+  for (const step of ["terms", "role", "handle", "guide"])
     assert.equal(profile.steps[step], "completed", `step ${step}`)
   assert.equal(profile.steps.apps, "skipped")
   assert.equal(profile.steps.agent, "skipped")
@@ -213,6 +216,8 @@ async function templateVisitor() {
   await waitForStep(page, "role")
   await page.getByRole("button", { name: "Skip for now" }).click()
   await claimHandle(page)
+  await waitForStep(page, "guide")
+  await page.getByRole("button", { name: "Skip", exact: true }).click()
   await waitForStep(page, "template")
   await page.getByText("You're setting up").waitFor()
   await page.getByRole("button", { name: /Create agent/ }).click()
