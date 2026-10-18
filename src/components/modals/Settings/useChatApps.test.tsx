@@ -363,6 +363,61 @@ describe("useChatApps connector thread refresh", () => {
     success.mockRestore()
   })
 
+  it("keeps catalog-backed apps while the bonus refresh is pending", async () => {
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    const telegram = {
+      id: "telegram",
+      name: "Telegram",
+      authKind: "phone",
+      logoKey: "telegram",
+      description: "",
+      enabled: true,
+      comingSoon: false,
+      officialApi: false,
+      setupSummary: "",
+      setupUrl: "",
+      connectionBonus: 1_000_000_000,
+    }
+    mocks.listConnectors.mockResolvedValue({ ok: [telegram] })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+    render(() => <Probe />)
+    await waitFor(() =>
+      expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
+    )
+
+    let finishRefresh: (value: unknown) => void = () => {}
+    mocks.listConnectors.mockReturnValue(
+      new Promise((resolve) => {
+        finishRefresh = resolve
+      })
+    )
+    mocks.connectProvider.mockResolvedValue({
+      ok: {
+        connection: { ...connection, provider: "telegram", name: "Telegram" },
+        connectionBonus: 1_000_000_000,
+      },
+    })
+    await chatApps?.handleConnect("telegram", {})
+
+    // The refetch is in flight: the row and its catalog entry must stay.
+    const row = chatApps?.apps().find((a) => a.id === "telegram")
+    expect(row?.connector?.id).toBe("telegram")
+    expect(chatApps?.loading()).toBe(false)
+    expect(screen.getByText("ready")).toBeTruthy()
+
+    finishRefresh({ ok: [{ ...telegram, connectionBonus: 0 }] })
+    await waitFor(() =>
+      expect(
+        chatApps?.apps().find((a) => a.id === "telegram")?.connector
+          ?.connectionBonus
+      ).toBe(0)
+    )
+  })
+
   it("refreshes sessions for an already-paired connection on Apps load", async () => {
     mocks.listConnections.mockResolvedValue({ ok: [connection] })
 

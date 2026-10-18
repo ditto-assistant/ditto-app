@@ -134,9 +134,20 @@ export function useChatApps(
     return map
   })
 
-  const allConnectors = createMemo<Connector[]>(() => {
-    if (connectorsResource.loading) return []
-    return unwrap(connectorsResource.latest) ?? []
+  // Keep the last good catalog through a refetch (the one after a granted
+  // connection bonus, a retry): blanking it would drop every catalog-backed
+  // row until the request lands. `state` gates the read because `.latest` on
+  // a never-resolved resource suspends.
+  const allConnectors = createMemo<Connector[]>((previous) => {
+    const state = connectorsResource.state
+    if (state !== "ready" && state !== "refreshing") return previous
+    return unwrap(connectorsResource.latest) ?? previous
+  }, [])
+  const hasCatalog = createMemo(() => {
+    const state = connectorsResource.state
+    if (state !== "ready" && state !== "refreshing") return false
+    const outcome = connectorsResource.latest
+    return !!outcome && "ok" in outcome
   })
 
   /** The first failed list load, if either list errored. */
@@ -334,7 +345,8 @@ export function useChatApps(
 
   return {
     apps,
-    loading: () => connectorsResource.loading,
+    // Pending only until a catalog exists; a refresh keeps showing it.
+    loading: () => connectorsResource.loading && !hasCatalog(),
     error: listError,
     retryLists,
     refreshConnections,
