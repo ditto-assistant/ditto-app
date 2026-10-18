@@ -11,13 +11,18 @@ import { type JSX, Suspense } from "solid-js"
 import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
   consentScopeLabel,
+  consentScopeLine,
   consentScopes,
+  grantedConsentScopes,
   isAccountAgentID,
   oauthClientDisplayName,
   orgScopeNarrowedTo,
   skipsConsent,
   usesAgentConnection,
 } from "./OAuthConsent"
+// Copy of backend pkg/oauth/testdata/consent_scopes.json (its
+// TestConsentScopesFixture fails when the backend's scope lists change).
+import backendScopes from "./consent-scopes.json"
 
 const withQuery = (
   ui: () => JSX.Element,
@@ -1066,5 +1071,135 @@ describe("OAuth consent for an organization's app", () => {
     expect(skipsConsent({ ...member, trusted: false }, "openid")).toBe(false)
     expect(skipsConsent({ ...member, allowed: false }, "openid")).toBe(false)
     expect(skipsConsent(null, "openid")).toBe(false)
+  })
+})
+
+describe("OAuth consent scope labels", () => {
+  const advertised = backendScopes.advertised.join(" ")
+  beforeEach(() => {
+    mocks.authorize.mockReset()
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.client_id = "ditto-3f2a9c"
+    mocks.params.redirect_uri = "http://localhost:6274/oauth/callback"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.params.scope = advertised
+    mocks.profile = {
+      appID: "ditto-3f2a9c",
+      name: "MCP Inspector",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.context = null
+    mocks.contextGate = null
+  })
+  afterEach(() => {
+    mocks.profile = null
+    mocks.context = null
+    cleanup()
+  })
+
+  it.each([
+    ...new Set([...backendScopes.advertised, ...backendScopes.grantable]),
+  ])("has a human label for backend scope %s", (scope) => {
+    const label = consentScopeLabel(scope)
+    expect(label).toBeTruthy()
+    expect(label).not.toBe(scope)
+  })
+
+  it("never shows an unlabeled scope as a bare id", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const t = (key: string, params?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+        String(params?.[name] ?? "")
+      )
+    expect(consentScopeLine("org", t)).toBe(
+      "See which Ditto organizations you're in and your role in each"
+    )
+    expect(consentScopeLabel("constructor")).toBeNull()
+    expect(consentScopeLine("files:read", t)).toBe(
+      "Other access this app asked for (files:read)"
+    )
+    expect(warn).toHaveBeenCalledWith(
+      "[oauth consent] no label for requested scope",
+      "files:read"
+    )
+    warn.mockRestore()
+  })
+
+  it("lists only what a bare client is granted", () => {
+    expect(grantedConsentScopes(advertised, true)).toEqual([
+      "credits:spend",
+      "memory:read",
+      "mcp:read",
+      "memory:write",
+      "mcp:write",
+      "memory:delete",
+      "memory:publish",
+      "offline_access",
+    ])
+    // A registered app, or an audience not yet known, keeps the identity lines.
+    expect(grantedConsentScopes(advertised, false)).toEqual(
+      consentScopes(advertised)
+    )
+    // The backend refuses a bare client asking only for identity; show what
+    // it asked for rather than an empty list.
+    expect(grantedConsentScopes("openid org offline_access", true)).toEqual([
+      "openid",
+      "org",
+      "offline_access",
+    ])
+  })
+
+  it("shows an MCP connector every scope it requested by name, never by id", async () => {
+    // The scope string MCP Inspector sends after reading discovery.
+    mocks.context = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    const list = await screen.findByRole("list", {
+      name: "Requested permissions",
+    })
+    await waitFor(() =>
+      expect(list.textContent).not.toContain("Confirm who you are")
+    )
+    expect(list.textContent).toContain("Read your memories")
+    expect(list.textContent).toContain("Publish memories")
+    expect(list.textContent).toContain("Stay connected while you're away")
+    // authorize drops identity and organization scopes for a DCR client.
+    expect(list.textContent).not.toContain("organizations")
+    expect(list.textContent).not.toContain("email address")
+    const lines = [...list.querySelectorAll("li > p:first-child")].map(
+      (p) => p.textContent?.trim() ?? ""
+    )
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) {
+      expect(backendScopes.grantable).not.toContain(line)
+    }
+  })
+
+  it("labels the org scope for a registered app", async () => {
+    mocks.params.client_id = "example-app"
+    mocks.context = {
+      isApp: true,
+      visibility: "public",
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(
+        "See which Ditto organizations you're in and your role in each"
+      )
+    ).toBeVisible()
+    expect(screen.queryByText("org", { exact: true })).toBeNull()
   })
 })
