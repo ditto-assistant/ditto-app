@@ -16,9 +16,10 @@ const api = (process.env.API ?? "").replace(/\/$/, "")
 const app = (process.env.APP ?? "").replace(/\/$/, "")
 const email = process.env.QA_EMAIL ?? ""
 const password = process.env.QA_PASSWORD ?? ""
-const shot = process.argv.includes("--screenshot")
-  ? process.argv[process.argv.indexOf("--screenshot") + 1]
-  : ""
+const shotIndex = process.argv.indexOf("--screenshot")
+const shot = shotIndex === -1 ? "" : (process.argv[shotIndex + 1] ?? "")
+if (shotIndex !== -1 && (!shot || shot.startsWith("--")))
+  throw new Error("--screenshot requires a path")
 const clientName = "MCP Inspector (DITTO-1057 QA)"
 const callback = "http://localhost:6274/oauth/callback"
 if (
@@ -65,7 +66,7 @@ for (const [key, value] of Object.entries({
 const redirect = await fetch(authorize.href, { redirect: "manual" })
 const location = redirect.headers.get("location") ?? ""
 if (!location) throw new Error(`/authorize answered ${redirect.status}`)
-const consent = new URL(location)
+const consent = new URL(location, api)
 const onApp = new URL(consent.pathname + consent.search, app)
 onApp.searchParams.set("_api_base", api)
 

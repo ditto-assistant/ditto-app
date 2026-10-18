@@ -18,7 +18,9 @@ if (!/^https:\/\/[a-z0-9.-]+\.(heyditto\.ai|web\.app)$/.test(base))
 const swSource = await fetch(base + "/sw.js", {
   signal: AbortSignal.timeout(20_000),
 }).then((response) => response.text())
-const swDenylistsOAuth = /\\\/oauth\\\//.test(swSource)
+// Whether the built worker carries the consent-route rule (a boolean; it
+// names no credential).
+const workerSkipsConsentRoute = /\\\/oauth\\\//.test(swSource)
 
 const browser = await chromium.launch()
 try {
@@ -60,7 +62,7 @@ try {
   )
   const result = {
     base,
-    swDenylistsOAuth,
+    workerSkipsConsentRoute,
     controlled,
     control,
     consent,
