@@ -334,6 +334,17 @@ export function usesAgentConnection(scope?: string): boolean {
   )
 }
 
+/** Match backend oauth.ScopeSatisfied without changing the requested scopes. */
+function hasMemoryReadWriteScopes(scope: string): boolean {
+  const scopes = consentScopes(scope)
+  // Legacy mcp:write includes both memory:read and memory:write.
+  return (
+    scopes.includes("mcp:write") ||
+    ((scopes.includes("memory:read") || scopes.includes("mcp:read")) &&
+      scopes.includes("memory:write"))
+  )
+}
+
 /**
  * The consent request body for a connection form value. The grant is a
  * stateful connection: named, bound to an agent (existing or new) and expiring
@@ -538,8 +549,7 @@ export default function OAuthConsent() {
   const autoRoutingEnabled = () =>
     !contextQuery.isError &&
     consentContext()?.isApp !== true &&
-    consentScopes(scope()).includes("memory:read") &&
-    consentScopes(scope()).includes("memory:write") &&
+    hasMemoryReadWriteScopes(scope()) &&
     routingFeatures.isSuccess &&
     routingFeatures.data?.features?.mcp_auto_routing === true
   const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)

@@ -278,17 +278,85 @@ describe("OAuth multi-agent consent UI", () => {
     )
   })
 
-  it("organization app consent keeps its explicit agent grants even with automatic routing enabled", async () => {
+  it("automatically routes Codex's advertised MCP scope request without changing its scopes", async () => {
     mocks.autoRouting = true
-    mocks.context = {
-      isApp: true,
-      allowed: true,
-      member: true,
-      external: false,
-      trusted: false,
+    mocks.params.client_id =
+      "https://chatgpt.com/oauth/codex/test-client/client.json"
+    mocks.params.redirect_uri = "http://127.0.0.1:62440/callback/test-client"
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.resource = "https://api.heyditto.ai/mcp"
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeChecked()
+      expect(screen.queryByText("Connect agents")).toBeNull()
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+      const body = mocks.authorize.mock.calls[0][0]
+      expect(body).toMatchObject({
+        client_id: mocks.params.client_id,
+        redirect_uri: mocks.params.redirect_uri,
+        scope: "mcp:read mcp:write offline_access",
+        resource: "https://api.heyditto.ai/mcp",
+      })
+      expect(body.agent_id).toBeUndefined()
+      expect(body.agent_ids).toBeUndefined()
+      expect(body.new_agent_name).toBeUndefined()
+    } finally {
+      mocks.params.resource = ""
     }
+  })
+
+  it.each([
+    "mcp:read memory:write offline_access",
+    "memory:read mcp:write offline_access",
+    "mcp:write offline_access",
+  ])(
+    "offers automatic routing for equivalent permissions: %s",
+    async (scope) => {
+      mocks.autoRouting = true
+      mocks.params.scope = scope
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeChecked()
+    }
+  )
+
+  it.each([
+    "mcp:read offline_access",
+    "memory:read offline_access",
+    "memory:write offline_access",
+    "memory:delete memory:publish offline_access",
+    "offline_access",
+    "",
+  ])(
+    "requires both read and write authority for automatic routing: %s",
+    async (scope) => {
+      mocks.autoRouting = true
+      mocks.params.scope = scope
+      render(withQuery(() => <OAuthConsent />))
+      await clickContinue()
+      expect(
+        screen.queryByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeNull()
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        agent_id: "main",
+        agent_ids: ["main"],
+      })
+    }
+  )
+
+  it("keeps Codex's fixed destination when the automatic-routing flag is off", async () => {
+    mocks.params.scope = "mcp:read mcp:write offline_access"
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("checkbox", { name: "Research" })
     await clickContinue()
     expect(
       screen.queryByRole("checkbox", {
@@ -296,10 +364,41 @@ describe("OAuth multi-agent consent UI", () => {
       })
     ).toBeNull()
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      scope: "mcp:read mcp:write offline_access",
       agent_id: "main",
       agent_ids: ["main"],
     })
   })
+
+  it.each([
+    "memory:read memory:write offline_access",
+    "mcp:read mcp:write offline_access",
+  ])(
+    "organization app consent keeps explicit agent grants: %s",
+    async (scope) => {
+      mocks.autoRouting = true
+      mocks.params.scope = scope
+      mocks.context = {
+        isApp: true,
+        allowed: true,
+        member: true,
+        external: false,
+        trusted: false,
+      }
+      render(withQuery(() => <OAuthConsent />))
+      await screen.findByRole("checkbox", { name: "Research" })
+      await clickContinue()
+      expect(
+        screen.queryByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeNull()
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        agent_id: "main",
+        agent_ids: ["main"],
+      })
+    }
+  )
 
   it("preserves a manual selection made before routing features finish loading", async () => {
     let resolveFeatures!: () => void
