@@ -1,4 +1,4 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
@@ -40,6 +40,7 @@ import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
+import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
@@ -249,6 +250,12 @@ function useSettingsContent(
         )
       case "preferences":
         return <PreferencesTabContent onTabChange={onTabChange} />
+      case "instructions":
+        return (
+          <V2SettingsPage class="v2-instructions-page">
+            <InstructionExtensionsSection />
+          </V2SettingsPage>
+        )
       case "keyboard":
         return <KeyboardShortcutsTabContent />
       case "notifications":
@@ -576,6 +583,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "preferences"}>
                       {content.tabContent("preferences")}
+                    </Match>
+                    <Match when={activeTab() === "instructions"}>
+                      {content.tabContent("instructions")}
                     </Match>
                     <Match when={activeTab() === "keyboard"}>
                       {content.tabContent("keyboard")}

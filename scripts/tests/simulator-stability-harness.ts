@@ -1641,6 +1641,61 @@ async function runSettingsFriendsQueryStability(page: Page) {
   }
 }
 
+/** This transfer-layout scenario exercises an existing legacy org wallet. */
+async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: false,
+            status: "legacy",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "company",
+            payerId: "sim-company",
+            planVersion: "",
+            planKey: "",
+            planName: "",
+            paidSeats: 0,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            ownerFunded: false,
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+    return await scenario()
+  } finally {
+    await cleanup()
+  }
+}
+
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
   // Usage nests the whole settings surface inside its own `.v2-usage-page`
@@ -2918,6 +2973,8 @@ async function runSettingsPassportResetStability(page: Page) {
   })
   await verify.waitFor()
   await panel.getByText("Memories", { exact: true }).waitFor()
+  await panel.getByText("Show technical details", { exact: true }).click()
+  await panel.getByRole("list", { name: "Passport contents" }).waitFor()
   await verify.focus()
   await page.waitForTimeout(500)
   await page.evaluate(async () => {
@@ -4146,6 +4203,354 @@ async function openSimulatorConnectorThread(page: Page) {
   }
   await thread.click()
   await composer.waitFor({ state: "visible", timeout: 30_000 })
+}
+
+/** Hovering an action rail must not resize a row or move the reader's anchor. */
+async function runV2ConnectorHoverGeometry(page: Page) {
+  const coverage = new Set<string>()
+  const checks: Array<Record<string, unknown>> = []
+  let historyChecks = 0
+  let latestChecks = 0
+  let adjacentTransitions = 0
+  let replyClicks = 0
+  let flippedRails = 0
+
+  for (const [platform, sessionId] of [
+    ["telegram", "external:telegram-sim-1"],
+    ["slack", "external:slack-sim-frontend"],
+    ["discord", "external:discord-sim-general"],
+  ] as const) {
+    // This scenario measures the renderer; the simulator control avoids
+    // coupling it to whether a provider folder starts expanded.
+    await page.evaluate(
+      (id) => window.__dittoSimulator!.openThread(id),
+      sessionId
+    )
+    const stream = page.locator(
+      `.v2-connector-chat-stream[data-platform="${platform}"]`
+    )
+    await stream.waitFor({ state: "visible", timeout: 10_000 })
+    if (platform === "telegram") {
+      // The hand-written fixture has no long outgoing text. Send one synthetic
+      // simulator message so the same renderer is measured with wrapped text.
+      const composer = page.locator(
+        "[data-testid=v2-connector-composer] textarea"
+      )
+      await composer.fill(
+        "Hover geometry fixture: this outgoing message deliberately wraps across several lines so its bubble, the action row underneath it, and the messages nearby can be measured while the pointer moves between them."
+      )
+      await composer.press("Enter")
+      await stream
+        .getByText("Hover geometry fixture:", { exact: false })
+        .waitFor()
+    }
+    // The surface follows the bottom on cold open. A real upward wheel gesture
+    // releases that latch before the history rows are measured.
+    const scrollBox = await page
+      .locator(".v2-connector-chat-scroll")
+      .boundingBox()
+    if (!scrollBox) throw new Error(`${platform}: missing transcript scroller`)
+    await page.mouse.move(
+      scrollBox.x + scrollBox.width / 2,
+      scrollBox.y + scrollBox.height / 2
+    )
+    await page.mouse.wheel(0, -10_000)
+    await page.waitForTimeout(160)
+    const rows = await stream
+      .locator(".connector-message")
+      .evaluateAll((elements) =>
+        elements
+          .map((row) => {
+            const bubble = row.querySelector(".connector-bubble")
+            const markdown = bubble?.querySelector(".markdown-content")
+            const lineHeight = markdown
+              ? Number.parseFloat(getComputedStyle(markdown).lineHeight)
+              : 0
+            return {
+              id: row.getAttribute("data-message-id") ?? "",
+              own: row.classList.contains("is-own"),
+              grouped: row.classList.contains("is-continuation"),
+              multiline:
+                !!markdown &&
+                lineHeight > 0 &&
+                markdown.getBoundingClientRect().height > lineHeight * 1.5,
+              hasActions: !!row.querySelector(".v2-connector-message-actions"),
+              hasBubble: !!bubble,
+            }
+          })
+          .filter((row) => row.id && row.hasActions && row.hasBubble)
+      )
+    if (rows.length < 4) throw new Error(`${platform}: too few action rows`)
+    const targets = new Map<string, (typeof rows)[number]>()
+    for (const row of rows) {
+      const direction = row.own ? "outgoing" : "incoming"
+      const length = row.multiline ? "multiline" : "single-line"
+      coverage.add(`${direction}-${length}`)
+      if (row.grouped) coverage.add(`${direction}-grouped`)
+      const category = `${direction}-${length}${row.grouped ? "-grouped" : ""}`
+      if (
+        ![...targets.values()].some(
+          (target) =>
+            `${target.own ? "outgoing" : "incoming"}-${target.multiline ? "multiline" : "single-line"}${target.grouped ? "-grouped" : ""}` ===
+            category
+        )
+      )
+        targets.set(row.id, row)
+    }
+    targets.set(
+      rows[Math.floor(rows.length / 2)].id,
+      rows[Math.floor(rows.length / 2)]
+    )
+    targets.set(rows[rows.length - 1].id, rows[rows.length - 1])
+
+    for (const rowInfo of targets.values()) {
+      const row = stream.locator(
+        `.connector-message[data-message-id=${JSON.stringify(rowInfo.id)}]`
+      )
+      await row.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(160)
+      const snapshot = () =>
+        page.evaluate((id) => {
+          const scroller = document.querySelector<HTMLElement>(
+            ".v2-connector-chat-scroll"
+          )!
+          const rows = [
+            ...scroller.querySelectorAll<HTMLElement>(
+              ".connector-message[data-message-id]"
+            ),
+          ]
+          const target = rows.find(
+            (candidate) => candidate.getAttribute("data-message-id") === id
+          )!
+          const bubble = target.querySelector<HTMLElement>(".connector-bubble")!
+          const bar = target.querySelector<HTMLElement>(
+            ".v2-connector-message-actions"
+          )!
+          const bubbleRect = bubble.getBoundingClientRect()
+          return {
+            scrollTop: scroller.scrollTop,
+            scrollHeight: scroller.scrollHeight,
+            clientHeight: scroller.clientHeight,
+            rowHeight: target.getBoundingClientRect().height,
+            bubbleTop: bubbleRect.top,
+            barHeight: bar.getBoundingClientRect().height,
+            barOpacity: Number.parseFloat(getComputedStyle(bar).opacity),
+            barFlipped: bar.classList.contains("is-above"),
+            rowTops: rows.map(
+              (candidate) => candidate.getBoundingClientRect().top
+            ),
+            bubblePoint: {
+              x: bubbleRect.left + bubbleRect.width / 2,
+              y: bubbleRect.top + bubbleRect.height / 2,
+            },
+          }
+        }, rowInfo.id)
+      const before = await snapshot()
+      // An invisible rail must consume no resting transcript space. This
+      // compares the rendered row to the same row with its rail removed, so a
+      // permanent 32px blank slot fails even when hover itself is stable.
+      const restingRailSpace = await row.evaluate((element) => {
+        const rail = element.querySelector<HTMLElement>(
+          ".v2-connector-message-actions"
+        )!
+        const scroller = element.closest<HTMLElement>(
+          ".v2-connector-chat-scroll"
+        )!
+        const rowHeight = element.getBoundingClientRect().height
+        const scrollHeight = scroller.scrollHeight
+        const display = rail.style.display
+        rail.style.display = "none"
+        const difference = Math.max(
+          Math.abs(element.getBoundingClientRect().height - rowHeight),
+          Math.abs(scroller.scrollHeight - scrollHeight)
+        )
+        rail.style.display = display
+        return difference
+      })
+      if (restingRailSpace > 1)
+        throw new Error(
+          `${platform} ${rowInfo.id}: invisible actions reserve ${restingRailSpace}px`
+        )
+      const fromBottom =
+        before.scrollHeight - before.scrollTop - before.clientHeight
+      if (fromBottom > 100) historyChecks += 1
+      if (fromBottom < 40) latestChecks += 1
+      await page.mouse.move(before.bubblePoint.x, before.bubblePoint.y)
+      await page.waitForTimeout(160)
+      const hovered = await snapshot()
+      if (hovered.barFlipped) flippedRails += 1
+      if (
+        platform === "telegram" &&
+        rowInfo.id === rows[0].id &&
+        process.env.CONNECTOR_HOVER_SCREENSHOT
+      ) {
+        await page.screenshot({ path: process.env.CONNECTOR_HOVER_SCREENSHOT })
+      }
+      const movement = Math.max(
+        Math.abs(hovered.scrollTop - before.scrollTop),
+        Math.abs(hovered.scrollHeight - before.scrollHeight),
+        Math.abs(hovered.rowHeight - before.rowHeight),
+        Math.abs(hovered.bubbleTop - before.bubbleTop),
+        ...hovered.rowTops.map((top, index) =>
+          Math.abs(top - before.rowTops[index])
+        )
+      )
+      if (movement > 1 || hovered.barOpacity < 0.95) {
+        throw new Error(
+          `${platform} ${rowInfo.id}: hover moved geometry ${movement}px; ` +
+            JSON.stringify({ before, hovered })
+        )
+      }
+      const action = row.getByTestId("action-reply")
+      const box = await action.boundingBox()
+      if (!box || !box.width || !box.height) {
+        throw new Error(`${platform} ${rowInfo.id}: reply action has no target`)
+      }
+      const railBox = await row
+        .locator(".v2-connector-message-actions")
+        .boundingBox()
+      if (
+        !railBox ||
+        railBox.x < scrollBox.x - 1 ||
+        railBox.x + railBox.width > scrollBox.x + scrollBox.width + 1
+      )
+        throw new Error(
+          `${platform} ${rowInfo.id}: action rail is clipped horizontally`
+        )
+      const hit = await page.evaluate(
+        ({ x, y }) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("[data-testid=action-reply]")
+            ?.getAttribute("aria-label") ?? null,
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      )
+      if (!hit)
+        throw new Error(
+          `${platform} ${rowInfo.id}: reply action is obscured ${JSON.stringify(
+            {
+              box,
+              scrollBox,
+              blocker: await page.evaluate(
+                ({ x, y }) => {
+                  const element = document.elementFromPoint(x, y)
+                  return element
+                    ? {
+                        tag: element.tagName,
+                        className: String(element.className).slice(0, 120),
+                      }
+                    : null
+                },
+                { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+              ),
+            }
+          )}`
+        )
+      const next =
+        rows[rows.findIndex((candidate) => candidate.id === rowInfo.id) + 1]
+      if (next) {
+        const nextBox = await stream
+          .locator(
+            `.connector-message[data-message-id=${JSON.stringify(next.id)}] .connector-bubble`
+          )
+          .boundingBox()
+        if (
+          nextBox &&
+          nextBox.y + nextBox.height / 2 > scrollBox.y &&
+          nextBox.y + nextBox.height / 2 < scrollBox.y + scrollBox.height
+        ) {
+          await page.mouse.move(
+            nextBox.x + nextBox.width / 2,
+            nextBox.y + nextBox.height / 2
+          )
+          await page.waitForTimeout(160)
+          const crossed = await snapshot()
+          if (
+            Math.abs(crossed.scrollHeight - before.scrollHeight) > 1 ||
+            Math.abs(crossed.rowHeight - before.rowHeight) > 1 ||
+            Math.abs(crossed.scrollTop - before.scrollTop) > 1
+          )
+            throw new Error(
+              `${platform} ${rowInfo.id}: crossing to adjacent row moved the transcript`
+            )
+          adjacentTransitions += 1
+        }
+      }
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(160)
+      const left = await snapshot()
+      if (
+        Math.abs(left.scrollHeight - before.scrollHeight) > 1 ||
+        Math.abs(left.rowHeight - before.rowHeight) > 1 ||
+        Math.abs(left.scrollTop - before.scrollTop) > 1
+      )
+        throw new Error(
+          `${platform} ${rowInfo.id}: leaving the row moved the transcript`
+        )
+      await action.focus()
+      const focused = await snapshot()
+      if (
+        Math.abs(focused.rowHeight - before.rowHeight) > 1 ||
+        Math.abs(focused.scrollHeight - before.scrollHeight) > 1
+      )
+        throw new Error(
+          `${platform} ${rowInfo.id}: keyboard focus changed geometry`
+        )
+      await action.evaluate((element) => (element as HTMLElement).blur())
+      checks.push({
+        platform,
+        id: rowInfo.id,
+        movement,
+        restingRailSpace,
+        hit,
+        fromBottom,
+      })
+    }
+    if (platform === "telegram") {
+      const latest = stream.locator(".connector-message").last()
+      await latest.hover()
+      await latest.getByTestId("action-reply").click()
+      await page.getByTestId("composer-context").waitFor({ state: "visible" })
+      replyClicks += 1
+    }
+  }
+  for (const category of [
+    "incoming-single-line",
+    "incoming-multiline",
+    "incoming-grouped",
+    "outgoing-single-line",
+    "outgoing-multiline",
+    "outgoing-grouped",
+  ]) {
+    if (!coverage.has(category))
+      throw new Error(`Missing hover fixture: ${category}`)
+  }
+  if (
+    !historyChecks ||
+    !latestChecks ||
+    !adjacentTransitions ||
+    !replyClicks ||
+    !flippedRails
+  ) {
+    throw new Error(
+      `Missing reading positions or action checks: ${JSON.stringify({ historyChecks, latestChecks, adjacentTransitions, replyClicks, flippedRails })}`
+    )
+  }
+  return {
+    coverage: [...coverage],
+    checkedRows: checks.length,
+    platforms: [...new Set(checks.map((check) => check.platform))],
+    maxMovement: Math.max(...checks.map((check) => Number(check.movement))),
+    maxRestingRailSpace: Math.max(
+      ...checks.map((check) => Number(check.restingRailSpace))
+    ),
+    historyChecks,
+    latestChecks,
+    adjacentTransitions,
+    replyClicks,
+    flippedRails,
+  }
 }
 
 /**
@@ -5482,6 +5887,89 @@ async function runV2NewTaskTouchTargets(page: Page) {
   }
 }
 
+/** Layout scenarios require explicit Pro access; unavailable access must stay closed. */
+async function withProModelAccess<T>(
+  page: Page,
+  run: () => Promise<T>
+): Promise<T> {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: true,
+            status: "active",
+            billingModel: "flexible_credits",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "personal",
+            payerId: "demo-user",
+            planVersion: "2026_10_actual_usage_v5",
+            planKey: "pro",
+            planName: "Pro layout fixture",
+            paidSeats: 4,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+              manualModels: true,
+              paidChatConnections: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  } catch (setupError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after setup failure",
+        cleanupError
+      )
+    }
+    throw setupError
+  }
+  let result: T
+  try {
+    result = await run()
+  } catch (scenarioError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after scenario failure",
+        cleanupError
+      )
+    }
+    throw scenarioError
+  }
+  await cleanup()
+  return result
+}
+
 /** A catalog reset must retain the independently-scrolling Models list. */
 async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
@@ -5554,6 +6042,9 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
 /** Mobile filters must share the available height with the model list. */
 async function runMobileModelsFiltersPreserveListHeight(page: Page) {
   const originalViewport = page.viewportSize()
+  const originalDirection = await page.evaluate(() =>
+    document.documentElement.getAttribute("dir")
+  )
   const checks: Record<string, unknown>[] = []
   try {
     await page.evaluate(() =>
@@ -5561,7 +6052,7 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
     )
     const list = page.locator("[data-model-list-scroll='true']")
     const search = page.getByPlaceholder("Search models", { exact: true })
-    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const filters = page.getByRole("button", { name: "Filter and sort models" })
     const panel = page.locator("#model-filter-panel")
     await list.waitFor({ state: "visible", timeout: 30_000 })
     await list.locator("button[aria-label^='Select ']").first().waitFor({
@@ -5606,58 +6097,87 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
       { width: 320, height: 740 },
     ]) {
       await page.setViewportSize(viewport)
-      if ((await filters.getAttribute("aria-expanded")) === "true")
+      for (const direction of ["ltr", "rtl"]) {
+        await page.evaluate(
+          (dir) => document.documentElement.setAttribute("dir", dir),
+          direction
+        )
+        if ((await filters.getAttribute("aria-expanded")) === "true")
+          await page
+            .getByRole("button", { name: "Show models", exact: true })
+            .click()
+        await panel.waitFor({ state: "hidden" })
+        await settleLayout()
+        for (const locator of [list, search])
+          await locator.evaluate((element) =>
+            element.setAttribute("data-mobile-models-height-probe", "true")
+          )
+        const before = await snapshot()
+
         await filters.click()
-      await panel.waitFor({ state: "hidden" })
-      await settleLayout()
-      for (const locator of [list, search])
-        await locator.evaluate((element) =>
-          element.setAttribute("data-mobile-models-height-probe", "true")
+        await panel.waitFor({ state: "visible" })
+        await settleLayout()
+        const opened = await snapshot()
+        const filterBox = await panel.evaluate((element) => {
+          const rect = element
+            .closest("[data-slot=dialog-content]")!
+            .getBoundingClientRect()
+          return {
+            left: rect.left,
+            right: rect.right,
+            height: element.getBoundingClientRect().height,
+          }
+        })
+        const filterHeight = filterBox.height
+        if (
+          opened.visibleHeight < 127.5 ||
+          opened.top < -0.5 ||
+          opened.bottom > viewport.height + 0.5 ||
+          opened.horizontalOverflow ||
+          !opened.sameList ||
+          !opened.sameSearch ||
+          opened.search !== "gpt" ||
+          filterHeight < 44 ||
+          filterBox.left < -0.5 ||
+          filterBox.right > viewport.width + 0.5 ||
+          Math.abs(
+            (filterBox.left + filterBox.right) / 2 - viewport.width / 2
+          ) > 1
         )
-      const before = await snapshot()
+          throw new Error(
+            `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, direction, before, opened, filterBox })}`
+          )
 
-      await filters.click()
-      await panel.waitFor({ state: "visible" })
-      await settleLayout()
-      const opened = await snapshot()
-      const filterHeight = await panel.evaluate(
-        (element) => element.getBoundingClientRect().height
-      )
-      if (
-        opened.visibleHeight < 127.5 ||
-        opened.top < -0.5 ||
-        opened.bottom > viewport.height + 0.5 ||
-        opened.horizontalOverflow ||
-        !opened.sameList ||
-        !opened.sameSearch ||
-        opened.search !== "gpt" ||
-        filterHeight < 44
-      )
-        throw new Error(
-          `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
+        await page
+          .getByRole("button", { name: "Show models", exact: true })
+          .click()
+        await panel.waitFor({ state: "hidden" })
+        await settleLayout()
+        const closed = await snapshot()
+        if (
+          Math.abs(closed.height - before.height) > 2 ||
+          closed.bottom > viewport.height + 0.5 ||
+          closed.horizontalOverflow ||
+          !closed.sameList ||
+          !closed.sameSearch ||
+          closed.search !== "gpt"
         )
-
-      await filters.click()
-      await panel.waitFor({ state: "hidden" })
-      await settleLayout()
-      const closed = await snapshot()
-      if (
-        Math.abs(closed.height - before.height) > 2 ||
-        closed.height <= opened.height ||
-        closed.bottom > viewport.height + 0.5 ||
-        closed.horizontalOverflow ||
-        !closed.sameList ||
-        !closed.sameSearch ||
-        closed.search !== "gpt"
-      )
-        throw new Error(
-          `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
-        )
-      checks.push({ viewport, before, opened, closed, filterHeight })
+          throw new Error(
+            `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
+          )
+        checks.push({ viewport, direction, before, opened, closed, filterBox })
+      }
     }
     return { checks }
   } finally {
-    if (originalViewport) await page.setViewportSize(originalViewport)
+    try {
+      await page.evaluate((dir) => {
+        if (dir === null) document.documentElement.removeAttribute("dir")
+        else document.documentElement.setAttribute("dir", dir)
+      }, originalDirection)
+    } finally {
+      if (originalViewport) await page.setViewportSize(originalViewport)
+    }
   }
 }
 
@@ -7669,6 +8189,18 @@ async function main() {
   const connectorParityPage = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
+  const connectorHoverVideoDir = process.env.CONNECTOR_HOVER_VIDEO_DIR
+  const connectorHoverPage = await browser.newPage({
+    viewport: { width: 650, height: 620 },
+    ...(connectorHoverVideoDir
+      ? {
+          recordVideo: {
+            dir: connectorHoverVideoDir,
+            size: { width: 650, height: 620 },
+          },
+        }
+      : {}),
+  })
   // Expanding without ever opening Details must fetch its own bounded lane.
   // Separate contexts prevent earlier detail tests/registered rows masking it.
   const inlineDesktopPage = await browser.newPage({
@@ -7875,7 +8407,10 @@ async function main() {
     {
       id: "settings-usage-reset-refetch-preserves-drafts-selection-layout",
       page: friendsPage,
-      run: () => runSettingsUsageQueryStability(friendsPage),
+      run: () =>
+        withLegacyOrgBilling(friendsPage, () =>
+          runSettingsUsageQueryStability(friendsPage)
+        ),
     },
     {
       id: "settings-interface-user-reset-preserves-radio-focus-scroll",
@@ -7913,13 +8448,19 @@ async function main() {
     },
     {
       id: "settings-models-reset-preserves-nested-scroll",
-      run: () => runSettingsModelsResetPreservesScroll(page),
+      run: () =>
+        withProModelAccess(page, () =>
+          runSettingsModelsResetPreservesScroll(page)
+        ),
     },
     {
       id: "v2-mobile-models-filters-preserve-list-height",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
+      run: () =>
+        withProModelAccess(mobilePage, () =>
+          runMobileModelsFiltersPreserveListHeight(mobilePage)
+        ),
     },
     {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",
@@ -8023,6 +8564,12 @@ async function main() {
       page: connectorParityPage,
       shell: "v2" as const,
       run: () => runV2ConnectorMessageParity(connectorParityPage),
+    },
+    {
+      id: "v2-connector-hover-geometry",
+      page: connectorHoverPage,
+      shell: "v2" as const,
+      run: () => runV2ConnectorHoverGeometry(connectorHoverPage),
     },
     {
       /**
@@ -8142,6 +8689,12 @@ async function main() {
   await deepLinkDesktopPage.close().catch(() => undefined)
   await deepLinkMobilePage.close().catch(() => undefined)
   await connectorParityPage.close().catch(() => undefined)
+  await connectorHoverPage.close().catch(() => undefined)
+  if (connectorHoverVideoDir && connectorHoverPage.video()) {
+    console.log(
+      `Connector hover recording: ${await connectorHoverPage.video()!.path()}`
+    )
+  }
   await inlineDesktopPage.close().catch(() => undefined)
   await inlineMobilePage.close().catch(() => undefined)
   await agentSettingsDesktopPage.close().catch(() => undefined)

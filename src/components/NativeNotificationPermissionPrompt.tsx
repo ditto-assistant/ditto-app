@@ -1,5 +1,6 @@
 import { App } from "@capacitor/app"
 import type { PluginListenerHandle } from "@capacitor/core"
+import { Info, TriangleAlert } from "lucide-solid"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,6 +17,7 @@ import {
   requestNativeNotificationPermission,
 } from "@/lib/nativeNotificationPermission"
 import { isNativePlatform } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 
 const IGNORE_KEY = "ditto.notifications.ignore-permission-prompt"
 // In-memory launch state survives shell remounts and foreground transitions,
@@ -35,7 +37,9 @@ function shouldIgnore(): boolean {
 export default function NativeNotificationPermissionPrompt(props: {
   enabled: boolean
 }) {
-  if (!isNativePlatform()) return null
+  // Capacitor's App plugin reports foreground changes on the web too, so the
+  // same prompt serves an installed web app that supports push.
+  if (!isNativePlatform() && !isWebPushSupported()) return null
 
   const [open, setOpen] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
@@ -125,52 +129,99 @@ export default function NativeNotificationPermissionPrompt(props: {
   })
 
   return (
-    <Dialog
+    <NativeNotificationPermissionDialog
       open={open()}
+      busy={busy()}
+      error={error()}
+      onOpenChange={setOpen}
+      onAllow={allow}
+      onIgnore={() => setOpen(false)}
+      onIgnoreForever={ignoreForever}
+    />
+  )
+}
+
+/** The production prompt, separated from native permission side effects so
+ * simulator review can show the same initial, pending, and failure states. */
+export function NativeNotificationPermissionDialog(props: {
+  open: boolean
+  busy: boolean
+  error: boolean
+  onOpenChange: (open: boolean) => void
+  onAllow: () => void | Promise<void>
+  onIgnore: () => void
+  onIgnoreForever: () => void
+}) {
+  return (
+    <Dialog
+      open={props.open}
       onOpenChange={(next) => {
-        if (!busy()) setOpen(next)
+        if (!props.busy) props.onOpenChange(next)
       }}
     >
-      <DialogContent hideCloseButton class="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>
-            <T>Enable notifications?</T>
-          </DialogTitle>
-          <DialogDescription>
+      <DialogContent
+        hideCloseButton
+        class="v2-feedback-dialog sm:max-w-sm"
+        aria-busy={props.busy}
+      >
+        <DialogHeader class="v2-feedback-dialog-header">
+          <div class="v2-top-drawer-feedback-heading">
+            <span class="v2-top-drawer-feedback-icon">
+              <Info size={20} aria-hidden="true" />
+            </span>
+            <DialogTitle class="v2-top-drawer-feedback-title">
+              <T>Enable notifications?</T>
+            </DialogTitle>
+          </div>
+          <DialogDescription class="v2-top-drawer-feedback-description">
             <T>
               Get notified when replies and tasks are ready, even while Ditto is
               closed. You can change this in Settings anytime.
             </T>
           </DialogDescription>
         </DialogHeader>
-        <Show when={error()}>
-          <p role="alert">
-            <T>Couldn't request notification access. Please try again.</T>
-          </p>
+        <Show when={props.error}>
+          <div role="alert" class="v2-feedback-dialog-error">
+            <TriangleAlert size={20} aria-hidden="true" />
+            <p>
+              <T>Couldn't request notification access. Please try again.</T>
+            </p>
+          </div>
         </Show>
-        <div class="flex flex-col gap-2">
+        <div class="v2-confirmation-actions flex flex-col items-center gap-2">
           <Button
-            class="min-h-11"
-            disabled={busy()}
-            onClick={() => void allow()}
-          >
-            <T>Allow</T>
-          </Button>
-          <Button
-            class="min-h-11"
-            variant="outline"
-            disabled={busy()}
-            onClick={() => setOpen(false)}
-          >
-            <T>Ignore for now</T>
-          </Button>
-          <Button
-            class="min-h-11"
             variant="ghost"
-            disabled={busy()}
-            onClick={ignoreForever}
+            class="v2-notification-action is-primary"
+            disabled={props.busy}
+            onClick={() => void props.onAllow()}
           >
-            <T>Ignore forever</T>
+            <span class="v2-notification-action-label">
+              <span class="is-reserved" aria-hidden="true">
+                <T>Allow notifications</T>
+              </span>
+              <span class="is-reserved" aria-hidden="true">
+                <T>Allowing…</T>
+              </span>
+              <span class="is-current">
+                {props.busy ? <T>Allowing…</T> : <T>Allow notifications</T>}
+              </span>
+            </span>
+          </Button>
+          <Button
+            class="v2-notification-action"
+            variant="ghost"
+            disabled={props.busy}
+            onClick={props.onIgnore}
+          >
+            <T>Not now</T>
+          </Button>
+          <Button
+            class="v2-notification-action"
+            variant="ghost"
+            disabled={props.busy}
+            onClick={props.onIgnoreForever}
+          >
+            <T>Don't ask again</T>
           </Button>
         </div>
       </DialogContent>

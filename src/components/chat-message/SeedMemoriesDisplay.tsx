@@ -521,7 +521,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               <button
                 onClick={() => props.onViewMemory(props.pairID)}
                 disabled={isNodeLoading()}
-                class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
                 aria-label={t(msg("View memory details"))}
               >
                 <Eye size={14} class="shrink-0" />

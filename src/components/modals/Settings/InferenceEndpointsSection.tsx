@@ -27,7 +27,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 import {
   getInferenceTraceContent,
@@ -2290,7 +2290,7 @@ const EndpointCard: Component<{
             href={consoleURL()}
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+            class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 underline hover:decoration-2"
           >
             <ExternalLink class="h-3 w-3" />
             <T>Manage in the developer console</T>

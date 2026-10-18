@@ -1,5 +1,14 @@
 # Ditto App - Development Guide
 
+## Temporary CI cost pause (DITTO-843)
+
+Automatic validation is paused; retained workflows have `.yml.disabled`
+extensions. Run the affected lint/tests locally and record their scope/results
+in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
+substitute Depot preflights for the paused jobs. See
+[the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+Keep preview, release, migration-numbering and cleanup workflows active.
+
 ## Graphs & Companies — GLOSSARY (read this first)
 
 The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
@@ -921,7 +930,7 @@ profile.data // Profile | undefined — check isLoading before use
 - **Imports**: Group imports by external libs first, then internal modules
 - **Components**: Keep components focused on a single responsibility
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
-- **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
+- **Notifications and prompts**: Import `toast` from `@/lib/toast` for action feedback. It routes into the V2 notification store and header drawer; do not add Sonner imports or a separate toast renderer. Use the shared `Dialog`/`DialogContent` or `useConfirmationDialog` for app prompts so they share drawer geometry, queuing, and focus behavior. Use plain category labels without decorative emoji in release notes. Run `bun run check:notification-surfaces` after adding feedback surfaces.
 
 ## User-facing errors
 

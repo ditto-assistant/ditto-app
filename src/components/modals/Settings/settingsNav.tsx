@@ -28,13 +28,7 @@ import {
   Users,
   VoiceSettings,
 } from "@/components/v2/V2AppIcons"
-import {
-  FLAG_APPS,
-  FLAG_CHAT_CONNECTORS,
-  FLAG_COMPANIES,
-  FLAG_NOTIFICATIONS,
-  FLAG_REFERRALS,
-} from "@/api/features"
+import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -74,17 +68,6 @@ export interface SettingsNavItem {
   aliases?: string[]
 }
 
-const SETTINGS_TAB_FEATURE_FLAGS: Partial<
-  Record<SettingsSurfaceTab, readonly string[]>
-> = {
-  companies: [FLAG_COMPANIES],
-  apps: [FLAG_APPS, FLAG_CHAT_CONNECTORS],
-  developer: [FLAG_APPS],
-  endpoints: [FLAG_APPS],
-  notifications: [FLAG_NOTIFICATIONS],
-  referrals: [FLAG_REFERRALS],
-}
-
 export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
@@ -116,6 +99,20 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "density",
       "ui",
       "look",
+    ],
+  },
+  {
+    id: "instructions",
+    label: msg("Instructions"),
+    pageTitle: msg("Instructions"),
+    icon: <BrainCircuit size={16} />,
+    section: "Agents & AI",
+    aliases: [
+      "custom instructions",
+      "response preferences",
+      "instruction keeper",
+      "personality",
+      "writing style",
     ],
   },
   {

@@ -243,7 +243,8 @@ html .v2-product-shell.v2-studio-shell .v2-thread-zero-compact {
   gap: 22px;
 }
 html .v2-product-shell.v2-studio-shell .v2-thread-zero h2 {
-  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-size: 1.875rem;
+  line-height: 1.25;
   font-weight: 600;
   letter-spacing: -0.035em;
 }
@@ -397,12 +398,13 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 9px 13px;
+  padding: 10px 14px;
   border: 1px solid var(--v2-line);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--v2-muted);
-  font-size: 12px;
+  border-radius: var(--v2-radius-control);
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: var(--v2-font-control);
+  line-height: var(--v2-font-line-control);
   transition:
     background-color 120ms,
     color 120ms;
@@ -441,6 +443,9 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
     width: 100%;
     max-width: 360px;
     margin-inline: auto;
+  }
+  html .v2-product-shell.v2-studio-shell .v2-thread-zero h2 {
+    font-size: 1.5rem;
   }
   .v2-chat-starters button {
     justify-content: flex-start;

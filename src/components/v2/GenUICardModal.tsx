@@ -1,10 +1,5 @@
-import {
-  type Component,
-  createEffect,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { type Component, createEffect, Show } from "solid-js"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { X } from "@/components/v2/V2AppIcons"
 import type { V2AttentionCard } from "@/components/v2/v2AttentionCard"
 import {
@@ -13,36 +8,23 @@ import {
   v2OpenCardModalID,
 } from "@/components/v2/v2CardModal"
 import { addV2CardReceipt } from "@/components/v2/v2CardSurfaceState"
-import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 
 const GenUICardDialog: Component<{ card: V2AttentionCard }> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let modalRef: HTMLDivElement | undefined
 
-  onMount(() => {
-    if (!modalRef) return
-    const releaseFocusTrap = activateModalFocusTrap({
-      modalElement: modalRef,
-      onClose: closeV2CardModal,
-    })
-    onCleanup(releaseFocusTrap)
-  })
-
   return (
-    <div
-      class="v2-card-modal-overlay"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) closeV2CardModal()
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) closeV2CardModal()
       }}
     >
-      <div
+      <DialogContent
+        hideCloseButton
         ref={modalRef}
-        class="v2-card-modal"
+        class="v2-card-modal v2-top-drawer-dialog"
         data-size={props.card.sizeHint ?? "long"}
-        data-modal-root="true"
-        data-modal-z-index="70"
-        role="dialog"
-        aria-modal="true"
         aria-label={props.card.metadata().title}
         tabindex="-1"
       >
@@ -78,8 +60,8 @@ const GenUICardDialog: Component<{ card: V2AttentionCard }> = (props) => {
             },
           })}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

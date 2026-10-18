@@ -17,7 +17,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   refreshRevenueCatSubscription,
   type RevenueCatRefreshResponse,
@@ -262,7 +262,7 @@ const ApplePurchaseLegalCopy: Component<{ includePlanManagement?: boolean }> = (
       href={APPLE_STANDARD_EULA_URL}
       target="_blank"
       rel="noopener noreferrer"
-      class="font-medium text-primary underline-offset-4 hover:underline"
+      class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
     >
       <T>EULA</T>
     </a>{" "}
@@ -271,7 +271,7 @@ const ApplePurchaseLegalCopy: Component<{ includePlanManagement?: boolean }> = (
       href={TERMS_URL}
       target="_blank"
       rel="noopener noreferrer"
-      class="font-medium text-primary underline-offset-4 hover:underline"
+      class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
     >
       <T>Terms</T>
     </a>{" "}
@@ -280,7 +280,7 @@ const ApplePurchaseLegalCopy: Component<{ includePlanManagement?: boolean }> = (
       href={PRIVACY_URL}
       target="_blank"
       rel="noopener noreferrer"
-      class="font-medium text-primary underline-offset-4 hover:underline"
+      class="font-medium text-primary underline-offset-4 underline hover:decoration-2"
     >
       <T>Privacy Policy</T>
     </a>

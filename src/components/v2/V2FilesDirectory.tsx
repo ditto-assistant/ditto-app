@@ -1,3 +1,4 @@
+import { uploadFile } from "@/api/userContent"
 import {
   type Accessor,
   batch,
@@ -10,7 +11,7 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   readV2FilePreferences,
   v2FileFolder,
@@ -131,6 +132,7 @@ interface V2FilesDirectory {
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
+  retryListing: () => void
   categoryEmpty: Accessor<boolean>
   /**
    * Pages are still being pulled to satisfy a client-side (agent/source)
@@ -161,7 +163,7 @@ interface V2FilesDirectory {
   /** Records a by-id open in Recents once its detail has resolved. */
   noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: V2ProjectSummary) => Promise<void>
-  createDocument: () => Promise<void>
+  createDocument: (kind?: "spreadsheet") => Promise<void>
   openUploadPicker: () => void
   /** True while more rows exist behind the cursor. */
   hasMoreFiles: Accessor<boolean>
@@ -207,6 +209,21 @@ export interface V2FilePreviewTarget {
 }
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
+
+// Each new document needs its own path: the backend answers 409 for an
+// existing one, so a date-based name allowed one blank document per day.
+// Matches the helper in #3229 (DITTO-634) so the two branches converge.
+let documentPathSequence = 0
+const newDocumentPathId = () => {
+  const webCrypto = globalThis.crypto
+  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID()
+  if (typeof webCrypto?.getRandomValues === "function")
+    return Array.from(webCrypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("")
+  documentPathSequence += 1
+  return `${Date.now().toString(36)}-${documentPathSequence.toString(36)}-${Math.random().toString(36).slice(2)}`
+}
 
 const GOOGLE_FILE_HOSTS = new Set([
   "docs.google.com",
@@ -807,9 +824,18 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       ? libraryEntries().length
       : artifacts().length + projects().length
 
+  const driveListingActive = () =>
+    isLibraryListing() &&
+    agentFilter() === null &&
+    folderFilter() === null &&
+    (sourceFilter() === "all" || sourceFilter() === "google-drive")
+
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     clientSideFilterActive() &&
+    !artifactsQuery.isError &&
+    !(driveListingActive() && library.isError()) &&
+    !(category() === "projects" && projectsQuery.isError) &&
     // Drive is the whole answer to a Google Drive source filter; paging
     // Ditto's feed cannot add anything to it.
     sourceFilter() !== "google-drive" &&
@@ -835,7 +861,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const categoryError = () =>
     category() === "projects"
       ? projectsQuery.isError || artifactsQuery.isError
-      : artifactsQuery.isError
+      : artifactsQuery.isError || (driveListingActive() && library.isError())
   const categoryEmpty = () =>
     category() === "projects"
       ? projects().length === 0 && artifacts().length === 0
@@ -1126,17 +1152,28 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const createDocument = async (): Promise<void> => {
-    if (deferSurfaceLeave(() => void createDocument())) return
+  const createDocument = async (kind?: "spreadsheet"): Promise<void> => {
+    if (deferSurfaceLeave(() => void createDocument(kind))) return
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
     const artifact = await createArtifact.mutateAsync({
       agentId: "main",
       kg: kgID,
-      title: "Untitled document",
-      path: `Untitled document ${new Date().toISOString().slice(0, 10)}.md`,
-      artifactType: "document",
+      title: kind === "spreadsheet" ? "Untitled.xlsx" : "Untitled document",
+      path:
+        kind === "spreadsheet"
+          ? `workbooks/${newDocumentPathId()}.md`
+          : `Untitled document ${newDocumentPathId()}.md`,
+      artifactType: "markdown",
+      ...(kind === "spreadsheet"
+        ? {
+            metadata: {
+              workbookFormat: "xlsx",
+              workbookFilename: "Untitled.xlsx",
+            },
+          }
+        : {}),
       fileType: "md",
       contentType: "text/markdown",
       content: "",
@@ -1158,29 +1195,87 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         : ""
       const isTextFile =
         file.type.startsWith("text/") ||
-        ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
+        ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
           extension?.toLowerCase() ?? ""
         )
-      const content = isTextFile
-        ? { content: await file.text() }
-        : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+      const textArtifactType =
+        file.type === "text/html" ||
+        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
+          ? "html"
+          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
+            ? "csv"
+            : "markdown"
+      const textSuffix =
+        textArtifactType === "markdown" ? "md" : textArtifactType
+      // Text imports become editable documents. The backend requires a suffix
+      // matching that document kind; retain the original name as the title.
+      const uploadPath =
+        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
+          ? `${file.name}.${textSuffix}`
+          : file.name
+      if (extension?.toLowerCase() === "xlsx") {
+        try {
+          const { readWorkbook, workbookLibrarySnapshot } =
+            await import("./workbookEngine")
+          const workbook = await readWorkbook(await file.arrayBuffer())
+          const principal = user()
+          if (!principal || !sameScope()) return
+          const uploaded = await uploadFile(file, "workbooks", {
+            user: principal,
+          })
+          if (uploaded instanceof Error) throw uploaded
+          if (!sameScope()) return
+          await createArtifact.mutateAsync({
+            kg: kgID,
+            agentId: "main",
+            title: file.name,
+            path: `workbooks/${newDocumentPathId()}.md`,
+            artifactType: "markdown",
+            fileType: "md",
+            contentType: "text/markdown",
+            content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
+            metadata: {
+              workbookFormat: "xlsx",
+              workbookFileURL: uploaded.fileURL,
+              workbookFilename: file.name,
+              workbookFileID: uploaded.fileID,
+            },
+          })
+        } catch (cause) {
+          if (sameScope())
+            toast.error(
+              cause instanceof Error
+                ? cause.message
+                : "Could not upload this workbook."
+            )
+          if (!sameScope()) return
+          continue
+        }
+      } else {
+        const content = isTextFile
+          ? { content: await file.text() }
+          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+        if (!sameScope()) return
+        await createArtifact.mutateAsync({
+          kg: kgID,
+          agentId: "main",
+          title: file.name,
+          path: uploadPath,
+          artifactType: file.type.startsWith("image/")
+            ? "image"
+            : isTextFile
+              ? textArtifactType
+              : "attachment",
+          fileType: extension || file.type,
+          contentType: file.type || "application/octet-stream",
+          originalFilename: file.name,
+          ...content,
+        })
+      }
       if (!sameScope()) return
-      await createArtifact.mutateAsync({
-        kg: kgID,
-        agentId: "main",
-        title: file.name,
-        path: file.name,
-        artifactType: file.type.startsWith("image/")
-          ? "image"
-          : isTextFile
-            ? "document"
-            : "attachment",
-        fileType: extension || file.type,
-        contentType: file.type || "application/octet-stream",
-        originalFilename: file.name,
-        ...content,
-      })
-      if (!sameScope()) return
+      if (uploadPath !== file.name) {
+        toast.success(`Imported ${file.name} as ${uploadPath}`)
+      }
       if (V2_FOLDER_CATEGORIES.has(category())) {
         // Inside a folder, follow the file to the folder that shows it.
         if (file.type.startsWith("image/")) nextCategory = "images"
@@ -1247,6 +1342,12 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         categoryLabel,
         categoryPending,
         categoryError,
+        retryListing: () => {
+          setDrainedPages(0)
+          void artifactsQuery.refetch()
+          if (driveListingActive()) void library.refetch()
+          if (category() === "projects") void projectsQuery.refetch()
+        },
         categoryEmpty,
         filterDraining,
         openingProject,

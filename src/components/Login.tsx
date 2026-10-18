@@ -40,7 +40,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
@@ -74,6 +74,7 @@ import {
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
+import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
@@ -676,6 +677,7 @@ const Login = () => {
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
     setSocialProviderLoading(method)
     try {
+      makePopupOriginValidationRetryable(auth)
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
@@ -1167,7 +1169,7 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="v2-auth-shell flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
+      class="v2-auth-shell v2-portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
     >
       <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
         <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">

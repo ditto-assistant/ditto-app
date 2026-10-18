@@ -1,4 +1,13 @@
-import { Check, Pencil, Plus, Trash2, UserRound, X } from "lucide-solid"
+import {
+  Check,
+  History,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-solid"
 import {
   type Component,
   createMemo,
@@ -8,10 +17,11 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   FACT_ENTITY_SELF,
   type MemoryFact,
+  type MemoryFactPast,
   type MemoryFactTopic,
 } from "@/api/memoryFacts"
 import { Button } from "@/components/ui/button"
@@ -44,11 +54,32 @@ const topicLabel = (t: TranslateFn, topic: MemoryFactTopic): string => {
   return known ? t(known) : topic.label
 }
 
-/** "daughter" → "Daughter"; the person themselves has no label. */
-const entityLabel = (entity: string): string =>
-  entity === FACT_ENTITY_SELF || entity === ""
+/**
+ * "daughter" → "Daughter"; the person themselves has no label. Two of a kind
+ * are told apart by name in the label ("cat nala", "cat duchess"); beside the
+ * value that name is said twice, so it is left off: "Cat · Nala".
+ */
+const entityLabel = (entity: string, value = ""): string => {
+  if (entity === FACT_ENTITY_SELF || entity === "") return ""
+  const name = value.trim()
+  // Compared over the label's own last characters, so a name whose case
+  // folding changes its length can never cut the label short.
+  const at = entity.length - name.length
+  const named =
+    name !== "" &&
+    at > 1 &&
+    entity[at - 1] === " " &&
+    entity.slice(at).toLowerCase() === name.toLowerCase()
+  const kind = named ? entity.slice(0, at).trim() : entity
+  return kind.charAt(0).toUpperCase() + kind.slice(1)
+}
+
+const formatMonth = (iso: string): string => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
     ? ""
-    : entity.charAt(0).toUpperCase() + entity.slice(1)
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short" })
+}
 
 const formatDay = (iso: string): string => {
   const date = new Date(iso)
@@ -72,6 +103,8 @@ const topicSectionId = (key: string) => `about-you-topic-${key}`
 interface FactGroup {
   topic: MemoryFactTopic
   facts: MemoryFact[]
+  /** What the topic's facts held before, newest first. */
+  past: MemoryFactPast[]
 }
 
 /**
@@ -95,8 +128,11 @@ const AboutYouView: Component = () => {
       .map((topic) => ({
         topic,
         facts: list.facts.filter((fact) => fact.topic === topic.key),
+        // A list saved in the browser before history existed has no `past`:
+        // the persisted query cache is not re-validated against the schema.
+        past: (list.past ?? []).filter((past) => past.topic === topic.key),
       }))
-      .filter((group) => group.facts.length > 0)
+      .filter((group) => group.facts.length > 0 || group.past.length > 0)
   })
   const showShortcuts = () =>
     groups().length > 2 &&
@@ -220,6 +256,20 @@ const AboutYouView: Component = () => {
               </Show>
             </div>
 
+            <Show when={facts.list()?.historyPending}>
+              <p
+                role="status"
+                data-testid="about-you-history-pending"
+                class="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+              >
+                <LoaderCircle class="h-4 w-4 shrink-0 animate-spin" />
+                <T>
+                  Ditto is reading your earlier conversations. What it finds
+                  will show up here in a few minutes.
+                </T>
+              </p>
+            </Show>
+
             <Show when={adding()}>
               <AddFactForm
                 topics={topics()}
@@ -281,7 +331,7 @@ const AboutYouView: Component = () => {
                       >
                         {topicLabel(t, group.topic)}
                         <span class="text-muted-foreground">
-                          {group.facts.length}
+                          {group.facts.length + group.past.length}
                         </span>
                       </button>
                     )}
@@ -298,7 +348,7 @@ const AboutYouView: Component = () => {
                     <h2 class="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {topicLabel(t, group.topic)}
                     </h2>
-                    <ul class="divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-card">
+                    <ul class="divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-card empty:hidden">
                       <For each={group.facts}>
                         {(fact) => (
                           <FactRow
@@ -307,24 +357,28 @@ const AboutYouView: Component = () => {
                             busy={busyId() === fact.id}
                             openingSource={
                               !!fact.sourceMemoryId &&
-                              memoryViewer.isSourcePairLoading(
-                                fact.sourceMemoryId
-                              )
+                              memoryViewer.isLoading(fact.sourceMemoryId)
                             }
                             onEdit={() => setEditingId(fact.id)}
                             onCancelEdit={() => setEditingId(null)}
                             onSave={(value) => void correct(fact, value)}
                             onRemove={() => void remove(fact)}
                             onViewSource={() => {
+                              // The id is the memory's own, in the
+                              // person's main memory whatever graph is open.
                               if (fact.sourceMemoryId)
-                                void memoryViewer.viewMemoryBySourcePairID(
-                                  fact.sourceMemoryId
+                                void memoryViewer.viewMemory(
+                                  fact.sourceMemoryId,
+                                  ""
                                 )
                             }}
                           />
                         )}
                       </For>
                     </ul>
+                    <Show when={group.past.length > 0}>
+                      <PastFacts past={group.past} />
+                    </Show>
                   </section>
                 )}
               </For>
@@ -349,7 +403,7 @@ const FactRow: Component<{
 }> = (props) => {
   const t = useT()
   const [draft, setDraft] = createSignal("")
-  const about = () => entityLabel(props.fact.entity)
+  const about = () => entityLabel(props.fact.entity, props.fact.value)
   const described = () =>
     about() ? `${about()}: ${props.fact.value}` : props.fact.value
 
@@ -375,9 +429,24 @@ const FactRow: Component<{
                     date: formatDay(props.fact.since),
                   })}
                 >
-                  {t(msg("You said this on {{date}}"), {
-                    date: formatDay(props.fact.since),
-                  })}
+                  <Show
+                    when={props.fact.firstSaid}
+                    fallback={t(msg("You said this on {{date}}"), {
+                      date: formatDay(props.fact.since),
+                    })}
+                  >
+                    {(first) =>
+                      t(
+                        msg(
+                          "You first said this on {{first}}, most recently on {{date}}"
+                        ),
+                        {
+                          first: formatDay(first()),
+                          date: formatDay(props.fact.since),
+                        }
+                      )
+                    }
+                  </Show>
                   <Show when={props.fact.sourceMemoryId}>
                     {" · "}
                     <button
@@ -554,3 +623,44 @@ const AddFactForm: Component<{
 }
 
 export default AboutYouView
+
+/**
+ * What a topic's facts held before: where the person lived before they
+ * moved, a hobby they gave up. Quieter than the facts above it, with the
+ * stretch of time each held, so it reads as history and never as now.
+ */
+const PastFacts: Component<{ past: MemoryFactPast[] }> = (props) => {
+  const t = useT()
+  return (
+    <div class="mt-2 px-1" data-testid="about-you-past">
+      <p class="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <History class="h-3.5 w-3.5" aria-hidden="true" />
+        <T>Before</T>
+      </p>
+      <ul class="flex flex-col gap-1">
+        <For each={props.past}>
+          {(past) => {
+            const about = entityLabel(past.entity, past.value)
+            const range = t(msg("{{from}} to {{until}}"), {
+              from: formatMonth(past.from),
+              until: formatMonth(past.until),
+            })
+            return (
+              <li class="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                <Show when={about}>
+                  <span class="rounded bg-muted/60 px-1.5 py-0.5">{about}</span>
+                </Show>
+                <span class="text-foreground/70">{past.value}</span>
+                <span>
+                  {past.how === "ended"
+                    ? t(msg("{{range}}, then ended"), { range })
+                    : t(msg("{{range}}, then changed"), { range })}
+                </span>
+              </li>
+            )
+          }}
+        </For>
+      </ul>
+    </div>
+  )
+}

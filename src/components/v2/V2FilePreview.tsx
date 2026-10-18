@@ -3,7 +3,9 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
+  type JSX,
   lazy,
   Match,
   on,
@@ -13,8 +15,17 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
-import { ArrowLeft, Eye, FileText, Pencil } from "lucide-solid"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { toast } from "@/lib/toast"
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Pencil,
+  WandSparkles,
+} from "lucide-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -38,6 +49,19 @@ import {
   uniqueStrings,
 } from "@/components/artifacts/MarkdownWysiwygEditor"
 import DocumentEditor from "@/components/artifacts/DocumentEditor"
+import DocumentAssistantSheet, {
+  type DocumentAssistantReviewVariant,
+} from "@/components/artifacts/DocumentAssistantSheet"
+import type {
+  DocumentAssistantEditorBridge,
+  PreparedDocumentAssistantProposal,
+} from "@/components/artifacts/documentAssistantEditor"
+import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
+import {
+  canAutoApplyDocumentProposal,
+  type DocumentAssistantSubmission,
+  documentInstructionAllowsFormatting,
+} from "@/lib/documentAssistant"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -47,14 +71,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import V2DocumentWorkspace from "@/components/v2/V2DocumentWorkspace"
 import { v2FileKind } from "@/components/v2/V2FileDirectoryControls"
 import type { V2FilePreviewTarget } from "@/components/v2/V2FilesDirectory"
@@ -127,6 +144,13 @@ const artifactImageURLCacheKey = (
  * File identity and save state share one bar. Markdown owns a document
  * workspace with a live outline and the same guarded editor used elsewhere.
  */
+const WorkbookEditor = lazy(() => import("./WorkbookEditor"))
+const WorkbookLoading = () => (
+  <div class="v2-directory-state" role="status">
+    Opening workbook…
+  </div>
+)
+
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
   onBack: () => void
@@ -136,6 +160,22 @@ export default function V2FilePreview(props: {
   focusDocument?: boolean
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
+  if (
+    import.meta.env.DEV &&
+    new URLSearchParams(window.location.search).get("workbook-preview") === "1"
+  ) {
+    return (
+      <Suspense fallback={<WorkbookLoading />}>
+        <WorkbookEditor
+          onBack={() => {
+            const url = new URL(window.location.href)
+            url.searchParams.delete("workbook-preview")
+            window.location.assign(url.href)
+          }}
+        />
+      </Suspense>
+    )
+  }
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const documentReturnFocus =
@@ -147,9 +187,24 @@ export default function V2FilePreview(props: {
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
+  const [assistantOpen, setAssistantOpen] = createSignal(false)
+  const [assistantPrompt, setAssistantPrompt] = createSignal("")
+  const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
+  const [assistantBridge, setAssistantBridge] =
+    createSignal<DocumentAssistantEditorBridge>()
+  const [assistantSelection, setAssistantSelection] = createSignal("")
+  const [assistantVariants, setAssistantVariants] = createSignal<
+    DocumentAssistantReviewVariant[]
+  >([])
+  const [assistantVariantId, setAssistantVariantId] = createSignal("")
+  const [assistantReviewError, setAssistantReviewError] = createSignal("")
+  const [assistantApplied, setAssistantApplied] =
+    createSignal<PreparedDocumentAssistantProposal | null>(null)
   const [fullscreen, setFullscreen] = createSignal(false)
   const [renaming, setRenaming] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const [documentOutlineHost, setDocumentOutlineHost] =
+    createSignal<HTMLElement>()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
   const [draftBaseRevision, setDraftBaseRevision] = createSignal<number | null>(
     props.target.artifact?.revision ?? null
@@ -351,6 +406,8 @@ export default function V2FilePreview(props: {
         setDraftSourceContent("")
         setDraftBaseRevision(null)
         setViewMode("preview")
+        // Cache acknowledgements and refetches must preserve the chosen mode.
+        setIsEditing(true)
         setRenaming(false)
         setSaveConflict(false)
         setSaveError("")
@@ -504,7 +561,6 @@ export default function V2FilePreview(props: {
         // Focused Files documents use the whole app shell on desktop. Mobile
         // opens them as a full-screen surface to preserve the narrow viewport.
         setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
-        setIsEditing(true)
       }
     )
   )
@@ -514,6 +570,94 @@ export default function V2FilePreview(props: {
     setFullscreen(next)
     track("files", { action: next ? "fullscreen_on" : "fullscreen_off" })
   }
+
+  // File actions drawer: opens under the header from the "…" button.
+  const [actionsOpen, setActionsOpen] = createSignal(false)
+  let actionsTrigger: HTMLButtonElement | undefined
+  let actionsDrawer: HTMLDivElement | undefined
+  const actionsDrawerId = `v2-preview-actions-${createUniqueId()}`
+  let actionsPointerWasOpen: boolean | undefined
+  const closeActions = (returnFocus = false): void => {
+    setActionsOpen(false)
+    if (returnFocus) actionsTrigger?.focus({ preventScroll: true })
+  }
+  createEffect(() => {
+    if (!actionsOpen()) return
+    const dismiss = (event: PointerEvent): void => {
+      const target = event.target as Node
+      if (actionsDrawer?.contains(target) || actionsTrigger?.contains(target))
+        return
+      // Only text-entry targets reliably take focus from a pointer (Safari and
+      // Firefox on macOS skip buttons and links). Otherwise removing the
+      // focused menu item strands focus on the body.
+      const acceptsFocus =
+        target instanceof Element &&
+        (!!target.closest(
+          "input:not(:disabled), select:not(:disabled), textarea:not(:disabled)"
+        ) ||
+          isEditableContent(target))
+      closeActions(!acceptsFocus)
+    }
+    document.addEventListener("pointerdown", dismiss)
+    onCleanup(() => document.removeEventListener("pointerdown", dismiss))
+  })
+  /** Menu keyboard model: arrows move, Home/End jump, Escape closes. */
+  const onActionsKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      closeActions(true)
+      return
+    }
+    const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]
+    if (![...keys, "Home", "End"].includes(event.key)) return
+    const items = Array.from(
+      actionsDrawer?.querySelectorAll<HTMLElement>(
+        "[role=menuitem]:not(:disabled)"
+      ) ?? []
+    )
+    if (!items.length) return
+    const current = items.indexOf(document.activeElement as HTMLElement)
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : (current + step + items.length) % items.length
+    event.preventDefault()
+    items[next].focus({ preventScroll: true })
+  }
+  const DrawerAction = (action: {
+    /** A product icon, or a Lucide element where the product set has none. */
+    icon: V2IconName | JSX.Element
+    label: string
+    onSelect: () => void
+    danger?: boolean
+    disabled?: boolean
+  }) => (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={action.disabled}
+      tabindex="-1"
+      class="v2-preview-drawer-item"
+      classList={{ "v2-menu-danger": !!action.danger }}
+      onClick={() => {
+        // Return focus to "…" before the action runs; an action that opens
+        // a dialog then takes focus from there as usual.
+        closeActions(true)
+        action.onSelect()
+      }}
+    >
+      {typeof action.icon === "string" ? (
+        <V2Icon name={action.icon as V2IconName} />
+      ) : (
+        action.icon
+      )}
+      <span>{action.label}</span>
+    </button>
+  )
 
   createEffect(() => {
     if (
@@ -553,6 +697,7 @@ export default function V2FilePreview(props: {
       // A dialog or share sheet on top owns Escape first.
       if (
         shareOpen() ||
+        assistantOpen() ||
         confirmingDelete() ||
         details() !== null ||
         leaveOpen() ||
@@ -665,6 +810,222 @@ export default function V2FilePreview(props: {
     }, DOCUMENT_AUTOSAVE_DELAY_MS)
     onCleanup(() => window.clearTimeout(timer))
   })
+
+  // Metadata/refetch updates keep the same editing session and its Undo state.
+  const assistantScopeKey = createMemo(() =>
+    JSON.stringify([
+      draftScope(),
+      getAPIBaseURL(),
+      viewMode(),
+      isEditing(),
+      canEditContent(),
+    ])
+  )
+  const assistantRequestDisabled = () =>
+    !assistantBridge() ||
+    !canEditContent() ||
+    !isEditing() ||
+    viewMode() !== "preview" ||
+    savePending() ||
+    saveConflict() ||
+    !!saveError()
+  const documentAssistant = useDocumentAssistant({
+    scopeKey: assistantScopeKey,
+    captureContext: () => {
+      const user = authUser()
+      const scope = draftScope()
+      const bridge = assistantBridge()
+      const revision = draftBaseRevision()
+      if (!user || !scope || !bridge || !revision || assistantRequestDisabled())
+        return null
+      const snapshot = bridge.getSnapshot()
+      setAssistantSelection(snapshot.selection.text)
+      return {
+        user,
+        scopeKey: assistantScopeKey(),
+        artifactId: scope.artifactId,
+        agentId: scope.agentId,
+        kgID: scope.kgID,
+        revision,
+        title: title(),
+        snapshot,
+      }
+    },
+  })
+  const clearAssistantReview = () => {
+    setAssistantVariants([])
+    setAssistantVariantId("")
+    setAssistantReviewError("")
+    setAssistantReviewNotice("")
+  }
+  createEffect(
+    on(
+      assistantScopeKey,
+      () => {
+        setAssistantOpen(false)
+        clearAssistantReview()
+        setAssistantApplied(null)
+        setAssistantSelection("")
+        setAssistantPrompt("")
+      },
+      { defer: true }
+    )
+  )
+  const openAssistant = () => {
+    const bridge = assistantBridge()
+    if (!bridge || !canEditContent() || !isEditing()) return
+    try {
+      setAssistantSelection(bridge.getSnapshot().selection.text)
+      setAssistantOpen(true)
+    } catch {
+      toast.error(
+        t(msg("The document is still opening. Try again in a moment."))
+      )
+    }
+  }
+  const closeAssistant = () => {
+    documentAssistant.stop()
+    setAssistantOpen(false)
+  }
+  const canApplyAssistant = (submission: DocumentAssistantSubmission) => {
+    if (
+      assistantRequestDisabled() ||
+      submission.context.scopeKey !== assistantScopeKey()
+    )
+      return false
+    if (submission.context.revision !== draftBaseRevision()) return false
+    return (
+      assistantBridge()?.getSnapshot().fingerprint ===
+      submission.context.snapshot.fingerprint
+    )
+  }
+  const applyAssistantVariant = (id: string) => {
+    const submission = documentAssistant.result()
+    const variant = assistantVariants().find((candidate) => candidate.id === id)
+    if (!submission || !variant) return
+    try {
+      if (!canApplyAssistant(submission)) {
+        setAssistantReviewError(
+          t(
+            msg(
+              "The document changed after this proposal. Ask again using the latest version."
+            )
+          )
+        )
+        return
+      }
+      assistantBridge()!.applyPreparedProposal(variant.prepared)
+      setAssistantApplied(variant.prepared)
+      clearAssistantReview()
+      documentAssistant.recordOutcome("applied")
+      documentAssistant.dismissResult()
+      // The editor's onUpdate feeds the existing revision-checked autosave.
+    } catch {
+      setAssistantReviewError(
+        t(
+          msg(
+            "This edit could not preserve the document's formatting. Ask for a smaller change."
+          )
+        )
+      )
+    }
+  }
+  const submitAssistant = async (instruction: string): Promise<boolean> => {
+    if (assistantRequestDisabled() || documentAssistant.busy()) return false
+    const selectedVariantId = assistantVariantId()
+    // Finish saving this exact draft before capturing the proposal's revision.
+    // An ordinary autosave must not make a new proposal stale on arrival.
+    if (dirty() && !(await save())) {
+      setAssistantReviewError(
+        t(msg("Save this document before asking for an edit."))
+      )
+      return false
+    }
+    if (!assistantOpen() || assistantRequestDisabled()) return false
+    const submission = await documentAssistant.submit(instruction, {
+      selectedVariantId,
+    })
+    if (!submission || !assistantOpen()) return false
+    clearAssistantReview()
+    setAssistantApplied(null)
+    if (submission.response.type !== "proposals") return true
+    try {
+      const bridge = assistantBridge()
+      if (!bridge || !canApplyAssistant(submission)) {
+        setAssistantReviewError(
+          t(
+            msg(
+              "The document changed while Ditto was working. Ask again using the latest version."
+            )
+          )
+        )
+        return false
+      }
+      const variants: DocumentAssistantReviewVariant[] = []
+      for (const variant of submission.response.variants) {
+        try {
+          variants.push({
+            ...variant,
+            prepared: bridge.prepareProposal(
+              submission.context.snapshot,
+              variant.operations,
+              {
+                allowFormattingChanges:
+                  documentInstructionAllowsFormatting(instruction),
+              }
+            ),
+          })
+        } catch {
+          // One unsafe candidate must not hide the other usable alternatives.
+        }
+      }
+      if (!variants.length) throw new Error("No compatible document proposal")
+      if (variants.length !== submission.response.variants.length) {
+        setAssistantReviewNotice(
+          t(
+            msg(
+              "Some options could not preserve this document's formatting. The remaining options are shown below."
+            )
+          )
+        )
+      }
+      setAssistantVariants(variants)
+      setAssistantVariantId(variants[0]!.id)
+      if (
+        variants.length === 1 &&
+        canAutoApplyDocumentProposal(submission, variants[0]!.prepared)
+      ) {
+        applyAssistantVariant(variants[0]!.id)
+      }
+      return true
+    } catch {
+      setAssistantReviewError(
+        t(
+          msg(
+            "Ditto couldn't make this change without affecting protected formatting or content. Try a smaller selection or a more specific request."
+          )
+        )
+      )
+      return false
+    }
+  }
+  const assistantCanUndo = () => {
+    draft() // Recheck after ordinary typing or an editor Undo.
+    const proposal = assistantApplied()
+    return !!proposal && !!assistantBridge()?.canUndoPreparedProposal(proposal)
+  }
+  const undoAssistant = () => {
+    const proposal = assistantApplied()
+    if (!proposal || !canEditContent() || !isEditing() || saveConflict()) return
+    if (assistantBridge()?.undoPreparedProposal(proposal)) {
+      setAssistantApplied(null)
+      documentAssistant.recordOutcome("undone")
+    }
+  }
+  const assistantClarification = () => {
+    const response = documentAssistant.result()?.response
+    return response?.type === "clarification" ? response : undefined
+  }
 
   const refetchConflictVersion = async (
     scopeKey: string,
@@ -909,6 +1270,15 @@ export default function V2FilePreview(props: {
       classList={{
         "is-fullscreen": fullscreen(),
         "is-document": displayKind() === "markdown",
+        "has-workbook":
+          artifact()?.metadata?.workbookFormat === "xlsx" ||
+          (/\.xlsx$/i.test(
+            artifact()?.originalFilename ||
+              artifact()?.path ||
+              artifact()?.title ||
+              ""
+          ) &&
+            !!artifactOpenURL(artifact(), attachment())),
       }}
       ref={(element) => {
         rootRef = element
@@ -953,7 +1323,14 @@ export default function V2FilePreview(props: {
                   if (editable()) setRenaming(true)
                 }}
               >
-                {title()}
+                <span class="v2-preview-title-text">{title()}</span>
+                <Show when={editable()}>
+                  <Pencil
+                    class="v2-preview-title-pencil"
+                    size={16}
+                    aria-hidden="true"
+                  />
+                </Show>
               </button>
             }
           >
@@ -974,10 +1351,12 @@ export default function V2FilePreview(props: {
                   setRenaming(false)
                 }
               }}
-              onBlur={(event) => commitRename(event.currentTarget.value)}
+              onBlur={(event) => {
+                if (renaming()) commitRename(event.currentTarget.value)
+              }}
             />
           </Show>
-          <Show when={status()}>
+          <Show when={displayKind() !== "markdown" && status()}>
             {(label) => (
               <span class="v2-preview-status" role="status" aria-live="polite">
                 {label()}
@@ -988,6 +1367,18 @@ export default function V2FilePreview(props: {
 
         <div class="v2-preview-actions">
           <Show when={displayKind() === "markdown" && canEditContent()}>
+            <Show when={isEditing() && status()}>
+              {(label) => (
+                <span
+                  class="v2-preview-status is-edit-status"
+                  role="status"
+                  aria-live="polite"
+                  title={label()}
+                >
+                  {label()}
+                </span>
+              )}
+            </Show>
             <button
               type="button"
               class="v2-preview-edit-mode"
@@ -1014,10 +1405,31 @@ export default function V2FilePreview(props: {
               <span>{t(msg("Read-only"))}</span>
             </span>
           </Show>
+          <Show
+            when={
+              displayKind() === "markdown" &&
+              canEditContent() &&
+              isEditing() &&
+              viewMode() === "preview"
+            }
+          >
+            <button
+              type="button"
+              class="v2-preview-action v2-document-assistant-trigger"
+              aria-label={t(msg("Edit with Ditto"))}
+              title={t(msg("Edit with Ditto"))}
+              aria-haspopup="dialog"
+              aria-expanded={assistantOpen()}
+              disabled={!assistantBridge()}
+              onClick={openAssistant}
+            >
+              <WandSparkles size={18} aria-hidden="true" />
+            </button>
+          </Show>
           <Show when={canShowSource()}>
             <button
               type="button"
-              class="v2-preview-action"
+              class="v2-preview-action v2-preview-source-action"
               aria-pressed={viewMode() === "source"}
               aria-label={
                 viewMode() === "source"
@@ -1129,131 +1541,197 @@ export default function V2FilePreview(props: {
               <V2Icon name={fullscreen() ? "collapse" : "expand"} />
             </button>
           </Show>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              as="button"
-              type="button"
-              class="v2-preview-action v2-preview-overflow"
-              aria-label={t(msg("More file actions for {{title}}"), {
-                title: title(),
-              })}
-            >
-              <V2Icon name="more" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="v2-portal-scope">
-              <Show when={displayKind() === "markdown"}>
-                <Show when={canShowSource()}>
-                  <DropdownMenuItem
-                    class="v2-preview-mobile-document-action"
-                    onSelect={() =>
-                      setViewMode(
-                        viewMode() === "source" ? "preview" : "source"
-                      )
-                    }
-                  >
-                    <V2Icon name="code-mode" />
-                    <span>
-                      {viewMode() === "source"
-                        ? t(msg("Show visual editor"))
-                        : t(msg("Show file source"))}
-                    </span>
-                  </DropdownMenuItem>
-                </Show>
-                <Show when={!isDesktop()}>
-                  <DropdownMenuItem
-                    class="v2-preview-mobile-document-action"
-                    onSelect={toggleFullscreen}
-                  >
-                    <V2Icon name={fullscreen() ? "collapse" : "expand"} />
-                    <span>
-                      {fullscreen()
-                        ? t(msg("Exit full screen"))
-                        : t(msg("View full screen"))}
-                    </span>
-                  </DropdownMenuItem>
-                </Show>
-              </Show>
-              <DropdownMenuItem onClick={() => setShareOpen(true)}>
-                <V2Icon name="share" />
-                <span>Share</span>
-              </DropdownMenuItem>
-              <Show when={sourceMessageID()}>
-                {(pairID) => (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      runAfterSurfaceLeave(() => viewMemory(pairID()))
-                    }
-                  >
-                    <V2Icon name="chat" size={18} />
-                    {t(msg("View source message"))}
-                  </DropdownMenuItem>
-                )}
-              </Show>
-              <DropdownMenuItem onClick={openDetails}>
-                <V2Icon name="info" />
-                <span>Details</span>
-              </DropdownMenuItem>
-              <Show when={editable()}>
-                <DropdownMenuItem onClick={() => setRenaming(true)}>
-                  <V2Icon name="edit" />
-                  <span>Rename</span>
-                </DropdownMenuItem>
-              </Show>
-              <DropdownMenuSeparator />
-              <Show when={canCopyContent()}>
-                <DropdownMenuItem
-                  onClick={() => void copy(draft(), "Contents")}
-                >
-                  <V2Icon name="copy" />
-                  <span>Copy contents</span>
-                </DropdownMenuItem>
-              </Show>
-              <DropdownMenuItem
-                onClick={() => void copy(artifact()?.path || title(), "Path")}
-              >
-                <V2Icon name="copy" />
-                <span>Copy path</span>
-              </DropdownMenuItem>
-              <Show when={shareURL()}>
-                {(url) => (
-                  <DropdownMenuItem
-                    onClick={() => void copy(url(), "Share link")}
-                  >
-                    <V2Icon name="link" />
-                    <span>Copy share link</span>
-                  </DropdownMenuItem>
-                )}
-              </Show>
-              <DropdownMenuItem onClick={() => void download()}>
-                <V2Icon name="down" />
-                <span>Download</span>
-              </DropdownMenuItem>
-              <Show when={openURL()}>
-                {(url) => (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      window.open(url(), "_blank", "noopener,noreferrer")
-                    }
-                  >
-                    <V2Icon name="forward" />
-                    <span>Open in new tab</span>
-                  </DropdownMenuItem>
-                )}
-              </Show>
-              <Show when={editable()}>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  class="v2-menu-danger"
-                  onClick={() => setConfirmingDelete(true)}
-                >
-                  <V2Icon name="trash" />
-                  <span>Delete</span>
-                </DropdownMenuItem>
-              </Show>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <button
+            type="button"
+            class="v2-preview-action v2-preview-overflow"
+            ref={(element) => {
+              actionsTrigger = element
+            }}
+            aria-label={t(msg("More file actions for {{title}}"), {
+              title: title(),
+            })}
+            aria-haspopup="menu"
+            aria-expanded={actionsOpen()}
+            aria-controls={actionsOpen() ? actionsDrawerId : undefined}
+            // Touch may focus the trigger before click, dismissing the drawer.
+            // Preserve the pointer's toggle intent across that focus-out.
+            onPointerDown={(event) => {
+              actionsPointerWasOpen =
+                event.button === 0 ? actionsOpen() : undefined
+            }}
+            onPointerCancel={() => {
+              actionsPointerWasOpen = undefined
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              actionsPointerWasOpen = undefined
+              if (actionsOpen() && event.key === "Escape") {
+                event.preventDefault()
+                closeActions(true)
+              }
+            }}
+            onClick={() => {
+              const wasOpen = actionsPointerWasOpen ?? actionsOpen()
+              actionsPointerWasOpen = undefined
+              // Closing removes the focused item, so hand focus back here.
+              if (wasOpen) closeActions(true)
+              else setActionsOpen(true)
+            }}
+          >
+            <V2Icon name="more" />
+          </button>
+          <Show when={displayKind() === "markdown"}>
+            <span
+              class="v2-document-header-control"
+              ref={setDocumentOutlineHost}
+            />
+          </Show>
         </div>
       </header>
+      <Show when={actionsOpen()}>
+        {/* File actions open as a drawer under the header (like the editor's
+            More tools drawer) rather than a floating menu, grouped by what
+            they do: view and file, copy and export, then delete. */}
+        <div
+          id={actionsDrawerId}
+          class="v2-preview-actions-drawer"
+          role="menu"
+          aria-label={t(msg("File actions"))}
+          ref={(element) => {
+            actionsDrawer = element
+            queueMicrotask(() =>
+              element
+                .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
+                ?.focus({ preventScroll: true })
+            )
+          }}
+          onKeyDown={onActionsKeyDown}
+          onFocusOut={(event) => {
+            const next = event.relatedTarget as Node | null
+            if (next) {
+              if (!actionsDrawer?.contains(next)) closeActions()
+              return
+            }
+            // Browsers omit relatedTarget when focus leaves the document.
+            // Defer until focus settles so Safari clicks inside the drawer
+            // can still activate their action.
+            queueMicrotask(() => {
+              if (!actionsOpen()) return
+              const activeElement = document.activeElement
+              const documentFocused = document.hasFocus()
+              if (!documentFocused || !actionsDrawer?.contains(activeElement))
+                closeActions(
+                  documentFocused &&
+                    (activeElement === document.body ||
+                      activeElement === document.documentElement)
+                )
+            })
+          }}
+        >
+          <div class="v2-preview-drawer-group" role="none">
+            <Show when={displayKind() === "markdown"}>
+              <Show when={canShowSource()}>
+                <DrawerAction
+                  icon="code-mode"
+                  label={
+                    viewMode() === "source"
+                      ? t(msg("Show visual editor"))
+                      : t(msg("Show file source"))
+                  }
+                  onSelect={() =>
+                    setViewMode(viewMode() === "source" ? "preview" : "source")
+                  }
+                />
+              </Show>
+              <Show when={!isDesktop()}>
+                <DrawerAction
+                  icon={fullscreen() ? "collapse" : "expand"}
+                  label={
+                    fullscreen()
+                      ? t(msg("Exit full screen"))
+                      : t(msg("View full screen"))
+                  }
+                  onSelect={toggleFullscreen}
+                />
+              </Show>
+            </Show>
+            <DrawerAction
+              icon="share"
+              label="Share"
+              onSelect={() => setShareOpen(true)}
+            />
+            <Show when={sourceMessageID()}>
+              {(pairID) => (
+                <DrawerAction
+                  icon="chat"
+                  label={t(msg("View source message"))}
+                  onSelect={() =>
+                    runAfterSurfaceLeave(() => viewMemory(pairID()))
+                  }
+                />
+              )}
+            </Show>
+            <DrawerAction icon="info" label="Details" onSelect={openDetails} />
+            <Show when={editable()}>
+              <DrawerAction
+                icon="edit"
+                label="Rename"
+                onSelect={() => setRenaming(true)}
+              />
+            </Show>
+          </div>
+          <div class="v2-preview-drawer-group" role="none">
+            <Show when={canCopyContent()}>
+              <DrawerAction
+                icon="copy"
+                label="Copy contents"
+                onSelect={() => void copy(draft(), "Contents")}
+              />
+            </Show>
+            <DrawerAction
+              icon="copy"
+              label="Copy path"
+              onSelect={() => void copy(artifact()?.path || title(), "Path")}
+            />
+            <Show when={shareURL()}>
+              {(url) => (
+                <DrawerAction
+                  icon="link"
+                  label="Copy share link"
+                  onSelect={() => void copy(url(), "Share link")}
+                />
+              )}
+            </Show>
+            <DrawerAction
+              icon={<Download size={16} aria-hidden="true" />}
+              label="Download"
+              disabled={fileDownload.downloading(artifact()?.id ?? "")}
+              onSelect={() => void download()}
+            />
+            <Show when={openURL()}>
+              {(url) => (
+                <DrawerAction
+                  icon={<ExternalLink size={16} aria-hidden="true" />}
+                  label="Open in new tab"
+                  onSelect={() =>
+                    window.open(url(), "_blank", "noopener,noreferrer")
+                  }
+                />
+              )}
+            </Show>
+          </div>
+          <Show when={editable()}>
+            <div class="v2-preview-drawer-group" role="none">
+              <DrawerAction
+                icon="trash"
+                label="Delete"
+                danger
+                onSelect={() => setConfirmingDelete(true)}
+              />
+            </div>
+          </Show>
+        </div>
+      </Show>
 
       <Show when={detail()?.truncated}>
         <div class="v2-preview-conflict" role="status">
@@ -1403,11 +1881,41 @@ export default function V2FilePreview(props: {
               aria-label={`${canEditContent() && isEditing() ? "Edit" : "Read"} ${title()}`}
             />
           </Match>
+          <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
+            <Suspense fallback={<WorkbookLoading />}>
+              <WorkbookEditor
+                initialContent={artifact()?.content}
+                artifactId={artifact()?.id}
+                artifactAgentId={artifact()?.agentId}
+                artifactRevision={artifact()?.revision}
+                canSave={canEditContent()}
+                initialURL={
+                  safeBrowserURL(
+                    artifact()?.content?.match(
+                      /^\[workbook-source\]: (https?:\/\/\S+)$/m
+                    )?.[1]
+                  ) ||
+                  (typeof artifact()?.metadata?.workbookFileURL === "string"
+                    ? safeBrowserURL(
+                        artifact()!.metadata!.workbookFileURL as string
+                      )
+                    : undefined)
+                }
+                initialFilename={String(
+                  artifact()?.metadata?.workbookFilename ||
+                    artifact()?.title ||
+                    "Untitled.xlsx"
+                )}
+                onBack={props.onBack}
+              />
+            </Suspense>
+          </Match>
           <Match when={displayKind() === "markdown"}>
-            <V2DocumentWorkspace>
+            <V2DocumentWorkspace controlsHost={documentOutlineHost()}>
               <div class="v2-preview-wysiwyg">
                 <DocumentEditor
                   content={draft()}
+                  onAssistantBridge={setAssistantBridge}
                   setContent={updateDraft}
                   onSave={async () => {
                     await save()
@@ -1431,6 +1939,7 @@ export default function V2FilePreview(props: {
                 displayKind={displayKind()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
+                onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
                     contentType: file().contentType,
@@ -1443,6 +1952,47 @@ export default function V2FilePreview(props: {
           </Match>
         </Switch>
       </div>
+
+      <Show when={assistantOpen()}>
+        <DocumentAssistantSheet
+          title={title()}
+          instruction={assistantPrompt()}
+          onInstructionChange={setAssistantPrompt}
+          selectionText={assistantSelection()}
+          imageHydrationToken={artifactImageHydrationToken()}
+          resolveArtifactImageURL={resolveArtifactImageURL}
+          loadArtifactImageURL={loadArtifactImageURL}
+          busy={documentAssistant.busy()}
+          error={documentAssistant.error() ?? ""}
+          failedInstructions={documentAssistant.failedInstructions()}
+          failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
+          onDiscardFailedInstruction={
+            documentAssistant.discardFailedInstruction
+          }
+          messages={documentAssistant
+            .messages()
+            .filter((message) => !message.outcome)}
+          clarification={assistantClarification()}
+          variants={assistantVariants()}
+          selectedVariantId={assistantVariantId()}
+          reviewError={assistantReviewError()}
+          reviewNotice={assistantReviewNotice()}
+          applied={!!assistantApplied()}
+          canUndo={assistantCanUndo()}
+          requestDisabled={assistantRequestDisabled()}
+          onSelectVariant={setAssistantVariantId}
+          onSubmit={submitAssistant}
+          onApply={applyAssistantVariant}
+          onDiscard={() => {
+            clearAssistantReview()
+            documentAssistant.recordOutcome("discarded")
+            documentAssistant.dismissResult()
+          }}
+          onUndo={undoAssistant}
+          onStop={documentAssistant.stop}
+          onClose={closeAssistant}
+        />
+      </Show>
 
       <Show when={shareOpen() && artifact()}>
         {(file) => (
@@ -1492,6 +2042,22 @@ export default function V2FilePreview(props: {
   )
 }
 
+/**
+ * Resolved contenteditable state: the nearest valid value wins, and an invalid
+ * value inherits from its ancestors (as browsers do for `isContentEditable`).
+ */
+function isEditableContent(element: Element): boolean {
+  let node = element.closest("[contenteditable]")
+  while (node) {
+    const value = node.getAttribute("contenteditable")?.toLowerCase()
+    if (value === "" || value === "true" || value === "plaintext-only")
+      return true
+    if (value === "false") return false
+    node = node.parentElement?.closest("[contenteditable]") ?? null
+  }
+  return false
+}
+
 function extractHtmlDocument(content: string): string {
   const match = /^```html?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(content.trim())
   return match?.[1] ?? content
@@ -1504,6 +2070,7 @@ function V2ArtifactPreview(props: {
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
   plainText: boolean
   docxEnabled: boolean
+  onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
   const openURL = () => artifactOpenURL(props.artifact, props.attachment)
@@ -1549,6 +2116,38 @@ function V2ArtifactPreview(props: {
         </div>
       }
     >
+      <Match
+        when={
+          /\.xlsx$/i.test(
+            props.artifact.originalFilename ||
+              props.artifact.path ||
+              props.artifact.title
+          ) && !!openURL()
+        }
+      >
+        <Suspense fallback={<WorkbookLoading />}>
+          <WorkbookEditor
+            sourceId={JSON.stringify([
+              props.artifact.agentId,
+              props.artifact.id,
+            ])}
+            initialURL={safeBrowserURL(
+              props.artifact.fileURL ||
+                props.attachment?.fileURL ||
+                props.artifact.downloadURL ||
+                props.attachment?.url ||
+                openURL()
+            )}
+            initialFilename={
+              props.artifact.originalFilename || props.artifact.title
+            }
+            onBack={() => {
+              if (props.onBack) props.onBack()
+              else window.history.back()
+            }}
+          />
+        </Suspense>
+      </Match>
       <Match when={props.displayKind === "html" && !!storedHtml()}>
         <iframe
           class="v2-html-preview"
@@ -1713,19 +2312,17 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
         />
       }
     >
-      <div
-        class="v2-sheet-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Share file"
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) props.onClose()
+        }}
       >
-        <button
-          type="button"
-          class="v2-sheet-scrim"
-          onClick={props.onClose}
-          aria-label="Close share settings"
-        />
-        <section class="v2-share-sheet">
+        <DialogContent
+          hideCloseButton
+          class="v2-share-sheet"
+          aria-label="Share file"
+        >
           <header>
             <strong>Share</strong>
             <button type="button" onClick={props.onClose}>
@@ -1796,8 +2393,8 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
               </a>
             )}
           </Show>
-        </section>
-      </div>
+        </DialogContent>
+      </Dialog>
     </Show>
   )
 }
@@ -1839,19 +2436,17 @@ function V2SpecificFriendsShare(props: {
   }
 
   return (
-    <div
-      class="v2-sheet-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Share with specific friends"
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
     >
-      <button
-        type="button"
-        class="v2-sheet-scrim"
-        onClick={props.onClose}
-        aria-label="Close specific friend sharing"
-      />
-      <section class="v2-share-sheet">
+      <DialogContent
+        hideCloseButton
+        class="v2-share-sheet"
+        aria-label="Share with specific friends"
+      >
         <header>
           <button type="button" onClick={props.onBack}>
             Back
@@ -1917,7 +2512,7 @@ function V2SpecificFriendsShare(props: {
             </Match>
           </Switch>
         </div>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { completeComposioConnection } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 

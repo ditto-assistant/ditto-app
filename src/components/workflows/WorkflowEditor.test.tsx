@@ -115,7 +115,7 @@ vi.mock("@/lib/clipboard", () => ({
     return Promise.resolve(true)
   },
 }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string, vars?: Record<string, unknown>) =>

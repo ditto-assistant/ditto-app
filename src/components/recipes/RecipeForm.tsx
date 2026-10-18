@@ -46,11 +46,12 @@ import {
   updateRecipe,
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
@@ -71,6 +72,9 @@ import type { LLMModel } from "@/api/services"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { isAutoModel } from "@/lib/autoModel"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { hasErrorStatus } from "@/types/errors"
@@ -1201,6 +1205,23 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
+  // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
+  const modelBilling = useResourceBilling()
+  const currentSpec = () => {
+    const spec = toSpec(f)
+    // Pending billing must not erase manual step choices during autosave.
+    const snapshot = modelBilling.snapshot()
+    return snapshot && flexiblePlanRestricts(snapshot, "manualModels")
+      ? {
+          ...spec,
+          steps: spec.steps.map((step) => ({
+            ...step,
+            model: step.model && !isAutoModel(step.model) ? "" : step.model,
+          })),
+        }
+      : spec
+  }
   const queryClient = useQueryClient()
 
   // Predictive ghost-text completion for script-step editors. stepContext
@@ -1251,7 +1272,7 @@ export const RecipeForm: Component<{
     createEffect(
       on(
         () => toSpec(f),
-        (spec) => draft.autosave(spec),
+        () => draft.autosave(currentSpec()),
         { defer: true }
       )
     )
@@ -1433,7 +1454,7 @@ export const RecipeForm: Component<{
     // shape, concurrent-write safety) — validate the normalized write spec so a
     // seq/parallel edge never carries a stale guard. Surfaced before save so the
     // graph never 400s server-side with an opaque toast.
-    const spec = toSpec(f)
+    const spec = currentSpec()
     const graphErr = validateRecipeGraph(
       spec.steps,
       spec.edges,
@@ -1449,15 +1470,15 @@ export const RecipeForm: Component<{
     if (validationError()) return
     try {
       if (props.onSubmit) {
-        await props.onSubmit(toSpec(f))
+        await props.onSubmit(currentSpec())
       } else if (editingActive()) {
-        await update.mutateAsync({ id: props.recipe!.id, spec: toSpec(f) })
+        await update.mutateAsync({ id: props.recipe!.id, spec: currentSpec() })
       } else {
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
         // recipe (no duplicate row). Falls back to create if no draft exists yet.
         const id = await draft.stop()
-        const spec: RecipeWriteSpec = { ...toSpec(f), status: "active" }
+        const spec: RecipeWriteSpec = { ...currentSpec(), status: "active" }
         if (id) {
           await update.mutateAsync({ id, spec })
         } else {
@@ -1806,7 +1827,7 @@ export const RecipeForm: Component<{
   // the graph from a description for the single-page editor.
   if (props.embedded) {
     props.onReady?.({
-      spec: () => toSpec(f),
+      spec: () => currentSpec(),
       validationError: () => validationError(),
       hasContent: () =>
         f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
@@ -1944,7 +1965,7 @@ export const RecipeForm: Component<{
           <div class="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTemplates((v) => !v)}
             >
               {showTemplates()
@@ -1953,7 +1974,7 @@ export const RecipeForm: Component<{
             </button>
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTips((v) => !v)}
             >
               {showTips() ? "Hide tips" : "Tips for strong workflows"}
@@ -2273,117 +2294,68 @@ export const RecipeForm: Component<{
           </span>
         </div>
 
-        {/* Inspector: the full editor for the selected step. On phones it opens
-            as a bottom sheet over the canvas; on larger screens it docks below
-            the canvas as a panel. */}
+        {/* Mobile inspectors share the header drawer; desktop inspectors stay
+            alongside the workflow canvas. */}
         <Show when={selectedStep()} keyed>
           {(sel) => (
-            <>
-              {/* Mobile scrim — tap to dismiss the sheet. */}
-              <div
-                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
-                aria-hidden="true"
-                onClick={() => setSelectedKey(null)}
+            <ResponsiveInspector
+              mobile={isSheet()}
+              title={`Step settings: ${sel.name || "Untitled step"}`}
+              onClose={() => setSelectedKey(null)}
+            >
+              <StepInspector
+                step={sel}
+                index={selectedIndex()}
+                total={f.steps.length}
+                catalog={toolCatalog()}
+                toolsLoading={toolsQuery.isLoading}
+                toolsError={toolsQuery.isError}
+                priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
+                models={models.allModels()}
+                outgoing={f.edges.filter((e) => e.from === sel.key)}
+                stepChoices={f.steps
+                  .filter((st) => st.key !== sel.key)
+                  .map((st) => ({
+                    key: st.key,
+                    label: stepLabelByKey(st.key),
+                  }))}
+                contextKeys={allContextKeys()}
+                onAddBranch={(to) =>
+                  connectEdge(sel.key, to, "branch", null, 0)
+                }
+                onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
+                onRetargetBranch={(oldTo, newTo) =>
+                  retargetEdge(sel.key, oldTo, newTo)
+                }
+                onRemoveBranch={(to) => removeEdge(sel.key, to)}
+                onField={setStepField}
+                onRemove={() => removeStep(selectedIndex())}
+                onMove={(dir) => moveStep(selectedIndex(), dir)}
+                onClose={() => setSelectedKey(null)}
+                onCompleteScript={requestStepCompletion}
               />
-              <div
-                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
-                role={isSheet() ? "dialog" : undefined}
-                aria-modal={isSheet() ? "true" : undefined}
-                aria-label={`Step settings: ${sel.name || "Untitled step"}`}
-                tabIndex={-1}
-                ref={(el) => {
-                  // Move focus into the sheet so a keyboard user isn't left
-                  // behind it on the canvas, and Escape has somewhere to land.
-                  if (isSheet()) queueMicrotask(() => el.focus())
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation()
-                    setSelectedKey(null)
-                  }
-                }}
-              >
-                {/* Grabber (mobile affordance). */}
-                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
-                  <span class="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <StepInspector
-                  step={sel}
-                  index={selectedIndex()}
-                  total={f.steps.length}
-                  catalog={toolCatalog()}
-                  toolsLoading={toolsQuery.isLoading}
-                  toolsError={toolsQuery.isError}
-                  priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
-                  models={models.allModels()}
-                  outgoing={f.edges.filter((e) => e.from === sel.key)}
-                  stepChoices={f.steps
-                    .filter((st) => st.key !== sel.key)
-                    .map((st) => ({
-                      key: st.key,
-                      label: stepLabelByKey(st.key),
-                    }))}
-                  contextKeys={allContextKeys()}
-                  onAddBranch={(to) =>
-                    connectEdge(sel.key, to, "branch", null, 0)
-                  }
-                  onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
-                  onRetargetBranch={(oldTo, newTo) =>
-                    retargetEdge(sel.key, oldTo, newTo)
-                  }
-                  onRemoveBranch={(to) => removeEdge(sel.key, to)}
-                  onField={setStepField}
-                  onRemove={() => removeStep(selectedIndex())}
-                  onMove={(dir) => moveStep(selectedIndex(), dir)}
-                  onClose={() => setSelectedKey(null)}
-                  onCompleteScript={requestStepCompletion}
-                />
-              </div>
-            </>
+            </ResponsiveInspector>
           )}
         </Show>
 
         {/* Edge inspector: edit a selected connection's type, guard, loop cap. */}
         <Show when={selectedEdge()} keyed>
           {(edge) => (
-            <>
-              <div
-                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
-                aria-hidden="true"
-                onClick={() => setSelectedEdgeKey(null)}
+            <ResponsiveInspector
+              mobile={isSheet()}
+              title={`Connection settings: ${stepLabelByKey(edge.from)} to ${stepLabelByKey(edge.to)}`}
+              onClose={() => setSelectedEdgeKey(null)}
+            >
+              <EdgeInspector
+                edge={edge}
+                fromLabel={stepLabelByKey(edge.from)}
+                toLabel={stepLabelByKey(edge.to)}
+                contextKeys={allContextKeys()}
+                onChange={patchSelectedEdge}
+                onRemove={removeSelectedEdge}
+                onClose={() => setSelectedEdgeKey(null)}
               />
-              <div
-                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
-                role={isSheet() ? "dialog" : undefined}
-                aria-modal={isSheet() ? "true" : undefined}
-                aria-label={`Connection settings: ${stepLabelByKey(
-                  edge.from
-                )} to ${stepLabelByKey(edge.to)}`}
-                tabIndex={-1}
-                ref={(el) => {
-                  if (isSheet()) queueMicrotask(() => el.focus())
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation()
-                    setSelectedEdgeKey(null)
-                  }
-                }}
-              >
-                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
-                  <span class="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <EdgeInspector
-                  edge={edge}
-                  fromLabel={stepLabelByKey(edge.from)}
-                  toLabel={stepLabelByKey(edge.to)}
-                  contextKeys={allContextKeys()}
-                  onChange={patchSelectedEdge}
-                  onRemove={removeSelectedEdge}
-                  onClose={() => setSelectedEdgeKey(null)}
-                />
-              </div>
-            </>
+            </ResponsiveInspector>
           )}
         </Show>
       </Section>
@@ -2409,6 +2381,22 @@ export const RecipeForm: Component<{
     </Dynamic>
   )
 }
+
+const ResponsiveInspector: Component<{
+  mobile: boolean
+  title: string
+  onClose: () => void
+  children: JSX.Element
+}> = (props) => (
+  <Show when={props.mobile} fallback={<div>{props.children}</div>}>
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent hideCloseButton>
+        <DialogTitle class="sr-only">{props.title}</DialogTitle>
+        {props.children}
+      </DialogContent>
+    </Dialog>
+  </Show>
+)
 
 // StepInspector is the full editor for the selected canvas node: a header
 // (kind, reorder, remove, close) plus the step's fields (goal/script, model,
@@ -2856,14 +2844,21 @@ const StepModelField: Component<{
   onSelect: (name: string) => void
 }> = (props) => {
   const t = useT()
+  const modelBilling = useResourceBilling()
+  const autoOnly = () =>
+    flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  const value = () =>
+    modelBilling.snapshot() && autoOnly() && !isAutoModel(props.value)
+      ? ""
+      : props.value
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
   // A step runs on Auto unless a model is picked for it: its goal is judged
   // when it runs and it gets the fastest model that can handle it. A step with
   // no model chosen is on Auto too, at the default level.
-  const autoLevel = createMemo(() => stepAutoLevelOf(props.value))
+  const autoLevel = createMemo(() => stepAutoLevelOf(value()))
   const effective = createMemo(() =>
-    autoLevel() ? undefined : props.models.find((m) => m.name === props.value)
+    autoLevel() ? undefined : props.models.find((m) => m.name === value())
   )
   return (
     <Field
@@ -2878,8 +2873,8 @@ const StepModelField: Component<{
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {autoModelLabel(props.value, t) ||
-                props.value ||
+              {autoModelLabel(value(), t) ||
+                value() ||
                 t(msg("Auto (default)"))}
             </div>
             <Show
@@ -2914,6 +2909,8 @@ const StepModelField: Component<{
             // No model chosen is Auto too, so the switch has no "off" to
             // write: a step leaves Auto when a model is picked below.
             offByPickingModel
+            lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
+            disabled={!modelBilling.snapshot() && !modelBilling.query.isError}
             onChange={(level) => {
               if (level) props.onSelect(autoModelId(level))
             }}
@@ -2921,16 +2918,44 @@ const StepModelField: Component<{
               msg("Ditto picks the model each time this step runs")
             )}
           />
-          <ModelPicker
-            value={autoLevel() ? "" : props.value}
-            onSelect={(m) => {
-              props.onSelect(m)
-              setShow(false)
-            }}
-            toolsOnly
-            hideSelectedSummary
-            defaultLabel={t(msg("Auto: Ditto picks the model"))}
-          />
+          <Show
+            when={!autoOnly()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={modelBilling.snapshot()}
+                  fallback={
+                    <Show
+                      when={modelBilling.query.isError}
+                      fallback={<T>Checking model access…</T>}
+                    >
+                      <T>Could not check model access. Please try again.</T>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void modelBilling.query.refetch()}
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <T>Manual model selection requires Pro.</T>
+                </Show>
+              </p>
+            }
+          >
+            <ModelPicker
+              value={autoLevel() ? "" : value()}
+              onSelect={(m) => {
+                props.onSelect(m)
+                setShow(false)
+              }}
+              toolsOnly
+              hideSelectedSummary
+              defaultLabel={t(msg("Auto: Ditto picks the model"))}
+            />
+          </Show>
         </Show>
       </div>
     </Field>

@@ -14,6 +14,12 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 
+const feedback = vi.hoisted(() => ({ info: vi.fn(), scope: 0 }))
+vi.mock("@/lib/toast", () => ({ toast: { info: feedback.info } }))
+vi.mock("@/components/v2/v2Notifications", () => ({
+  getV2NotificationScopeRevision: () => feedback.scope,
+}))
+
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
   listBrowserTabs: vi.fn().mockResolvedValue([]),
@@ -34,6 +40,7 @@ afterEach(() => {
   vi.clearAllMocks()
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
+  feedback.scope = 0
 })
 
 describe("BrowserSurface connection failures", () => {
@@ -122,6 +129,14 @@ describe("BrowserSurface chrome", () => {
       )
     )
     expect(document.body.textContent).not.toContain("private-password")
+    await waitFor(() =>
+      expect(feedback.info).toHaveBeenCalledWith("Pasted into remote browser", {
+        id: "remote-browser-clipboard",
+        duration: 3000,
+        retention: "transient",
+      })
+    )
+    expect(screen.queryByText("Pasted into remote browser")).toBeNull()
   })
 
   it("carries no chrome beyond the window controls", async () => {
@@ -169,4 +184,119 @@ describe("BrowserSurface chrome", () => {
       screen.queryByRole("button", { name: "Maximize browser" })
     ).toBeNull()
   })
+})
+
+describe("BrowserSurface clipboard drawer feedback", () => {
+  const mount = async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "about:blank", title: "" },
+    })
+    const view = render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+    return view
+  }
+
+  it("shows an empty-clipboard receipt without forwarding any text", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue("") },
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.info).toHaveBeenCalledWith(
+        "Clipboard is empty",
+        expect.objectContaining({ retention: "transient", duration: 3000 })
+      )
+    )
+    expect(transferBrowserClipboard).not.toHaveBeenCalled()
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it.each([
+    ["selected text", "Copied from remote browser"],
+    ["", "Select text in the remote browser first"],
+  ])(
+    "routes copy outcome %s through the shared receipt",
+    async (text, message) => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText },
+      })
+      vi.mocked(transferBrowserClipboard).mockResolvedValue({ text })
+      await mount()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Copy selected remote browser text",
+        })
+      )
+      await waitFor(() =>
+        expect(feedback.info).toHaveBeenCalledWith(
+          message,
+          expect.objectContaining({
+            id: "remote-browser-clipboard",
+            retention: "transient",
+          })
+        )
+      )
+      expect(writeText).toHaveBeenCalledTimes(text ? 1 : 0)
+      expect(screen.queryByText(message)).toBeNull()
+    }
+  )
+
+  it("keeps the copy permission failure message in the shared drawer", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {},
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy selected remote browser text" })
+    )
+    await waitFor(() =>
+      expect(feedback.info).toHaveBeenCalledWith(
+        "Couldn’t copy. Check clipboard permission.",
+        expect.objectContaining({ duration: 3000 })
+      )
+    )
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it.each(["unmount", "account change"])(
+    "does not publish a delayed outcome after %s",
+    async (end) => {
+      let resolve!: (text: string) => void
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          readText: vi.fn(
+            () =>
+              new Promise<string>((done) => {
+                resolve = done
+              })
+          ),
+        },
+      })
+      vi.mocked(transferBrowserClipboard).mockResolvedValue({ text: "" })
+      const view = await mount()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Paste from clipboard into remote browser",
+        })
+      )
+      if (end === "unmount") view.unmount()
+      else feedback.scope += 1
+      resolve("")
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(feedback.info).not.toHaveBeenCalled()
+    }
+  )
 })

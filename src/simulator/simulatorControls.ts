@@ -54,6 +54,7 @@ import {
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import { getDittoScenarioSim } from "./scenarioSim"
+import { persistSocketNotification } from "./scenarios/notifications"
 import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
@@ -809,6 +810,7 @@ export function installSimulatorControls(
     },
     refetchUsage: async () => {
       const prefixes = new Set([
+        "billingResources",
         "keyStorageProviders",
         "keyStorage",
         "companies",
@@ -816,6 +818,7 @@ export function installSimulatorControls(
         "companyUsage",
         "user",
         "subscriptionTiers",
+        "billingResources",
       ])
       await Promise.all(
         queryClient
@@ -824,12 +827,14 @@ export function installSimulatorControls(
           .filter(
             (query) =>
               prefixes.has(String(query.queryKey[0])) &&
-              query.getObserversCount() > 0
+              (query.getObserversCount() > 0 ||
+                query.queryKey[0] === "billingResources")
           )
           .map((query) =>
             queryClient.refetchQueries({
               queryKey: query.queryKey,
               exact: true,
+              type: "all",
             })
           )
       )
@@ -1502,7 +1507,16 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
-    emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
+    emitChatFrame: (frame) => {
+      const emitted = emitSimulatorChatFrame(frame)
+      if (!emitted) return false
+      // The stub socket queues listeners in a microtask. Store the matching
+      // REST row first so their inbox refetch cannot erase the live frame.
+      const installed = getDittoScenarioSim()
+      const run = installed?.sim.getRun(installed.runId)
+      if (run) persistSocketNotification(run.state, frame)
+      return true
+    },
     runScenarioAction: async (name, args) => {
       const installed = getDittoScenarioSim()
       if (!installed) throw new Error("the scenario engine is not installed")

@@ -1,5 +1,5 @@
 import { App } from "@capacitor/app"
-import { BookOpen, ExternalLink, Sparkles } from "@/components/v2/V2AppIcons"
+import { BookOpen, ExternalLink } from "@/components/v2/V2AppIcons"
 import {
   Component,
   createSignal,
@@ -25,7 +25,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import Spinner from "@/components/ui/Spinner"
-import useWhatsNew from "@/hooks/useWhatsNew"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
@@ -94,7 +93,6 @@ const VersionRow: Component<{
 }
 
 const AboutTabContent: Component = () => {
-  const { openWhatsNew } = useWhatsNew()
   const [nativeAppVersion, setNativeAppVersion] = createSignal<string | null>(
     null
   )
@@ -127,10 +125,6 @@ const AboutTabContent: Component = () => {
     track("settings", { action: "navigate", context: "about_docs" })
   }
 
-  const handleWhatsNewClick = () => {
-    openWhatsNew(appVersion, true)
-  }
-
   return (
     <V2SettingsPage>
       <V2SettingsGroup title={<T>Ditto</T>}>
@@ -140,12 +134,6 @@ const AboutTabContent: Component = () => {
               <T>Ditto version</T>
             </span>
             <span class="v2-settings-row-description">v{appVersion}</span>
-          </span>
-          <span class="v2-settings-row-action">
-            <Button variant="outline" size="sm" onClick={handleWhatsNewClick}>
-              <Sparkles class="size-4" />
-              <T>What's new</T>
-            </Button>
           </span>
         </div>
 

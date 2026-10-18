@@ -18,7 +18,7 @@ import {
   type JSX,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   type ChatQueueSummaryList,

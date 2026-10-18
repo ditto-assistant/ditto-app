@@ -46,7 +46,7 @@ vi.mock("@/lib/useDittoQuery", async () => {
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const apps = {
   apps: [

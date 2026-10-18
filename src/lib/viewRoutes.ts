@@ -1,4 +1,5 @@
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   type FilesMemoryView,
   type MainSurface,
@@ -28,6 +29,7 @@ import {
  *   /friends             friends
  *   /browser             persistent remote browser
  *   /files               files
+ *   /studio              Studio internal preview (when enabled)
  *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
  *   /files/insights      memory insights
@@ -154,6 +156,13 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "friends":
       return {
         surface: "friends",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "studio":
+      return {
+        surface: studioPreviewEnabled ? "studio" : "new-chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -286,6 +295,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "studio":
+      return studioPreviewEnabled ? "/studio" : "/"
     case "browser":
       return "/browser"
     case "temporary":

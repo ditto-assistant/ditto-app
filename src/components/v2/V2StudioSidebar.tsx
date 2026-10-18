@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
-import { isMCPSession, type Session } from "@/api/sessions"
+import type { Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -233,6 +233,11 @@ export default function V2StudioSidebar(props: {
             <V2FilesSidebarDirectory />
           </Suspense>
         </Show>
+        <Show when={mainSurface() === "studio"}>
+          <p class="v2-studio-sidebar-status">
+            Documents created in Studio open in the Library editor.
+          </p>
+        </Show>
         <div hidden={!showChatHistory()}>
           <Suspense
             fallback={
@@ -318,6 +323,7 @@ function V2StudioRailedSidebar(props: {
   const customizeActive = () =>
     destination() === "ai" || destination() === "connections"
   const filesActive = () => destination() === "files"
+  const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
   const [chatOptionsSlot, setChatOptionsSlot] = createSignal<HTMLElement>()
   const panelTitle = () =>
@@ -329,9 +335,11 @@ function V2StudioRailedSidebar(props: {
           ? t(msg("Code"))
           : filesActive()
             ? t(msg("Library"))
-            : destination() === "friends"
-              ? t(msg("Friends"))
-              : t(msg("Chats"))
+            : studioActive()
+              ? t(msg("Studio"))
+              : destination() === "friends"
+                ? t(msg("Friends"))
+                : t(msg("Chats"))
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -432,9 +440,19 @@ function V2StudioRailedSidebar(props: {
             <V2CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
           </div>
         </Show>
+        <Show when={studioActive()}>
+          <p class="v2-studio-sidebar-status">
+            Documents created here open in the Library editor.
+          </p>
+        </Show>
         <div
           class="v2-studio-panel-home"
-          hidden={settingsActive() || customizeActive() || codeActive()}
+          hidden={
+            settingsActive() ||
+            customizeActive() ||
+            codeActive() ||
+            studioActive()
+          }
         >
           {/* Like Code's "New task": the list's organize menu sits beside
               New chat, always visible, rather than on a hover-only header. */}
@@ -814,7 +832,6 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session) &&
           !isDittoCodeSession(session)
       )
   )
@@ -1336,7 +1353,9 @@ function V2StudioRecentChats(props: {
     })
     const threadsForAgent = createMemo(() => {
       const contact = props.contact()
-      const loaded = (contact.threads ?? [])
+      // The contact's native-chat rail omits MCP data sessions. The studio
+      // tree must include all saved conversations under their owning agent.
+      const loaded = contact.conversations
         .map((conversation) => conversation.session)
         .filter((session): session is Session => !!session)
       const mainThreadId = contact.threads?.[0]?.id
@@ -1347,7 +1366,6 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session) &&
           !isDittoCodeSession(session) &&
           !(
             contact.kind === "ditto" &&
@@ -1359,7 +1377,8 @@ function V2StudioRecentChats(props: {
         (left, right) =>
           Number(right.id === mainThreadId) -
             Number(left.id === mainThreadId) ||
-          Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
+          activityAt(right) - activityAt(left) ||
+          left.id.localeCompare(right.id)
       )
     })
     const listId = () =>

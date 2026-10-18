@@ -89,6 +89,7 @@ describe("response documents", () => {
       kg: source.kgID,
       content: source.markdown,
       title: "Research summary",
+      artifactType: "markdown",
       fileType: "md",
       contentType: "text/markdown",
       metadata: {

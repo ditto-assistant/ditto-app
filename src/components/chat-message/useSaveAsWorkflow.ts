@@ -1,5 +1,5 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   createRecipe,
   type RecipeThreadSynthesis,

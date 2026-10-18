@@ -26,7 +26,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type Company,
   type CompanyInviteLink,
@@ -202,6 +202,8 @@ function CompanyPanel(props: {
   company: Company
   mergeTargets: Company[]
   atCompanyLimit: boolean
+  // The caller's plan (or the creation whitelist) grants team companies.
+  canCreateCompanies: boolean
 }) {
   const t = useT()
   const companyId = () => props.company.id
@@ -290,25 +292,12 @@ function CompanyPanel(props: {
   // 402 server-side (requireTeamCompany), so the UI hides them and offers in-place
   // promotion instead.
   const isTeam = () => props.company.kind === "company"
-  const user = useUser()
-  const profile = createRetainedQueryValue(
-    user,
-    () => "profile",
-    (data) => data,
-    undefined
-  )
   const { user: authUser } = useAuth()
   const tierName = useCompanyTierName()
-  const hasCompanyCreationWhitelist = useFeature(
-    FLAG_COMPANY_CREATION_WHITELIST
-  )
   const promote = usePromoteCompanyToTeam(companyId)
-  // Promotion consumes a team-company slot, so it needs the company-creating plan
-  // tier or the temporary per-user whitelist.
-  const canPromote = () =>
-    !props.atCompanyLimit &&
-    (hasCompanyCreationWhitelist() ||
-      effectivePlanTier(profile()) >= COMPANY_TIER)
+  // Promotion consumes a team-company slot, so it needs a plan that grants
+  // companies or the temporary per-user whitelist.
+  const canPromote = () => !props.atCompanyLimit && props.canCreateCompanies
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -938,7 +927,7 @@ function CompanyPanel(props: {
                     <button
                       type="button"
                       onClick={goToUsage}
-                      class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground hover:underline"
+                      class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground underline hover:decoration-2"
                     >
                       <Lock size={12} />{" "}
                       <Show
@@ -1823,8 +1812,8 @@ function CompanyPanel(props: {
             </DialogHeader>
 
             <div class="space-y-4">
-              <div class="flex gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3">
-                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+              <div class="v2-feedback-callout flex gap-3">
+                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 <div class="min-w-0 text-sm">
                   <p class="font-medium">
                     <T>Resources that will be deleted</T>
@@ -2016,13 +2005,20 @@ export default function CompaniesTabContent() {
   const memberCompanies = (): Company[] =>
     companyList.filter((c) => c.role !== "owner" && c.role !== "admin")
 
-  // Create normally requires Hero, with a temporary per-user whitelist, and is
-  // limited to one real company (the personal dev-org doesn't count).
+  // Create requires a plan that grants companies, or a temporary per-user
+  // whitelist, and is limited by the plan (the personal dev-org doesn't count).
+  // A versioned plan grants companies through its entitlement (Pro), not the
+  // legacy numeric tier a subscriber may still carry; the tier only decides
+  // until entitlements have loaded.
   const isHero = () => effectivePlanTier(profile()) >= COMPANY_TIER
+  const planAllowsCompanies = () => {
+    const usage = companyUsage()
+    return usage ? usage.limit !== 0 : isHero()
+  }
   const ownsCompany = () =>
     companyList.some((c) => c.kind === "company" && c.role === "owner")
   const hasCompanyCreationAccess = () =>
-    isHero() || hasCompanyCreationWhitelist()
+    planAllowsCompanies() || hasCompanyCreationWhitelist()
   const canCreate = () => hasCompanyCreationAccess() && !companiesAtLimit()
 
   // Keep the resolved quota hint through a transient reset. Reading the query
@@ -2089,6 +2085,7 @@ export default function CompaniesTabContent() {
         <CompanyPanel
           company={c}
           atCompanyLimit={companiesAtLimit()}
+          canCreateCompanies={hasCompanyCreationAccess()}
           mergeTargets={managedCompanies().filter(
             (target) =>
               target.id !== c.id &&
@@ -2241,7 +2238,7 @@ export default function CompaniesTabContent() {
                 <button
                   type="button"
                   onClick={goToUsage}
-                  class="text-amber-600 hover:underline dark:text-amber-500"
+                  class="text-amber-600 underline hover:decoration-2 dark:text-amber-500"
                 >
                   <T>
                     Upgrade to the <Var>{tierName()}</Var> plan to create a team

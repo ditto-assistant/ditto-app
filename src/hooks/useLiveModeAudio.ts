@@ -2,7 +2,7 @@ import { type Accessor, createSignal, onCleanup } from "solid-js"
 import type { MicVAD } from "@ricky0123/vad-web"
 import ortWasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url"
 import ortWasmBinaryUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
 

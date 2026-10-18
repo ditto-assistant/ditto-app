@@ -1,5 +1,9 @@
 import type { SettingsSurfaceTab } from "../hooks/useHomeScreen"
-import type { CapabilityCategory, Platform } from "./schema"
+import type {
+  CapabilityAvailability,
+  CapabilityCategory,
+  Platform,
+} from "./schema"
 
 /**
  * Authored capability content. This is the ONLY file a human edits to describe
@@ -26,6 +30,8 @@ export type AuthoredSettingsTab = {
   keywords?: string[]
   requires?: string[]
   platforms?: Platform[]
+  availability?: CapabilityAvailability
+  constraints?: string[]
 }
 
 export type AuthoredCapability = {
@@ -39,7 +45,10 @@ export type AuthoredCapability = {
   howTo?: string[]
   keywords?: string[]
   requires?: string[]
+  requiresAny?: string[]
   platforms?: Platform[]
+  availability?: CapabilityAvailability
+  constraints?: string[]
 }
 
 /**
@@ -76,6 +85,28 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
       "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
       "Open Settings → Voice & audio or Agents & AI → Models for those preferences",
+    ],
+  },
+  {
+    tab: "instructions",
+    category: "chat",
+    summary:
+      "Write scoped instructions for your account or a Ditto agent. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+    exampleQueries: [
+      "change how Ditto responds",
+      "edit my custom instructions",
+      "give one agent a writing style",
+    ],
+    howTo: [
+      "Open Agents & AI → Instructions",
+      "Choose your account or an agent",
+      "Edit instructions and save; optionally configure Instruction keeper",
+    ],
+    keywords: [
+      "custom instructions",
+      "response preferences",
+      "instruction keeper",
+      "personality",
     ],
   },
   {
@@ -481,6 +512,9 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "developer",
     category: "integrations",
     summary: "Developer tools — API keys, app publishing, and admin controls.",
+    constraints: [
+      "Admin controls require the appropriate administrator role; partner sign-in does not grant it.",
+    ],
     exampleQueries: [
       "create an API key",
       "publish an app",
@@ -526,6 +560,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
   },
   {
     tab: "dev",
+    availability: "internal",
+    constraints: [
+      "Environment switching is for development and testing, not a customer product capability.",
+    ],
     category: "account",
     summary:
       "Developer-only: switch the API base for testing against different environments.",
@@ -574,6 +612,35 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
  */
 export const curatedCapabilities: AuthoredCapability[] = [
   // --- Agent abilities (things Ditto does in chat) ---
+  {
+    id: "agent.manage-billing",
+    title: "Review billing in chat",
+    summary:
+      "Ditto can show current usage, compare account plans, and open credit purchase or auto-top-up controls in chat. You review current prices and authorize payments yourself.",
+    category: "account",
+    kind: "agent-tool",
+    deepLink: "/settings/usage",
+    exampleQueries: [
+      "show my usage and remaining credits",
+      "compare plans for my account",
+      "help me buy credits",
+      "help me set an auto-top-up budget",
+    ],
+    howTo: [
+      "Ask Ditto to show billing for your current personal or org workspace",
+      "Review the refreshed account usage, prices and billing permissions",
+      "Choose a plan or credit amount and confirm its terms in the local billing controls",
+    ],
+    keywords: [
+      "manage_billing",
+      "billing",
+      "credits",
+      "plans",
+      "auto-top-up",
+      "usage",
+    ],
+    requires: ["authenticated"],
+  },
   {
     id: "agent.image-generation",
     title: "Generate images",
@@ -779,6 +846,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "action.workflow-from-chat",
+    requires: ["feature:workflow_from_chat"],
     title: "Save a chat as a workflow",
     summary:
       "When Ditto has just done a task you will want again, you can turn that chat into a workflow. Ditto offers it under longer answers, and Save as workflow is also on the row above any reply. The draft opens for you to review, try and create.",

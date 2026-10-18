@@ -92,11 +92,18 @@ const UpdateNotificationWrapper = () => {
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
 const FullApp = lazy(() => import("./FullApp"))
 const OnboardingApp = lazy(() => import("./OnboardingApp"))
+const StudioPrototype = import.meta.env.VITE_SIMULATOR
+  ? lazy(() => import("./simulator/studio/StudioPrototype"))
+  : null
 
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
+const isStudioPrototypeEntry =
+  import.meta.env.VITE_SIMULATOR &&
+  typeof window !== "undefined" &&
+  window.location.pathname === "/studio-prototype"
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
@@ -113,14 +120,18 @@ function App() {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
-    // --- Android PWA viewport height fix ---
-    // Only needed on Android where 100dvh is unreliable
-    // iOS uses dvh which handles keyboard automatically
+    // Android Chrome resizes and pans the visual viewport independently of
+    // the layout viewport. Keep the dock on its visible bottom on both events;
+    // iOS follows the same geometry in its keyboard handler below.
     let timeoutId: ReturnType<typeof setTimeout> | null = null
     const updateHeight = () => {
       const viewportHeight = window.visualViewport?.height ?? window.innerHeight
       const vh = viewportHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
+      document.documentElement.style.setProperty(
+        "--android-visual-viewport-offset-top",
+        `${window.visualViewport?.offsetTop ?? 0}px`
+      )
     }
     // Android soft-keyboard detection. iOS gets keyboard state from the richer
     // handler below; Android has no equivalent, so the welcome hero used to stay
@@ -153,6 +164,7 @@ function App() {
       window.addEventListener("resize", updateHeight)
       window.addEventListener("orientationchange", updateHeight)
       window.visualViewport?.addEventListener("resize", updateHeight)
+      window.visualViewport?.addEventListener("scroll", updateHeight)
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
       window.addEventListener("orientationchange", handleAndroidKeyboard)
     }
@@ -262,6 +274,7 @@ function App() {
         window.removeEventListener("resize", updateHeight)
         window.removeEventListener("orientationchange", updateHeight)
         window.visualViewport?.removeEventListener("resize", updateHeight)
+        window.visualViewport?.removeEventListener("scroll", updateHeight)
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard
@@ -269,6 +282,9 @@ function App() {
         window.removeEventListener("orientationchange", handleAndroidKeyboard)
         document.body.classList.remove("kb-open")
         document.documentElement.style.removeProperty("--keyboard-height")
+        document.documentElement.style.removeProperty(
+          "--android-visual-viewport-offset-top"
+        )
       }
 
       if (isIOS) {
@@ -312,7 +328,13 @@ function App() {
               <ConfirmationDialogProvider>
                 <AppErrorBoundary>
                   <Suspense fallback={<PageLoader />}>
-                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                    {isStudioPrototypeEntry && StudioPrototype ? (
+                      <StudioPrototype />
+                    ) : isOnboardingEntry ? (
+                      <OnboardingApp />
+                    ) : (
+                      <FullApp />
+                    )}
                   </Suspense>
                 </AppErrorBoundary>
                 <PinchTextScale />

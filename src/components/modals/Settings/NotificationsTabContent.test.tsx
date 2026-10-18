@@ -1,10 +1,14 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
+import { NOTIFICATION_KINDS } from "@/hooks/useNotificationInbox"
 const mocks = vi.hoisted(() => ({
+  update: vi.fn(),
   platform: "web",
+  pwa: false,
   physical: false,
   permission: (): string => "prompt",
 }))
@@ -13,17 +17,18 @@ vi.mock("@/lib/platform", () => ({
   isNativeIOSPlatform: () => mocks.platform === "ios",
   isNativeAndroidPlatform: () => mocks.platform === "android",
 }))
+vi.mock("@/lib/webPush", () => ({ isWebPushSupported: () => mocks.pwa }))
 vi.mock("@/lib/activityIslandDevice", () => ({
   activityIslandPresentationMode: () =>
     mocks.physical ? "physical" : "software",
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
-vi.mock("@/hooks/useNotificationInbox", () => ({
-  NOTIFICATION_KINDS: [],
+vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useNotificationInbox")>()),
   useNotificationPreferences: () => ({
     query: {},
     isEnabled: () => true,
-    update: {},
+    update: { mutate: mocks.update },
   }),
 }))
 vi.mock("@/components/NativeNotificationsController", () => ({
@@ -36,13 +41,13 @@ vi.mock("@/components/NativeNotificationsController", () => ({
 afterEach(cleanup)
 describe("native notification setting visibility", () => {
   it.each([
-    ["web", false, false, false],
-    ["android", false, false, false],
-    ["ios", false, true, false],
-    ["ios", true, true, true],
+    ["web", false, false],
+    ["android", false, false],
+    ["ios", false, true],
+    ["ios", true, true],
   ] as const)(
     "%s physical=%s shows appropriate controls",
-    (platform, physical, live, liquid) => {
+    (platform, physical, live) => {
       mocks.platform = platform
       mocks.physical = physical
       render(() => (
@@ -52,10 +57,17 @@ describe("native notification setting visibility", () => {
       ))
       expect(screen.queryByText("Device connection")).not.toBeInTheDocument()
       expect(!!screen.queryByText("Live Activities")).toBe(live)
-      expect(!!screen.queryByText("Liquid in-app alerts")).toBe(liquid)
+      expect(screen.queryByText("Liquid in-app alerts")).not.toBeInTheDocument()
       expect(
-        !!screen.queryByRole("button", { name: "Preview liquid alert" })
-      ).toBe(liquid)
+        screen.queryByRole("button", { name: "Preview liquid alert" })
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Preview notification" })
+      )
+      expect(toast.info).toHaveBeenCalledWith(
+        "Notifications appear here",
+        expect.objectContaining({ id: "notification-preview" })
+      )
     }
   )
 })
@@ -81,4 +93,52 @@ it("updates the permission status and recovery action when access is revoked and
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
+})
+
+it("renders every real notification kind exactly once and writes only the chosen kind", () => {
+  mocks.platform = "web"
+  mocks.update.mockClear()
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  expect(NOTIFICATION_KINDS).toHaveLength(16)
+  for (const item of NOTIFICATION_KINDS) {
+    const switches = screen.getAllByRole("switch", {
+      name: item.label,
+    })
+    expect(switches).toHaveLength(1)
+    fireEvent.click(switches[0])
+    expect(mocks.update).toHaveBeenLastCalledWith({ [item.kind]: false })
+  }
+  expect(mocks.update).toHaveBeenCalledTimes(NOTIFICATION_KINDS.length)
+})
+
+it("offers device notifications in an installed web app and explains a block", () => {
+  const [permission, setPermission] = createSignal("prompt")
+  mocks.permission = permission
+  mocks.platform = "web"
+  mocks.pwa = true
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  expect(screen.getByText("Device notifications")).toBeInTheDocument()
+  expect(
+    screen.getByText("Control alerts delivered to this installed app.")
+  ).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument()
+  setPermission("denied")
+  expect(
+    screen.getByText(
+      "Blocked. Allow notifications for Ditto in your browser or system settings."
+    )
+  ).toBeInTheDocument()
+  // A web app cannot open its own settings, so there is no dead button.
+  expect(
+    screen.queryByRole("button", { name: "Open Settings" })
+  ).not.toBeInTheDocument()
+  mocks.pwa = false
 })

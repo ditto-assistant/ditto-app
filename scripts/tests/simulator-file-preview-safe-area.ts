@@ -35,6 +35,20 @@ for (const scenario of [
     })
     await openReadySimulator(page, url)
     await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+    // Finish the Library's cold hydration before opening its transient menu.
+    // Shell readiness is established before this lazy surface mounts.
+    await page.locator(".v2-library").waitFor({ state: "visible" })
+    await page.waitForFunction(
+      () =>
+        !window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (query) =>
+              query.observerCount > 0 &&
+              !query.hasData &&
+              query.fetchStatus === "fetching"
+          )
+    )
     await page.getByRole("button", { name: "New", exact: true }).click()
     await page.getByRole("menuitem", { name: "Document", exact: true }).click()
     const preview = page.locator(".v2-file-preview.is-document")

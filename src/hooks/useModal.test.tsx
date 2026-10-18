@@ -1,7 +1,35 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createResource, Suspense } from "solid-js"
 import { ModalId, ModalProvider, useModal } from "./useModal"
+
+const updateMocks = vi.hoisted(() => ({
+  applyUpdate: vi.fn(),
+  setApplying: (_value: boolean): void => {},
+  setError: (_value: string | undefined): void => {},
+}))
+
+vi.mock("@/lib/updateService", async () => {
+  const { createSignal } = await import("solid-js")
+  const [applying, setApplying] = createSignal(false)
+  const [error, setError] = createSignal<string>()
+  updateMocks.setApplying = setApplying
+  updateMocks.setError = setError
+  return {
+    applyUpdate: updateMocks.applyUpdate,
+    updateApplying: applying,
+    updateApplyError: error,
+  }
+})
+
+beforeEach(() => {
+  updateMocks.setApplying(false)
+  updateMocks.setError(undefined)
+  updateMocks.applyUpdate.mockReset()
+  updateMocks.applyUpdate.mockImplementation(() =>
+    updateMocks.setApplying(true)
+  )
+})
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Medium: "medium" },
@@ -92,5 +120,41 @@ describe("modal opening context", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "New Ditto" }))
     expect(screen.getByRole("dialog")).toHaveTextContent("ditto")
+  })
+
+  it("shows modal reload progress and recovery through the shared update state", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      render(() => (
+        <ModalProvider
+          registry={{
+            [ModalId.newThread]: {
+              component: () => {
+                throw new Error("Could not load panel")
+              },
+            },
+          }}
+        >
+          <EntryPoints />
+        </ModalProvider>
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "New Ditto" }))
+      const reload = await screen.findByRole("button", { name: "Reload Ditto" })
+      fireEvent.click(reload)
+      expect(updateMocks.applyUpdate).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true")
+      expect(screen.getByRole("button", { name: "Reloading…" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled()
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+      updateMocks.setError("Ditto couldn’t restart. Drafts are kept.")
+      updateMocks.setApplying(false)
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Ditto couldn’t restart. Drafts are kept."
+      )
+      expect(screen.getByRole("button", { name: "Reload Ditto" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    } finally {
+      log.mockRestore()
+    }
   })
 })

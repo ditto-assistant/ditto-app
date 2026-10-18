@@ -35,7 +35,7 @@ vi.mock("lucide-solid", () => {
     Users: Icon,
   }
 })
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/api/knowledgeGraphs", () => ({
   friendShareDisplayName: (share: { friendUsername: string }) =>
     `@${share.friendUsername}`,

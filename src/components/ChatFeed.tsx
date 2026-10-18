@@ -178,6 +178,7 @@ import {
 } from "./skeletons/SurfaceSkeletons"
 import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
+import V2StudioEntrySurface from "@/components/v2/V2StudioEntrySurface"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
 import { V2Glyph } from "@/components/v2/V2Brand"
@@ -205,7 +206,6 @@ import {
 } from "@/hooks/useConnectorMessages"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
-import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
 import { GenUICardModal } from "@/components/v2/GenUICardModal"
 import { openV2CardModal, v2OpenCardModalID } from "@/components/v2/v2CardModal"
 import { V2NotificationsSurface } from "@/components/v2/V2NotificationsPanel"
@@ -254,6 +254,7 @@ export interface LoadOlderMessagesControl {
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
+  composerSupportsCompactionDrawer: boolean
   onScrollToBottomControlChange?: (
     control: ScrollToBottomControl | null
   ) => void
@@ -447,6 +448,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     v2CardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
+  const hasMobileCompactionDrawer = () =>
+    !isDesktop() &&
+    mainSurface() === "chat" &&
+    showComposer() &&
+    props.composerSupportsCompactionDrawer &&
+    !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -470,9 +477,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Thread compaction: the history (markers in the timeline where each pass
-  // folded the conversation) and the live pass progress (indicator at the
-  // bottom of the feed).
+  // Desktop keeps compaction history in the timeline. On mobile the composer
+  // owns both its history entry and live progress in the attached bottom drawer.
   const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
@@ -1358,6 +1364,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => setActiveChatFeedKey(null))
 
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
@@ -1518,16 +1525,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
 
   let feedRoot: HTMLDivElement | undefined
+  const composerSpaces = {
+    sessionId: "",
+    native: 0,
+    nativeNatural: 0,
+    private: 0,
+  }
   createEffect(() => {
-    if (!connectorChatSession() || !feedRoot) return
+    const sessionId = connectorChatSession()?.id
+    if (!sessionId || !feedRoot) return
+    if (composerSpaces.sessionId !== sessionId) {
+      composerSpaces.sessionId = sessionId
+      composerSpaces.native = 0
+      composerSpaces.nativeNatural = 0
+      composerSpaces.private = 0
+    }
     const root = feedRoot
-    let nativeHeight = 0
-    let privateHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
-      // Private context drawers can grow while focused. Returning to the
-      // provider must reclaim that space rather than leave an empty shelf.
-      if (!connectorDittoSession()) privateHeight = 0
       const bottom = root.getBoundingClientRect().bottom
       const destination = root.querySelector<HTMLElement>(
         ".connector-destination-shelf"
@@ -1545,10 +1560,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       let nativeContent = 0
       let privateContent = 0
       const regions = root.querySelectorAll<HTMLElement>(
-        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body"
+        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body, .v2-primary-compose-shell .connector-private-context-label"
       )
       for (const region of regions) {
-        const isPrivate = region.classList.contains("composer-form-body")
+        const isPrivate = !!region.closest(".v2-primary-compose-shell")
         if (isPrivate !== !!connectorDittoSession()) continue
         if (!measured.has(region)) {
           measured.add(region)
@@ -1568,17 +1583,52 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             ? deck.getBoundingClientRect().height + 8
             : 8
         const height = Math.ceil(bottom - rect.top + deckSpace)
-        if (isPrivate) privateContent = height
+        if (isPrivate) privateContent = Math.max(privateContent, height)
         else nativeContent = Math.max(nativeContent, height)
       }
-      // Retain the hidden destination's natural height, not the largest draft
-      // ever typed. Clearing a draft can reclaim space without mode jumps.
-      if (nativeContent) nativeHeight = nativeContent
-      if (privateContent) privateHeight = privateContent
+      const nativeComposer = root.querySelector<HTMLElement>(
+        ".v2-connector-composer"
+      )
+      const nativeBounds = nativeComposer?.getBoundingClientRect()
+      if (nativeComposer && !measured.has(nativeComposer)) {
+        measured.add(nativeComposer)
+        observer.observe(nativeComposer)
+      }
+      // The idle state removes its destination shelf padding. Measuring that
+      // short state as the natural focused height makes the first focus paint
+      // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+      const expandedNativeDock =
+        nativeComposer?.parentElement &&
+        Number.parseFloat(
+          getComputedStyle(nativeComposer.parentElement).minHeight
+        ) >= 188
+      if (
+        expandedNativeDock &&
+        nativeComposer &&
+        nativeBounds?.width &&
+        nativeBounds.height
+      ) {
+        const style = getComputedStyle(nativeComposer)
+        const outerHeight =
+          nativeBounds.height +
+          Number.parseFloat(style.marginTop) +
+          Number.parseFloat(style.marginBottom)
+        composerSpaces.nativeNatural = Math.ceil(outerHeight)
+        nativeContent = Math.max(nativeContent, composerSpaces.nativeNatural)
+      }
+      if (composerSpaces.nativeNatural)
+        root.style.setProperty(
+          "--connector-native-natural-space",
+          `${composerSpaces.nativeNatural}px`
+        )
+      // Keep both destinations' measured heights across a toggle while
+      // allowing a changed draft to replace its previous measurement.
+      if (nativeContent) composerSpaces.native = nativeContent
+      if (privateContent) composerSpaces.private = privateContent
       const reserved = Math.max(
         isDesktop() ? 86 : 64,
-        nativeHeight,
-        privateHeight
+        composerSpaces.native,
+        composerSpaces.private
       )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
     }
@@ -1591,6 +1641,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       mutations.disconnect()
       root.style.removeProperty("--connector-composer-space")
       root.style.removeProperty("--connector-destination-space")
+      root.style.removeProperty("--connector-native-natural-space")
     })
   })
 
@@ -1600,7 +1651,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         feedRoot = element
       }}
       class="chat-feed-container"
-      classList={{ "has-inline-connector": !!connectorChatSession() }}
+      classList={{
+        "has-inline-connector": !!connectorChatSession(),
+        "is-private-connector": !!connectorDittoSession(),
+      }}
     >
       {/*
         Coarse, polite status announcer. The transcript itself is held quiet
@@ -1632,6 +1686,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <Match when={showFiles()}>
             <Suspense fallback={<V2SurfaceSkeleton />}>
               <V2FilesSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={showStudio()}>
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              <V2StudioEntrySurface />
             </Suspense>
           </Match>
 
@@ -1929,8 +1989,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                             )
                           }
                           isSummarizing={liveMode.isSummarizing()}
-                          compactions={threadCompaction.entries()}
-                          liveCompaction={threadCompaction.live()}
+                          compactions={
+                            hasMobileCompactionDrawer()
+                              ? []
+                              : threadCompaction.entries()
+                          }
+                          liveCompaction={
+                            hasMobileCompactionDrawer()
+                              ? null
+                              : threadCompaction.live()
+                          }
                           hasEarlierMessages={
                             conversationHistory.hasNextPage() ||
                             conversationHistory.hasUnrevealedPages()
@@ -1951,9 +2019,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         />
                       </Match>
                     </Switch>
-                    <Show when={hasGenUICardSurface()}>
-                      <V2CardReceipts />
-                    </Show>
                   </Suspense>
                 </CustomScrollToBottom>
               </div>
@@ -2000,6 +2065,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               classList={{ hidden: !showComposer() }}
               aria-hidden={showComposer() ? undefined : "true"}
             >
+              <Show when={connectorDittoSession()}>
+                <span class="connector-private-context-label">
+                  {t(msg("Private · thread included as context"))}
+                </span>
+              </Show>
               <Suspense
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
@@ -2020,11 +2090,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               onThread={closeConnectorDittoChat}
               onDitto={() => openConnectorDittoChat(session().id)}
             />
-            <Show when={connectorDittoSession()}>
-              <span class="connector-private-context-label">
-                {t(msg("Private · thread included as context"))}
-              </span>
-            </Show>
           </div>
         )}
       </Show>
@@ -2525,7 +2590,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           quietTimer = setTimeout(settle, 150)
         }
         const type = hasScrollEnd ? "scrollend" : "scroll"
-        const listener = hasScrollEnd ? settle : settleWhenQuiet
+        const listener = (event: Event) => {
+          if (event.target !== scrollContainer) return
+          if (hasScrollEnd) settle()
+          else settleWhenQuiet()
+        }
         scrollContainer.addEventListener(type, listener, { passive: true })
         onCleanup(() => {
           clearTimeout(quietTimer)

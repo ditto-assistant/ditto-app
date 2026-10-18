@@ -28,15 +28,45 @@ const MemoryFactSchema = z.object({
   statement: z.string().optional(),
   /** When the person said it, or wrote it here (RFC 3339). */
   since: z.string(),
+  /**
+   * When they first said this value, when that is earlier than `since`: they
+   * have said it again since. Absent on an older backend.
+   */
+  firstSaid: z.string().optional(),
   origin: z.enum(["extracted", "user"]),
   /** The memory an extracted fact was read from. */
   sourceMemoryId: z.string().optional(),
 })
 export type MemoryFact = z.infer<typeof MemoryFactSchema>
 
+/**
+ * A value a fact held before and no longer does: where the person lived
+ * before they moved, a hobby they gave up. History, never something true now.
+ */
+const MemoryFactPastSchema = z.object({
+  topic: z.string(),
+  entity: z.string(),
+  value: z.string(),
+  from: z.string(),
+  until: z.string(),
+  /** "changed": a new value replaced it; "ended": they said it stopped. */
+  how: z.enum(["changed", "ended"]).catch("changed"),
+})
+export type MemoryFactPast = z.infer<typeof MemoryFactPastSchema>
+
 export const MemoryFactListSchema = z.object({
   topics: z.array(MemoryFactTopicSchema),
   facts: z.array(MemoryFactSchema),
+  /**
+   * Conversations from before Ditto kept facts are still being read, so the
+   * list is not yet everything it will know. Absent on an older backend.
+   */
+  historyPending: z.boolean().optional(),
+  /** Newest first. Absent on an older backend; Go may send null. */
+  past: z
+    .array(MemoryFactPastSchema)
+    .nullish()
+    .transform((value) => value ?? []),
 })
 export type MemoryFactList = z.infer<typeof MemoryFactListSchema>
 

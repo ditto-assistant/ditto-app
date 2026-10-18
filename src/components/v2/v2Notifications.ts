@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { batch, createMemo, createSignal, type JSX, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import {
   CompactionStatusPayloadSchema,
@@ -7,6 +7,7 @@ import {
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
   isVisibleNotificationThread,
+  nativeNotificationAppIsActive,
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
 
@@ -79,6 +80,8 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
     case "folder_merge_suggested":
     case "memory_merge_pending":
       return "memory"
+    case "mcp_cleanup_suggested":
+      return "mcp"
     case "tool_approval_requested":
       return "tool_approval"
     case "error":
@@ -111,8 +114,14 @@ export type V2Notification = {
   taskTarget?: AgentTaskTarget
   /** Graph-scoped batch of pending file-organization proposals to review. */
   fileSuggestionTarget?: { kgID: string }
+  /** Read is independent of whether an underlying decision has been resolved. */
+  read?: boolean
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
+  /** Local feedback uses the same drawer as durable events. */
+  feedback?: V2NotificationFeedback
+  /** Opens the installed release in the drawer. */
+  releaseNotesVersion?: string
   /**
    * Set for entries backed by a `user_notifications` row. Its presence is what
    * makes read-state DURABLE and cross-device: marking such an entry seen also
@@ -149,6 +158,29 @@ export type V2Notification = {
    * and its buttons. Never raw error text — only what the toast could show.
    */
   error?: V2NotificationError
+}
+
+export type V2NotificationFeedback = {
+  status: "loading" | "success" | "error" | "info" | "warning"
+  retention: "transient" | "history"
+  /** Preview lifetime. Expiry never resolves an outstanding operation. */
+  duration: number
+  dismissible: boolean
+  actions?: readonly {
+    id: string
+    label: string
+    pendingLabel?: string
+    role: "primary" | "secondary"
+  }[]
+  progress?: number
+}
+
+/** Functions and JSX stay in this account's memory, never in persisted rows. */
+export type V2NotificationRuntime = {
+  actions?: Record<string, (event: MouseEvent) => unknown>
+  content?: { title?: JSX.Element; description?: JSX.Element }
+  onDismiss?: () => void
+  onAutoClose?: () => void
 }
 
 /**
@@ -213,6 +245,295 @@ const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
 )
 const [seenIds, setSeenIds] = createSignal<ReadonlySet<string>>(new Set())
 const [popoverOpen, setPopoverOpen] = createSignal(false)
+const [peekQueue, setPeekQueue] = createSignal<readonly string[]>([])
+type PendingNotificationAction = { id: string; actionId: string }
+const [pendingActions, setPendingActions] = createSignal<
+  ReadonlySet<PendingNotificationAction>
+>(new Set())
+const runtimes = new Map<string, V2NotificationRuntime>()
+const presentationIds = new Map<string, string>()
+const suppressedPeeks = new Set<string>()
+const scopeCleanups = new Set<() => void>()
+let peekTimeout: ReturnType<typeof setTimeout> | undefined
+let peekPaused = false
+let peekStartedAt = 0
+let peekRemaining = 0
+let scopeRevision = 0
+
+export const v2NotificationPeekQueue = peekQueue
+export const v2NotificationPeek = createMemo(() => {
+  const id = peekQueue()[0]
+  return id ? entries().get(id) : undefined
+})
+
+/** A durable server id must not replace the mounted local feedback section. */
+export function getV2NotificationPresentationId(id: string): string {
+  return presentationIds.get(id) ?? id
+}
+
+export function getV2Notification(id: string): V2Notification | undefined {
+  return entries().get(id)
+}
+
+/** Service housekeeping includes transient receipts; history UI uses
+ * v2Notifications instead. */
+export function getV2NotificationIds(): string[] {
+  return [...entries().keys()]
+}
+
+export function getV2NotificationScopeRevision(): number {
+  return scopeRevision
+}
+
+/** Register module-local delivery state which must never cross accounts. */
+export function onV2NotificationScopeReset(cleanup: () => void): () => void {
+  scopeCleanups.add(cleanup)
+  return () => scopeCleanups.delete(cleanup)
+}
+
+export function setV2NotificationRuntime(
+  id: string,
+  runtime: V2NotificationRuntime
+): void {
+  runtimes.set(id, runtime)
+}
+
+export function getV2NotificationContent(
+  id: string
+): V2NotificationRuntime["content"] {
+  return runtimes.get(id)?.content
+}
+
+export function isV2NotificationActionPending(
+  id: string,
+  actionId: string
+): boolean {
+  return [...pendingActions()].some(
+    (operation) => operation.id === id && operation.actionId === actionId
+  )
+}
+
+export function isV2NotificationPending(id: string): boolean {
+  return [...pendingActions()].some((operation) => operation.id === id)
+}
+
+async function executeNotificationAction(
+  id: string,
+  actionId: string,
+  action: (event: MouseEvent) => unknown,
+  event?: MouseEvent,
+  expectedRuntime?: V2NotificationRuntime
+): Promise<void> {
+  if (!entries().has(id) || isV2NotificationPending(id)) return
+  const revision = scopeRevision
+  const operation = { id, actionId }
+  setPendingActions((current) => new Set([...current, operation]))
+  if (peekQueue()[0] === id) pausePeekClock()
+  const click = event ?? new MouseEvent("click", { cancelable: true })
+  let actionFailed = false
+  try {
+    const result = await action(click)
+    actionFailed = result === false
+    if (
+      revision !== scopeRevision ||
+      !pendingActions().has(operation) ||
+      !entries().has(operation.id) ||
+      (expectedRuntime && runtimes.get(operation.id) !== expectedRuntime)
+    )
+      return
+    if (result !== false && !click.defaultPrevented) {
+      const currentId = operation.id
+      markV2NotificationSeen(currentId)
+      dismissV2NotificationPeek(currentId, "action")
+    }
+  } catch (error) {
+    // Keep the action available for another attempt. Callers own contextual
+    // error classification; an action failure must not create a report loop.
+    actionFailed = true
+    console.warn("[notifications] action failed", error)
+  } finally {
+    if (revision === scopeRevision && pendingActions().has(operation)) {
+      const currentId = operation.id
+      setPendingActions((current) => {
+        const next = new Set(current)
+        next.delete(operation)
+        return next
+      })
+      if (peekQueue()[0] === currentId) startPeekTimer(actionFailed)
+    }
+  }
+}
+
+/** Shared pending/expiry ownership for production actions such as approvals. */
+export function runV2NotificationTask(
+  id: string,
+  actionId: string,
+  action: (event: MouseEvent) => unknown,
+  event?: MouseEvent
+): Promise<void> {
+  return executeNotificationAction(id, actionId, action, event)
+}
+
+export function runV2NotificationAction(
+  id: string,
+  actionId: string,
+  event?: MouseEvent
+): Promise<void> {
+  const runtime = runtimes.get(id)
+  const action = runtime?.actions?.[actionId]
+  if (!action) return Promise.resolve()
+  return executeNotificationAction(id, actionId, action, event, runtime)
+}
+
+function clearPeekTimer(): void {
+  if (peekTimeout !== undefined) clearTimeout(peekTimeout)
+  peekTimeout = undefined
+}
+
+function startPeekTimer(reset: boolean): void {
+  clearPeekTimer()
+  const entry = v2NotificationPeek()
+  if (!entry) return
+  if (reset) peekRemaining = entry.feedback?.duration ?? 6000
+  if (
+    peekPaused ||
+    isV2NotificationPending(entry.id) ||
+    !Number.isFinite(peekRemaining)
+  )
+    return
+  peekStartedAt = Date.now()
+  peekTimeout = setTimeout(
+    () => dismissV2NotificationPeek(entry.id, "auto"),
+    Math.max(0, peekRemaining)
+  )
+}
+
+function pausePeekClock(): void {
+  if (peekTimeout !== undefined) {
+    peekRemaining = Math.max(0, peekRemaining - (Date.now() - peekStartedAt))
+    clearPeekTimer()
+  }
+}
+
+export function setV2NotificationPeekPaused(paused: boolean): void {
+  if (peekPaused === paused) return
+  peekPaused = paused
+  if (paused) pausePeekClock()
+  else startPeekTimer(false)
+}
+
+export function suppressV2NotificationPeek(id: string): void {
+  suppressedPeeks.add(id)
+  // OS-delivered notifications stay in history without another in-app reveal.
+  dismissV2NotificationPeek(id, "action")
+}
+
+export function enqueueV2NotificationPeek(id: string): void {
+  untrack(() => enqueueV2NotificationPeekImpl(id))
+}
+
+function enqueueV2NotificationPeekImpl(id: string): void {
+  if (
+    !entries().has(id) ||
+    suppressedPeeks.has(id) ||
+    !nativeNotificationAppIsActive()
+  )
+    return
+  const current = peekQueue()
+  // Updating the row on screen resets its preview without creating another.
+  if (current[0] === id) {
+    startPeekTimer(true)
+    return
+  }
+  const feedback = entries().get(id)?.feedback
+  // Required durable notices must be seen immediately. Compact receipts omit
+  // a close control too, but their full reading time begins in FIFO order.
+  if (feedback?.retention === "history" && feedback.dismissible === false) {
+    setPeekQueue([id, ...current.filter((queuedId) => queuedId !== id)])
+    startPeekTimer(true)
+    return
+  }
+  if (current.includes(id)) return
+  setPeekQueue([...current, id])
+  if (current.length === 0) startPeekTimer(true)
+}
+
+export function dismissV2NotificationPeek(
+  id = peekQueue()[0],
+  reason: "manual" | "auto" | "action" = "manual"
+): void {
+  if (!id) return
+  if (reason !== "action" && isV2NotificationPending(id)) return
+  const wasActive = peekQueue()[0] === id
+  const entry = entries().get(id)
+  const runtime = runtimes.get(id)
+  setPeekQueue((queue) => queue.filter((queuedId) => queuedId !== id))
+  if (reason === "auto") runtime?.onAutoClose?.()
+  else if (reason === "manual") runtime?.onDismiss?.()
+  // An unfinished operation or an actionable notice remains in the drawer.
+  if (
+    entry?.feedback?.retention === "transient" &&
+    entry.feedback.status !== "loading"
+  ) {
+    removeV2Notification(id)
+  }
+  if (wasActive) startPeekTimer(true)
+}
+
+/** Preserve a local error's actions and preview when its durable id arrives. */
+export function replaceV2NotificationIdentity(
+  oldId: string,
+  next: V2Notification
+): void {
+  if (oldId === next.id) {
+    upsertV2Notification(next)
+    return
+  }
+  const previous = entries().get(oldId)
+  const runtime = runtimes.get(oldId)
+  pausePeekClock()
+  presentationIds.set(next.id, presentationIds.get(oldId) ?? oldId)
+  presentationIds.delete(oldId)
+  for (const operation of pendingActions()) {
+    if (operation.id === oldId) operation.id = next.id
+  }
+  if (runtime) {
+    runtimes.set(next.id, runtime)
+    runtimes.delete(oldId)
+  }
+  batch(() => {
+    setPendingActions((current) => new Set(current))
+    setEntries((current) => {
+      const changed = new Map(current)
+      changed.delete(oldId)
+      changed.set(next.id, {
+        ...next,
+        feedback: previous?.feedback ?? next.feedback,
+      })
+      return changed
+    })
+    setPeekQueue((queue) => [
+      ...new Set(queue.map((id) => (id === oldId ? next.id : id))),
+    ])
+    if (seenIds().has(oldId))
+      setSeenIds((current) => new Set([...current, next.id]))
+  })
+  persistLocalHistory()
+  startPeekTimer(false)
+}
+
+function resetLocalFeedback(): void {
+  scopeRevision += 1
+  clearPeekTimer()
+  peekPaused = false
+  peekRemaining = 0
+  runtimes.clear()
+  presentationIds.clear()
+  suppressedPeeks.clear()
+  setPeekQueue([])
+  setPendingActions(new Set<PendingNotificationAction>())
+  for (const cleanup of scopeCleanups) cleanup()
+}
 
 /**
  * Pushes durable read-state to the server. Installed by the inbox hook rather
@@ -230,6 +551,72 @@ let seenScope = ""
 
 const seenStorageKey = (scope: string): string =>
   `ditto:v2-notifications-seen:${encodeURIComponent(scope)}`
+
+const historyStorageKey = (scope: string): string =>
+  `ditto:v2-notifications-history:${encodeURIComponent(scope)}`
+
+function persistLocalHistory(): void {
+  if (!seenScope || typeof localStorage === "undefined") return
+  try {
+    const rows = [...entries().values()]
+      .filter(
+        (entry) => !entry.serverId && entry.feedback?.retention === "history"
+      )
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 100)
+      // Callback actions and rendered JSX are deliberately session-only.
+      .map((entry) => ({
+        ...entry,
+        feedback: { ...entry.feedback, actions: undefined },
+      }))
+    localStorage.setItem(historyStorageKey(seenScope), JSON.stringify(rows))
+  } catch {
+    // Offline/private mode still has the current session's drawer.
+  }
+}
+
+function loadLocalHistory(scope: string): Map<string, V2Notification> {
+  const result = new Map<string, V2Notification>()
+  if (!scope || typeof localStorage === "undefined") return result
+  try {
+    const stored: unknown = JSON.parse(
+      localStorage.getItem(historyStorageKey(scope)) ?? "[]"
+    )
+    if (!Array.isArray(stored)) return result
+    for (const value of stored.slice(0, 100)) {
+      if (
+        !value ||
+        typeof value !== "object" ||
+        typeof value.id !== "string" ||
+        typeof value.title !== "string" ||
+        typeof value.body !== "string" ||
+        typeof value.timestamp !== "number" ||
+        value.feedback?.retention !== "history"
+      )
+        continue
+      const entry = value as V2Notification
+      const interrupted = entry.feedback?.status === "loading"
+      result.set(entry.id, {
+        ...entry,
+        title: interrupted ? "Check an earlier operation" : entry.title,
+        body: interrupted
+          ? `${entry.title}. Check its original screen for the current status.`
+          : entry.body,
+        feedback: {
+          ...entry.feedback!,
+          status: interrupted ? "info" : entry.feedback!.status,
+          duration: Number.isFinite(entry.feedback?.duration)
+            ? entry.feedback!.duration
+            : 6000,
+          actions: undefined,
+        },
+      })
+    }
+  } catch {
+    // Treat corrupt storage as an empty local history.
+  }
+  return result
+}
 
 function loadSeen(scope: string): Set<string> {
   if (!scope || typeof localStorage === "undefined") return new Set()
@@ -262,10 +649,13 @@ function persistSeen(): void {
 /** Bind read-state to a user. Switching accounts swaps the seen set. */
 export function setV2NotificationScope(scope: string): void {
   if (scope === seenScope) return
-  seenScope = scope
-  setSeenIds(loadSeen(scope))
-  setEntries(new Map())
-  setPopoverOpen(false)
+  batch(() => {
+    resetLocalFeedback()
+    seenScope = scope
+    setSeenIds(loadSeen(scope))
+    setEntries(loadLocalHistory(scope))
+    setPopoverOpen(false)
+  })
 }
 
 /**
@@ -294,6 +684,22 @@ function isAlreadyWitnessed(entry: V2Notification): boolean {
 }
 
 export function upsertV2Notification(entry: V2Notification): void {
+  untrack(() => upsertV2NotificationImpl(entry))
+}
+
+function upsertV2NotificationImpl(entry: V2Notification): void {
+  const previous = entries().get(entry.id)
+  if (!entry.feedback && previous?.feedback && runtimes.has(entry.id)) {
+    entry = { ...entry, feedback: previous.feedback }
+  }
+  const shouldPresent =
+    !entry.read &&
+    !entry.done &&
+    !isAlreadyWitnessed(entry) &&
+    (!previous ||
+      previous.title !== entry.title ||
+      previous.body !== entry.body ||
+      previous.feedback?.status !== entry.feedback?.status)
   // Arriving for the thread on screen: record it (so it is still in the
   // history) but never as unread. The read is pushed to the server too, so the
   // badge doesn't light up on the user's other devices either.
@@ -315,19 +721,17 @@ export function upsertV2Notification(entry: V2Notification): void {
   }
   setEntries((current) => {
     const existing = current.get(entry.id)
-    if (
-      existing &&
-      existing.title === entry.title &&
-      existing.body === entry.body &&
-      existing.done === entry.done
-    ) {
+    if (existing && JSON.stringify(existing) === JSON.stringify(entry)) {
       return current
     }
     const next = new Map(current)
     // A meaningful update makes the entry new again.
     if (
       existing &&
-      (existing.body !== entry.body || existing.done !== entry.done)
+      (existing.title !== entry.title ||
+        existing.body !== entry.body ||
+        existing.done !== entry.done ||
+        existing.feedback?.status !== entry.feedback?.status)
     ) {
       setSeenIds((seen) => {
         if (!seen.has(entry.id)) return seen
@@ -340,32 +744,57 @@ export function upsertV2Notification(entry: V2Notification): void {
     next.set(entry.id, entry)
     return next
   })
+  persistLocalHistory()
+  if (shouldPresent && !(entry.serverId && entry.serverKind === "error"))
+    enqueueV2NotificationPeek(entry.id)
 }
 
 export function removeV2Notification(id: string): void {
+  untrack(() => removeV2NotificationImpl(id))
+}
+
+function removeV2NotificationImpl(id: string): void {
+  const wasActive = peekQueue()[0] === id
+  runtimes.delete(id)
+  presentationIds.delete(id)
+  setPendingActions(
+    (current) =>
+      new Set([...current].filter((operation) => operation.id !== id))
+  )
+  setPeekQueue((queue) => queue.filter((queuedId) => queuedId !== id))
   setEntries((current) => {
     if (!current.has(id)) return current
     const next = new Map(current)
     next.delete(id)
     return next
   })
+  persistLocalHistory()
+  if (wasActive) startPeekTimer(true)
 }
 
+/** The bell and history contain durable notifications only. Transient
+ * receipts exist exclusively in the peek queue, including while visible. */
 export const v2Notifications = createMemo<V2Notification[]>(() =>
-  [...entries().values()].sort((a, b) => b.timestamp - a.timestamp)
+  [...entries().values()]
+    .filter((entry) => entry.feedback?.retention !== "transient")
+    .sort((a, b) => b.timestamp - a.timestamp)
 )
 
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
 export function isV2NotificationUnread(id: string): boolean {
   const entry = entries().get(id)
   if (!entry) return false
-  return !seenIds().has(id) && !entry.done
+  return (
+    !seenIds().has(id) &&
+    !entry.read &&
+    !entry.done &&
+    entry.feedback?.retention !== "transient"
+  )
 }
 
 export const v2UnreadNotificationCount = createMemo(
   () =>
-    v2Notifications().filter((entry) => !seenIds().has(entry.id) && !entry.done)
-      .length
+    v2Notifications().filter((entry) => isV2NotificationUnread(entry.id)).length
 )
 
 export function markAllV2NotificationsSeen(): void {
@@ -380,7 +809,7 @@ export function markAllV2NotificationsSeen(): void {
   // is per-browser, so without this the badge would come back on every other
   // device the user owns.
   const serverIds = entries
-    .filter((entry) => entry.serverId && !entry.done)
+    .filter((entry) => entry.serverId && !entry.read)
     .map((entry) => entry.serverId as string)
   if (serverIds.length > 0) readSync?.(serverIds)
 }
@@ -405,17 +834,41 @@ export function markV2NotificationSeen(id: string): void {
  * a ghost row behind forever.
  */
 export function replaceV2ServerNotifications(rows: V2Notification[]): void {
+  untrack(() => replaceV2ServerNotificationsImpl(rows))
+}
+
+function replaceV2ServerNotificationsImpl(rows: V2Notification[]): void {
+  const previousPeek = peekQueue()[0]
   setEntries((current) => {
     const next = new Map<string, V2Notification>()
     for (const [id, entry] of current) {
       if (!entry.serverId) next.set(id, entry)
     }
-    for (const row of rows) next.set(row.id, row)
+    for (const row of rows) {
+      const localFeedback = runtimes.has(row.id)
+        ? current.get(row.id)?.feedback
+        : undefined
+      next.set(
+        row.id,
+        localFeedback ? { ...row, feedback: localFeedback } : row
+      )
+    }
     return next
   })
+  setPendingActions(
+    (current) =>
+      new Set([...current].filter((operation) => entries().has(operation.id)))
+  )
+  // A server dismissal removes any queued reveal and volatile action too.
+  // Leaving an orphan at the front would hide later queued receipts.
+  for (const id of runtimes.keys()) {
+    if (!entries().has(id)) runtimes.delete(id)
+  }
+  setPeekQueue((queue) => queue.filter((id) => entries().has(id)))
+  if (previousPeek !== peekQueue()[0]) startPeekTimer(true)
   // Rows the server already considers read must not light up the badge. Seed
   // them into the seen set so a reload doesn't resurrect a cleared count.
-  const alreadyRead = rows.filter((row) => row.done)
+  const alreadyRead = rows.filter((row) => row.read || row.done)
   if (alreadyRead.length > 0) {
     setSeenIds((seen) => {
       const next = new Set<string>(seen)
@@ -599,6 +1052,7 @@ export function ingestV2SocketNotification(
 
 /** Test-only reset. */
 export function resetV2NotificationsForTest(): void {
+  resetLocalFeedback()
   seenScope = ""
   setVisibleNotificationThread("", "")
   readSync = null

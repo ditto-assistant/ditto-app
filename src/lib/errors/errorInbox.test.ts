@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
+  dismissV2NotificationPeek,
   resetV2NotificationsForTest,
+  runV2NotificationAction,
+  setV2NotificationScope,
+  v2NotificationPeek,
   v2Notifications,
   v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
@@ -172,6 +176,44 @@ describe("fileErrorNotification", () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  it("keeps retry on the durable row without reopening an expired preview", async () => {
+    installSink()
+    let settle!: (response: unknown) => void
+    mocks.reportErrorNotification.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    const retry = vi.fn()
+    fileErrorNotification(serverError(), {
+      actions: [{ id: "retry", label: "Retry", role: "primary" }],
+      runtime: { actions: { retry } },
+    })
+    dismissV2NotificationPeek()
+    settle({ notification: serverRow(), ref: "ref", recorded: true })
+    await flush()
+    expect(v2NotificationPeek()).toBeUndefined()
+    await runV2NotificationAction("srv:row-1", "retry")
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it("ignores an old account's delayed persistence response", async () => {
+    setV2NotificationScope("alice")
+    installSink()
+    let settle!: (response: unknown) => void
+    mocks.reportErrorNotification.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    fileErrorNotification(serverError())
+    setV2NotificationScope("bob")
+    settle({ notification: serverRow(), ref: "ref", recorded: true })
+    await flush()
+    expect(v2Notifications()).toHaveLength(0)
+    localStorage.clear()
+  })
+
   it("drops the local entry when the server did not store it (muted)", async () => {
     installSink()
     mocks.reportErrorNotification.mockResolvedValue({
@@ -216,7 +258,7 @@ describe("fileErrorNotification", () => {
 })
 
 describe("notifyError", () => {
-  it("toasts AND files the same error into the drawer", () => {
+  it("presents and files one error in the drawer", () => {
     notifyError(
       new DittoHTTPError(500, `HTTP 500: ${SENTINEL}`, {
         referenceId: "abc123",
@@ -225,7 +267,8 @@ describe("notifyError", () => {
       { operation: "Couldn't rename the chat", where: "Chats › rename" }
     )
 
-    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(v2Notifications()).toHaveLength(1)
+    expect(v2NotificationPeek()?.title).toBe("Couldn't rename the chat")
     const [entry] = v2Notifications()
     expect(entry?.title).toBe("Couldn't rename the chat")
     expect(entry?.error?.ref).toBe("abc123")

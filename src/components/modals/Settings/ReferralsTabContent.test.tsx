@@ -8,7 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { TranslationProvider } from "solid-translate"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Referral, ReferralsMe } from "@/api/referrals"
 import ReferralsTabContent from "./ReferralsTabContent"
@@ -146,6 +146,40 @@ describe("ReferralsTabContent", () => {
     expect(mocks.refetch).toHaveBeenCalled()
   })
 
+  it("shows versioned subscriber rewards and keeps historical plan rewards", () => {
+    const historical = programme().rewards
+    mocks.data = programme({
+      rewards: [
+        ...historical,
+        {
+          planTier: 103,
+          planName: "Pro",
+          planVersion: "2026_10_actual_usage_v5",
+          planKey: "pro",
+          monthlyPriceCents: 9700,
+          refereeTokens: 12.5 * B,
+          referrerTokens: 18.75 * B,
+          instantTokens: 7.5 * B,
+          stayedTokens: 4.6875 * B,
+        },
+      ],
+      referrals: [referral("converted", { planTier: 103, planName: "Pro" })],
+    })
+    renderTab()
+    const row = screen.getByRole("row", { name: /Pro.*\$97\/mo/ })
+    expect(row).toHaveTextContent("$12.50")
+    expect(row).toHaveTextContent("$18.75")
+    expect(screen.getAllByText("Legacy or native plan").length).toBe(2)
+    expect(screen.getByRole("list", { name: "Referrals" })).toHaveTextContent(
+      "Pro"
+    )
+    expect(
+      screen.getByRole("list", { name: "Referrals" })
+    ).not.toHaveTextContent("Tier 103")
+    expect(
+      screen.getByText(/Extra seats do not create extra rewards/)
+    ).toBeTruthy()
+  })
   it("renders the link, reward table, explanation and totals when enabled", () => {
     renderTab()
     expect(screen.getByTestId("referral-link")).toHaveTextContent(

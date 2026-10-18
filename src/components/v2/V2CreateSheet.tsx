@@ -1,12 +1,10 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
-import { Portal } from "solid-js/web"
+import { createSignal, For, Show } from "solid-js"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import V2NewAgentSheet from "@/components/v2/V2NewAgentSheet"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { activateModalFocusTrap } from "@/lib/modal-accessibility"
-import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { msg, useT } from "@/i18n"
 
@@ -155,66 +153,52 @@ function V2CreateSheet(props: {
   // the command drawer — so mobile gets a bottom sheet instead.
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
-  onMount(() => {
-    if (!panelRef) return
-    const release = activateModalFocusTrap({
-      modalElement: panelRef,
-      onClose: props.onClose,
-    })
-    onCleanup(release)
-  })
-
   return (
-    <Portal mount={getInteractiveOverlayRoot()}>
-      <div class="v2-create-overlay v2-portal-scope">
-        <button
-          type="button"
-          class="v2-create-scrim"
-          onClick={props.onClose}
-          aria-label="Close Create sheet"
-        />
-        <div
-          ref={panelRef}
-          id="v2-create-sheet"
-          class="v2-create-sheet"
-          classList={{
-            "is-desktop": isDesktop(),
-            "is-mobile": !isDesktop(),
-          }}
-          role="dialog"
-          data-modal-root="true"
-          data-modal-z-index="130"
-          aria-modal="true"
-          aria-labelledby="v2-create-title"
-          tabindex="-1"
-        >
-          <header>
-            <div>
-              <p>CREATE</p>
-              <h2 id="v2-create-title">What would you like to make?</h2>
-            </div>
-            <button type="button" onClick={props.onClose} aria-label="Close">
-              <V2Icon name="plus" class="v2-create-close-icon" />
-            </button>
-          </header>
-          <div class="v2-create-actions">
-            <For each={createActions}>
-              {(action) => (
-                <button type="button" onClick={() => props.onChoose(action.id)}>
-                  <span aria-hidden="true">
-                    <V2Icon name={action.icon} />
-                  </span>
-                  <span>
-                    <strong>{t(action.label)}</strong>
-                    <small>{t(action.description)}</small>
-                  </span>
-                  <V2Icon name="forward" />
-                </button>
-              )}
-            </For>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
+    >
+      <DialogContent
+        hideCloseButton
+        ref={panelRef}
+        id="v2-create-sheet"
+        class="v2-create-sheet v2-top-drawer-dialog"
+        classList={{
+          "is-desktop": isDesktop(),
+          "is-mobile": !isDesktop(),
+        }}
+        data-modal-z-index="130"
+        aria-labelledby="v2-create-title"
+        tabindex="-1"
+      >
+        <header>
+          <div>
+            <p>CREATE</p>
+            <h2 id="v2-create-title">What would you like to make?</h2>
           </div>
+          <button type="button" onClick={props.onClose} aria-label="Close">
+            <V2Icon name="plus" class="v2-create-close-icon" />
+          </button>
+        </header>
+        <div class="v2-create-actions">
+          <For each={createActions}>
+            {(action) => (
+              <button type="button" onClick={() => props.onChoose(action.id)}>
+                <span aria-hidden="true">
+                  <V2Icon name={action.icon} />
+                </span>
+                <span>
+                  <strong>{t(action.label)}</strong>
+                  <small>{t(action.description)}</small>
+                </span>
+                <V2Icon name="forward" />
+              </button>
+            )}
+          </For>
         </div>
-      </div>
-    </Portal>
+      </DialogContent>
+    </Dialog>
   )
 }

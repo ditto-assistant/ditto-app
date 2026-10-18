@@ -143,7 +143,7 @@ import {
   isDiscordWebhookPermissionError,
 } from "@/lib/discordOAuth"
 import { msg, useT } from "@/i18n"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"
@@ -865,7 +865,8 @@ function groupConnectorAttachments(
 interface MessageRowActions {
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
-  onCopy: (message: ConnectorMessage) => void
+  /** Resolves true once the text is on the clipboard (a toast reports either way). */
+  onCopy: (message: ConnectorMessage) => Promise<boolean>
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   reactionOptions: () => {
@@ -1124,8 +1125,41 @@ const MessageActions: Component<{
       )
   )
 
+  // Copy confirms in place (Check icon), like the agent chat's copy button;
+  // the toast from `onCopy` still reports success or failure.
+  const [copied, setCopied] = createSignal(false)
+  let copyRun = 0
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(copiedTimer))
+  createEffect(() => {
+    props.message.text
+    props.message.messageId
+    clearTimeout(copiedTimer)
+    setCopied(false)
+  })
+  const copy = (): void => {
+    const target = props.message
+    const targetText = target.text
+    const targetID = target.messageId
+    const run = ++copyRun
+    void props.actions.onCopy(target).then((ok) => {
+      if (
+        run !== copyRun ||
+        targetText !== props.message.text ||
+        targetID !== props.message.messageId
+      )
+        return
+      // A failed write already shows an error toast; never claim "Copied!",
+      // including a check left over from an earlier successful copy.
+      clearTimeout(copiedTimer)
+      setCopied(ok)
+      if (ok) copiedTimer = setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  const canCopy = () => connectorMessageHasText(props.message)
+
   return (
-    <Show when={allowed().canReply || allowed().canReact}>
+    <Show when={canCopy() || allowed().canReply || allowed().canReact}>
       <div
         class="v2-connector-message-actions"
         data-testid="message-actions"
@@ -1165,6 +1199,22 @@ const MessageActions: Component<{
             data-testid="action-reply"
           >
             <Reply size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={canCopy()}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+            onClick={copy}
+            data-testid="action-copy-inline"
+          >
+            <Show
+              when={copied()}
+              fallback={<Copy size={15} aria-hidden="true" />}
+            >
+              <Check size={15} aria-hidden="true" />
+            </Show>
           </button>
         </Show>
         <Show when={allowed().canEdit || allowed().canDelete}>
@@ -1682,6 +1732,25 @@ const PlatformMessageRow: Component<{
     return rect ? { x: rect.left + 16, y: rect.top + 24 } : undefined
   }
 
+  /** Keep the floating rail inside the transcript at the viewport edges. */
+  const placeActionRail = (): void => {
+    if (window.matchMedia("(hover: none)").matches) return
+    const rail = row?.querySelector<HTMLElement>(
+      ".v2-connector-message-actions"
+    )
+    const scroller = row?.closest<HTMLElement>(".v2-connector-chat-scroll")
+    if (!rail || !scroller) return
+    rail.classList.remove("is-above")
+    const below = rail.getBoundingClientRect()
+    const viewport = scroller.getBoundingClientRect()
+    const belowOverflow = Math.max(0, below.bottom - viewport.bottom)
+    const aboveTop =
+      rail.parentElement!.getBoundingClientRect().top - below.height
+    const aboveOverflow = Math.max(0, viewport.top - aboveTop)
+    if (belowOverflow > 0 && aboveOverflow < belowOverflow)
+      rail.classList.add("is-above")
+  }
+
   /**
    * Touch only. A mouse keeps the hover action bar and the right-click menu it
    * has always had, so nothing about the desktop surface changes.
@@ -1953,6 +2022,8 @@ const PlatformMessageRow: Component<{
       }}
       tabIndex={0}
       onContextMenu={openContext}
+      onPointerEnter={placeActionRail}
+      onFocusIn={placeActionRail}
       onPointerDown={(event) => {
         if (!isTouchGesture(event)) return
         // A second finger is not the second tap of a double tap. Without this
@@ -2145,17 +2216,19 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        {/* Inside the bubble column so the bar opens directly below the
+            message (and its attachments), aligned with its bubble. */}
+        <MessageActions
+          message={item().message}
+          actions={props.actions}
+          contextPoint={contextPoint()}
+          onCloseContext={closeContext}
+          restoreContextFocus={() => row?.focus()}
+        />
       </div>
       <span class="v2-connector-swipe-reply" aria-hidden="true">
         <Reply size={18} />
       </span>
-      <MessageActions
-        message={item().message}
-        actions={props.actions}
-        contextPoint={contextPoint()}
-        onCloseContext={closeContext}
-        restoreContextFocus={() => row?.focus()}
-      />
     </div>
   )
 }
@@ -3329,15 +3402,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (fieldRef) fieldRef.style.height = ""
   }
 
-  const copyMessage = (message: ConnectorMessage): void => {
-    void copyTextToClipboard(message.text).then((copied) => {
-      if (copied) {
-        toast.success(t(msg("Message copied")))
-        return
-      }
-      toast.error(t(msg("Couldn't copy the message")))
+  const copyMessage = (message: ConnectorMessage): Promise<boolean> =>
+    copyTextToClipboard(message.text).then((copied) => {
+      if (copied) toast.success(t(msg("Message copied")))
+      else toast.error(t(msg("Couldn't copy the message")))
+      return copied
     })
-  }
 
   const messageActions: MessageRowActions = {
     onReply: beginReply,
@@ -3678,402 +3748,413 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         )}
       </Show>
       <div
-        class="v2-connector-composer"
+        class="v2-connector-composer-dock"
         style={props.privateMode ? { display: "none" } : undefined}
-        data-platform={platform()}
-        data-mode="thread"
-        data-testid="v2-connector-composer"
-        onDragOver={(event) => {
-          if (!composer().enabled) return
-          if (!event.dataTransfer?.types.includes("Files")) return
-          // Without this the browser navigates away to the dropped file.
-          event.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={(event) => {
-          // Only the drag actually leaving the composer counts; moving between
-          // its children fires dragleave too.
-          if (event.currentTarget.contains(event.relatedTarget as Node)) return
-          setDragging(false)
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer?.files.length) return
-          event.preventDefault()
-          setDragging(false)
-          attachFiles([...event.dataTransfer.files])
-        }}
-        classList={{ "is-dropping": dragging() }}
       >
-        <div class="v2-connector-composer-meta">
-          <Show when={!composer().enabled}>
-            <p class="v2-connector-composer-hint" role="status">
-              {composer().hint}
-              <Show when={props.session.metadata?.provider}>
-                <button
-                  ref={(element) => {
-                    recoveryTrigger = element
-                  }}
-                  type="button"
-                  class="inline-flex min-h-11 items-center rounded-full px-3 font-medium underline underline-offset-4"
-                  onClick={() => setRecoveryOpen(true)}
-                >
-                  {t(msg("Manage connection"))}
-                </button>
-              </Show>
-            </p>
-          </Show>
-          <Show when={threadSendDisclosure()}>
-            {(disclosure) => (
-              <div
-                class="v2-connector-composer-help"
-                classList={{
-                  "is-action-needed": discordPermissionError(),
-                }}
-                role={discordPermissionError() ? "status" : "note"}
-                data-testid="thread-send-disclosure"
-              >
-                <span class="v2-connector-composer-hint">
-                  {discordPermissionError()
-                    ? t(
-                        msg(
-                          "Ditto needs Manage Webhooks permission to send here."
-                        )
-                      )
-                    : disclosure()}
-                </span>
-                <Show when={discordPermissionError() && discordInviteLink()}>
-                  {(inviteURL) => (
-                    <span class="v2-connector-invite-actions">
-                      <a
-                        class="v2-connector-invite-link"
-                        href={inviteURL()}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <span>{t(msg("Invite or update bot"))}</span>
-                        <ExternalLink size={13} aria-hidden="true" />
-                      </a>
-                      <button
-                        type="button"
-                        class="v2-connector-invite-copy"
-                        onClick={() => void copyDiscordInviteLink()}
-                        aria-label={t(msg("Copy Discord invite link"))}
-                        title={t(msg("Copy Discord invite link"))}
-                      >
-                        <Copy size={14} aria-hidden="true" />
-                      </button>
-                    </span>
-                  )}
+        <div
+          class="v2-connector-composer"
+          data-platform={platform()}
+          data-mode="thread"
+          data-testid="v2-connector-composer"
+          data-composer-disabled={
+            !props.privateMode && !composer().enabled ? "true" : undefined
+          }
+          onDragOver={(event) => {
+            if (!composer().enabled) return
+            if (!event.dataTransfer?.types.includes("Files")) return
+            // Without this the browser navigates away to the dropped file.
+            event.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={(event) => {
+            // Only the drag actually leaving the composer counts; moving between
+            // its children fires dragleave too.
+            if (event.currentTarget.contains(event.relatedTarget as Node))
+              return
+            setDragging(false)
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer?.files.length) return
+            event.preventDefault()
+            setDragging(false)
+            attachFiles([...event.dataTransfer.files])
+          }}
+          classList={{ "is-dropping": dragging() }}
+        >
+          <div class="v2-connector-composer-meta">
+            <Show when={!composer().enabled}>
+              <p class="v2-connector-composer-hint" role="status">
+                {composer().hint}
+                <Show when={props.session.metadata?.provider}>
+                  <button
+                    ref={(element) => {
+                      recoveryTrigger = element
+                    }}
+                    type="button"
+                    class="inline-flex min-h-11 items-center rounded-full px-3 font-medium underline underline-offset-4"
+                    onClick={() => setRecoveryOpen(true)}
+                  >
+                    {t(msg("Manage connection"))}
+                  </button>
                 </Show>
+              </p>
+            </Show>
+            <Show when={threadSendDisclosure()}>
+              {(disclosure) => (
+                <div
+                  class="v2-connector-composer-help"
+                  classList={{
+                    "is-action-needed":
+                      !props.privateMode && discordPermissionError(),
+                  }}
+                  role={discordPermissionError() ? "status" : "note"}
+                  data-testid="thread-send-disclosure"
+                >
+                  <span class="v2-connector-composer-hint">
+                    {discordPermissionError()
+                      ? t(
+                          msg(
+                            "Ditto needs Manage Webhooks permission to send here."
+                          )
+                        )
+                      : disclosure()}
+                  </span>
+                  <Show when={discordPermissionError() && discordInviteLink()}>
+                    {(inviteURL) => (
+                      <span class="v2-connector-invite-actions">
+                        <a
+                          class="v2-connector-invite-link"
+                          href={inviteURL()}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <span>{t(msg("Invite or update bot"))}</span>
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </a>
+                        <button
+                          type="button"
+                          class="v2-connector-invite-copy"
+                          onClick={() => void copyDiscordInviteLink()}
+                          aria-label={t(msg("Copy Discord invite link"))}
+                          title={t(msg("Copy Discord invite link"))}
+                        >
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                      </span>
+                    )}
+                  </Show>
+                </div>
+              )}
+            </Show>
+          </div>
+          <Show when={replyTo() || editing()}>
+            {(_present) => (
+              <div
+                class="v2-connector-compose-context"
+                data-testid="composer-context"
+              >
+                <span
+                  class="v2-connector-compose-context-icon"
+                  aria-hidden="true"
+                >
+                  <Show when={editing()} fallback={<Reply size={14} />}>
+                    <Check size={14} />
+                  </Show>
+                </span>
+                <div class="v2-connector-compose-context-body">
+                  <span class="v2-connector-compose-context-title">
+                    <Show
+                      when={editing()}
+                      fallback={t(msg("Replying to {{name}}"), {
+                        name: replyTo()?.isFromSelf
+                          ? t(msg("yourself"))
+                          : replyTo()?.senderName || chatLabel(),
+                      })}
+                    >
+                      {t(msg("Editing your message"))}
+                    </Show>
+                  </span>
+                  <span class="v2-connector-compose-context-text">
+                    {connectorQuotePreview(editing() ?? replyTo() ?? undefined)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="v2-connector-compose-context-cancel"
+                  onClick={() => {
+                    bumpComposerRevision()
+                    if (editing()) cancelEdit()
+                    setReplyTo(null)
+                    fieldRef?.focus()
+                  }}
+                  aria-label={
+                    editing() ? t(msg("Cancel edit")) : t(msg("Cancel reply"))
+                  }
+                  data-testid="composer-context-cancel"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
               </div>
             )}
           </Show>
-        </div>
-        <Show when={replyTo() || editing()}>
-          {(_present) => (
-            <div
-              class="v2-connector-compose-context"
-              data-testid="composer-context"
-            >
-              <span
-                class="v2-connector-compose-context-icon"
-                aria-hidden="true"
-              >
-                <Show when={editing()} fallback={<Reply size={14} />}>
-                  <Check size={14} />
-                </Show>
-              </span>
-              <div class="v2-connector-compose-context-body">
-                <span class="v2-connector-compose-context-title">
-                  <Show
-                    when={editing()}
-                    fallback={t(msg("Replying to {{name}}"), {
-                      name: replyTo()?.isFromSelf
-                        ? t(msg("yourself"))
-                        : replyTo()?.senderName || chatLabel(),
-                    })}
-                  >
-                    {t(msg("Editing your message"))}
-                  </Show>
-                </span>
-                <span class="v2-connector-compose-context-text">
-                  {connectorQuotePreview(editing() ?? replyTo() ?? undefined)}
-                </span>
-              </div>
-              <button
-                type="button"
-                class="v2-connector-compose-context-cancel"
-                onClick={() => {
-                  bumpComposerRevision()
-                  if (editing()) cancelEdit()
-                  setReplyTo(null)
-                  fieldRef?.focus()
-                }}
-                aria-label={
-                  editing() ? t(msg("Cancel edit")) : t(msg("Cancel reply"))
-                }
-                data-testid="composer-context-cancel"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </Show>
-        {/* A restored draft brings back its text, its reply target and its
+          {/* A restored draft brings back its text, its reply target and its
           mentions, but a `File` cannot survive a reload — so say which
           attachments have to be added again rather than dropping them
           silently. */}
-        {/* A restored draft brings back its text, its reply target and its
+          {/* A restored draft brings back its text, its reply target and its
           mentions, but a `File` cannot survive a reload — so say which
           attachments have to be added again rather than dropping them
           silently. Only what is STILL missing shows: a ref whose file is
           staged in the tray needs no re-attach, so an in-flight send or a
           re-staged file never reads as a lost draft. */}
-        <Show when={pendingReattach().length > 0}>
-          <div
-            class="v2-connector-draft-restored-note"
-            role="status"
-            data-testid="composer-restored-attachments"
-          >
-            <span class="v2-connector-draft-restored-text">
-              {t(
-                msg("Your unsent message was restored. Re-attach: {{names}}"),
-                {
-                  names: pendingReattach()
-                    .map((attachment) => attachment.name)
-                    .join(", "),
-                }
-              )}
-            </span>
-            <button
-              type="button"
-              class="v2-connector-attach-remove"
-              onClick={() => setRestoredAttachments([])}
-              aria-label={t(msg("Dismiss"))}
+          <Show when={pendingReattach().length > 0}>
+            <div
+              class="v2-connector-draft-restored-note"
+              role="status"
+              data-testid="composer-restored-attachments"
             >
-              <X size={12} aria-hidden="true" />
-            </button>
-          </div>
-        </Show>
-        <Show when={files().length > 0}>
-          <ul
-            class="v2-connector-attach-tray"
-            aria-label={t(msg("Files to send"))}
-            data-testid="composer-attachments"
-          >
-            <For each={files()}>
-              {(file, index) => (
-                <li class="v2-connector-attach-chip">
-                  <ComposerFilePreview file={file} />
-                  <span class="v2-connector-attach-name" title={file.name}>
-                    {file.name}
-                  </span>
-                  <button
-                    type="button"
-                    class="v2-connector-attach-remove"
-                    onClick={() => removeFile(index())}
-                    aria-label={t(msg("Remove {{name}}"), { name: file.name })}
-                  >
-                    <X size={12} aria-hidden="true" />
-                  </button>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-        <Show when={mentionMatches().length > 0}>
-          <ul
-            class="v2-connector-mention-picker"
-            role="listbox"
-            aria-label={t(msg("Mention someone"))}
-            data-testid="mention-picker"
-          >
-            <For each={mentionMatches()}>
-              {(participant, index) => (
-                <li>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={index() === mentionHighlight()}
-                    class="v2-connector-mention-option"
-                    classList={{
-                      "is-highlighted": index() === mentionHighlight(),
-                    }}
-                    // Mousedown, not click: click fires after blur, and by
-                    // then the caret has left the mention token.
-                    onMouseDown={(event) => {
-                      event.preventDefault()
-                      completeMention(participant)
-                    }}
-                  >
-                    <span class="v2-connector-mention-name">
-                      {participant.name}
-                    </span>
-                    <Show when={participant.username}>
-                      <span class="v2-connector-mention-handle">
-                        @{participant.username}
-                      </span>
-                    </Show>
-                    <Show when={participant.isBot}>
-                      <span class="v2-connector-mention-tag">
-                        {t(msg("bot"))}
-                      </span>
-                    </Show>
-                  </button>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-        <Show
-          when={!recording()}
-          fallback={
-            <>
-              <DestinationToggle />
-              <InlineVoiceRecorder
-                onAttachAudio={(file) => {
-                  setRecording(false)
-                  attachFiles([file])
-                }}
-                onTranscribe={(text) => {
-                  setRecording(false)
-                  // Transcription joins the draft rather than replacing it: the
-                  // user may have typed half the question already.
-                  setDraft((current) =>
-                    current.trim() ? `${current.trimEnd()} ${text}` : text
-                  )
-                  fieldRef?.focus()
-                }}
-                onCancel={() => setRecording(false)}
-              />
-            </>
-          }
-        >
-          <V2ComposerFrame class="v2-connector-composer-row">
-            {/* The same attach control the main composer uses. */}
-            <ComposerAttachMenu
-              trigger="plus"
-              triggerClass="v2-connector-composer-attach"
-              triggerAriaLabel={t(msg("Add context or action"))}
-              galleryVideo
-              disabled={attachDisabledReason() !== ""}
-              disabledReason={attachDisabledReason()}
-              onCamera={camera.open}
-              onFiles={(picked) => attachFiles(picked)}
-            >
-              <Show when={hasAudioInput()}>
-                <DropdownMenuItem
-                  class="v2-composer-menu-item"
-                  disabled={attachDisabledReason() !== ""}
-                  onClick={() => setRecording(true)}
-                  title={attachDisabledReason() || undefined}
-                  data-testid="composer-record"
-                >
-                  <V2Icon name="mic" />
-                  <span>{t(msg("Record a voice message"))}</span>
-                </DropdownMenuItem>
-              </Show>
-            </ComposerAttachMenu>
-            {camera.surface()}
-            <div class="v2-connector-composer-fieldwrap">
-              <DestinationToggle />
-              <textarea
-                ref={setFieldRef}
-                class="v2-connector-composer-field"
-                rows="1"
-                placeholder={connectorComposerPlaceholder(chatLabel())}
-                aria-label={connectorComposerPlaceholder(chatLabel())}
-                value={draft()}
-                onInput={(event) => {
-                  // The ONLY signal of user intent for the text. Bumped here
-                  // rather than in setDraft, because the surface itself calls
-                  // setDraft during a send's own cleanup and a send must be
-                  // able to own its own completion.
-                  bumpComposerRevision()
-                  const next = event.currentTarget.value
-                  const retry = threadRetry()
-                  // The retry key belongs only to the exact restored message.
-                  // Once the user edits it, even editing back to the same text
-                  // is a new intent and must receive a fresh key.
-                  if (retry && next !== retry.text) setThreadRetry(null)
-                  setDraft(next)
-                  // Typing is what the user is doing right now; an emptied
-                  // composer means they stopped.
-                  if (next.trim()) pingTyping()
-                  else cancelTyping()
-                  setMentionCaret(
-                    event.currentTarget.selectionStart ?? next.length
-                  )
-                  setMentionHighlight(0)
-                  // The roster is only worth fetching once the user reaches for
-                  // a mention; before that this thread costs nothing extra.
-                  if (!mentionsRequested() && next.includes("@")) {
-                    setMentionsRequested(true)
+              <span class="v2-connector-draft-restored-text">
+                {t(
+                  msg("Your unsent message was restored. Re-attach: {{names}}"),
+                  {
+                    names: pendingReattach()
+                      .map((attachment) => attachment.name)
+                      .join(", "),
                   }
-                  autoGrow(event.currentTarget)
-                }}
-                onClick={(event) =>
-                  setMentionCaret(event.currentTarget.selectionStart ?? 0)
-                }
-                onKeyUp={(event) =>
-                  setMentionCaret(event.currentTarget.selectionStart ?? 0)
-                }
-                onPaste={(event) => {
-                  const pasted = [...(event.clipboardData?.files ?? [])]
-                  if (pasted.length === 0) return
-                  // A screenshot paste carries both an image file and (on some
-                  // platforms) a junk text/html fallback. Take the files and stop
-                  // the markup from landing in the draft.
-                  event.preventDefault()
-                  attachFiles(pasted)
-                }}
-                onKeyDown={(event) => {
-                  // The mention picker owns the arrows, Enter, Tab and Escape
-                  // while it is open: Enter must complete the name the user is
-                  // typing, not post a message with half of it.
-                  if (handleMentionKey(event)) return
-                  if (event.key === "Escape" && (replyTo() || editing())) {
-                    event.preventDefault()
-                    if (editing()) cancelEdit()
-                    setReplyTo(null)
-                    return
-                  }
-                  // isComposing: Enter during CJK IME composition confirms the
-                  // candidate, it must not send — same guard as GenUICard's
-                  // reply field and the main composer.
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.isComposing
-                  ) {
-                    event.preventDefault()
-                    submit()
-                  }
-                }}
-              />
+                )}
+              </span>
+              <button
+                type="button"
+                class="v2-connector-attach-remove"
+                onClick={() => setRestoredAttachments([])}
+                aria-label={t(msg("Dismiss"))}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              class="v2-connector-composer-send"
-              onClick={submit}
-              disabled={!canSubmit()}
-              aria-label={
-                editing() ? t(msg("Save edit")) : t(msg("Send message"))
-              }
+          </Show>
+          <Show when={files().length > 0}>
+            <ul
+              class="v2-connector-attach-tray"
+              aria-label={t(msg("Files to send"))}
+              data-testid="composer-attachments"
             >
-              <Show
-                when={thread.isSending()}
-                fallback={
-                  <Show when={editing()} fallback={<V2Icon name="send" />}>
-                    <Check size={18} aria-hidden="true" />
-                  </Show>
+              <For each={files()}>
+                {(file, index) => (
+                  <li class="v2-connector-attach-chip">
+                    <ComposerFilePreview file={file} />
+                    <span class="v2-connector-attach-name" title={file.name}>
+                      {file.name}
+                    </span>
+                    <button
+                      type="button"
+                      class="v2-connector-attach-remove"
+                      onClick={() => removeFile(index())}
+                      aria-label={t(msg("Remove {{name}}"), {
+                        name: file.name,
+                      })}
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+          <Show when={mentionMatches().length > 0}>
+            <ul
+              class="v2-connector-mention-picker"
+              role="listbox"
+              aria-label={t(msg("Mention someone"))}
+              data-testid="mention-picker"
+            >
+              <For each={mentionMatches()}>
+                {(participant, index) => (
+                  <li>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={index() === mentionHighlight()}
+                      class="v2-connector-mention-option"
+                      classList={{
+                        "is-highlighted": index() === mentionHighlight(),
+                      }}
+                      // Mousedown, not click: click fires after blur, and by
+                      // then the caret has left the mention token.
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        completeMention(participant)
+                      }}
+                    >
+                      <span class="v2-connector-mention-name">
+                        {participant.name}
+                      </span>
+                      <Show when={participant.username}>
+                        <span class="v2-connector-mention-handle">
+                          @{participant.username}
+                        </span>
+                      </Show>
+                      <Show when={participant.isBot}>
+                        <span class="v2-connector-mention-tag">
+                          {t(msg("bot"))}
+                        </span>
+                      </Show>
+                    </button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+          <Show
+            when={!recording()}
+            fallback={
+              <>
+                <DestinationToggle />
+                <InlineVoiceRecorder
+                  onAttachAudio={(file) => {
+                    setRecording(false)
+                    attachFiles([file])
+                  }}
+                  onTranscribe={(text) => {
+                    setRecording(false)
+                    // Transcription joins the draft rather than replacing it: the
+                    // user may have typed half the question already.
+                    setDraft((current) =>
+                      current.trim() ? `${current.trimEnd()} ${text}` : text
+                    )
+                    fieldRef?.focus()
+                  }}
+                  onCancel={() => setRecording(false)}
+                />
+              </>
+            }
+          >
+            <V2ComposerFrame class="v2-connector-composer-row">
+              {/* The same attach control the main composer uses. */}
+              <ComposerAttachMenu
+                trigger="plus"
+                triggerClass="v2-connector-composer-attach"
+                triggerAriaLabel={t(msg("Add context or action"))}
+                galleryVideo
+                disabled={attachDisabledReason() !== ""}
+                disabledReason={attachDisabledReason()}
+                onCamera={camera.open}
+                onFiles={(picked) => attachFiles(picked)}
+              >
+                <Show when={hasAudioInput()}>
+                  <DropdownMenuItem
+                    class="v2-composer-menu-item"
+                    disabled={attachDisabledReason() !== ""}
+                    onClick={() => setRecording(true)}
+                    title={attachDisabledReason() || undefined}
+                    data-testid="composer-record"
+                  >
+                    <V2Icon name="mic" />
+                    <span>{t(msg("Record a voice message"))}</span>
+                  </DropdownMenuItem>
+                </Show>
+              </ComposerAttachMenu>
+              {camera.surface()}
+              <div class="v2-connector-composer-fieldwrap">
+                <DestinationToggle />
+                <textarea
+                  ref={setFieldRef}
+                  class="v2-connector-composer-field"
+                  rows="1"
+                  placeholder={connectorComposerPlaceholder(chatLabel())}
+                  aria-label={connectorComposerPlaceholder(chatLabel())}
+                  value={draft()}
+                  onInput={(event) => {
+                    // The ONLY signal of user intent for the text. Bumped here
+                    // rather than in setDraft, because the surface itself calls
+                    // setDraft during a send's own cleanup and a send must be
+                    // able to own its own completion.
+                    bumpComposerRevision()
+                    const next = event.currentTarget.value
+                    const retry = threadRetry()
+                    // The retry key belongs only to the exact restored message.
+                    // Once the user edits it, even editing back to the same text
+                    // is a new intent and must receive a fresh key.
+                    if (retry && next !== retry.text) setThreadRetry(null)
+                    setDraft(next)
+                    // Typing is what the user is doing right now; an emptied
+                    // composer means they stopped.
+                    if (next.trim()) pingTyping()
+                    else cancelTyping()
+                    setMentionCaret(
+                      event.currentTarget.selectionStart ?? next.length
+                    )
+                    setMentionHighlight(0)
+                    // The roster is only worth fetching once the user reaches for
+                    // a mention; before that this thread costs nothing extra.
+                    if (!mentionsRequested() && next.includes("@")) {
+                      setMentionsRequested(true)
+                    }
+                    autoGrow(event.currentTarget)
+                  }}
+                  onClick={(event) =>
+                    setMentionCaret(event.currentTarget.selectionStart ?? 0)
+                  }
+                  onKeyUp={(event) =>
+                    setMentionCaret(event.currentTarget.selectionStart ?? 0)
+                  }
+                  onPaste={(event) => {
+                    const pasted = [...(event.clipboardData?.files ?? [])]
+                    if (pasted.length === 0) return
+                    // A screenshot paste carries both an image file and (on some
+                    // platforms) a junk text/html fallback. Take the files and stop
+                    // the markup from landing in the draft.
+                    event.preventDefault()
+                    attachFiles(pasted)
+                  }}
+                  onKeyDown={(event) => {
+                    // The mention picker owns the arrows, Enter, Tab and Escape
+                    // while it is open: Enter must complete the name the user is
+                    // typing, not post a message with half of it.
+                    if (handleMentionKey(event)) return
+                    if (event.key === "Escape" && (replyTo() || editing())) {
+                      event.preventDefault()
+                      if (editing()) cancelEdit()
+                      setReplyTo(null)
+                      return
+                    }
+                    // isComposing: Enter during CJK IME composition confirms the
+                    // candidate, it must not send — same guard as GenUICard's
+                    // reply field and the main composer.
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.isComposing
+                    ) {
+                      event.preventDefault()
+                      submit()
+                    }
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                class="v2-connector-composer-send"
+                onClick={submit}
+                disabled={!canSubmit()}
+                aria-label={
+                  editing() ? t(msg("Save edit")) : t(msg("Send message"))
                 }
               >
-                <Loader2 size={18} class="animate-spin" aria-hidden="true" />
-              </Show>
-            </button>
-          </V2ComposerFrame>
-        </Show>
+                <Show
+                  when={thread.isSending()}
+                  fallback={
+                    <Show when={editing()} fallback={<V2Icon name="send" />}>
+                      <Check size={18} aria-hidden="true" />
+                    </Show>
+                  }
+                >
+                  <Loader2 size={18} class="animate-spin" aria-hidden="true" />
+                </Show>
+              </button>
+            </V2ComposerFrame>
+          </Show>
+        </div>
       </div>
       <Show when={recoveryOpen()}>
         <ConnectorRecoveryDialog

@@ -11,7 +11,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, Show } from "solid-js"
 import { marked } from "marked"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import {

@@ -4,8 +4,8 @@
 html
   :is(
     .v2-doc-menu,
-    .v2-doc-format-panel,
     .v2-doc-link-popover,
+    .v2-doc-shortcuts-popover,
     .v2-document-outline-popover
   ) {
   --v2-surface: var(--background);
@@ -27,13 +27,17 @@ html
   color: var(--v2-ink);
 }
 html .v2-file-preview.is-document .v2-preview-title {
-  font-family: Arial, sans-serif;
+  font-family: var(--font-brand, Arial, sans-serif);
   font-size: 20px;
   font-weight: 400;
   letter-spacing: normal;
 }
 .v2-file-preview.is-document .v2-preview-document-secondary {
   display: none;
+}
+.v2-file-preview.is-document:has(.v2-doc-compatibility)
+  .v2-preview-source-action {
+  display: flex;
 }
 html .v2-preview-mobile-document-action {
   display: flex;
@@ -75,22 +79,19 @@ html .v2-preview-mobile-document-action {
   display: contents;
 }
 .v2-document-workspace:has(.v2-doc-canvas) .v2-document-outline {
-  grid-column: 1;
-  grid-row: 2;
+  grid-column: 2;
+  grid-row: 1 / -1;
   border-right: 0;
+  border-left: 1px solid var(--v2-line);
   background: transparent;
 }
-.v2-document-workspace.is-outline-collapsed:has(.v2-doc-canvas)
-  .v2-document-outline {
-  top: 3px;
-  left: 16px;
-  grid-column: 1;
-  grid-row: 1;
-  z-index: 6;
-  background: var(--v2-raised);
+.v2-document-workspace.is-outline-open:not(.is-outline-narrow):has(
+    .v2-doc-canvas
+  ) {
+  grid-template-columns: minmax(0, 1fr) 260px;
 }
 .v2-document-workspace.is-outline-collapsed .v2-doc-toolbar {
-  padding-left: 44px;
+  padding-left: 10px;
 }
 .v2-doc-toolbar {
   z-index: 5;
@@ -126,7 +127,7 @@ html .v2-doc-toolbar :is(button, input),
 html .v2-doc-menu [role="menuitem"],
 html .v2-doc-menu [role="menuitemradio"],
 html .v2-doc-status button {
-  font-family: Arial, sans-serif;
+  font-family: var(--font-brand, Arial, sans-serif);
   font-size: 13px;
   font-weight: 400;
   letter-spacing: normal;
@@ -236,15 +237,28 @@ html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
   position: relative;
   width: min(816px, 100%);
   max-width: 816px;
-  min-height: 100%;
+  --doc-page-pad-x: clamp(32px, 8cqi, 96px);
+  /* The editor itself owns the full multi-page scroll height. */
+  aspect-ratio: auto;
+  height: max-content;
+  min-height: var(--doc-page-height, 1056px);
   margin: 0 auto;
   border: 1px solid var(--doc-rule);
   border-radius: 0;
-  padding: 76px clamp(32px, 8cqi, 96px) 88px;
-  background: var(--doc-paper);
+  padding: 76px var(--doc-page-pad-x) 88px;
+  background-color: var(--v2-raised);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--doc-paper) 0,
+    var(--doc-paper) calc(var(--doc-page-height, 1056px) - 1px),
+    var(--doc-rule) calc(var(--doc-page-height, 1056px) - 1px),
+    var(--doc-rule) var(--doc-page-height, 1056px),
+    var(--v2-raised) var(--doc-page-height, 1056px)
+      calc(var(--doc-page-height, 1056px) + var(--doc-page-gap, 28px))
+  );
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   color: var(--doc-text);
-  font-family: Arial, sans-serif;
+  font-family: var(--font-brand, Arial, sans-serif);
   font-size: 16px;
   font-weight: 400;
   font-synthesis: weight style;
@@ -253,6 +267,12 @@ html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   zoom: var(--doc-zoom);
+}
+.v2-doc-page-break {
+  position: relative;
+  width: calc(100% + var(--doc-page-pad-x) + var(--doc-page-pad-x));
+  margin-left: calc(0px - var(--doc-page-pad-x));
+  pointer-events: none;
 }
 .v2-doc-page li {
   position: relative;
@@ -419,7 +439,7 @@ html .v2-file-preview .v2-doc-page th {
   padding: 0 20px;
   background: var(--v2-surface);
   color: var(--v2-muted);
-  font-family: Arial, sans-serif;
+  font-family: var(--font-brand, Arial, sans-serif);
   font-size: 12px;
 }
 .v2-doc-status button {
@@ -446,6 +466,54 @@ html .v2-file-preview .v2-doc-page th {
   color: var(--v2-ink);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
   z-index: 60;
+}
+.v2-doc-shortcuts-popover {
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(520px, calc(100dvh - 32px));
+  overflow: auto;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.v2-doc-shortcuts-popover h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.v2-doc-shortcuts-popover dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.v2-doc-shortcuts-popover dl > div {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.v2-doc-shortcuts-popover dt {
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+.v2-doc-shortcuts-popover dd {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-doc-shortcuts-popover kbd {
+  border: 1px solid var(--v2-line);
+  border-radius: 5px;
+  padding: 2px 5px;
+  background: var(--v2-raised);
+  font: inherit;
+  white-space: nowrap;
 }
 .v2-doc-link-popover form {
   display: flex;
@@ -483,11 +551,6 @@ html .v2-file-preview .v2-doc-page th {
 .v2-doc-link-actions button[type="submit"] {
   background: var(--v2-ink);
   color: var(--v2-surface);
-}
-@container v2-document-pane (max-width: 1000px) {
-  .v2-doc-secondary {
-    display: none;
-  }
 }
 .v2-doc-menu[data-compact="true"] .v2-doc-overflow-item {
   display: flex;
@@ -537,9 +600,13 @@ html .v2-file-preview .v2-doc-page th {
   }
   html .v2-file-preview .artifact-markdown-preview.v2-doc-page {
     width: 100%;
-    min-height: 100%;
+    aspect-ratio: auto;
+    min-height: var(--doc-page-height, calc(100vw * 22 / 17));
+    --doc-page-pad-x: 20px;
     border: 0;
     padding: 24px 20px 48px;
+    background-color: var(--doc-paper);
+    background-image: none;
     box-shadow: none;
   }
   .v2-doc-status button {
@@ -550,9 +617,10 @@ html .v2-file-preview .v2-doc-page th {
   }
 }
 
-/* Pageless: the writing surface reflows; its boundary is not a fake sheet. */
+/* Wide text stays fluid instead of using the portrait starting proportions. */
 html .v2-file-preview .v2-doc-wide .artifact-markdown-preview.v2-doc-page {
   max-width: 1100px;
+  aspect-ratio: auto;
 }
 .v2-document-workspace .v2-doc-toolbar {
   padding-left: 48px;

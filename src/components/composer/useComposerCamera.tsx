@@ -9,7 +9,7 @@
  */
 
 import { createSignal, type JSX, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import CameraModal from "@/components/modals/CameraModal"
 import { msg, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"

@@ -2,12 +2,13 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderWithDOM,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
   afterAll,
@@ -42,9 +43,12 @@ const artifact = {
 
 const mocks = vi.hoisted(() => ({
   rename: vi.fn(),
+  downloading: vi.fn(),
+  download: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
   viewMemory: vi.fn(),
@@ -69,6 +73,28 @@ const mocks = vi.hoisted(() => ({
       isError: boolean
     }
   >(),
+}))
+
+vi.mock("./WorkbookEditor", async () => {
+  await new Promise<void>((resolve) => {
+    mocks.releaseWorkbook = resolve
+  })
+  return {
+    default: (props: { sourceId?: string; artifactId?: string }) => (
+      <div
+        data-testid="workbook-ready"
+        data-source-id={props.sourceId}
+        data-artifact-id={props.artifactId}
+      />
+    ),
+  }
+})
+
+vi.mock("@/hooks/useArtifactFileDownload", () => ({
+  useArtifactFileDownload: () => ({
+    downloading: mocks.downloading,
+    download: mocks.download,
+  }),
 }))
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
@@ -98,6 +124,22 @@ vi.mock("@/hooks/useFriends", () => ({
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
+}))
+
+vi.mock("@/hooks/useDocumentAssistant", () => ({
+  useDocumentAssistant: () => ({
+    busy: () => false,
+    error: () => null,
+    failedInstructions: () => [],
+    failedRequestLimitReached: () => false,
+    discardFailedInstruction: vi.fn(),
+    result: () => null,
+    messages: () => [],
+    submit: vi.fn(async () => null),
+    stop: vi.fn(),
+    dismissResult: vi.fn(),
+    recordOutcome: vi.fn(),
+  }),
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -156,13 +198,24 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRevokeShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
+const render = (ui: () => import("solid-js").JSX.Element) =>
+  renderWithDOM(() => (
+    <QueryClientProvider client={new QueryClient()}>{ui()}</QueryClientProvider>
+  ))
+
 function renderPreview(onBack = vi.fn()) {
   render(() => (
-    <V2FilePreview
-      target={{ artifactId: artifact.id, agentId: artifact.agentId, artifact }}
-      onBack={onBack}
-      focusDocument
-    />
+    <QueryClientProvider client={new QueryClient()}>
+      <V2FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        focusDocument
+      />
+    </QueryClientProvider>
   ))
   return onBack
 }
@@ -208,6 +261,7 @@ describe("V2FilePreview", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.downloading.mockReturnValue(false)
     localStorage.clear()
     mocks.userAccessor.mockReturnValue({ uid: "user-1" })
     mocks.read = {
@@ -240,6 +294,93 @@ describe("V2FilePreview", () => {
 
   // The point of the redesign: chrome is one bar, not header + segmented
   // control + footer.
+  it("retains preview actions for legacy XLSX without workbook metadata or a source URL", async () => {
+    const legacy = {
+      ...artifact,
+      title: "Legacy.xlsx",
+      path: "Legacy.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = { artifact: legacy }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: legacy.id,
+          agentId: legacy.agentId,
+          artifact: legacy,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector(".v2-file-preview")).not.toHaveClass(
+        "has-workbook"
+      )
+    )
+    expect(document.querySelector(".v2-preview-bar")).toBeInTheDocument()
+  })
+  it("shows a workbook loading state until the editor chunk resolves", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Budget.xlsx",
+      metadata: { workbookFormat: "xlsx" },
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    try {
+      await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+      expect(screen.getByText("Opening workbook…")).toHaveAttribute(
+        "role",
+        "status"
+      )
+    } finally {
+      mocks.releaseWorkbook?.()
+    }
+    expect(await screen.findByTestId("workbook-ready")).toBeInTheDocument()
+  })
+  it("passes a stable legacy attachment identity without making it a writable artifact target", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Same.xlsx",
+      path: "Same.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      fileURL: "https://example.com/source.xlsx",
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+    mocks.releaseWorkbook?.()
+    const editor = await screen.findByTestId("workbook-ready")
+    expect(editor).toHaveAttribute(
+      "data-source-id",
+      JSON.stringify([workbook.agentId, workbook.id])
+    )
+    expect(editor).not.toHaveAttribute("data-artifact-id")
+  })
   it("spends a single bar on chrome", () => {
     renderPreview()
     expect(document.querySelectorAll(".v2-preview-bar")).toHaveLength(1)
@@ -269,6 +410,30 @@ describe("V2FilePreview", () => {
         name: "More file actions for Project brief",
       })
     ).toHaveClass("v2-preview-overflow")
+  })
+
+  it("closes file actions from the trigger when initial menu focus fails", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    trigger.focus()
+    const focus = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(() => {})
+    await fireEvent.click(trigger)
+    await Promise.resolve()
+    expect(trigger).toHaveAttribute(
+      "aria-controls",
+      screen.getByRole("menu", { name: "File actions" }).id
+    )
+    expect(document.activeElement).toBe(trigger)
+    focus.mockRestore()
+    await fireEvent.keyDown(trigger, { key: "Escape" })
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(document.activeElement).toBe(trigger)
   })
 
   it.each([759, 760, 761])(
@@ -323,6 +488,270 @@ describe("V2FilePreview", () => {
       }
     }
   )
+
+  it("disables an in-flight Download and skips it in drawer keyboard navigation", async () => {
+    mocks.downloading.mockReturnValue(true)
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+    )
+    const download = screen.getByRole("menuitem", { name: "Download" })
+    expect(download).toBeDisabled()
+    await fireEvent.click(download)
+    expect(mocks.download).not.toHaveBeenCalled()
+    const path = screen.getByRole("menuitem", { name: "Copy path" })
+    path.focus()
+    await fireEvent.keyDown(path, { key: "ArrowDown" })
+    expect(document.activeElement).not.toBe(download)
+  })
+
+  it("returns focus to the actions button and closes the drawer when focus leaves", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    const details = await screen.findByRole("menuitem", { name: "Details" })
+    // Tabbing out of the drawer closes it.
+    await fireEvent.focusOut(details, { relatedTarget: document.body })
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+
+    // Shift+Tab back to the button closes it too.
+    await fireEvent.click(trigger)
+    await fireEvent.focusOut(
+      await screen.findByRole("menuitem", { name: "Details" }),
+      { relatedTarget: trigger }
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+    // Clicking the button again to close returns focus to it.
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.click(trigger)
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    // Choosing an action closes the drawer and returns focus to the button.
+    await fireEvent.click(trigger)
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Copy path" })
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  it.each([
+    ["touch", 0],
+    ["touch", 1],
+    ["pen", 0],
+    ["pen", 1],
+  ] as const)(
+    "keeps a %s detail=%s trigger tap closed after pointer focus dismissal",
+    async (pointerType, detail) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.click(trigger)
+      const item = await screen.findByRole("menuitem", { name: "Details" })
+      item.focus()
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType })
+      trigger.focus()
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      await fireEvent.pointerUp(trigger, { button: 0, pointerType })
+      await fireEvent.click(trigger, { detail })
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+      expect(trigger).toHaveFocus()
+
+      // The next complete pointer activation still opens normally.
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType })
+      await fireEvent.pointerUp(trigger, { button: 0, pointerType })
+      await fireEvent.click(trigger, { detail })
+      expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+    }
+  )
+
+  it("assigns distinct stable drawer identities to mounted preview instances", async () => {
+    render(() => (
+      <>
+        <V2FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+        />
+        <V2FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+        />
+      </>
+    ))
+    const triggers = screen.getAllByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    expect(triggers).toHaveLength(2)
+    const ids: string[] = []
+    for (const trigger of triggers) {
+      await fireEvent.click(trigger)
+      const menu = await screen.findByRole("menu", { name: "File actions" })
+      ids.push(menu.id)
+      expect(trigger).toHaveAttribute("aria-controls", menu.id)
+      await fireEvent.keyDown(trigger, { key: "Escape" })
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    }
+    expect(new Set(ids).size).toBe(2)
+  })
+  it("clears abandoned pointer intent before a keyboard activation", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    trigger.focus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.keyDown(trigger, { key: "Enter" })
+    await fireEvent.click(trigger, { detail: 0 })
+    expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+  })
+
+  it("does not reuse cancelled pointer intent for keyboard activation", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    trigger.focus()
+    await fireEvent.pointerCancel(trigger)
+    await fireEvent.click(trigger, { detail: 0 })
+    expect(screen.getByRole("menu", { name: "File actions" })).toBeVisible()
+  })
+
+  it.each(["iframe", "input"])(
+    "preserves settled %s focus after null-relatedTarget drawer dismissal",
+    async (tag) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.click(trigger)
+      const item = await screen.findByRole("menuitem", { name: "Details" })
+      const outside = document.createElement(tag)
+      document.querySelector(".v2-file-preview")!.append(outside)
+      const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true)
+      const active = vi.spyOn(document, "activeElement", "get")
+      active.mockReturnValue(item)
+      const restore = vi.spyOn(trigger, "focus")
+      // Cross-document focus can omit relatedTarget; the microtask must use
+      // the settled active element without pulling focus back to the trigger.
+      fireEvent.focusOut(item, { relatedTarget: null })
+      active.mockReturnValue(outside)
+      await waitFor(() =>
+        expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+      )
+      expect(document.activeElement).toBe(outside)
+      expect(restore).not.toHaveBeenCalled()
+      active.mockRestore()
+      focused.mockRestore()
+      outside.remove()
+    }
+  )
+
+  it("restores drawer focus after an unfocusable outside click without stealing input focus", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(document.body)
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+
+    const input = document.createElement("input")
+    document.body.append(input)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(input)
+    input.focus()
+    expect(input).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    input.remove()
+  })
+
+  it.each(["true", "", "plaintext-only"])(
+    "leaves focus to an outside contenteditable=%j target",
+    async (value) => {
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      const editable = document.createElement("div")
+      editable.setAttribute("contenteditable", value)
+      document.querySelector(".v2-file-preview")!.append(editable)
+      await fireEvent.click(trigger)
+      await screen.findByRole("menuitem", { name: "Details" })
+      const restore = vi.spyOn(trigger, "focus")
+      await fireEvent.pointerDown(editable)
+      expect(restore).not.toHaveBeenCalled()
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    }
+  )
+
+  it("restores drawer focus after a press on an invalid contenteditable value", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    const inert = document.createElement("div")
+    inert.setAttribute("contenteditable", "typo")
+    document.querySelector(".v2-file-preview")!.append(inert)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(inert)
+    expect(trigger).toHaveFocus()
+  })
+
+  it("restores drawer focus after an outside button click that browsers may not focus", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    const outside = document.createElement("button")
+    document.querySelector(".v2-file-preview")!.append(outside)
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.pointerDown(outside)
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+  })
+
+  it("dismisses the drawer when null-relatedTarget focus leaves the document", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    const details = await screen.findByRole("menuitem", { name: "Details" })
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    await fireEvent.focusOut(details, { relatedTarget: null })
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    )
+    focused.mockRestore()
+  })
 
   it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
@@ -508,6 +937,42 @@ describe("V2FilePreview", () => {
     expect(editor).toHaveTextContent("Revised brief")
   })
 
+  it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
+    renderPreview()
+    const toggle = screen.getByRole("button", { name: "Show document outline" })
+    toggle.focus()
+    await fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(
+      document.querySelector(".v2-document-outline")
+    )
+    await fireEvent.keyDown(toggle, { key: "Escape" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.activeElement).toBe(toggle)
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toBeVisible()
+  })
+
+  it("keeps the live editor mounted while an edit autosaves", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    await replaceEditorHTML(editor, "<h1>Revised brief</h1>")
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+
+    await vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+    expect(editor).toHaveTextContent("Revised brief")
+  })
+
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
     mocks.read.data = {
@@ -666,6 +1131,63 @@ describe("V2FilePreview", () => {
     expect(
       screen.getByRole("button", { name: "Show visual editor" })
     ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("keeps the document assistant open when the same file refetches after saving", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+    setRead({
+      ...mocks.read,
+      data: {
+        artifact: { ...artifact, updatedAt: "2026-07-26T12:01:00Z" },
+        content: "# Brief",
+        revision: 4,
+      },
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+  })
+
+  it("closes the document assistant when the active graph changes", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    renderPreview()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+    setGraph("app_other_owner")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeNull()
+    )
   })
 
   it("saves the visual Markdown draft on Cmd+S", async () => {
@@ -1195,12 +1717,12 @@ describe("V2FilePreview", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename Project brief" })
     )
-    await fireEvent.keyDown(
-      screen.getByRole("textbox", { name: "File path" }),
-      {
-        key: "Escape",
-      }
-    )
+    const input = screen.getByRole("textbox", { name: "File path" })
+    await fireEvent.input(input, { target: { value: "docs/Other.md" } })
+    await fireEvent.keyDown(input, { key: "Escape" })
+    // Browsers can blur the field as Escape removes it; that blur must not
+    // commit the abandoned edit.
+    await fireEvent.blur(input)
 
     expect(mocks.rename).not.toHaveBeenCalled()
     expect(
@@ -1609,6 +2131,148 @@ describe("V2FilePreview", () => {
   }
   const advanceAutosave = () =>
     vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+
+  it.each(["before debounce", "while saving"] as const)(
+    "preserves document mode intent through cache acknowledgement and refetch when Reading is selected %s",
+    async (selectionTime) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const [read, setRead] = createSignal(mocks.read)
+      mocks.readAccessor.mockImplementation(read)
+      let acknowledge!: (value: unknown) => void
+      let saveSettled = false
+      mocks.update.mockReturnValueOnce(
+        new Promise((resolve) => {
+          acknowledge = (value) => {
+            saveSettled = true
+            resolve(value)
+          }
+        })
+      )
+      renderPreview()
+      const source = await openSource()
+      await fireEvent.input(source, { target: { value: "Edited brief" } })
+      const selectReading = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Switch to reading mode" })
+        )
+      if (selectionTime === "before debounce") await selectReading()
+      await advanceAutosave()
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ content: "Edited brief", baseRevision: 3 })
+      )
+      expect(saveSettled).toBe(false)
+      if (selectionTime === "while saving") await selectReading()
+      const expectReading = () => {
+        expect(
+          screen.getByRole("button", { name: "Switch to editing mode" })
+        ).toHaveTextContent("Reading")
+        expect(
+          screen.getByRole("textbox", { name: "Read Project brief" })
+        ).toHaveAttribute("readonly")
+        expect(
+          screen.getByRole("textbox", { name: "Read Project brief" })
+        ).toHaveValue("Edited brief")
+        expect(
+          screen.queryByRole("textbox", { name: "Edit Project brief" })
+        ).not.toBeInTheDocument()
+      }
+      expectReading()
+      // Real mutation onSuccess replaces the artifact object in the query cache
+      // before mutateAsync settles. Preserve that ordering and object identity.
+      const acknowledgedArtifact = {
+        ...artifact,
+        content: "Edited brief",
+        updatedAt: "2026-07-26T12:01:00Z",
+        revision: 4,
+      }
+      setRead({
+        ...read(),
+        data: {
+          artifact: acknowledgedArtifact,
+          content: "Edited brief",
+          revision: 4,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(saveSettled).toBe(false)
+      expectReading()
+      acknowledge(acknowledgedArtifact)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(readV2FileDraft(scope)).toBeNull()
+      expectReading()
+      setRead({
+        ...read(),
+        data: {
+          artifact: { ...acknowledgedArtifact },
+          content: "Edited brief",
+          revision: 4,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expectReading()
+      expect(mocks.update).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each(["document", "account"] as const)(
+    "resets document mode intent to Editing on an actual %s transition",
+    async (transition) => {
+      const [read, setRead] = createSignal(mocks.read)
+      const [user, setUser] = createSignal({ uid: "user-1" })
+      const [targetArtifact, setTargetArtifact] = createSignal(artifact)
+      mocks.readAccessor.mockImplementation(read)
+      mocks.userAccessor.mockImplementation(user)
+      render(() => (
+        <V2FilePreview
+          target={{
+            get artifactId() {
+              return targetArtifact().id
+            },
+            get agentId() {
+              return targetArtifact().agentId
+            },
+            get artifact() {
+              return targetArtifact()
+            },
+          }}
+          onBack={vi.fn()}
+          focusDocument
+        />
+      ))
+      await openSource()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      )
+      expect(
+        screen.getByRole("textbox", { name: "Read Project brief" })
+      ).toHaveAttribute("readonly")
+      const nextArtifact = {
+        ...artifact,
+        id: transition === "document" ? "artifact-2" : artifact.id,
+        userId: transition === "account" ? "user-2" : artifact.userId,
+        content: "# New context",
+      }
+      batch(() => {
+        if (transition === "account") setUser({ uid: "user-2" })
+        setTargetArtifact(nextArtifact)
+        setRead({
+          ...read(),
+          data: {
+            artifact: nextArtifact,
+            content: "# New context",
+            revision: 3,
+          },
+        })
+      })
+      expect(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      ).toHaveTextContent("Editing")
+      expect(
+        screen.getByRole("textbox", { name: "Document content" })
+      ).toHaveTextContent("New context")
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
 
   it("debounces document edits and only reports Saved after acknowledgement", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })

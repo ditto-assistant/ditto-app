@@ -7,6 +7,8 @@ import { DittoHTTPError } from "@/types/errors"
 
 const fetchContent = vi.hoisted(() => vi.fn())
 const downloadBlob = vi.hoisted(() => vi.fn())
+const feedback = vi.hoisted(() => ({ loading: vi.fn(), dismiss: vi.fn() }))
+vi.mock("@/lib/toast", () => ({ toast: feedback }))
 const activeKG = vi.hoisted(() => ({ value: "" }))
 const renderPreview = vi.hoisted(() =>
   vi.fn(
@@ -33,6 +35,7 @@ const renderPreview = vi.hoisted(() =>
     }
   )
 )
+const defaultRenderPreview = renderPreview.getMockImplementation()!
 vi.mock("@/lib/docxPreview", () => ({ renderDocxPreview: renderPreview }))
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
@@ -106,7 +109,9 @@ beforeEach(() => {
     })
   )
   downloadBlob.mockReset()
-  renderPreview.mockClear()
+  feedback.loading.mockReset().mockReturnValue("word-preview-refresh")
+  feedback.dismiss.mockReset()
+  renderPreview.mockReset().mockImplementation(defaultRenderPreview)
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>
@@ -213,7 +218,15 @@ describe("DocxArtifactViewer", () => {
     )
     setCurrent({ ...artifact, revision: 4 })
 
-    expect(await screen.findByText("Updating Word preview")).toBeVisible()
+    await waitFor(() =>
+      expect(feedback.loading).toHaveBeenCalledWith("Updating Word preview", {
+        description: "test.docx",
+        retention: "transient",
+        duration: Infinity,
+        dismissible: false,
+      })
+    )
+    expect(screen.queryByText("Updating Word preview")).toBeNull()
     expect(screen.getByTitle("Local Word document preview")).toBe(preview)
     expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
 
@@ -227,11 +240,33 @@ describe("DocxArtifactViewer", () => {
       })
     )
     await waitFor(() =>
-      expect(
-        screen.queryByText("Updating Word preview")
-      ).not.toBeInTheDocument()
+      expect(feedback.dismiss).toHaveBeenCalledWith("word-preview-refresh")
     )
     expect(screen.getByTitle("Local Word document preview")).toBe(preview)
+  })
+
+  it("dismisses refresh feedback when the Word viewer closes", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    const view = render(() => <DocxArtifactViewer artifact={current()} />)
+    await screen.findByTitle("Local Word document preview")
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    expect(feedback.loading).not.toHaveBeenCalled()
+    fetchContent.mockImplementationOnce(
+      (
+        _agentId: string,
+        _artifactId: string,
+        options: { signal: AbortSignal }
+      ) =>
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener("abort", () =>
+            reject(new DOMException("cancelled", "AbortError"))
+          )
+        })
+    )
+    setCurrent({ ...artifact, revision: 4 })
+    await waitFor(() => expect(feedback.loading).toHaveBeenCalledOnce())
+    view.unmount()
+    expect(feedback.dismiss).toHaveBeenCalledWith("word-preview-refresh")
   })
 
   it("swaps a completed DOCX render without clearing the visible revision", async () => {
@@ -240,7 +275,9 @@ describe("DocxArtifactViewer", () => {
     const preview = (await screen.findByTitle(
       "Local Word document preview"
     )) as HTMLIFrameElement
-    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
+    )
 
     let replacementStarted!: () => void
     const started = new Promise<void>((resolve) => {
@@ -250,7 +287,9 @@ describe("DocxArtifactViewer", () => {
     const replacementGate = new Promise<void>((resolve) => {
       finishReplacement = resolve
     })
-    renderPreview.mockImplementationOnce(
+    // A late iframe load may request the same revision again. Every render
+    // of the replacement must stay gated and produce that revision's bytes.
+    renderPreview.mockImplementation(
       async (_data: Blob, container: HTMLElement) => {
         replacementStarted()
         await replacementGate

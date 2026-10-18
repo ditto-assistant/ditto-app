@@ -115,7 +115,13 @@
   --v2-font-control: 14px;
   --v2-font-body: 16px;
   --v2-font-section: 20px;
-  --v2-font-title: 28px;
+  --v2-font-title: 24px;
+  --v2-font-line-control: 1.4;
+  --v2-font-line-body: 1.55;
+  --v2-font-line-heading: 1.25;
+  --v2-weight-body: 400;
+  --v2-weight-control: 600;
+  --v2-weight-heading: 600;
   --v2-focus-ring: 0 0 0 2px color-mix(in oklch, var(--v2-ink) 58%, transparent);
   --v2-elevation-float: 0 12px 32px rgb(0 0 0 / 0.1);
   /* Reading rails. Every use site is `min(100%, <rail>)`, so on phones these

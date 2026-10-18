@@ -1,5 +1,5 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   disconnectGoogleAccount,
   GoogleAccountUpdate,

@@ -115,7 +115,11 @@ vi.mock("@/hooks/useOnboarding", () => ({
     data: undefined,
   }),
 }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+const platform = vi.hoisted(() => ({ isPWA: false }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => false,
+  getPlatformInfo: () => ({ isPWA: platform.isPWA }),
+}))
 vi.mock("@/components/brand/DittoLogo", () => ({ default: () => <span /> }))
 vi.mock("@/components/brand/DittoStepDots", () => ({
   default: () => <span />,
@@ -196,7 +200,11 @@ describe("OnboardingScreen", () => {
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    platform.isPWA = false
+    vi.unstubAllGlobals()
+  })
 
   it("starts a brand-new account on the terms, with no way to skip them", () => {
     render(() => <OnboardingScreen />)
@@ -254,6 +262,36 @@ describe("OnboardingScreen", () => {
     }
     render(() => <OnboardingScreen />)
     expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
+  it("asks about device notifications in an installed web app, not a browser tab", () => {
+    // A browser that supports Web Push either way; only installation differs.
+    vi.stubGlobal("PushManager", function PushManager() {})
+    vi.stubGlobal("Notification", { permission: "default" })
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: new EventTarget(),
+    })
+    mocks.setTosAccepted(true)
+    mocks.handle = "fresh"
+    mocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      role: "sales",
+      steps: {
+        terms: "completed",
+        role: "completed",
+        handle: "completed",
+        apps: "completed",
+      },
+    }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-done")).toBeInTheDocument()
+    cleanup()
+
+    platform.isPWA = true
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-notifications")).toBeInTheDocument()
   })
 
   it("replaces the generic apps step with the template's setup", () => {

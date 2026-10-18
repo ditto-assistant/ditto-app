@@ -14,6 +14,8 @@ import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
+import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
+import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
   navigateMobilePrimary,
@@ -2051,7 +2053,11 @@ async function main() {
 
   for (const viewport of VIEWPORTS) {
     let page: Page
-    const createScenarioPage = async (android = false) => {
+    const createScenarioPage = async (
+      android = false,
+      ios = false,
+      pwa = false
+    ) => {
       const nextPage = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
         ...(android
@@ -2061,8 +2067,23 @@ async function main() {
               isMobile: true,
               hasTouch: true,
             }
-          : {}),
+          : ios
+            ? {
+                userAgent:
+                  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+                isMobile: true,
+                hasTouch: true,
+              }
+            : {}),
       })
+      if (pwa) {
+        await nextPage.addInitScript(() => {
+          Object.defineProperty(navigator, "standalone", {
+            configurable: true,
+            value: true,
+          })
+        })
+      }
       const throttle = Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "0")
       if (throttle > 1) {
         const cdp = await nextPage.context().newCDPSession(nextPage)
@@ -2116,6 +2137,8 @@ async function main() {
     const scenarios: Array<{
       id: string
       android?: boolean
+      ios?: boolean
+      pwa?: boolean
       prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
@@ -2126,6 +2149,16 @@ async function main() {
       {
         id: "visible-chat-completion-stays-quiet",
         run: async () => {
+          const peek = page.locator(".v2-top-drawer-peek")
+          // Startup connector notices occupy the same FIFO lane. Clear them
+          // before checking which of this scenario's frames earns a peek.
+          for (let i = 0; i < 15 && (await peek.isVisible()); i++) {
+            const dismiss = peek.locator(".v2-top-drawer-dismiss")
+            if (await dismiss.isVisible()) await dismiss.click()
+            else await peek.waitFor({ state: "hidden", timeout: 10_000 })
+          }
+          if (await peek.isVisible())
+            throw new Error("Seeded notification peeks did not clear")
           const before = await setScrollFraction(page, 0.45)
           const emit = async (
             id: string,
@@ -2159,37 +2192,28 @@ async function main() {
           // A positive control on the same transport establishes delivery before
           // checking the absent alert; do not pass on an unconnected socket.
           await emit("qa-other-completion", "unattended-thread")
+          await peek.filter({ hasText: "qa-other-completion" }).waitFor()
+          if (await peek.filter({ hasText: "qa-visible-completion" }).count()) {
+            throw new Error("Visible chat completion raised a drawer peek")
+          }
+          await peek.locator(".v2-top-drawer-dismiss").click()
+          if (await peek.filter({ hasText: "qa-visible-completion" }).count()) {
+            throw new Error("Visible chat completion queued a drawer peek")
+          }
           await emit(
             "qa-other-graph-completion",
             "sim-history-long",
             "turn_completed",
             "company-graph"
           )
-          await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: "qa-other-graph-completion" })
-            .waitFor()
-          await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: "qa-other-completion" })
-            .waitFor()
-          if (
-            await page
-              .locator("[data-sonner-toast]")
-              .filter({ hasText: "qa-visible-completion" })
-              .count()
-          ) {
-            throw new Error("Visible chat completion raised a toast")
-          }
+          await peek.filter({ hasText: "qa-other-graph-completion" }).waitFor()
+          await peek.locator(".v2-top-drawer-dismiss").click()
           await emit(
             "qa-background-task",
             "sim-history-long",
             "agent_job_completed"
           )
-          await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: "qa-background-task" })
-            .waitFor()
+          await peek.filter({ hasText: "qa-background-task" }).waitFor()
           assertAnchorPreserved(before, await readScroll(page))
           return {
             visibleChatQuiet: true,
@@ -2199,6 +2223,23 @@ async function main() {
             anchorPreserved: true,
           }
         },
+      },
+      {
+        id: "v2-mobile-compaction-uses-bottom-drawer",
+        android: true,
+        pwa: true,
+        run: () => runMobileCompactionDrawer(page, viewport.id),
+      },
+      {
+        id: "v2-android-keyboard-scroll-keeps-composer-docked",
+        android: true,
+        pwa: true,
+        run: () => runMobileKeyboardDock(page, viewport.id),
+      },
+      {
+        id: "v2-ios-keyboard-scroll-keeps-composer-docked",
+        ios: true,
+        run: () => runMobileKeyboardDock(page, viewport.id),
       },
       {
         id: "v2-android-keyboard-keeps-composer-visible",
@@ -7847,8 +7888,16 @@ async function main() {
         // turn at the top of the feed, during the reply and after it.
         id: "scroll-down-mid-reply-keeps-latest-turn-in-view",
         run: async () => {
-          const readLatestTurnTop = () =>
-            page.evaluate(() => {
+          const readLatestTurnTop = (requireStreaming = false) =>
+            page.evaluate((requireStreaming) => {
+              if (
+                requireStreaming &&
+                !document.querySelector('[data-streaming="true"]')
+              ) {
+                throw new Error(
+                  "mid-reply measurement requires an active stream"
+                )
+              }
               const scrollView = document.querySelector(".messages-scroll-view")
               const turn = scrollView?.querySelector(
                 ".messages-list > .message-pair:last-of-type"
@@ -7858,7 +7907,7 @@ async function main() {
                 turn.getBoundingClientRect().top -
                 scrollView.getBoundingClientRect().top
               )
-            })
+            }, requireStreaming)
           const assertInView = (when: string, top: number | null) => {
             if (top === null) throw new Error(`${when}: latest turn not found`)
             if (top < -2) {
@@ -7871,14 +7920,19 @@ async function main() {
             const previous = window.__dittoSimulatorStreamConfig
             window.__dittoSimulatorStreamConfig = {
               paragraphs: 1,
-              chunkMs: 200,
+              chunkMs: 500,
             }
             return previous
           })
           try {
             await sendMessage(page, `scroll past ${viewport.id}`)
-            await page.waitForTimeout(1200)
+            await page.locator('[data-streaming="true"]').waitFor({
+              state: "visible",
+            })
             await page.evaluate(() => {
+              if (!document.querySelector('[data-streaming="true"]')) {
+                throw new Error("scroll requires an active stream")
+              }
               const el = document.querySelector(
                 ".messages-scroll-view"
               ) as HTMLElement
@@ -7886,11 +7940,31 @@ async function main() {
                 new WheelEvent("wheel", { deltaY: 120, bubbles: true })
               )
               el.scrollTop = el.scrollHeight
+              const nested = document.createElement("div")
+              el.append(nested)
+              const before = el.scrollTop
+              // Observe an erroneous nested-event settle synchronously,
+              // before the outer scroll ends.
+              const scrollTo = el.scrollTo
+              let nestedSettle = false
+              el.scrollTo = () => {
+                nestedSettle = true
+              }
+              try {
+                nested.dispatchEvent(new Event("scrollend", { bubbles: true }))
+              } finally {
+                el.scrollTo = scrollTo
+                nested.remove()
+              }
+              if (nestedSettle || el.scrollTop !== before) {
+                throw new Error("nested scrollend moved the outer feed")
+              }
               el.dispatchEvent(new Event("scroll"))
+              el.dispatchEvent(new Event("scrollend"))
             })
             // The feed eases back once the scroll has come to rest.
             await page.waitForTimeout(900)
-            const midStream = await readLatestTurnTop()
+            const midStream = await readLatestTurnTop(true)
             assertInView("mid-reply", midStream)
             await page
               .locator('[data-streaming="true"]')
@@ -8038,8 +8112,8 @@ async function main() {
                 'button[title="Token usage and billing for this message"]'
               ).length,
               footerIsLast:
-                children.length > 0 &&
-                !!children.at(-1)?.matches(".chat-token-usage"),
+                !!children.at(-1)?.matches(".chat-response-billing-row") &&
+                !!children.at(-1)?.querySelector(".chat-token-usage"),
               answerBeforePricing: (() => {
                 const answer = pair.querySelector(".markdown-content")
                 const pricing = pair.querySelector(".chat-token-usage")
@@ -11056,6 +11130,160 @@ async function main() {
         },
       },
       {
+        id: "generated-image-lazy-load-preserves-reader-without-native-anchoring",
+        run: async () => {
+          const imageURL = /\/slow-portrait\.svg\?variant=generated-image-qa$/
+          let releaseImage!: () => void
+          const heldImage = new Promise<void>((resolve) => {
+            releaseImage = resolve
+          })
+          let markRequested!: () => void
+          const requestedImage = new Promise<void>((resolve) => {
+            markRequested = resolve
+          })
+          await page.route(imageURL, async (route) => {
+            markRequested()
+            await heldImage
+            // Cleanup can release an already-aborted route after a failed assertion.
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await page.evaluate(() => {
+              window.__dittoSimulator!.openThread("sim-generated-image-qa")
+            })
+            const imageRow = page.locator(
+              '[data-message-id="sim-generated-image-qa-1"]'
+            )
+            await imageRow
+              .waitFor({ state: "attached", timeout: 10_000 })
+              .catch(async (error) => {
+                const state = await page.evaluate(() => ({
+                  rows: Array.from(
+                    document.querySelectorAll<HTMLElement>(
+                      ".message-pair[data-message-id]"
+                    )
+                  ).map((row) => row.dataset.messageId),
+                  images: Array.from(document.querySelectorAll("img")).map(
+                    (image) => ({ alt: image.alt, src: image.src })
+                  ),
+                }))
+                throw new Error(
+                  `generated image row did not mount: ${JSON.stringify(state)}; ${String(error)}`
+                )
+              })
+            const image = imageRow.getByAltText("Generated memory map sketch")
+            await image.scrollIntoViewIfNeeded()
+            let requestTimeout: ReturnType<typeof setTimeout> | undefined
+            try {
+              await Promise.race([
+                requestedImage,
+                new Promise<void>((_, reject) => {
+                  requestTimeout = setTimeout(
+                    () => reject(new Error("image request timed out")),
+                    15_000
+                  )
+                }),
+              ])
+            } catch (error) {
+              const state = await image.evaluate((element) => ({
+                src: (element as HTMLImageElement).src,
+                complete: (element as HTMLImageElement).complete,
+                naturalWidth: (element as HTMLImageElement).naturalWidth,
+              }))
+              throw new Error(
+                `generated image request was not intercepted: ${JSON.stringify(state)}; ${String(error)}`
+              )
+            } finally {
+              clearTimeout(requestTimeout)
+            }
+            if (
+              await image.evaluate(
+                (element) => (element as HTMLImageElement).naturalWidth > 0
+              )
+            ) {
+              throw new Error(
+                "generated image loaded before the delayed response was released"
+              )
+            }
+
+            const anchorId = "sim-generated-image-reader-4"
+            await page.evaluate((id) => {
+              const container = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              const row = document.querySelector<HTMLElement>(
+                `.message-pair[data-message-id="${id}"]`
+              )
+              if (!container || !row) throw new Error("missing reader anchor")
+              container.style.overflowAnchor = "none"
+              container.scrollTop +=
+                row.getBoundingClientRect().top -
+                container.getBoundingClientRect().top -
+                80
+            }, anchorId)
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+            )
+            const before = await readScroll(page)
+            if (
+              before.wasAtBottom ||
+              before.wasAtTop ||
+              before.maxScroll < 300
+            ) {
+              throw new Error(
+                `reader was not mid-history: ${JSON.stringify(before)}`
+              )
+            }
+            const offset = () =>
+              page
+                .locator(`[data-message-id="${anchorId}"]`)
+                .evaluate((row) => {
+                  const container = row.closest(".messages-scroll-view")!
+                  return (
+                    row.getBoundingClientRect().top -
+                    container.getBoundingClientRect().top
+                  )
+                })
+            const beforeOffset = await offset()
+
+            releaseImage()
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                'img[alt="Generated memory map sketch"]'
+              )
+              return !!image?.complete && image.naturalWidth > 0
+            })
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+            )
+            const afterOffset = await offset()
+            if (Math.abs(afterOffset - beforeOffset) > 8) {
+              throw new Error(
+                `generated image moved reader anchor ${anchorId} by ${(afterOffset - beforeOffset).toFixed(1)}px without native anchoring; before=${JSON.stringify(before)}; after=${JSON.stringify(await readScroll(page))}`
+              )
+            }
+            return {
+              beforeOffset,
+              afterOffset,
+              scrollTop: (await readScroll(page)).scrollTop,
+            }
+          } finally {
+            releaseImage()
+            await page.unroute(imageURL)
+          }
+        },
+      },
+      {
         id: "image-mutation-mid-scroll",
         run: async () => {
           await openImageGalleryThread(page)
@@ -11853,14 +12081,20 @@ async function main() {
           try {
             for (const [provider, threadId] of providers) {
               await openConnectorThread(page, threadId)
-              const transcript = page.locator(CONNECTOR_SCROLLER)
-              const before = await transcript.boundingBox()
-              const threadComposer = await page
-                .locator(".v2-connector-composer-row")
-                .boundingBox()
+              // The previous provider leaves focus on the shelf; measure the
+              // undisclosed resting dock (#3274) before focus discloses it.
+              await page.evaluate(() =>
+                (document.activeElement as HTMLElement | null)?.blur()
+              )
+              await page.waitForTimeout(200)
               const idleDock = await page
                 .locator(".v2-connector-composer")
                 .evaluate((element) => {
+                  if (
+                    element.matches('[data-composer-disabled="true"]') ||
+                    element.querySelector(".is-action-needed")
+                  )
+                    return { blankAbove: 0, disclosed: true }
                   const row = element.querySelector(
                     ".v2-connector-composer-row"
                   )!
@@ -11878,6 +12112,24 @@ async function main() {
               if (idleDock.blankAbove > (viewport.id === "desktop" ? 32 : 24))
                 throw new Error(
                   `${provider} leaves ${idleDock.blankAbove}px of empty space above the input`
+                )
+              // Destination choices are intentionally disclosed by composer focus.
+              await page.locator(CONNECTOR_FIELD).focus()
+              const transcript = page.locator(CONNECTOR_SCROLLER)
+              const before = await transcript.boundingBox()
+              const threadComposer = await page
+                .locator(".v2-connector-composer-row")
+                .boundingBox()
+              const statusHeight = await page
+                .locator(".v2-connector-composer-meta")
+                .evaluate((element) => element.getBoundingClientRect().height)
+              const transcriptToInput =
+                before && threadComposer
+                  ? threadComposer.y - (before.y + before.height) - statusHeight
+                  : Number.POSITIVE_INFINITY
+              if (transcriptToInput > (viewport.id === "desktop" ? 44 : 24))
+                throw new Error(
+                  `${provider} leaves ${transcriptToInput}px between the transcript and input`
                 )
               const toggle = await page
                 .getByTestId("composer-mode-thread")
@@ -12029,6 +12281,7 @@ async function main() {
           await native.evaluate((element) =>
             element.setAttribute("data-inline-identity", "original")
           )
+          await page.locator(CONNECTOR_FIELD).focus()
           const rows = await native.locator("[data-message-id]").count()
           const transcriptBefore = await native.boundingBox()
           const threadComposerBefore = await page
@@ -12254,6 +12507,10 @@ async function main() {
             field.evaluate((element) => {
               const wrapper = element.parentElement!
               const composer = element.closest(".v2-connector-composer")!
+              const dock = composer.parentElement!
+              const meta = composer.querySelector(
+                ".v2-connector-composer-meta"
+              )!
               const wrapperBox = wrapper.getBoundingClientRect()
               const center = wrapperBox.top + wrapperBox.height / 2
               const fieldStyle = getComputedStyle(element)
@@ -12306,6 +12563,11 @@ async function main() {
                 field: element.getBoundingClientRect().height,
                 wrapper: wrapper.getBoundingClientRect().height,
                 composer: composer.getBoundingClientRect().height,
+                dock: dock.getBoundingClientRect().height,
+                blankAbove:
+                  wrapper.getBoundingClientRect().top -
+                  composer.getBoundingClientRect().top -
+                  meta.getBoundingClientRect().height,
                 shadow: getComputedStyle(wrapper).boxShadow,
                 focusBorder: getComputedStyle(
                   window.innerWidth < 1024 ? wrapper : composer
@@ -12328,7 +12590,9 @@ async function main() {
           const typingGeometry = await composerGeometry()
           for (const geometry of [focusedGeometry, typingGeometry]) {
             if (
-              Math.abs(geometry.composer - restingGeometry.composer) > 1 ||
+              geometry.dock < 187.5 ||
+              geometry.dock > 189 ||
+              geometry.blankAbove > (viewport.id === "desktop" ? 32 : 24) ||
               Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
               geometry.shadow !== "none" ||
               geometry.caretFontHeight > 17 ||
@@ -12343,16 +12607,20 @@ async function main() {
               )
             }
           }
+          // Focus intentionally discloses the 188px dock. Short typing must
+          // retain that documented size instead of creating another reflow.
+          if (
+            Math.abs(typingGeometry.dock - focusedGeometry.dock) > 1 ||
+            Math.abs(typingGeometry.composer - focusedGeometry.composer) > 1
+          ) {
+            throw new Error(
+              `Short typing changed the focused 188px dock: ${JSON.stringify({ focusedGeometry, typingGeometry })}`
+            )
+          }
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
-            !restingGeometry.toggleBelowInput ||
-            restingGeometry.controlOffsets.some(
-              (offset) => Math.abs(offset) > 0.5
-            ) ||
-            restingGeometry.controlHeights.some(
-              (height) => height !== restingGeometry.expectedControlHeight
-            )
+            restingGeometry.dock > focusedGeometry.dock
           ) {
             throw new Error(
               `Resting composer pill is not centered around its toggle: ${JSON.stringify(restingGeometry)}`
@@ -12375,7 +12643,7 @@ async function main() {
           await page.mouse.move(0, 0)
           if ((await visibleChoices.count()) !== 2) {
             throw new Error(
-              "Both destination choices must remain visible at rest"
+              "Tab focus within the destination shelf must keep both choices visible"
             )
           }
           await page.getByTestId("composer-mode-thread").click()
@@ -12851,7 +13119,11 @@ async function main() {
     }
 
     for (const scenario of selectedScenarios) {
-      page = await createScenarioPage(scenario.android)
+      page = await createScenarioPage(
+        scenario.android,
+        scenario.ios,
+        scenario.pwa
+      )
       try {
         await scenario.prepare?.()
         results.push(

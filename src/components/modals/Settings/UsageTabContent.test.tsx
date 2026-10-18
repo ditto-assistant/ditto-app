@@ -75,7 +75,7 @@ describe("UsageTabContent", () => {
         .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
-      screen.getByText(/available fallbacks.*standard 15% service markup/i)
+      screen.getByText(/own key is free in Ditto: no credits\s+and no markup/i)
     ).toBeInTheDocument()
   })
 

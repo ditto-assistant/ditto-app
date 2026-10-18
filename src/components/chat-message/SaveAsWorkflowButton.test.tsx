@@ -53,7 +53,7 @@ vi.mock("@/components/workflows/workflowNavigation", async (importOriginal) => {
   return { ...actual, openWorkflowTarget: mocks.openTarget }
 })
 
-vi.mock("sonner-solid", () => ({ toast: mocks.toast }))
+vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
 
 vi.mock("@/lib/errors", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/errors")>()

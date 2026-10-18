@@ -1,12 +1,10 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
-const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
-const overlay = readFileSync(
-  resolve("src/components/v2/V2LiquidNotificationOverlay.tsx"),
-  "utf8"
-)
+const styles =
+  readFileSync(resolve("src/components/v2/v2-semantic.css"), "utf8") +
+  readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 const activityIsland = readFileSync(
   resolve("src/components/v2/V2ActivityIsland.tsx"),
   "utf8"
@@ -30,10 +28,10 @@ describe("V2 activity island styles", () => {
 
   it("keeps empty anchors inert without disabling the notification bell", () => {
     expect(styles).toMatch(
-      /\.v2-island-anchor\.is-resolving:not\(\.has-notification-control\),[\s\S]*?\.v2-island-anchor\.is-physical:not\(\.has-foreground-activity\):not\(\s*\.has-liquid-notification\s*\):not\(\.has-notification-control\) \{[\s\S]*?pointer-events: none;/
+      /\.v2-island-anchor\.is-resolving:not\(\.has-notification-control\),[\s\S]*?\.v2-island-anchor\.is-physical:not\(\.has-foreground-activity\):not\(\s*\.has-notification-control\s*\) \{[\s\S]*?pointer-events: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-anchor:is\([\s\S]*?\.has-notification-control,[\s\S]*?\.has-foreground-activity,[\s\S]*?\.has-liquid-notification[\s\S]*?\) \{[\s\S]*?pointer-events: auto;/
+      /\.v2-island-anchor:is\([\s\S]*?\.has-notification-control,[\s\S]*?\.has-foreground-activity[\s\S]*?\) \{[\s\S]*?pointer-events: auto;/
     )
     expect(activityIsland).toContain('"has-notification-control": visible()')
     expect(activityIsland).toMatch(
@@ -41,88 +39,9 @@ describe("V2 activity island styles", () => {
     )
   })
 
-  it("detaches the software alert from the bell and aligns it inward", () => {
-    expect(styles).not.toContain(
-      ".v2-island-anchor.has-liquid-notification.is-software"
-    )
-    expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-presentation="software"\] \{[^}]*top: calc\(100% \+ 8px\);[^}]*right: 0;[^}]*left: auto;[^}]*transform: none;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?animation: v2-island-ink-grow/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-notification \{[\s\S]*?--v2-island-notification-compact-width: 176px;[\s\S]*?--v2-island-compact-shoulder-inset: 0px;/
-    )
-    expect(styles).not.toContain("v2-island-ripple")
-    expect(overlay).not.toContain("v2-island-ripple")
-  })
-
-  it("hides only software banners while the notification drawer owns the header", () => {
-    expect(styles).toMatch(
-      /\.v2-island-anchor\.has-notification-drawer\s+\.v2-island-notification\[data-island-presentation="software"\] \{\s*display: none;/
-    )
-  })
-
-  it("joins every phase with smoothly outlined, underlapping liquid shoulders", () => {
-    expect(styles).toMatch(
-      /\.v2-island-liquid-shoulders \{[\s\S]*?z-index: 2;[\s\S]*?grid-template-columns:[\s\S]*?var\(--v2-island-neck-width\)[\s\S]*?clip-path: inset/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder-body \{[\s\S]*?fill: var\(--v2-island\);/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder-outline \{[\s\S]*?fill: none;[\s\S]*?stroke: rgb\(255 255 255 \/ 0\.08\);[\s\S]*?stroke-linecap: round;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder \{[\s\S]*?width: 100%;[\s\S]*?height: 28px;/
-    )
-    expect(styles).not.toContain(".v2-island-liquid-spine")
-    expect(styles).not.toMatch(
-      /\.v2-island-liquid-shoulder\.is-right\s*\{[^}]*transform:/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder\.is-left \{[\s\S]*?grid-column: 1;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder\.is-right \{[\s\S]*?grid-column: 3;/
-    )
-    expect(overlay).toMatch(
-      /const LIQUID_SHOULDER_BODY_PATH =\s*"M50 24C77\.6 24 100 13\.3 100 0V28H50Z"/
-    )
-    expect(overlay).toContain(
-      'const LIQUID_SHOULDER_OUTLINE_PATH = "M50 24C77.6 24 100 13.3 100 0"'
-    )
-    expect(overlay.match(/d=\{LIQUID_SHOULDER_BODY_PATH\}/g)).toHaveLength(2)
-    expect(overlay.match(/d=\{LIQUID_SHOULDER_OUTLINE_PATH\}/g)).toHaveLength(2)
-    expect(overlay).toContain('transform="translate(100 0) scale(-1 1)"')
-    expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
-    )
-  })
-
-  it("fills only the physical-island neck beneath the native capsule", () => {
-    expect(styles).toMatch(
-      /\.v2-product-shell,[\s\S]*?--v2-island-capsule-width: 126px;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-physical-bridge \{[\s\S]*?width: 100%;[\s\S]*?grid-column: 2;[\s\S]*?background: var\(--v2-island\);/
-    )
-    expect(overlay).toContain(
-      '<Show when={props.presentationMode === "physical"}>'
-    )
-    expect(styles).toMatch(
-      /\.v2-island-task-activity \{[\s\S]*?pointer-events: auto;/
-    )
-    expect(activityIsland).not.toContain("<V2IslandLiquidShoulders")
-  })
-
   it("centers physical island surfaces on the viewport", () => {
     expect(styles).toMatch(
       /\.v2-island-task-activity \{[\s\S]*?position: fixed;[\s\S]*?top: env\(safe-area-inset-top, 0px\);[\s\S]*?left: 50vw;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-presentation="physical"\] \{[\s\S]*?position: fixed;[\s\S]*?top: env\(safe-area-inset-top, 0px\);[\s\S]*?left: 50vw;/
     )
   })
 
@@ -162,26 +81,9 @@ describe("V2 activity island styles", () => {
     )
   })
 
-  it("widens and deepens the Working silhouette for compact notifications", () => {
-    expect(styles).toMatch(
-      /\.v2-island-notification-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-notification-compact-width\), 100%\);[\s\S]*?height: 43px;[\s\S]*?fill: var\(--v2-island\);/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-presentation="physical"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding: 25px 14px 3px;[\s\S]*?background: transparent;/
-    )
-    expect(overlay).toMatch(
-      /const COMPACT_NOTIFICATION_INK_PATH =\s*"M27 0C27 9 0 12 0 26C0 35\.4 7\.6 43 17 43H159C168\.4 43 176 35\.4 176 26C176 12 149 9 149 0Z"/
-    )
-    expect(overlay).toMatch(
-      /<svg\s+class="v2-island-notification-compact-ink"[\s\S]*?viewBox="0 0 176 43"/
-    )
-    expect(overlay).toContain("activityIslandNotificationPreviewLabel")
-    expect(overlay).not.toContain("v2-island-notification-preview-copy")
-  })
-
   it("expands physical activity above the clipped chat header", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header:has\([\s\S]*?\.v2-island-anchor:is\([\s\S]*?\.has-foreground-activity,[\s\S]*?\.has-liquid-notification[\s\S]*?\)[\s\S]*?\) \{[\s\S]*?overflow: visible;/
+      /\.v2-shell-header:has\(\.v2-island-anchor\.has-foreground-activity\) \{[\s\S]*?overflow: visible;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-expanded-ink \{[\s\S]*?top: -24px;[\s\S]*?width: 100%;[\s\S]*?height: 150px;[\s\S]*?fill: var\(--v2-island\);[\s\S]*?animation: v2-island-task-ink-expand/
@@ -196,7 +98,7 @@ describe("V2 activity island styles", () => {
       /<svg\s+class="v2-island-task-expanded-ink"[\s\S]*?viewBox="0 0 292 150"/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?min-height: 126px;[\s\S]*?gap: 6px;[\s\S]*?border: 0;[\s\S]*?border-radius: 0;[\s\S]*?padding: 12px 14px 4px;[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;[\s\S]*?animation: v2-island-notification-expand/
+      /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?min-height: 126px;[\s\S]*?gap: 6px;[\s\S]*?border: 0;[\s\S]*?border-radius: 0;[\s\S]*?padding: 12px 14px 4px;[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;[\s\S]*?animation: v2-island-task-expand/
     )
     expect(styles).toMatch(
       /\.v2-island-task-title \{[\s\S]*?font-size: 14px;[\s\S]*?text-align: center;/
@@ -208,9 +110,18 @@ describe("V2 activity island styles", () => {
     expect(activityIsland).not.toContain("Collapse task activity")
   })
 
-  it("keeps long expanded notification copy scrollable", () => {
-    expect(styles).toMatch(
-      /\.v2-island-notification-detail > p \{[\s\S]*?max-height: min\(38vh, 12rem\);[\s\S]*?overflow-y: auto;/
-    )
+  it("keeps retired liquid notifications and card receipts out of runtime styles", () => {
+    expect(
+      existsSync(resolve("src/components/v2/V2LiquidNotificationOverlay.tsx"))
+    ).toBe(false)
+    expect(activityIsland).not.toContain("hasLiquidNotification")
+    expect(styles).not.toContain(".v2-island-notification")
+    expect(styles).not.toContain(".v2-island-liquid-shoulder")
+    expect(styles).not.toContain(".v2-island-physical-bridge")
+    expect(styles).not.toContain(".has-liquid-notification")
+    expect(styles).not.toContain(".v2-card-chat-receipt")
+    expect(styles).not.toContain(".v2-card-receipt-list")
+    expect(styles).toContain("@keyframes v2-island-task-compact-grow")
+    expect(styles).toContain("@keyframes v2-island-task-expand")
   })
 })

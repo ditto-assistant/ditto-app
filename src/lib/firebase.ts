@@ -14,6 +14,7 @@ import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "@/lib/authStorageKeys"
+import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 
 export const DEFAULT_ACCOUNT_ID = "default"
 export { ACCOUNT_SESSIONS_STORAGE_KEY, ACTIVE_ACCOUNT_STORAGE_KEY }
@@ -145,7 +146,9 @@ function getOrCreateAuthForAccount(accountID: string): Auth {
   const app = getOrCreateFirebaseApp(accountID)
 
   if (!Capacitor.isNativePlatform()) {
-    return getAuth(app)
+    const webAuth = getAuth(app)
+    makePopupOriginValidationRetryable(webAuth)
+    return webAuth
   }
 
   try {
