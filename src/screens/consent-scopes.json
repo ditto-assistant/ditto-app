@@ -1,0 +1,32 @@
+{
+  "advertised": [
+    "openid",
+    "email",
+    "profile",
+    "org",
+    "mcp:read",
+    "mcp:write",
+    "memory:read",
+    "memory:write",
+    "memory:delete",
+    "memory:publish",
+    "offline_access",
+    "credits:spend"
+  ],
+  "grantable": [
+    "openid",
+    "email",
+    "profile",
+    "org",
+    "mcp:read",
+    "mcp:write",
+    "memory:read",
+    "memory:write",
+    "memory:delete",
+    "memory:publish",
+    "offline_access",
+    "credits:spend",
+    "operator",
+    "partner:guide"
+  ]
+}
