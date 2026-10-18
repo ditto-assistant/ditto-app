@@ -2127,6 +2127,10 @@ function V2ArtifactPreview(props: {
       >
         <Suspense fallback={<WorkbookLoading />}>
           <WorkbookEditor
+            sourceId={JSON.stringify([
+              props.artifact.agentId,
+              props.artifact.id,
+            ])}
             initialURL={safeBrowserURL(
               props.artifact.fileURL ||
                 props.attachment?.fileURL ||

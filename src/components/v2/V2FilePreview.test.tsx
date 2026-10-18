@@ -79,7 +79,15 @@ vi.mock("./WorkbookEditor", async () => {
   await new Promise<void>((resolve) => {
     mocks.releaseWorkbook = resolve
   })
-  return { default: () => <div data-testid="workbook-ready" /> }
+  return {
+    default: (props: { sourceId?: string; artifactId?: string }) => (
+      <div
+        data-testid="workbook-ready"
+        data-source-id={props.sourceId}
+        data-artifact-id={props.artifactId}
+      />
+    ),
+  }
 })
 
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
@@ -342,6 +350,36 @@ describe("V2FilePreview", () => {
       mocks.releaseWorkbook?.()
     }
     expect(await screen.findByTestId("workbook-ready")).toBeInTheDocument()
+  })
+  it("passes a stable legacy attachment identity without making it a writable artifact target", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Same.xlsx",
+      path: "Same.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      fileURL: "https://example.com/source.xlsx",
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+    mocks.releaseWorkbook?.()
+    const editor = await screen.findByTestId("workbook-ready")
+    expect(editor).toHaveAttribute(
+      "data-source-id",
+      JSON.stringify([workbook.agentId, workbook.id])
+    )
+    expect(editor).not.toHaveAttribute("data-artifact-id")
   })
   it("spends a single bar on chrome", () => {
     renderPreview()

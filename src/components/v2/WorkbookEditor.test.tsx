@@ -66,7 +66,12 @@ function mount(canSave = true) {
   ))
   return screen.getByRole("button", { name: "Save workbook to Library" })
 }
-async function seedDraft(baseRevision?: number, dirty?: boolean) {
+async function seedDraft(
+  baseRevision?: number,
+  dirty?: boolean,
+  overrides: { isCopy?: boolean; copyArtifactId?: string } = {},
+  artifactKey = "qa-workbook"
+) {
   const book = newWorkbook()
   book.worksheets[0].getCell("A1").value = 42
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -79,8 +84,8 @@ async function seedDraft(baseRevision?: number, dirty?: boolean) {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction("workbooks", "readwrite")
     tx.objectStore("workbooks").put(
-      { name: "QA.xlsx", model: book.model, baseRevision, dirty },
-      `${mocks.uid}::qa-workbook`
+      { name: "QA.xlsx", model: book.model, baseRevision, dirty, ...overrides },
+      `${mocks.uid}::${artifactKey}`
     )
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
@@ -132,6 +137,169 @@ describe("Workbook editor persistence and permissions", () => {
       ).toBeVisible()
     )
   }
+  async function attachmentSource(value: number) {
+    const workbook = newWorkbook()
+    workbook.worksheets[0].getCell("A1").value = value
+    return new Uint8Array(await workbook.xlsx.writeBuffer())
+  }
+  it("recovers an untagged new-workbook draft without reusing its old canonical copy target", async () => {
+    await seedDraft(
+      1,
+      true,
+      { isCopy: true, copyArtifactId: "old-copy" },
+      "new"
+    )
+    const open = () => render(() => <WorkbookEditor onBack={() => {}} />)
+    open()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    )
+    expect(screen.getByText(/Recovered an older local workbook/)).toBeVisible()
+    cleanup()
+    // The migration preserves unsaved content across another remount.
+    open()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    )
+    await saveAttachment()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.update).not.toHaveBeenCalled()
+  }, 15000)
+  const openAttachment = (sourceId: string, url: string) =>
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        sourceId={sourceId}
+        initialURL={url}
+        initialFilename="Same.xlsx"
+      />
+    ))
+  async function saveAttachment() {
+    const save = screen.getByRole("button", {
+      name: "Save workbook copy to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(save)
+    await waitFor(() =>
+      expect(screen.getByText(/Copy saved to Library/)).toBeVisible()
+    )
+  }
+  it("keeps attachment copies separate with equal filenames and no artifact URL parameter", async () => {
+    expect(new URLSearchParams(window.location.search).has("artifact")).toBe(
+      false
+    )
+    const a = await attachmentSource(12)
+    const b = await attachmentSource(34)
+    const fetchSource = vi.fn((url: string) =>
+      Promise.resolve(new Response(url.endsWith("a.xlsx") ? a : b))
+    )
+    vi.stubGlobal("fetch", fetchSource)
+    mocks.create
+      .mockResolvedValueOnce({ id: "copy-a", revision: 1 })
+      .mockResolvedValueOnce({ id: "copy-b", revision: 1 })
+    openAttachment("attachment-a", "https://example.com/a.xlsx")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+    )
+    await saveAttachment()
+    cleanup()
+
+    openAttachment("attachment-b", "https://example.com/b.xlsx")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 34" })).toBeVisible()
+    )
+    await saveAttachment()
+    expect(mocks.create).toHaveBeenCalledTimes(2)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(fetchSource).toHaveBeenCalledWith("https://example.com/b.xlsx")
+    cleanup()
+
+    fetchSource.mockClear()
+    // The originating attachment still reopens its own canonical copy.
+    openAttachment("attachment-a", "https://example.com/a.xlsx?refreshed=1")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+    )
+    expect(fetchSource).not.toHaveBeenCalled()
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "19" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save workbook copy to Library" })
+    )
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artifactId: "copy-a",
+          baseRevision: 1,
+        })
+      )
+    )
+  }, 15000)
+  it.each(["user", "graph"])(
+    "does not adopt a saved attachment copy after a %s switch",
+    async (changedScope) => {
+      const bytes = await attachmentSource(12)
+      const fetchSource = vi.fn(() => Promise.resolve(new Response(bytes)))
+      vi.stubGlobal("fetch", fetchSource)
+      openAttachment("attachment-a", "https://example.com/a.xlsx")
+      await saveAttachment()
+      cleanup()
+      if (changedScope === "user") mocks.uid += "-other"
+      else
+        mocks.graph.mockReturnValue({
+          ready: true,
+          canWrite: true,
+          kgID: "other-graph",
+        })
+      fetchSource.mockClear()
+      openAttachment("attachment-a", "https://example.com/a.xlsx")
+      await saveAttachment()
+      expect(fetchSource).toHaveBeenCalledTimes(1)
+      expect(mocks.create).toHaveBeenCalledTimes(2)
+      expect(mocks.update).not.toHaveBeenCalled()
+    },
+    15000
+  )
+  it("rejects a stored copy whose recorded source does not match its recovery slot", async () => {
+    const bytes = await attachmentSource(12)
+    const fetchSource = vi.fn(() => Promise.resolve(new Response(bytes)))
+    vi.stubGlobal("fetch", fetchSource)
+    openAttachment("attachment-a", "https://example.com/a.xlsx")
+    await saveAttachment()
+    cleanup()
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("ditto-local-workbooks", 1)
+      request.onsuccess = () => resolve(request.result)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("workbooks", "readwrite")
+      const store = tx.objectStore("workbooks")
+      const request = store.openCursor()
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        cursor.update({
+          ...cursor.value,
+          sourceIdentity: "another-source",
+          copyArtifactId: "foreign-copy",
+        })
+        cursor.continue()
+      }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+    fetchSource.mockClear()
+    openAttachment("attachment-a", "https://example.com/a.xlsx")
+    await saveAttachment()
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+    expect(mocks.create).toHaveBeenCalledTimes(2)
+    expect(mocks.update).not.toHaveBeenCalled()
+  }, 15000)
   it("accepts case-only dropdown matches through the cell editor and rejects other values", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())

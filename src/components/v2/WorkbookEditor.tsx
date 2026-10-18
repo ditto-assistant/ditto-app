@@ -38,6 +38,7 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { T } from "@/i18n"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import DocumentAssistantSheet, {
@@ -86,6 +87,7 @@ const escapeHTML = (value: unknown) =>
       ]!
   )
 interface StoredWorkbook {
+  sourceIdentity?: string
   name: string
   model?: ExcelJS.Workbook["model"]
   native?: LegacyWorkbookSnapshot
@@ -131,6 +133,8 @@ export default function WorkbookEditor(props: {
   initialContent?: string
   initialURL?: string
   initialFilename?: string
+  /** Stable read-source identity; never a writable Library artifact target. */
+  sourceId?: string
   artifactId?: string
   artifactAgentId?: string
   artifactRevision?: number
@@ -139,6 +143,7 @@ export default function WorkbookEditor(props: {
   const { user } = useAuth()
   const graph = useActiveGraphState()
   const [recoveryWarning, setRecoveryWarning] = createSignal<string>()
+  const [localRecoveryNotice, setLocalRecoveryNotice] = createSignal(false)
   const canWrite = () =>
     graph().ready &&
     graph().canWrite &&
@@ -212,8 +217,16 @@ export default function WorkbookEditor(props: {
   let version = 0
   let restoreVersion = 0
   let persistence = Promise.resolve()
+  const sourceIdentity = () =>
+    JSON.stringify(
+      props.artifactId
+        ? ["artifact", props.artifactAgentId ?? "main", props.artifactId]
+        : props.sourceId
+          ? ["attachment", props.sourceId]
+          : ["new"]
+    )
   const scope = () =>
-    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${props.artifactId || new URLSearchParams(window.location.search).get("artifact") || "new"}`
+    `${user()?.uid ?? "anonymous"}:${graph().kgID}:${props.artifactId || (props.sourceId ? `source:${props.sourceId}` : "new")}`
   const currentSheet = createMemo(() => {
     revision()
     return book().getWorksheet(sheetName()) ?? book().worksheets[0]
@@ -301,6 +314,7 @@ export default function WorkbookEditor(props: {
     const key = scope(),
       currentRevision = revision(),
       record = {
+        sourceIdentity: sourceIdentity(),
         name: name(),
         model: structuredClone(book().model),
         baseRevision: baseRevision(),
@@ -552,6 +566,7 @@ export default function WorkbookEditor(props: {
       setCopyArtifactId(undefined)
       setBaseRevision(undefined)
       setSaveConflict(false)
+      setLocalRecoveryNotice(false)
       adoptedDraftScope = scope()
       hydratedScope = scope()
       setHydrated(true)
@@ -709,6 +724,7 @@ export default function WorkbookEditor(props: {
       }
       if (key === scope()) {
         setDirty(capturedRevision !== revision())
+        setLocalRecoveryNotice(false)
         persist(true)
         setStatus(
           `${artifactId ? "Saved to Library" : "Copy saved to Library"}${capturedRevision === revision() ? "" : " · newer edits saved locally"}`
@@ -921,15 +937,38 @@ export default function WorkbookEditor(props: {
     stop()
     setLoading(true)
     setRecoveryWarning(undefined)
+    setLocalRecoveryNotice(false)
     try {
       await persistence
       const record = await storage(key)
-      const matching =
-        props.artifactId || record?.isCopy
-          ? record
-          : props.initialFilename && record?.name !== props.initialFilename
-            ? undefined
-            : record
+      // A saved copy belongs to the read source that created it, not merely
+      // to this user's last open workbook. Never recover a copy target from
+      // an unproven legacy record or a different attachment with the same name.
+      const sameSource =
+        record?.sourceIdentity === sourceIdentity() ||
+        (!!props.artifactId && !record?.sourceIdentity && !record?.isCopy)
+      // The old shared `new` slot can still contain the only local copy of
+      // unsaved work. A genuinely new editor may recover its content, but its
+      // unknown origin can never authorize updating a saved Library copy.
+      const legacyLocal =
+        !!record &&
+        !record.sourceIdentity &&
+        !props.artifactId &&
+        !props.sourceId &&
+        !props.initialURL &&
+        !props.initialContent &&
+        !props.initialFilename
+      const matching = sameSource
+        ? record
+        : legacyLocal
+          ? {
+              ...record!,
+              isCopy: true,
+              copyArtifactId: undefined,
+              baseRevision: undefined,
+              dirty: true,
+            }
+          : undefined
       // Older records have no revision provenance: keep their edits, but never
       // attach them to the newest Library revision for a blind overwrite.
       const saved =
@@ -990,6 +1029,7 @@ export default function WorkbookEditor(props: {
       setSaveConflict(conflict)
       setError(conflict ? conflictMessage : "")
       setHydrated(true)
+      setLocalRecoveryNotice(legacyLocal)
       setBook(workbook)
       setName(saved?.name ?? sourceFilename ?? "Untitled.xlsx")
       setSheetName(
@@ -1067,6 +1107,7 @@ export default function WorkbookEditor(props: {
     if (!loading() && hydrated() && dirty()) {
       const key = scope(),
         record = {
+          sourceIdentity: sourceIdentity(),
           name: name(),
           model: structuredClone(book().model),
           baseRevision: baseRevision(),
@@ -1701,6 +1742,14 @@ export default function WorkbookEditor(props: {
       <Show when={recoveryWarning()}>
         <p class="workbook-notice" role="alert">
           {recoveryWarning()}
+        </p>
+      </Show>
+      <Show when={localRecoveryNotice()}>
+        <p class="workbook-notice" role="alert">
+          <T>
+            Recovered an older local workbook. Saving creates a new Library
+            copy.
+          </T>
         </p>
       </Show>
       <Show when={error() && !assistant()}>
