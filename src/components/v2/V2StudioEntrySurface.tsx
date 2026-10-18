@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import V2StudioImageWorkbench from "@/components/v2/V2StudioImageWorkbench"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -75,9 +76,10 @@ export default function V2StudioEntrySurface() {
       data-main-surface="studio"
       aria-label="Studio"
     >
+      <V2StudioImageWorkbench />
       <div class="v2-studio-entry-content">
         <p class="v2-studio-entry-eyebrow">Studio · internal preview</p>
-        <h1>Start a document</h1>
+        <h2>Start a document</h2>
         <p class="v2-studio-entry-intro">
           Create a document in this workspace. It opens in the existing Library
           editor, where the same artifact can be revised and exported.
@@ -140,7 +142,7 @@ export default function V2StudioEntrySurface() {
         </Show>
         <p class="v2-studio-entry-scope">
           This preview uses the existing document editor and Library artifact.
-          Image, video, and audio creation are not available here yet.
+          Video and audio creation are not available here yet.
         </p>
       </div>
     </section>
