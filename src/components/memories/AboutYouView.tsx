@@ -17,7 +17,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   FACT_ENTITY_SELF,
   type MemoryFact,

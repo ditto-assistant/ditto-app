@@ -11,6 +11,7 @@ import {
   Show,
   Suspense,
 } from "solid-js"
+import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import QuickSearch from "@/components/QuickSearch"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
@@ -1150,6 +1151,12 @@ function V2ShellHeader(props: {
     memoryDrawerOpen() || v2NotificationsPopoverOpen() || contextDrawerOpen()
       ? null
       : historyControl()
+  createEffect(() =>
+    setTopDrawerHeaderBusy(
+      headerSearchOpen() || memoryDrawerOpen() || contextDrawerOpen()
+    )
+  )
+  onCleanup(() => setTopDrawerHeaderBusy(false))
   const headerDrawerLayout = () =>
     headerSearchOpen()
       ? "search"

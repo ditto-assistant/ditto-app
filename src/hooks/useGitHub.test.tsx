@@ -1,7 +1,7 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   GITHUB_CALLBACK_READY_MESSAGE_TYPE,
   GITHUB_CALLBACK_TARGET_MESSAGE_TYPE,

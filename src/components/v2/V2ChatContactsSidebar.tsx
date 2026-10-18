@@ -16,8 +16,8 @@ import {
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import { Key } from "@solid-primitives/keyed"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
+import { toast } from "@/lib/toast"
 import {
   FileText,
   Image as ImageIcon,

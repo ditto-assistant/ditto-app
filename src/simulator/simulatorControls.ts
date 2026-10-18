@@ -54,6 +54,7 @@ import {
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import { getDittoScenarioSim } from "./scenarioSim"
+import { persistSocketNotification } from "./scenarios/notifications"
 import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
@@ -1506,7 +1507,16 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
-    emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
+    emitChatFrame: (frame) => {
+      const emitted = emitSimulatorChatFrame(frame)
+      if (!emitted) return false
+      // The stub socket queues listeners in a microtask. Store the matching
+      // REST row first so their inbox refetch cannot erase the live frame.
+      const installed = getDittoScenarioSim()
+      const run = installed?.sim.getRun(installed.runId)
+      if (run) persistSocketNotification(run.state, frame)
+      return true
+    },
     runScenarioAction: async (name, args) => {
       const installed = getDittoScenarioSim()
       if (!installed) throw new Error("the scenario engine is not installed")

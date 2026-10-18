@@ -20,7 +20,11 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   create: vi.fn(),
   request: vi.fn(),
+  confirm: vi.fn(),
   graph: vi.fn<() => { ready: boolean; canWrite: boolean; kgID: string }>(),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ requestConfirmation: mocks.confirm }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
@@ -55,13 +59,13 @@ vi.mock("@tanstack/solid-query", () => ({
 const waitFor: typeof waitForDOM = (callback, options) =>
   waitForDOM(callback, { timeout: 5000, ...options })
 let accountSequence = 0
-function mount(canSave = true) {
+function mount(canSave: boolean | (() => boolean) = true) {
   render(() => (
     <WorkbookEditor
       onBack={() => {}}
       artifactId="qa-workbook"
       artifactRevision={3}
-      canSave={canSave}
+      canSave={typeof canSave === "function" ? canSave() : canSave}
     />
   ))
   return screen.getByRole("button", { name: "Save workbook to Library" })
@@ -404,17 +408,119 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.input(input, { target: { value: "73" } })
     await fireEvent.keyDown(input, { key: "Enter" })
     await fireEvent.click(screen.getByRole("button", { name: "View" }))
-    const confirm = vi
-      .spyOn(window, "confirm")
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true)
+    const confirm = mocks.confirm
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
-    expect(confirm).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep editing",
+        variant: "destructive",
+      })
+    )
     expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
-    expect(confirm).toHaveBeenCalledTimes(2)
-    expect(screen.queryByRole("button", { name: "A1: 73" })).toBeNull()
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "A1: 73" })).toBeNull()
+    )
     expect(input).toHaveValue("")
+  })
+  it("does not replace a draft after the account changes while confirmation is open", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "73" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    let accept!: (approved: boolean) => void
+    mocks.confirm.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        accept = resolve
+      })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+    const priorInput = (input as HTMLInputElement).value
+    mocks.uid = "different-account"
+    accept(true)
+    await Promise.resolve()
+    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+    expect(input).toHaveValue(priorInput)
+  })
+  it.each(["graph", "artifact"] as const)(
+    "preserves edits when %s permission is revoked during replacement confirmation",
+    async (kind) => {
+      const [canSave, setCanSave] = createSignal(true)
+      const save = mount(canSave)
+      await waitFor(() => expect(save).toBeEnabled())
+      const input = screen.getByRole("textbox", {
+        name: "Selected cell value or formula",
+      })
+      await fireEvent.input(input, { target: { value: "73" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      await fireEvent.click(screen.getByRole("button", { name: "View" }))
+      let accept!: (approved: boolean) => void
+      mocks.confirm.mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          accept = resolve
+        })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "New workbook" })
+      )
+      await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+      if (kind === "graph")
+        mocks.graph.mockReturnValue({ ready: true, canWrite: false, kgID: "" })
+      else setCanSave(false)
+      accept(true)
+      await Promise.resolve()
+      expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+      expect(mocks.create).not.toHaveBeenCalled()
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
+  it("keeps the draft and shows an error when replacement confirmation rejects", async () => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const input = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(input, { target: { value: "73" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    mocks.confirm.mockRejectedValueOnce(new Error("confirmation unavailable"))
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    expect(
+      await screen.findByText("Could not replace this workbook. Try again.")
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+  })
+  it("can start a local copy from a file that was already read-only", async () => {
+    await seedDraft(3, true)
+    mount(false)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Download Excel workbook" })
+      ).toBeEnabled()
+    )
+    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    mocks.confirm.mockResolvedValueOnce(true)
+    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "A1: 42" })).toBeNull()
+    )
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("button", { name: "Save workbook to Library" })
+    ).toBeDisabled()
   })
   it("keeps malformed legacy validation recovery view-only", async () => {
     const content =

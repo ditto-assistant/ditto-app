@@ -23,7 +23,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse, GraphShare } from "@/api/appStore"
 import type { Company } from "@/api/companies"

@@ -25,7 +25,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { type RecommendationEntry, trackWorkflow } from "@/lib/workflowEvents"
 import { getErrorStatus } from "@/types/errors"
 import { z } from "zod"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   cadenceLine,
   evidenceLine,

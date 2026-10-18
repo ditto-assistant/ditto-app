@@ -21,6 +21,7 @@ import {
 } from "solid-js"
 import { createHotkeys } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -43,7 +44,7 @@ import {
 } from "@/capabilities"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
-import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { cn } from "@/lib/utils"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -173,7 +174,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const isSurface = () => props.presentation === "surface"
   const isHeader = () => props.presentation === "header"
   const isDialog = () => !isSurface() && !isHeader()
-  const dismiss = () => (props.onDismiss ?? props.onClose)()
+  let dismissed = false
+  let dialogReturnFocus: HTMLElement | null = null
+  const dismiss = () => {
+    dismissed = true
+    const close = props.onDismiss ?? props.onClose
+    close()
+  }
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
   const {
@@ -463,9 +470,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         clearTimeout(headerExitTimer)
         headerExitTimer = undefined
         if (open) {
+          dismissed = false
           setPresentedOpen(true)
           requestAnimationFrame(() => {
-            if (props.isOpen) inputRef()?.focus({ preventScroll: true })
+            if (props.isOpen && !isDialog())
+              inputRef()?.focus({ preventScroll: true })
           })
           return
         }
@@ -499,31 +508,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       attributeFilter: ["data-interface-motion", "data-interface-input"],
     })
     onCleanup(() => observer.disconnect())
-  })
-
-  createEffect(() => {
-    const panel = panelRef()
-    if (!props.isOpen || !panel || !isDialog()) return
-
-    const activeElement = document.activeElement
-    const returnFocusTo =
-      props.anchorRef ||
-      (activeElement instanceof HTMLElement &&
-      activeElement !== document.body &&
-      activeElement !== document.documentElement
-        ? activeElement
-        : null)
-
-    const releaseFocusTrap = activateModalFocusTrap({
-      initialFocusTarget: inputRef(),
-      modalElement: panel,
-      onClose: dismiss,
-      returnFocusTo,
-    })
-
-    onCleanup(() => {
-      releaseFocusTrap()
-    })
   })
 
   createEffect(() => {
@@ -809,46 +793,33 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })
   )
 
-  return (
+  const searchPanel = () => (
     <Show when={presentedOpen()}>
       <div
         ref={setPanelRef}
         data-closing={isHeaderClosing() ? "true" : undefined}
         inert={!props.isOpen}
         aria-hidden={!props.isOpen ? "true" : undefined}
-        data-modal-root={isDialog() ? "true" : undefined}
-        data-modal-z-index={isDialog() ? "130" : undefined}
         class={cn(
           "v2-quick-search",
           isSurface()
             ? "is-surface h-full min-h-0"
             : isHeader()
               ? "is-header"
-              : "fixed inset-0"
+              : "is-drawer min-h-0"
         )}
-        style={isDialog() ? { "z-index": 130 } : undefined}
-        role={isDialog() ? "dialog" : "search"}
-        aria-label={
-          isDialog() ? t(msg("Quick search")) : t(msg("Search Ditto"))
-        }
-        aria-modal={isDialog() ? "true" : undefined}
+        role="search"
+        aria-label={t(msg("Search Ditto"))}
       >
-        {/* Backdrop */}
-        <Show when={isDialog()}>
-          <div
-            class="v2-quick-search-backdrop absolute inset-0"
-            onClick={dismiss}
-            aria-hidden="true"
-          />
-        </Show>
-
         {/* Compact desktop panel; full-width drawer on mobile. */}
         <div
           class={cn(
             "v2-quick-search-panel overflow-hidden",
             isSurface()
               ? "mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 pb-28 pt-6 sm:px-6 sm:pb-10 sm:pt-10"
-              : "absolute"
+              : isHeader()
+                ? "absolute"
+                : "relative flex min-h-0 flex-col"
           )}
         >
           <Show when={isSurface()}>
@@ -1467,6 +1438,35 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           </div>
         </div>
       </div>
+    </Show>
+  )
+
+  return (
+    <Show when={isDialog()} fallback={searchPanel()}>
+      <Dialog open={props.isOpen} onOpenChange={(open) => !open && dismiss()}>
+        <DialogContent
+          hideCloseButton
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            const active = document.activeElement
+            dialogReturnFocus =
+              props.anchorRef ??
+              (active instanceof HTMLElement && active !== document.body
+                ? active
+                : null)
+            inputRef()?.focus({ preventScroll: true })
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            // Result activation owns destination focus. Only an explicit
+            // dismissal restores the picker trigger.
+            if (dismissed) restoreFocusAfterModalClose(dialogReturnFocus)
+          }}
+        >
+          <DialogTitle class="sr-only">{t(msg("Quick search"))}</DialogTitle>
+          {searchPanel()}
+        </DialogContent>
+      </Dialog>
     </Show>
   )
 }

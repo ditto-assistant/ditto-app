@@ -2,6 +2,8 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  getV2Notification,
+  isV2NotificationPending,
   isV2NotificationUnread,
   resetV2NotificationsForTest,
   upsertV2Notification,
@@ -131,7 +133,21 @@ describe("V2 notification tool approvals", () => {
     expect(allow.hasAttribute("disabled")).toBe(true)
 
     settle({ id: "approval-1", status: "applied" })
-    await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(false))
+    await waitFor(() => {
+      expect(getV2Notification("srv:notification-1")).toMatchObject({
+        done: true,
+        approvalId: undefined,
+      })
+      expect(isV2NotificationPending("srv:notification-1")).toBe(false)
+    })
+    expect(allow.isConnected).toBe(false)
+    expect(
+      screen.queryByRole("button", { name: /allow notion__delete_page/i })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /don't run notion__delete_page/i })
+    ).toBeNull()
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
   })
 
   // Answering a question is reading it. Leaving the row unread would leave a

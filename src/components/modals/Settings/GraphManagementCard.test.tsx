@@ -84,7 +84,7 @@ vi.mock("./GraphKeysList", () => ({ default: () => null }))
 vi.mock("@/components/UsernameAutocomplete", () => ({
   UsernameAutocomplete: () => null,
 }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/hooks/useAppStore", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useAppStore")>()
   const mutation = () => ({ mutate: vi.fn(), isPending: false })

@@ -65,7 +65,7 @@ Object.defineProperty(globalThis, "localStorage", {
 // ============================================================================
 
 // Mock sonner-solid
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     error: vi.fn(),
     success: vi.fn(),

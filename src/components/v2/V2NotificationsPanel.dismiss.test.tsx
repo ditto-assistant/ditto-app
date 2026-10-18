@@ -98,4 +98,32 @@ describe("V2 notification dismiss action", () => {
     expect(onDismiss).toHaveBeenCalledOnce()
     expect(onDismiss).toHaveBeenCalledWith(entry)
   })
+
+  it("keeps a deferred app update in history without a destructive dismiss action", async () => {
+    upsertV2Notification({
+      id: "app-update:pending",
+      kind: "system",
+      title: "Update available",
+      body: "A new version is ready.",
+      timestamp: Date.now(),
+      action: "apply_update",
+      feedback: {
+        status: "info",
+        retention: "history",
+        duration: Infinity,
+        dismissible: true,
+      },
+    })
+
+    render(() => <V2NotificationList onDismiss={vi.fn()} />)
+
+    expect(
+      screen.queryByRole("button", { name: "Dismiss: Update available" })
+    ).toBeNull()
+    expect(screen.getByText("Update available").closest("li")).not.toHaveClass(
+      "is-dismissible"
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Later" }))
+    expect(screen.getByText("Update available")).toBeInTheDocument()
+  })
 })

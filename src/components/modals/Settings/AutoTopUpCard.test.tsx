@@ -18,7 +18,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => authUser() }),
 }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
-vi.mock("sonner-solid", () => ({ toast: { error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn() } }))
 vi.mock("@/lib/errors", async (original) => {
   const actual = await original<typeof import("@/lib/errors")>()
   return { ...actual, notifyError: vi.fn(actual.toUserFacingError) }

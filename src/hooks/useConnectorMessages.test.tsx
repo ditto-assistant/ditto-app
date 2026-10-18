@@ -55,7 +55,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn() },
 }))
 

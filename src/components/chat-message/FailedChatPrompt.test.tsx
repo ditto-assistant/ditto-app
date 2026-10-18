@@ -15,7 +15,7 @@ const toast = vi.hoisted(() => ({
   success: vi.fn(),
 }))
 
-vi.mock("sonner-solid", () => ({ toast }))
+vi.mock("@/lib/toast", () => ({ toast }))
 
 afterEach(() => {
   cleanup()

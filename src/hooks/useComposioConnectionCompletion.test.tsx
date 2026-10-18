@@ -19,7 +19,7 @@ vi.mock("@/api/composio", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { info: mocks.info, error: mocks.error },
 }))
 const key = "apps:pending-composio:completion-user"

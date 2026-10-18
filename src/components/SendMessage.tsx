@@ -58,8 +58,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
-import { MessageSquarePlus } from "lucide-solid"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_CHAT_PLACEMENT,
@@ -108,7 +107,6 @@ import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import {} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { NoticeCard } from "@/components/ui/NoticeCard"
 import {
   Card,
   CardAction,
@@ -5581,31 +5579,25 @@ export default function SendMessage(props: SendMessageProps) {
             }
           })
         }
-        // A compact corner card like the app update prompt, docked above the
-        // composer. Close it, swipe it away, or wait out the 10s.
-        placementNotice = toast.custom(
-          (id) => (
-            <NoticeCard
-              testId="home-placement-notice"
-              icon={<MessageSquarePlus size={16} />}
-              message={message}
-              onSwipeDismiss={() => toast.dismiss(id)}
-              onClose={() => toast.dismiss(id)}
-              closeLabel={t(msg("Keep it here"))}
-            >
-              <Button
-                size="sm"
-                onClick={() => {
-                  moveToNewChat()
-                  toast.dismiss(id)
-                }}
-              >
-                <T>Move to new chat</T>
-              </Button>
-            </NoticeCard>
-          ),
-          { position: "bottom-right", duration: 10_000, unstyled: true }
-        )
+        // The placement receipt shares notification scope, expiry, and actions.
+        const dismissPlacementNotice = (): void => {
+          if (placementNotice !== undefined) toast.dismiss(placementNotice)
+        }
+        placementNotice = toast.info(message, {
+          duration: 10_000,
+          retention: "transient",
+          action: {
+            label: t(msg("Move to new chat")),
+            onClick: () => {
+              moveToNewChat()
+              dismissPlacementNotice()
+            },
+          },
+          cancel: {
+            label: t(msg("Keep it here")),
+            onClick: dismissPlacementNotice,
+          },
+        })
       }
       if (homePlacement) {
         // Placed: the target is an existing thread, so nothing is created.

@@ -204,7 +204,6 @@ import {
 } from "@/hooks/useConnectorMessages"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
-import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
 import { GenUICardModal } from "@/components/v2/GenUICardModal"
 import { openV2CardModal, v2OpenCardModalID } from "@/components/v2/v2CardModal"
 import { V2NotificationsSurface } from "@/components/v2/V2NotificationsPanel"
@@ -2011,9 +2010,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         />
                       </Match>
                     </Switch>
-                    <Show when={hasGenUICardSurface()}>
-                      <V2CardReceipts />
-                    </Show>
                   </Suspense>
                 </CustomScrollToBottom>
               </div>

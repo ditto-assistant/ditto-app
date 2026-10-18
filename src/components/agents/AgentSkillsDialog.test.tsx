@@ -10,6 +10,7 @@ import { createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentSkillsView } from "@/api/agentSkills"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
@@ -60,11 +61,13 @@ import { AgentSkillsDialog } from "./AgentSkillsDialog"
 function show() {
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
-      <AgentSkillsDialog
-        agentId="main"
-        agentName="Main Ditto"
-        onClose={mocks.closed}
-      />
+      <ConfirmationDialogProvider>
+        <AgentSkillsDialog
+          agentId="main"
+          agentName="Main Ditto"
+          onClose={mocks.closed}
+        />
+      </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
 }
@@ -81,22 +84,35 @@ afterEach(() => {
 
 describe("AgentSkillsDialog", () => {
   it("keeps unsaved edits when closing or reloading is cancelled", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false)
     show()
     const textarea = await screen.findByLabelText("Markdown instructions")
     fireEvent.input(textarea, { target: { value: "Unsaved work" } })
     fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard skill changes?" })
+      ).toBeNull()
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
     fireEvent.click(screen.getByRole("button", { name: "Reload saved skills" }))
-    expect(confirm).toHaveBeenCalledTimes(2)
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard skill changes?" })
+      ).toBeNull()
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mocks.closed).not.toHaveBeenCalled()
     expect(mocks.refetch).not.toHaveBeenCalled()
     expect(textarea).toHaveValue("Unsaved work")
-    confirm.mockReturnValue(true)
     fireEvent.click(screen.getByRole("button", { name: "Reload saved skills" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard changes" })
+    )
     await waitFor(() => expect(textarea).toHaveValue("Read notes"))
     fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
-    expect(mocks.closed).toHaveBeenCalledTimes(1)
-    expect(confirm).toHaveBeenCalledTimes(3)
+    await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
   })
   it("enables saving required apps before blur and rejects duplicate names", async () => {
     show()

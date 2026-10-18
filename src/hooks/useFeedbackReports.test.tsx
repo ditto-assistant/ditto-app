@@ -28,7 +28,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

@@ -9,7 +9,7 @@ import {
   StopCircle,
 } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
 import { msg, T, useT, Var } from "@/i18n"

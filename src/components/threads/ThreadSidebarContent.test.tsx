@@ -99,7 +99,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -296,7 +296,7 @@ vi.mock("@/lib/analytics", () => ({
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { JSX as SolidJSX } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
 
 // Each named row + the Main Agent item mount a (disabled) chatQueue useQuery, so

@@ -93,6 +93,7 @@ import {
   viewStack,
 } from "./WorkflowActions"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
 import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
@@ -102,7 +103,7 @@ import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import "./workflows-surface.css"
 
 /**
@@ -1448,6 +1449,7 @@ const AutomationRow: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const { showConfirmationDialog } = useConfirmationDialog()
   // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
   // the automation row is only the ~25ms dispatch and always reads "completed".
   const runState = () => runStateForAutomation(props.automation, props.recipe)
@@ -1569,8 +1571,14 @@ const AutomationRow: Component<{
               a().status === "draft"
                 ? t(msg("this draft"))
                 : t(msg('workflow "{{name}}"'), { name: a().name })
-            if (confirm(t(msg("Delete {{label}}?"), { label })))
-              props.onDelete(a().id)
+            const id = a().id
+            showConfirmationDialog({
+              title: t(msg("Delete workflow")),
+              content: t(msg("Delete {{label}}?"), { label }),
+              confirmLabel: t(msg("Delete")),
+              variant: "destructive",
+              onConfirm: () => props.onDelete(id),
+            })
           }}
         />
       </ActionRow>
@@ -1588,6 +1596,7 @@ const RecipeRow: Component<{
 }> = (props) => {
   const t = useT()
   const r = () => props.recipe
+  const { showConfirmationDialog } = useConfirmationDialog()
   // A standalone recipe rendered NO status at all, so one parked on approval
   // looked identical to an idle one.
   const recipeRunState = () => runStateForRecipe(props.recipe)
@@ -1658,8 +1667,14 @@ const RecipeRow: Component<{
           }
           onClick={() => {
             const label = r().name || t(msg("this draft"))
-            if (confirm(t(msg("Delete {{label}}?"), { label })))
-              props.onDelete(r().id)
+            const id = r().id
+            showConfirmationDialog({
+              title: t(msg("Delete workflow")),
+              content: t(msg("Delete {{label}}?"), { label }),
+              confirmLabel: t(msg("Delete")),
+              variant: "destructive",
+              onConfirm: () => props.onDelete(id),
+            })
           }}
         />
       </ActionRow>

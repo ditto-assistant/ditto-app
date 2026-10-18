@@ -1,6 +1,6 @@
 import { type Accessor, createMemo, untrack } from "solid-js"
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type AccessibleKnowledgeGraph,
   AccessibleKnowledgeGraphSchema,

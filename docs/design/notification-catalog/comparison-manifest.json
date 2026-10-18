@@ -1,0 +1,645 @@
+{
+  "capturedAt": "2026-10-14T01:08:24.851009+00:00",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "source": "Ditto simulator, production presentation components with safe sample data. Captured before the fresh-main port; see README.md for provenance.",
+  "captureProvenance": {
+    "sourceBaseCommit": "7716c807947130c151c9fc58bd5218f1ede81e32",
+    "portBaseCommit": "ec4fa8397205997c5e098eb89686e3afc2040fe8",
+    "recapturedAfterPort": false
+  },
+  "cards": [
+    {
+      "caption": "3 seconds; no close control or history entry.",
+      "group": "general",
+      "id": "receipt",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Small receipt",
+      "image": "comparison/receipt.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Progress and cancellation while the operation is pending.",
+      "group": "general",
+      "id": "loading",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Operation in progress",
+      "image": "comparison/loading.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The same import entry after success.",
+      "group": "general",
+      "id": "import-completed",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Operation completed",
+      "image": "comparison/import-completed.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "5-second reversible receipt.",
+      "group": "general",
+      "id": "success",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Success with Undo",
+      "image": "comparison/success.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Failure copy and safe sample recovery actions.",
+      "group": "general",
+      "id": "error",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Error with recovery",
+      "image": "comparison/error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The production action pending state, held by a local callback.",
+      "group": "general",
+      "id": "action-pending",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Recovery in progress",
+      "image": "comparison/action-pending.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "A connection needs attention.",
+      "group": "general",
+      "id": "warning",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Warning",
+      "image": "comparison/warning.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Optional update; update activation is simulated.",
+      "group": "updates",
+      "id": "update-ready",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update available",
+      "image": "comparison/update-ready.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Required update without dismissal.",
+      "group": "updates",
+      "id": "update-required",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update required",
+      "image": "comparison/update-required.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Real activation pending state; no reload or worker action.",
+      "group": "updates",
+      "id": "update-applying",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update activating",
+      "image": "comparison/update-applying.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Real activation failure and retry controls.",
+      "group": "updates",
+      "id": "update-error",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update activation failed",
+      "image": "comparison/update-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The production critical update while activation is pending; no Later or close control.",
+      "group": "updates",
+      "id": "update-required-applying",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Required update activating",
+      "image": "comparison/update-required-applying.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The production critical update failure with Retry update, without Later or close control.",
+      "group": "updates",
+      "id": "update-required-error",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Required update failed",
+      "image": "comparison/update-required-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Installed version with release notes.",
+      "group": "updates",
+      "id": "update-completed",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update installed",
+      "image": "comparison/update-completed.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Both production update entries in the bell drawer: Update now and release notes.",
+      "group": "updates",
+      "id": "history-updates",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Available and installed updates in history",
+      "image": "comparison/history-updates.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The real update entry and disabled activation action in notification history.",
+      "group": "updates",
+      "id": "history-update-applying",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update activating in history",
+      "image": "comparison/history-update-applying.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The real update error and retry action in notification history.",
+      "group": "updates",
+      "id": "history-update-error",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Update failure in history",
+      "image": "comparison/history-update-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The production release-note reading drawer.",
+      "group": "updates",
+      "id": "release-notes",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Release notes",
+      "image": "comparison/release-notes.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The actual loading fallback.",
+      "group": "updates",
+      "id": "release-notes-loading",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Release notes loading",
+      "image": "comparison/release-notes-loading.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "First load failure with Try again.",
+      "group": "updates",
+      "id": "release-notes-error",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Release notes failed",
+      "image": "comparison/release-notes-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Repeated failure with safe Reload Ditto recovery.",
+      "group": "updates",
+      "id": "release-notes-retry-error",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Release notes retry failed",
+      "image": "comparison/release-notes-retry-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual repeated-load fallback with Reloading\u2026 pending and no dismissal; no real reload.",
+      "group": "updates",
+      "id": "release-notes-reloading",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Reloading after release-note failure",
+      "image": "comparison/release-notes-reloading.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual repeated-load fallback with the update service's activation error and retry control.",
+      "group": "updates",
+      "id": "release-notes-reload-error",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Release-note reload failed",
+      "image": "comparison/release-notes-reload-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "No published notes for this version.",
+      "group": "updates",
+      "id": "release-notes-unavailable",
+      "source": "src/components/UpdateNotification.tsx",
+      "title": "Release notes unavailable",
+      "image": "comparison/release-notes-unavailable.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Real approval metadata and production Allow / Don't run controls.",
+      "group": "approvals",
+      "id": "approval",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Tool approval arrival",
+      "image": "comparison/approval.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The same live decision in the bell drawer.",
+      "group": "approvals",
+      "id": "approval-history",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Tool approval in history",
+      "image": "comparison/approval-history.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Real pending ownership disables both decision buttons.",
+      "group": "approvals",
+      "id": "approval-pending",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Allowing a tool",
+      "image": "comparison/approval-pending.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Real decline pending label and disabled controls.",
+      "group": "approvals",
+      "id": "approval-declining",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Declining a tool",
+      "image": "comparison/approval-declining.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Expired request shown without stale decision controls; sample server state.",
+      "group": "approvals",
+      "id": "approval-expired",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Expired tool approval",
+      "image": "comparison/approval-expired.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Already-decided request shown without decision controls; sample server state.",
+      "group": "approvals",
+      "id": "approval-decided",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Approval decided elsewhere",
+      "image": "comparison/approval-decided.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Production approval helper completes against a local response and shows its success receipt; no real tool executes.",
+      "group": "approvals",
+      "id": "approval-approved",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Tool approval completed",
+      "image": "comparison/approval-approved.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Production decline helper completes against a local response and shows that the tool was not run.",
+      "group": "approvals",
+      "id": "approval-declined",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Tool approval declined",
+      "image": "comparison/approval-declined.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "A simulated failed response through the production decision helper; no tool executes.",
+      "group": "approvals",
+      "id": "approval-uncertain",
+      "source": "src/components/v2/V2NotificationsPanel.tsx",
+      "title": "Tool decision not confirmed",
+      "image": "comparison/approval-uncertain.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual Live Mode consent component with sample report title and summary.",
+      "group": "approvals",
+      "id": "live-consent",
+      "source": "src/components/LiveModeApprovalDialog.tsx",
+      "title": "Live Mode feedback consent",
+      "image": "comparison/live-consent.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual generic tool consent; callbacks only record the sample choice.",
+      "group": "approvals",
+      "id": "live-consent-tool",
+      "source": "src/components/LiveModeApprovalDialog.tsx",
+      "title": "Live Mode tool consent",
+      "image": "comparison/live-consent-tool.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual app permission explanation; no OS permission request.",
+      "group": "permissions",
+      "id": "permission",
+      "source": "src/components/NativeNotificationPermissionPrompt.tsx",
+      "title": "Enable native notifications",
+      "image": "comparison/permission.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual busy state with all choices disabled.",
+      "group": "permissions",
+      "id": "permission-pending",
+      "source": "src/components/NativeNotificationPermissionPrompt.tsx",
+      "title": "Notification permission pending",
+      "image": "comparison/permission-pending.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual permission-request failure with retry choices.",
+      "group": "permissions",
+      "id": "permission-error",
+      "source": "src/components/NativeNotificationPermissionPrompt.tsx",
+      "title": "Notification permission failed",
+      "image": "comparison/permission-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual notification question: radio, numeric, and text fields.",
+      "group": "workflows",
+      "id": "workflow-question",
+      "source": "src/components/workflows/NotificationRunQuestion.tsx",
+      "title": "Workflow question fields",
+      "image": "comparison/workflow-question.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "An invalid sample number exposes the production validation message.",
+      "group": "workflows",
+      "id": "workflow-validation",
+      "source": "src/components/workflows/NotificationRunQuestion.tsx",
+      "title": "Workflow answer validation",
+      "image": "comparison/workflow-validation.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual mutation pending state; the local response stays held.",
+      "group": "workflows",
+      "id": "workflow-pending",
+      "source": "src/components/workflows/NotificationRunQuestion.tsx",
+      "title": "Workflow answer sending",
+      "image": "comparison/workflow-pending.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Actual rejected mutation and classified error; the question remains unanswered.",
+      "group": "workflows",
+      "id": "workflow-failure",
+      "source": "src/components/workflows/NotificationRunQuestion.tsx",
+      "title": "Workflow answer failed",
+      "image": "comparison/workflow-failure.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "A decision using the production confirmation provider.",
+      "group": "general",
+      "id": "confirmation",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Confirmation",
+      "image": "comparison/confirmation.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "A safe local callback fails; nothing is deleted.",
+      "group": "general",
+      "id": "confirmation-error",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Confirmation failed",
+      "image": "comparison/confirmation-error.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "A safe local callback stays pending; nothing is deleted.",
+      "group": "general",
+      "id": "confirmation-pending",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Confirmation pending",
+      "image": "comparison/confirmation-pending.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Durable entries in the existing bell drawer.",
+      "group": "history",
+      "id": "history",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Notification history",
+      "image": "comparison/history.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The actual empty history state.",
+      "group": "history",
+      "id": "history-empty",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Empty notification history",
+      "image": "comparison/history-empty.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "The actual error detail with one set of recovery actions.",
+      "group": "history",
+      "id": "history-expanded",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Expanded error details",
+      "image": "comparison/history-expanded.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Expanded error detail while its sample recovery remains pending.",
+      "group": "history",
+      "id": "history-pending",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "History recovery pending",
+      "image": "comparison/history-pending.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Long copy and action wrapping.",
+      "group": "general",
+      "id": "long-message",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Long message",
+      "image": "comparison/long-message.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Held sample of one queue item. This still image does not demonstrate queue progression.",
+      "group": "general",
+      "id": "queue-1",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Queue 1: Link copied",
+      "image": "comparison/queue-1.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Held sample of one queue item. This still image does not demonstrate queue progression.",
+      "group": "general",
+      "id": "queue-2",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Queue 2: Changes saved",
+      "image": "comparison/queue-2.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Held sample of one queue item. This still image does not demonstrate queue progression.",
+      "group": "general",
+      "id": "queue-3",
+      "source": "src/simulator/feedbackReview.ts",
+      "title": "Queue 3: GitHub needs your attention",
+      "image": "comparison/queue-3.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-1",
+      "source": "src/components/PinchTextScale.tsx:38",
+      "title": "Text size changed",
+      "image": "comparison/custom-1.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-2",
+      "source": "src/components/BrowserSurface.tsx:173",
+      "title": "Clipboard is empty",
+      "image": "comparison/custom-2.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-3",
+      "source": "src/components/BrowserSurface.tsx:180",
+      "title": "Pasted into remote browser",
+      "image": "comparison/custom-3.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-4",
+      "source": "src/components/BrowserSurface.tsx:184",
+      "title": "Paste failed",
+      "image": "comparison/custom-4.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-5",
+      "source": "src/components/BrowserSurface.tsx:198",
+      "title": "No text selected",
+      "image": "comparison/custom-5.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-6",
+      "source": "src/components/BrowserSurface.tsx:205",
+      "title": "Copied from remote browser",
+      "image": "comparison/custom-6.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-7",
+      "source": "src/components/BrowserSurface.tsx:209",
+      "title": "Copy failed",
+      "image": "comparison/custom-7.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-8",
+      "source": "src/components/ArtifactsModal.tsx:2041",
+      "title": "File assistant reply",
+      "image": "comparison/custom-8.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-9",
+      "source": "src/contexts/LiveModeContext.tsx:159",
+      "title": "Sending feedback",
+      "image": "comparison/custom-9.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-10",
+      "source": "src/contexts/LiveModeContext.tsx:161",
+      "title": "Declining feedback",
+      "image": "comparison/custom-10.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-11",
+      "source": "src/contexts/LiveModeContext.tsx:163",
+      "title": "Feedback sent",
+      "image": "comparison/custom-11.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-12",
+      "source": "src/contexts/LiveModeContext.tsx:165",
+      "title": "Feedback declined",
+      "image": "comparison/custom-12.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-13",
+      "source": "src/contexts/LiveModeContext.tsx:167",
+      "title": "Feedback result uncertain",
+      "image": "comparison/custom-13.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-14",
+      "source": "src/contexts/LiveModeContext.tsx:169",
+      "title": "Live Mode approval canceled",
+      "image": "comparison/custom-14.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-15",
+      "source": "src/contexts/LiveModeContext.tsx:171",
+      "title": "Live Mode approval expired",
+      "image": "comparison/custom-15.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-16",
+      "source": "src/contexts/LiveModeContext.tsx:173",
+      "title": "Feedback failed",
+      "image": "comparison/custom-16.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    },
+    {
+      "caption": "Custom-path source sample rendered by the current shared drawer.",
+      "group": "custom",
+      "id": "custom-17",
+      "source": "src/components/DocxArtifactViewer.tsx:225",
+      "title": "Word preview updating",
+      "image": "comparison/custom-17.png?v=2026-10-14T010824851009+0000",
+      "height": 844
+    }
+  ]
+}

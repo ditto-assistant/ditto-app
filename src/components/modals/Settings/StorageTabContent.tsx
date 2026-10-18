@@ -21,7 +21,7 @@ import {
   Show,
   Switch as SolidSwitch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createStore, reconcile } from "solid-js/store"
 import { useAuth } from "@/hooks/useAuth"

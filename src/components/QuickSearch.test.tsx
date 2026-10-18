@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
@@ -107,6 +113,7 @@ vi.mock("lucide-solid", () => {
     Search: Icon,
     Sparkles: Icon,
     X: Icon,
+    XIcon: Icon,
   }
 })
 
@@ -238,10 +245,37 @@ vi.mock("@/lib/analytics", () => ({
 }))
 
 import QuickSearch from "@/components/QuickSearch"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 
 const searchInput = () => screen.getByRole("textbox", { name: "Search Ditto" })
 
 describe("QuickSearch keyboard navigation", () => {
+  it("queues the dialog picker in the shared drawer and focuses it only when active", async () => {
+    const [prompt, setPrompt] = createSignal(true)
+    render(() => (
+      <>
+        <Dialog open={prompt()} onOpenChange={setPrompt}>
+          <DialogContent>
+            <DialogTitle>Earlier prompt</DialogTitle>
+            <button onClick={() => setPrompt(false)}>Finish earlier</button>
+          </DialogContent>
+        </Dialog>
+        <QuickSearch isOpen onClose={mockOnClose} showAgentsWhenEmpty />
+      </>
+    ))
+    expect(screen.queryByRole("dialog", { name: "Quick search" })).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Search Ditto" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Finish earlier" }))
+    const picker = await screen.findByRole("dialog", { name: "Quick search" })
+    expect(picker.closest("#v2-top-drawer-root")).not.toBeNull()
+    expect(picker).toHaveClass("v2-top-drawer-dialog")
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    await waitFor(() => expect(searchInput()).toHaveFocus())
+    fireEvent.click(screen.getByRole("button", { name: /Ditto Features/ }))
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+  })
+
   it("opens a real file result with its owning agent", async () => {
     fileMocks.files = [
       {

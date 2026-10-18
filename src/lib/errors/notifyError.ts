@@ -1,4 +1,4 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, type TranslateFn } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { errorActionHandler } from "./errorActions"
@@ -49,9 +49,9 @@ export function errorActionLabel(
  * feedback", which asks the current agent to draft a report they approve.
  * "Copy details" is always there: the reference is what the team looks up.
  *
- * The toast is gone in seconds, so the same error is also filed into the
- * notification drawer (errorInbox.ts), where it can be opened later on any of
- * the person's devices with the same buttons.
+ * The drawer shows one error immediately and keeps its safe details. When
+ * server persistence succeeds, that row adopts the durable id without losing
+ * its local retry action or announcing the error a second time.
  *
  * Raw error text never reaches the toast or the drawer; it goes to the
  * console for developers.
@@ -64,27 +64,30 @@ export function notifyError(
   const ue = toUserFacingError(error, t, { operation: options.operation })
   console.warn("[notifyError]", ue.referenceId ?? "", ue.technical)
 
-  const description = ue.message
-  const reference = ue.referenceId
-    ? ` ${t(msg("Reference {{ref}}"), { ref: ue.referenceId })}`
-    : ""
-
-  toast.error(ue.title, {
+  const primary = errorPrimaryAction(ue, t, options)
+  const copyDetails = () => {
+    void copyTextToClipboard(
+      formatErrorDetails(ue, { where: options.where })
+    ).then((copied) => {
+      if (copied) toast.success(t(msg("Error details copied")))
+    })
+  }
+  fileErrorNotification(ue, {
+    where: options.where,
     id: options.id,
-    description: `${description}${reference}`,
-    action: errorPrimaryAction(ue, t, options),
-    cancel: {
-      label: t(msg("Copy details")),
-      onClick: () => {
-        void copyTextToClipboard(
-          formatErrorDetails(ue, { where: options.where })
-        ).then((copied) => {
-          if (copied) toast.success(t(msg("Error details copied")))
-        })
+    actions: [
+      ...(primary
+        ? [{ id: "primary", label: primary.label, role: "primary" as const }]
+        : []),
+      { id: "copy", label: t(msg("Copy details")), role: "secondary" },
+    ],
+    runtime: {
+      actions: {
+        ...(primary ? { primary: primary.onClick } : {}),
+        copy: copyDetails,
       },
     },
   })
-  fileErrorNotification(ue, { where: options.where })
   return ue
 }
 
