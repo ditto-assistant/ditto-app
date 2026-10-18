@@ -275,7 +275,16 @@ async function main() {
       if (!pr) return
       await firebase().removeChannels(number)
       removeDomains(number)
-      console.log(`PR ${number}: reconciled Firebase preview URLs`)
+      // The close-time run may never have reached its accounts stage; the
+      // sweep re-reads the PR state and only deletes this closed scope.
+      const sweep = spawnSync(
+        "bun",
+        ["scripts/preview-account-sweep.ts", "--scope", `pr${number}`, "--apply"],
+        { stdio: "inherit" }
+      )
+      if (sweep.error || sweep.status !== 0)
+        throw new Error(`PR ${number}: preview account sweep failed`)
+      console.log(`PR ${number}: reconciled Firebase preview URLs and logins`)
       return
     }
     const cleaned = await cleanupPreview(number, api, async (pr, stage) => {
