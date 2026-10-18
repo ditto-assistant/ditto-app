@@ -28,6 +28,7 @@ import {
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
 import { passOnboardingIfShown } from "./onboardingFlow"
+import { previewCookieRecovery } from "./previewCookieRecovery"
 import {
   consoleSignInCode,
   describeShareBridgeFailure,
@@ -50,6 +51,7 @@ import {
   resolveRoster,
 } from "../preview-test-accounts"
 
+const recoveryQA = process.env.PR_BODY?.includes("<!-- cookie-recovery-qa -->")
 const pr = Number(process.env.PR_NUMBER)
 const scope = prScope(pr)
 const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
@@ -138,6 +140,51 @@ await context.route("**/*", async (route) => {
   }
   return route.continue()
 })
+// Run only on an explicitly opted-in, owned lane. Asset probes have a fresh
+// context, so app polling cannot remove the fixture before the asset request.
+async function recoveryCheck(owner: Page, service: string): Promise<void> {
+  const target =
+    origin(service) +
+    (service === "app" ? "/settings/apps" : "/feature-flags") +
+    "?cookie-recovery=document"
+  checks.push({
+    service: service + " oversized document",
+    status: "pass",
+    detail: await previewCookieRecovery(owner, target),
+  })
+  const assets = await owner.evaluate(() =>
+    performance.getEntriesByType("resource").map((entry) => entry.name)
+  )
+  const sameOrigin = assets.filter(
+    (href) => new URL(href).origin === origin(service)
+  )
+  const js = sameOrigin.findLast((href) =>
+    new URL(href).pathname.endsWith(".js")
+  )
+  const css = sameOrigin.findLast((href) =>
+    new URL(href).pathname.endsWith(".css")
+  )
+  if (!js || !css) throw new Error("Hosted JS/CSS resource evidence missing")
+  const assetContext = await browser.newContext({ serviceWorkers: "block" })
+  try {
+    const assetPage = await assetContext.newPage()
+    await assetPage.goto(css)
+    for (const [kind, href] of [
+      ["JS", js],
+      ["CSS", css],
+    ]) {
+      const target = new URL(href!)
+      target.searchParams.set("cookie-recovery", kind!)
+      checks.push({
+        service: service + " oversized " + kind,
+        status: "pass",
+        detail: await previewCookieRecovery(assetPage, target.href, true),
+      })
+    }
+  } finally {
+    await assetContext.close()
+  }
+}
 /**
  * Sign in with Ditto on the linked Backroom through this lane's own OAuth
  * client (DITTO-703). Runs in fresh browser contexts, records its own rows,
@@ -200,6 +247,7 @@ async function backroomOAuthChecks(): Promise<void> {
       const { page: adminPage, outcome } = await flow(staffAdmin.handle)
       if (outcome.kind !== "signed-in" || outcome.path !== "/feature-flags")
         throw new Error("staff-admin did not reach /feature-flags")
+      if (recoveryQA) await recoveryCheck(adminPage, "backroom")
       await assertWriteAccess(adminPage)
       checks.push({
         service: current,
@@ -618,6 +666,11 @@ try {
   if (!mirrored) {
     stage = "app session mirror"
     throw new Error("App session mirror failed")
+  }
+  if (recoveryQA) {
+    stage = "app oversized cookie recovery"
+    await recoveryCheck(page, "app")
+    await page.locator(".settings-apps-content").waitFor()
   }
   checks.push({
     service: "app",
