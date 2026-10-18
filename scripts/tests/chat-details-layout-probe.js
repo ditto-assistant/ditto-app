@@ -4,11 +4,14 @@
  * import it in an owned browser tab, and call probeChatDetailsLayout with
  * explicit seeded row IDs/kinds. It never mutates the application.
  * Run selftestChatDetailsLayoutProbe first; missing/hidden rows must fail.
+ * Supply actionsLabel/workflowLabel for the fixture's locale (English defaults).
  */
 export function probeChatDetailsLayout({
   rows = [],
   requireWorkflow = false,
   requireImages = true,
+  actionsLabel = "More actions",
+  workflowLabel = "Save as workflow",
 } = {}) {
   const failures = []
   const results = []
@@ -73,10 +76,12 @@ export function probeChatDetailsLayout({
           ? "img"
           : ".markdown-content"
     )
-    const footer = root.querySelector('[aria-label="More actions"]')
+    const footer = [...root.querySelectorAll("[aria-label]")].find(
+      (el) => el.getAttribute("aria-label") === actionsLabel
+    )
     const billing = root.querySelector(".chat-token-usage")
     const workflow = [...root.querySelectorAll("button")].find(
-      (el) => el.textContent?.trim() === "Save as workflow"
+      (el) => el.textContent?.trim() === workflowLabel
     )
     const required = {
       root,
@@ -175,6 +180,8 @@ export function selftestChatDetailsLayoutProbe() {
     "unsupported-kind",
     "generated-image-good",
     "generated-image-unrelated",
+    "localized-labels",
+    "localized-missing-label",
   ]) {
     const host = document.createElement("div")
     host.style.cssText =
@@ -184,13 +191,16 @@ export function selftestChatDetailsLayoutProbe() {
     const image =
       '<img alt="Probe image" src="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2720%27%20height=%2720%27/%3E" style="display:block;width:20px;height:20px">'
     const generated = mode.startsWith("generated-image-")
+    const localized = mode.startsWith("localized-")
+    const actionsLabel = localized ? "Weitere Aktionen" : "More actions"
+    const workflowLabel = "Als Workflow speichern"
     const answer = generated
       ? `<div class="chat-generated-image-disclosure" style="height:80px">${mode === "generated-image-good" ? image : "Empty disclosure"}</div>`
       : `<div class="markdown-content" style="height:80px">Answer${mode === "unsupported-kind" ? image : ""}</div>`
     host.innerHTML =
       mode === "empty"
         ? ""
-        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="More actions" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div>`
+        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${localized ? `<button style="display:block;height:30px">${workflowLabel}</button>` : ""}${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="${actionsLabel}" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div>`
     if (mode === "missing-structure")
       host.querySelector('[aria-label="More actions"]').remove()
     if (mode === "hidden")
@@ -198,6 +208,8 @@ export function selftestChatDetailsLayoutProbe() {
     document.body.append(host)
     try {
       const result = probeChatDetailsLayout({
+        ...(localized ? { actionsLabel, requireWorkflow: true } : {}),
+        ...(mode === "localized-labels" ? { workflowLabel } : {}),
         rows: [
           {
             id: "probe-selftest",
@@ -219,6 +231,8 @@ export function selftestChatDetailsLayoutProbe() {
         "unsupported-kind": "bad-kind",
         "generated-image-good": null,
         "generated-image-unrelated": "not-rendered",
+        "localized-labels": null,
+        "localized-missing-label": "missing-structure",
       }[mode]
       const matchesExpected = expected
         ? !result.ok && result.failures.some((f) => f.reason === expected)
@@ -228,10 +242,16 @@ export function selftestChatDetailsLayoutProbe() {
           ? result.measured === 0 &&
             Object.keys(result.counts).length === 5 &&
             Object.values(result.counts).every((count) => count === 0)
-          : !generated ||
-            (mode === "generated-image-good"
-              ? result.measured === 1 && result.counts.images === 1
-              : result.measured === 0 && result.counts.images === 0)
+          : mode === "localized-missing-label"
+            ? result.failures.some(
+                (failure) =>
+                  failure.reason === "missing-structure" &&
+                  failure.detail === "workflow"
+              )
+            : !generated ||
+              (mode === "generated-image-good"
+                ? result.measured === 1 && result.counts.images === 1
+                : result.measured === 0 && result.counts.images === 0)
       outcomes.push({
         mode,
         passed: matchesExpected && coverageCorrect,
