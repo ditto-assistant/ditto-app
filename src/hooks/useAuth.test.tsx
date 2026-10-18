@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { revalidateCredential } from "@/lib/sessionRevocation"
+import type { EnrollOutcome, SharedSession } from "@/lib/sharedSession"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
@@ -24,6 +25,9 @@ const firebaseMocks = vi.hoisted(() => {
     unsubscribeAuth,
     beginAddAccountSession: vi.fn(),
     hydrateAccountSession: vi.fn(),
+    listSignedInUsers: vi.fn(
+      async (): Promise<Array<{ accountID: string; user: unknown }>> => []
+    ),
     removeAccountSession: vi.fn(() => Promise.resolve()),
     restoreAccountSessionUser: vi.fn(
       async (_accountID: string): Promise<unknown> => null
@@ -33,7 +37,12 @@ const firebaseMocks = vi.hoisted(() => {
 })
 
 const sharedSessionMocks = vi.hoisted(() => ({
+  supported: false,
+  enrollAccount: vi.fn(
+    async (_user: unknown): Promise<EnrollOutcome> => "failed"
+  ),
   mirrorSwitch: vi.fn(async (_userID: string) => false),
+  readSharedSession: vi.fn(async (): Promise<SharedSession | null> => null),
   requestHandoff: vi.fn(
     async (_userID: string): Promise<string | null> => null
   ),
@@ -85,7 +94,7 @@ vi.mock("@/lib/firebase", () => ({
   getActiveAccountID: () => "default",
   getActiveAuth: () => firebaseMocks.auth,
   hydrateAccountSession: firebaseMocks.hydrateAccountSession,
-  listSignedInUsers: vi.fn(async () => []),
+  listSignedInUsers: firebaseMocks.listSignedInUsers,
   listAccountSessions: () => firebaseMocks.state.sessions,
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
@@ -96,13 +105,13 @@ vi.mock("@/lib/firebase", () => ({
 }))
 
 vi.mock("../lib/sharedSession", () => ({
-  enrollAccount: vi.fn(async () => false),
+  enrollAccount: sharedSessionMocks.enrollAccount,
   mirrorRemove: vi.fn(async () => false),
   mirrorSignIn: vi.fn(async () => false),
   mirrorSwitch: sharedSessionMocks.mirrorSwitch,
-  readSharedSession: vi.fn(async () => null),
+  readSharedSession: sharedSessionMocks.readSharedSession,
   requestHandoff: sharedSessionMocks.requestHandoff,
-  sharedSessionSupported: () => false,
+  sharedSessionSupported: () => sharedSessionMocks.supported,
 }))
 
 vi.mock("../lib/revenueCatPurchases", () => ({
@@ -551,5 +560,122 @@ describe("AuthProvider revoked credentials", () => {
     await revalidateCredential(revokedUser("uid-unknown"))
 
     expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
+  })
+})
+
+describe("AuthProvider shared roster enrollment", () => {
+  // Accounts the app holds that the shared cookie roster does not list yet.
+  const held = ["uid-a", "uid-b", "uid-c", "uid-d"].map((uid) => ({
+    accountID: `slot-${uid}`,
+    user: { uid },
+  }))
+  const emptyRoster: SharedSession = {
+    userID: "",
+    email: "",
+    emailVerified: false,
+    accounts: [],
+  }
+
+  const loadApp = async () => {
+    render(() => (
+      <AuthProvider>
+        <span>ready</span>
+      </AuthProvider>
+    ))
+    // An enroll that succeeded re-reads the roster once the loop is done.
+    await waitFor(() => {
+      expect(sharedSessionMocks.readSharedSession).toHaveBeenCalledTimes(2)
+    })
+  }
+
+  const enrolledUIDs = () =>
+    sharedSessionMocks.enrollAccount.mock.calls.map(
+      ([user]) => (user as { uid: string }).uid
+    )
+
+  beforeEach(() => {
+    capacitorMocks.isNativePlatform = false
+    firebaseMocks.state.emittedUser = null
+    firebaseMocks.state.sessions = []
+    localStorage.clear()
+    vi.clearAllMocks()
+    sharedSessionMocks.supported = true
+    firebaseMocks.listSignedInUsers.mockResolvedValue(held)
+    sharedSessionMocks.readSharedSession.mockResolvedValue(emptyRoster)
+    sharedSessionMocks.enrollAccount.mockReset()
+  })
+
+  afterEach(() => {
+    sharedSessionMocks.supported = false
+    firebaseMocks.listSignedInUsers.mockResolvedValue([])
+    sharedSessionMocks.readSharedSession.mockResolvedValue(null)
+    sharedSessionMocks.enrollAccount.mockReset()
+    sharedSessionMocks.enrollAccount.mockResolvedValue("failed")
+  })
+
+  it("stops enrolling at the first roster-full answer", async () => {
+    // The backend answers 409 once this browser's roster is at its cap; every
+    // later account would be refused too, so none of them is even asked.
+    sharedSessionMocks.enrollAccount
+      .mockResolvedValueOnce("enrolled")
+      .mockResolvedValue("rosterFull")
+
+    await loadApp()
+
+    expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
+  })
+
+  it("stops enrolling once a request gets no answer", async () => {
+    // Offline, or a jar the edge already refuses: the next account's request
+    // would carry the same cookies to the same place.
+    sharedSessionMocks.enrollAccount
+      .mockResolvedValueOnce("enrolled")
+      .mockResolvedValue("unreachable")
+
+    await loadApp()
+
+    expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
+  })
+
+  it("stops enrolling at a refusal that is not about the account", async () => {
+    // A 403, 429, readable 431 or 5xx would be the next account's answer too.
+    sharedSessionMocks.enrollAccount
+      .mockResolvedValueOnce("enrolled")
+      .mockResolvedValue("refused")
+
+    await loadApp()
+
+    expect(enrolledUIDs()).toEqual(["uid-a", "uid-b"])
+  })
+
+  it("keeps enrolling past an account that fails for its own reasons", async () => {
+    // A revoked token says nothing about the roster's room.
+    sharedSessionMocks.enrollAccount
+      .mockResolvedValueOnce("failed")
+      .mockResolvedValue("enrolled")
+
+    await loadApp()
+
+    expect(enrolledUIDs()).toEqual(["uid-a", "uid-b", "uid-c", "uid-d"])
+  })
+
+  it("does not enroll against a roster it could not read", async () => {
+    // Accounts already in the roster are indistinguishable from new ones
+    // here, and enrolling one again re-mints its cookie.
+    sharedSessionMocks.readSharedSession.mockResolvedValue(null)
+    sharedSessionMocks.enrollAccount.mockResolvedValue("enrolled")
+
+    render(() => (
+      <AuthProvider>
+        <span>ready</span>
+      </AuthProvider>
+    ))
+    await waitFor(() => {
+      expect(sharedSessionMocks.readSharedSession).toHaveBeenCalled()
+    })
+    // Let the rest of the load-time reconciliation run.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(enrolledUIDs()).toEqual([])
   })
 })
