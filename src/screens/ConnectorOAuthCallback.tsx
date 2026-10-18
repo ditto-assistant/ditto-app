@@ -16,7 +16,8 @@ import {
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
-import { useT } from "@/i18n"
+import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { msg, useT } from "@/i18n"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 
 type Phase = "working" | "choose" | "done" | "error"
@@ -46,6 +47,7 @@ export default function ConnectorOAuthCallback() {
   )
   const [picked, setPicked] = createSignal<Set<string>>(new Set())
   const [submitting, setSubmitting] = createSignal(false)
+  const [bonus, setBonus] = createSignal(0)
 
   const authorizationCode = (): string =>
     new URLSearchParams(window.location.search).get("code") ?? ""
@@ -68,6 +70,7 @@ export default function ConnectorOAuthCallback() {
 
   const succeed = (code: string, outcome: ConnectOutcome) => {
     markConnectorOAuthComplete(params.provider, code)
+    setBonus(outcome.connectionBonus)
     announceConnectionBonus(
       outcome.connectionBonus,
       outcome.connection?.displayName ||
@@ -81,7 +84,13 @@ export default function ConnectorOAuthCallback() {
     })
     setPhase("done")
     // Brief beat so the success state is perceivable, then back to settings.
-    window.setTimeout(finishToConnections, 900)
+    // A granted bonus is also shown on this screen and held a little longer:
+    // the toast is page-local, and an onboarding return leaves with a full
+    // navigation that would cut it off.
+    window.setTimeout(
+      finishToConnections,
+      outcome.connectionBonus > 0 ? 2500 : 900
+    )
   }
 
   /**
@@ -305,6 +314,16 @@ export default function ConnectorOAuthCallback() {
             <p class="text-sm text-muted-foreground">
               Connected. Taking you back…
             </p>
+            <Show when={bonus() > 0}>
+              <p
+                class="text-sm font-medium"
+                data-testid="oauth-connection-bonus"
+              >
+                {t(msg("You earned {{amount}} free credits."), {
+                  amount: formatTokens(bonus()),
+                })}
+              </p>
+            </Show>
           </Match>
           <Match when={phase() === "error"}>
             <XCircle class="h-8 w-8 text-destructive" />

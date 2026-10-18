@@ -45,3 +45,17 @@ describe("chat app connection bonus wire shape (DITTO-1070)", () => {
     ).toBe(1_000_000_000)
   })
 })
+
+describe("connection bonus amounts are never negative", () => {
+  it("rejects a negative granted or offered bonus at the boundary", () => {
+    expect(
+      ConnectOutcomeSchema.safeParse({ connectionBonus: -1 }).success
+    ).toBe(false)
+    expect(
+      ConnectorListSchema.safeParse({
+        connectors: [catalogEntry("telegram")],
+        connectionBonuses: { telegram: -1 },
+      }).success
+    ).toBe(false)
+  })
+})

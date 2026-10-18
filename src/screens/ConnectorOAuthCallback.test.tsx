@@ -58,6 +58,38 @@ describe("ConnectorOAuthCallback", () => {
     await waitFor(() => expect(screen.getByText(/Connected/)).toBeTruthy())
   })
 
+  // The toast is page-local and an onboarding return leaves with a full
+  // navigation, so a granted bonus must also be readable on this screen.
+  it("shows a granted connection bonus on the success screen", async () => {
+    savePendingConnectorOAuth("slack", { state: "encrypted-state" })
+    mocks.connectProvider.mockResolvedValue({
+      ok: {
+        connection: { id: "c1", provider: "slack" },
+        connectionBonus: 1_000_000_000,
+      },
+    })
+
+    renderCallback()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("oauth-connection-bonus").textContent).toBe(
+        "You earned 1B free credits."
+      )
+    )
+  })
+
+  it("shows no bonus line when the connection earned none", async () => {
+    savePendingConnectorOAuth("slack", { state: "encrypted-state" })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "c1", provider: "slack" }, connectionBonus: 0 },
+    })
+
+    renderCallback()
+
+    await waitFor(() => expect(screen.getByText(/Connected/)).toBeTruthy())
+    expect(screen.queryByTestId("oauth-connection-bonus")).toBeNull()
+  })
+
   /**
    * Regression: the pending challenge state is single-use, so a SECOND load of
    * the same callback URL used to fall into the "incomplete or expired" branch

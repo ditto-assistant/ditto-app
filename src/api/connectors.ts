@@ -48,7 +48,7 @@ export const ConnectorSchema = z.object({
   // Tokens this account can still earn by connecting this app for the first
   // time (the chat app bonus). Not part of the catalog entry on the wire:
   // listConnectors copies it in from the response's connectionBonuses map.
-  connectionBonus: z.number().optional().default(0),
+  connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
 
@@ -58,7 +58,7 @@ export const ConnectorListSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
   connectionBonuses: z
-    .record(z.string(), z.number())
+    .record(z.string(), z.number().nonnegative())
     .nullable()
     .optional()
     .transform((v) => v ?? {}),
@@ -163,7 +163,7 @@ export const ConnectOutcomeSchema = z.object({
   challenge: ChallengeSchema.optional(),
   // Tokens granted by the chat app bonus for this connection; 0 when none
   // (a reconnect, an app already rewarded, or an older backend).
-  connectionBonus: z.number().optional().default(0),
+  connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type ConnectOutcome = z.infer<typeof ConnectOutcomeSchema>
 
