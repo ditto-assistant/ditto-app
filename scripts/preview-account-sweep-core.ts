@@ -19,7 +19,8 @@
 export const PREVIEW_DOMAIN = "preview-test.heyditto.ai"
 export const PREVIEW_LOGIN_PATTERN =
   /^((?:pr|be|br)[1-9][0-9]*)-[a-z0-9-]+@preview-test\.heyditto\.ai$/
-export const LOCAL_LOGIN_PATTERN = /^local-[a-z0-9-]+@preview-test\.heyditto\.ai$/
+export const LOCAL_LOGIN_PATTERN =
+  /^local-[a-z0-9-]+@preview-test\.heyditto\.ai$/
 export const LOCAL_MAX_AGE_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -43,7 +44,11 @@ export type SpareReason =
 
 export type Verdict =
   | { kind: "non-preview" }
-  | { kind: "delete"; scope: string; reason: "closed" | "merged" | "local-expired" }
+  | {
+      kind: "delete"
+      scope: string
+      reason: "closed" | "merged" | "local-expired"
+    }
   | { kind: "spare"; scope?: string; reason: SpareReason }
 
 const SCOPE_REPOS = {
@@ -53,7 +58,9 @@ const SCOPE_REPOS = {
 } as const
 
 /** The repository and PR number a `pr<N>`/`be<N>`/`br<N>` scope belongs to. */
-export function scopePR(scope: string): { repo: string; number: number } | null {
+export function scopePR(
+  scope: string
+): { repo: string; number: number } | null {
   const match = /^(pr|be|br)([1-9][0-9]*)$/.exec(scope)
   if (!match) return null
   const number = Number(match[2])
@@ -102,7 +109,11 @@ export function classifyLogin(
     if (options.onlyScope) return { kind: "spare", reason: "other-scope" }
     if (!uidMatchesEmail(user)) return { kind: "spare", reason: "uid-mismatch" }
     const createdAt = user.createdAt
-    if (createdAt === undefined || !Number.isFinite(createdAt) || createdAt <= 0)
+    if (
+      createdAt === undefined ||
+      !Number.isFinite(createdAt) ||
+      createdAt <= 0
+    )
       return { kind: "spare", reason: "local-no-created-at" }
     const maxAge = (options.localMaxAgeDays ?? LOCAL_MAX_AGE_DAYS) * DAY_MS
     if (options.now - createdAt > maxAge)
@@ -161,7 +172,10 @@ export function planSweep(
         (plan.selectedByScope.get(verdict.scope) ?? 0) + 1
       )
     } else {
-      plan.spared.set(verdict.reason, (plan.spared.get(verdict.reason) ?? 0) + 1)
+      plan.spared.set(
+        verdict.reason,
+        (plan.spared.get(verdict.reason) ?? 0) + 1
+      )
       if (verdict.reason === "unknown-state" && verdict.scope)
         unknown.add(verdict.scope)
     }

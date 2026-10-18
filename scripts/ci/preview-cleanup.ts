@@ -279,7 +279,12 @@ async function main() {
       // sweep re-reads the PR state and only deletes this closed scope.
       const sweep = spawnSync(
         "bun",
-        ["scripts/preview-account-sweep.ts", "--scope", `pr${number}`, "--apply"],
+        [
+          "scripts/preview-account-sweep.ts",
+          "--scope",
+          `pr${number}`,
+          "--apply",
+        ],
         { stdio: "inherit" }
       )
       if (sweep.error || sweep.status !== 0)

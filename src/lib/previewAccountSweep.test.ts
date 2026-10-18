@@ -7,8 +7,8 @@ import {
   classifyLogin,
   LOCAL_LOGIN_PATTERN,
   planSweep,
-  type PRState,
   PREVIEW_LOGIN_PATTERN,
+  type PRState,
   pullRequestState,
   scopeLogins,
   scopePR,
@@ -256,7 +256,14 @@ describe("planSweep", () => {
     expect(blind.selected.map((user) => user.uid)).toEqual([
       "preview-local-peyton-hero",
     ])
-    expect(blind.unknownScopes).toEqual(["be12", "br7", "pr12", "pr13", "pr14", "pr15"])
+    // br7's only login fails the uid check before its state is consulted.
+    expect(blind.unknownScopes).toEqual([
+      "be12",
+      "pr12",
+      "pr13",
+      "pr14",
+      "pr15",
+    ])
   })
 
   it("never selects outside the reserved domain over a random corpus", () => {

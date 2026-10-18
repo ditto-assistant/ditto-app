@@ -192,7 +192,9 @@ async function main() {
   const lines = report(plan, args, deleted, failed)
   for (const line of lines) console.log(line)
   if (!args.apply && plan.selected.length > 0)
-    console.log(`dry run: would delete ${plan.selected.length}; rerun with --apply`)
+    console.log(
+      `dry run: would delete ${plan.selected.length}; rerun with --apply`
+    )
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
