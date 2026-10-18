@@ -144,6 +144,11 @@ const TOOL_META: Record<
   string,
   { icon: DittoAppIcon; activeLabel: string; doneLabel: string }
 > = {
+  discover_capabilities: {
+    icon: FileText,
+    activeLabel: msg("Looking up Ditto features..."),
+    doneLabel: msg("Looked up Ditto features"),
+  },
   search_web: {
     icon: Globe,
     activeLabel: msg("Searching the web..."),
@@ -644,7 +649,6 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "artifact_delete_proposal",
   "automation_proposal",
   "browser_action_proposal",
-  "capability_walkthrough",
   "composio_action_proposal",
   "feedback_followup_proposal",
   "feedback_proposal",

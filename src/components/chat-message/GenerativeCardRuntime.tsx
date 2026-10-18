@@ -50,7 +50,6 @@ import {
   ComposioActionApprovalCard,
   ComposioActionProposalSchema,
 } from "./ComposioActionApprovalCard"
-import { CapabilityWalkthroughSchema, WalkthroughCard } from "./WalkthroughCard"
 import {
   WorkflowApprovalCard,
   WorkflowApprovalProposalSchema,
@@ -231,11 +230,6 @@ const CARD_ADAPTERS = [
     "artifact_delete_proposal",
     ArtifactDeleteProposalSchema,
     (proposal) => <ArtifactDeleteApprovalCard proposal={proposal} />
-  ),
-  defineCardAdapter(
-    "capability_walkthrough",
-    CapabilityWalkthroughSchema,
-    (walkthrough) => <WalkthroughCard walkthrough={walkthrough} />
   ),
   // Code Mode destructive app actions (Composio) wait for explicit approval.
   defineCardAdapter(
@@ -427,13 +421,6 @@ export function generativeCardMetadata(
           "Review this feedback",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
-      }
-    case "capability_walkthrough":
-      return {
-        eyebrow: "DITTO",
-        title: textField(record, "title", "summary") ?? "Continue with Ditto",
-        status: "Ready",
-        complete: false,
       }
     case "ui_action":
       return {
