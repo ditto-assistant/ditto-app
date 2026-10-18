@@ -52,6 +52,19 @@ export default function MCPCleanupCard() {
   )
 }
 
+type Decision = "approve" | "dismiss" | "undo"
+type DecisionInput = {
+  id: string
+  decision: Decision
+  kg: string | undefined
+  uid: string | undefined
+}
+type Conflict = DecisionInput & { code: string | undefined }
+
+function decisionKey(input: Omit<DecisionInput, "decision">) {
+  return JSON.stringify([input.uid, input.kg, input.id])
+}
+
 function CleanupReview() {
   const t = useT()
   const { user } = useAuth()
@@ -59,11 +72,26 @@ function CleanupReview() {
   const client = useQueryClient()
   const [cursor, setCursor] = createSignal("")
   const [scanned, setScanned] = createSignal(false)
+  const [deciding, setDeciding] = createSignal<Record<string, DecisionInput>>(
+    {}
+  )
+  const [conflicts, setConflicts] = createSignal<Record<string, Conflict>>({})
+  const inScope = (input: Pick<DecisionInput, "kg" | "uid">) =>
+    kg() === input.kg && user()?.uid === input.uid
+  const rowDecision = (id: string) =>
+    deciding()[decisionKey({ id, kg: kg(), uid: user()?.uid })]?.decision
+  const clearConflict = (input: DecisionInput) =>
+    setConflicts((previous) => {
+      const next = { ...previous }
+      delete next[decisionKey(input)]
+      return next
+    })
   createEffect(() => {
     void user()?.uid
     void kg()
     setCursor("")
     setScanned(false)
+    setConflicts({})
   })
   const proposals = useDittoQuery({
     queryKey: () => ["mcpCleanup", kg() ?? ""],
@@ -95,7 +123,7 @@ function CleanupReview() {
       if (kg() !== input.kg || user()?.uid !== input.uid) return
       setCursor(result.nextCursor)
       setScanned(true)
-      decide.reset()
+      setConflicts({})
       await refresh()
     },
     onError: (error: unknown, input) => {
@@ -107,19 +135,20 @@ function CleanupReview() {
     },
   }))
   const decide = createMutation(() => ({
-    mutationFn: (input: {
-      id: string
-      decision: "approve" | "dismiss" | "undo"
-      kg: string | undefined
-      uid: string | undefined
-    }) => decideMCPCleanup(input.kg, input.id, input.decision),
+    mutationFn: (input: DecisionInput) =>
+      decideMCPCleanup(input.kg, input.id, input.decision),
     onSuccess: async (_result, input) => {
-      if (kg() !== input.kg || user()?.uid !== input.uid) return
+      if (!inScope(input)) return
+      clearConflict(input)
       await refresh()
     },
     onError: async (error: unknown, input) => {
       if (kg() !== input.kg || user()?.uid !== input.uid) return
       if (hasErrorStatus(error, 409)) {
+        setConflicts((previous) => ({
+          ...previous,
+          [decisionKey(input)]: { ...input, code: getErrorCode(error) },
+        }))
         if (
           input.decision === "approve" &&
           getErrorCode(error) === "mcp_cleanup_stale"
@@ -135,10 +164,23 @@ function CleanupReview() {
         where: "mcp-cleanup-decision",
       })
     },
+    onSettled: (_result, _error, input) => {
+      setDeciding((previous) => {
+        const next = { ...previous }
+        delete next[decisionKey(input)]
+        return next
+      })
+    },
   }))
-  const busy = () => scan.isPending || decide.isPending
-  const decideInScope = () =>
-    decide.variables?.kg === kg() && decide.variables?.uid === user()?.uid
+  const submitDecision = (id: string, decision: Decision) => {
+    const input = { id, decision, kg: kg(), uid: user()?.uid }
+    const key = decisionKey(input)
+    // Set synchronously: a double click cannot enqueue a second decision.
+    if (deciding()[key]) return
+    setDeciding((previous) => ({ ...previous, [key]: input }))
+    clearConflict(input)
+    decide.mutate(input)
+  }
   return (
     <V2SettingsGroup
       title={<T>MCP thread cleanup</T>}
@@ -152,7 +194,7 @@ function CleanupReview() {
         </T>
       </p>
       <Button
-        disabled={busy()}
+        disabled={scan.isPending || Object.values(deciding()).some(inScope)}
         onClick={() =>
           scan.mutate({ kg: kg(), uid: user()?.uid, after: cursor() })
         }
@@ -186,43 +228,42 @@ function CleanupReview() {
           <T>No cleanup suggestions are waiting for approval.</T>
         </p>
       </Show>
-      <Show
-        when={
-          decide.isError && decideInScope() && hasErrorStatus(decide.error, 409)
-        }
-      >
-        <p role="alert" class="text-sm">
-          <Show
-            when={decide.variables?.decision === "undo"}
-            fallback={
-              <Show
-                when={getErrorCode(decide.error) === "mcp_cleanup_stale"}
-                fallback={
+      <For each={Object.values(conflicts()).filter(inScope)}>
+        {(conflict) => (
+          <p role="alert" class="text-sm">
+            <Show
+              when={conflict.decision === "undo"}
+              fallback={
+                <Show
+                  when={conflict.code === "mcp_cleanup_stale"}
+                  fallback={
+                    <T>
+                      A session changed or is busy. Retry when it is idle, or
+                      dismiss this suggestion and review MCP history again.
+                    </T>
+                  }
+                >
                   <T>
-                    A session changed or is busy. Retry when it is idle, or
-                    dismiss this suggestion and review MCP history again.
+                    This suggestion is out of date and was removed. Review MCP
+                    history again to see current suggestions.
                   </T>
-                }
-              >
-                <T>
-                  This suggestion is out of date and was removed. Review MCP
-                  history again to see current suggestions.
-                </T>
-              </Show>
-            }
-          >
-            <T>
-              Undo is available only while the affected sessions are idle and
-              unchanged.
-            </T>
-          </Show>
-        </p>
-      </Show>
+                </Show>
+              }
+            >
+              <T>
+                Undo is available only while the affected sessions are idle and
+                unchanged.
+              </T>
+            </Show>
+          </p>
+        )}
+      </For>
       <For each={pending()}>
         {(p) => (
           <div
             class="space-y-2 rounded-lg border p-3"
             data-testid="mcp-cleanup-proposal"
+            aria-busy={!!rowDecision(p.id)}
           >
             <p class="text-sm font-medium">{t(cleanupActionLabel(p.action))}</p>
             <p class="break-words text-sm">{p.sourceTitle}</p>
@@ -256,31 +297,27 @@ function CleanupReview() {
             </Show>
             <div class="flex flex-wrap gap-2">
               <Button
-                disabled={busy()}
-                onClick={() =>
-                  decide.mutate({
-                    id: p.id,
-                    decision: "approve",
-                    kg: kg(),
-                    uid: user()?.uid,
-                  })
-                }
+                disabled={scan.isPending || !!rowDecision(p.id)}
+                onClick={() => submitDecision(p.id, "approve")}
               >
-                <T>Approve</T>
+                <Show
+                  when={rowDecision(p.id) !== "approve"}
+                  fallback={<T>Approving…</T>}
+                >
+                  <T>Approve</T>
+                </Show>
               </Button>
               <Button
                 variant="outline"
-                disabled={busy()}
-                onClick={() =>
-                  decide.mutate({
-                    id: p.id,
-                    decision: "dismiss",
-                    kg: kg(),
-                    uid: user()?.uid,
-                  })
-                }
+                disabled={scan.isPending || !!rowDecision(p.id)}
+                onClick={() => submitDecision(p.id, "dismiss")}
               >
-                <T>Dismiss</T>
+                <Show
+                  when={rowDecision(p.id) !== "dismiss"}
+                  fallback={<T>Dismissing…</T>}
+                >
+                  <T>Dismiss</T>
+                </Show>
               </Button>
             </div>
           </div>
@@ -294,17 +331,15 @@ function CleanupReview() {
           >
             <Button
               variant="outline"
-              disabled={busy()}
-              onClick={() =>
-                decide.mutate({
-                  id: p.id,
-                  decision: "undo",
-                  kg: kg(),
-                  uid: user()?.uid,
-                })
-              }
+              disabled={scan.isPending || !!rowDecision(p.id)}
+              onClick={() => submitDecision(p.id, "undo")}
             >
-              <T>Undo</T>
+              <Show
+                when={rowDecision(p.id) !== "undo"}
+                fallback={<T>Undoing…</T>}
+              >
+                <T>Undo</T>
+              </Show>
             </Button>
           </V2SettingsRow>
         )}
