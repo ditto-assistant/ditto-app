@@ -30149,6 +30149,2874 @@
     "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off.": {
       "hash": "f8c2a16b4e69150a",
       "source": "First, save your billing address and card with Stripe. You will review the deposit amount and net credits before paying. Auto-top-up stays off."
+    },
+    ", plus once for each item it goes through": {
+      "hash": "1941dd3093fb997e",
+      "source": ", plus once for each item it goes through"
+    },
+    "“{0}” is ready as a workflow": {
+      "hash": "5fb10a3d42745890",
+      "source": "“{0}” is ready as a workflow"
+    },
+    "“{0}” will run as a guide in chat": {
+      "hash": "ba57bdfb27fb27dd",
+      "source": "“{0}” will run as a guide in chat"
+    },
+    "{{account}} was signed out on this device. Sign in again.": {
+      "hash": "a870419391eac467",
+      "source": "{{account}} was signed out on this device. Sign in again."
+    },
+    "{{amount}} credits / month": {
+      "hash": "50e7bbc5e8777631",
+      "source": "{{amount}} credits / month"
+    },
+    "{{from}} to {{until}}": {
+      "hash": "270171641a99b901",
+      "source": "{{from}} to {{until}}"
+    },
+    "{{label}} updated": {
+      "hash": "c181d91ffd888e56",
+      "source": "{{label}} updated"
+    },
+    "{{n}} of its {{of}} steps run as fixed steps, with no AI and at no cost.": {
+      "hash": "637975bf4da87ba6",
+      "source": "{{n}} of its {{of}} steps run as fixed steps, with no AI and at no cost."
+    },
+    "{{range}}, then changed": {
+      "hash": "30f9277fee4d2c8d",
+      "source": "{{range}}, then changed"
+    },
+    "{{range}}, then ended": {
+      "hash": "eea49bfdb5eaeb72",
+      "source": "{{range}}, then ended"
+    },
+    "{{seats}} seats included, extra seats {{price}} / month": {
+      "hash": "6217153e7a589265",
+      "source": "{{seats}} seats included, extra seats {{price}} / month"
+    },
+    "{{tier}} · Payment needed": {
+      "hash": "f3388941c93a1db4",
+      "source": "{{tier}} · Payment needed"
+    },
+    "{0} Ditto reward": {
+      "hash": "cf47a7aac8fa7a98",
+      "source": "{0} Ditto reward"
+    },
+    "{0} full member licenses assigned out of {1} total licensed seats. Invitations and members without a full license do not consume a seat.": {
+      "hash": "e9277fc870dd4ddb",
+      "source": "{0} full member licenses assigned out of {1} total licensed seats. Invitations and members without a full license do not consume a seat."
+    },
+    "{0} in usage credits": {
+      "hash": "69f9259395e93875",
+      "source": "{0} in usage credits"
+    },
+    "{0} of credits each month · {1} seat": {
+      "hash": "fc47abff50c2f4a0",
+      "source": "{0} of credits each month · {1} seat"
+    },
+    "{0} of credits each month · {1} seats": {
+      "hash": "5056633782160fea",
+      "source": "{0} of credits each month · {1} seats"
+    },
+    "{0} open · {1} drafts · {2} closed": {
+      "hash": "070a8107ce486692",
+      "source": "{0} open · {1} drafts · {2} closed"
+    },
+    "{0} saved memories": {
+      "hash": "4984d1d7611ca1d8",
+      "source": "{0} saved memories"
+    },
+    "{0} seat": {
+      "hash": "cde67c0353566b3a",
+      "source": "{0} seat"
+    },
+    "{0} seats": {
+      "hash": "490e9d406fc1aad0",
+      "source": "{0} seats"
+    },
+    "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits.": {
+      "hash": "326e519e1770a091",
+      "source": "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared usage. Replacing a member does not replenish credits."
+    },
+    "{0} total licensed seats": {
+      "hash": "68e906a8dc048369",
+      "source": "{0} total licensed seats"
+    },
+    "{0} used of {1}. Reserved: {2}. Remaining: {3}.": {
+      "hash": "b2bca303f039761a",
+      "source": "{0} used of {1}. Reserved: {2}. Remaining: {3}."
+    },
+    "{n} links": {
+      "hash": "68ef5441ee01b718",
+      "source": "{n} links"
+    },
+    "{n} parts, worked on at the same time": {
+      "hash": "81b6d6ceef0ebf2d",
+      "source": "{n} parts, worked on at the same time"
+    },
+    "{n} subjects": {
+      "hash": "ee43dcbba823a50e",
+      "source": "{n} subjects"
+    },
+    "{n} topics": {
+      "hash": "ab15c76c6fd6c0e5",
+      "source": "{n} topics"
+    },
+    "/ month": {
+      "hash": "57cbd84fd6e0495f",
+      "source": "/ month"
+    },
+    "1 link": {
+      "hash": "386a38e964cb4ad5",
+      "source": "1 link"
+    },
+    "1 part": {
+      "hash": "d030994c7f3a1136",
+      "source": "1 part"
+    },
+    "1 subject": {
+      "hash": "ceee4aaa4684cec6",
+      "source": "1 subject"
+    },
+    "1 topic": {
+      "hash": "a43942785b2b4f85",
+      "source": "1 topic"
+    },
+    "1. Add a payment method": {
+      "hash": "49fefab6d64390f2",
+      "source": "1. Add a payment method"
+    },
+    "2. Choose your refill limits": {
+      "hash": "e206fe5ba49c8c8c",
+      "source": "2. Choose your refill limits"
+    },
+    "3. Save your changes": {
+      "hash": "96b66529c8d20bd4",
+      "source": "3. Save your changes"
+    },
+    "3. Turn on auto-top-up": {
+      "hash": "77ef519244aab447",
+      "source": "3. Turn on auto-top-up"
+    },
+    "a date": {
+      "hash": "bfc458fa06f681d6",
+      "source": "a date"
+    },
+    "a few sentences": {
+      "hash": "4c2fcd8ab8db6eb7",
+      "source": "a few sentences"
+    },
+    "a number": {
+      "hash": "d24f1fa16d122006",
+      "source": "a number"
+    },
+    "A paid plan is required before new funded work can run. Existing data remains available for reading, export and deletion.": {
+      "hash": "befffdc23d094fd4",
+      "source": "A paid plan is required before new funded work can run. Existing data remains available for reading, export and deletion."
+    },
+    "A passport is a plain .zip with no proprietary format. Ditto builds and signs it, then streams it to you without keeping a copy.": {
+      "hash": "fc1d989adbdef618",
+      "source": "A passport is a plain .zip with no proprietary format. Ditto builds and signs it, then streams it to you without keeping a copy."
+    },
+    "A refunded or disputed payment needs reconciliation before new funded work. Existing data remains available for reading, export and deletion.": {
+      "hash": "0a7545ba83f49533",
+      "source": "A refunded or disputed payment needs reconciliation before new funded work. Existing data remains available for reading, export and deletion."
+    },
+    "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management.": {
+      "hash": "b3ff5cf146c0581c",
+      "source": "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management."
+    },
+    "A session changed or is busy. Retry when it is idle, or dismiss this suggestion and review MCP history again.": {
+      "hash": "bdb03519ab1231c8",
+      "source": "A session changed or is busy. Retry when it is idle, or dismiss this suggestion and review MCP history again."
+    },
+    "a short answer": {
+      "hash": "5d10030bf3ee4cee",
+      "source": "a short answer"
+    },
+    "A signed export of the selected workspace.": {
+      "hash": "6ce71cebe5922c17",
+      "source": "A signed export of the selected workspace."
+    },
+    "A top-up payment is pending. Credits are added after payment succeeds. Disabling stops future charges; a payment already in progress may still complete.": {
+      "hash": "a235bc3cb7dc4054",
+      "source": "A top-up payment is pending. Credits are added after payment succeeds. Disabling stops future charges; a payment already in progress may still complete."
+    },
+    "A workflow made from one of your chats is ready to review.": {
+      "hash": "819b337d651ddd41",
+      "source": "A workflow made from one of your chats is ready to review."
+    },
+    "A workflow stopped to ask you a question or for your approval.": {
+      "hash": "d00f1a1a8e937005",
+      "source": "A workflow stopped to ask you a question or for your approval."
+    },
+    "About you": {
+      "hash": "428f4d00b7fff988",
+      "source": "About you"
+    },
+    "Access the partner playbook and guided sales flows. This does not grant access to your memories, spend credits or enroll you as an approved partner.": {
+      "hash": "8fede47565afd512",
+      "source": "Access the partner playbook and guided sales flows. This does not grant access to your memories, spend credits or enroll you as an approved partner."
+    },
+    "Active Code apps": {
+      "hash": "9636a09beff105c4",
+      "source": "Active Code apps"
+    },
+    "Active workflows": {
+      "hash": "1128a1160fb5567a",
+      "source": "Active workflows"
+    },
+    "Add a payment method in step 1 before turning on auto-top-up.": {
+      "hash": "4306d8d64975dfce",
+      "source": "Add a payment method in step 1 before turning on auto-top-up."
+    },
+    "Add an instruction for this document.": {
+      "hash": "441354a577519662",
+      "source": "Add an instruction for this document."
+    },
+    "Add at least one choice for “{{name}}”.": {
+      "hash": "a5c3312fec22e6ad",
+      "source": "Add at least one choice for “{{name}}”."
+    },
+    "Add at least one choice, separated by commas.": {
+      "hash": "23c4c7c6638fddfb",
+      "source": "Add at least one choice, separated by commas."
+    },
+    "Add billing details and continue": {
+      "hash": "3a2c41f3181b7bf6",
+      "source": "Add billing details and continue"
+    },
+    "Add billing details, then update this member's license": {
+      "hash": "a9ffb30904f55337",
+      "source": "Add billing details, then update this member's license"
+    },
+    "Add Command, Ctrl, Alt, or Shift to the shortcut.": {
+      "hash": "1e2994278a545bdb",
+      "source": "Add Command, Ctrl, Alt, or Shift to the shortcut."
+    },
+    "Add payment method": {
+      "hash": "5ac8ccf9111cd03d",
+      "source": "Add payment method"
+    },
+    "Add something about you": {
+      "hash": "fd8f7e76bab031c0",
+      "source": "Add something about you"
+    },
+    "Additional usage varies and requires funded credits and spending consent. Auto-top-up is opt-in.": {
+      "hash": "0509249f7fb6b10a",
+      "source": "Additional usage varies and requires funded credits and spending consent. Auto-top-up is opt-in."
+    },
+    "After": {
+      "hash": "7b68fe5510851da3",
+      "source": "After"
+    },
+    "AI is not used in a run": {
+      "hash": "e686f3a0e38f0737",
+      "source": "AI is not used in a run"
+    },
+    "AI is used {{n}} times per run": {
+      "hash": "ea1717ba50ca0bb7",
+      "source": "AI is used {{n}} times per run"
+    },
+    "AI is used once per run": {
+      "hash": "0e564438930227ec",
+      "source": "AI is used once per run"
+    },
+    "AI step (a goal in plain words)": {
+      "hash": "4b740510b0e3ec49",
+      "source": "AI step (a goal in plain words)"
+    },
+    "All shortcuts restored to their defaults": {
+      "hash": "92924d44f786dc98",
+      "source": "All shortcuts restored to their defaults"
+    },
+    "Allow an answer that isn't listed": {
+      "hash": "beb4b0f8a219f6b7",
+      "source": "Allow an answer that isn't listed"
+    },
+    "Allow notifications": {
+      "hash": "001559c8913cdf3d",
+      "source": "Allow notifications"
+    },
+    "Allow purchased credits to fund usage after the included allowance is exhausted": {
+      "hash": "2b6f63376bae42cd",
+      "source": "Allow purchased credits to fund usage after the included allowance is exhausted"
+    },
+    "Allowing {{tool}}…": {
+      "hash": "0b624ec0db526c9d",
+      "source": "Allowing {{tool}}…"
+    },
+    "Allowing…": {
+      "hash": "ff49ba8724e14662",
+      "source": "Allowing…"
+    },
+    "Already used by {{label}}. Try another.": {
+      "hash": "7ce024438718cdff",
+      "source": "Already used by {{label}}. Try another."
+    },
+    "An AI step needs a goal.": {
+      "hash": "d66fabb37657425a",
+      "source": "An AI step needs a goal."
+    },
+    "and {{n}} more": {
+      "hash": "43888e15d6af656d",
+      "source": "and {{n}} more"
+    },
+    "Any public host that speaks the OpenAI chat-completions API, including another Ditto endpoint.": {
+      "hash": "87266fa7d80e609b",
+      "source": "Any public host that speaks the OpenAI chat-completions API, including another Ditto endpoint."
+    },
+    "Anything that runs on your own key is free in Ditto: no credits and no markup. On Free, Flex and Plus, a model key also lets you pick that key's models instead of Auto. Operations Ditto runs for you, including fallbacks, use your balance at the listed price with the standard 15% service markup.": {
+      "hash": "867fbd1835564b92",
+      "source": "Anything that runs on your own key is free in Ditto: no credits and no markup. On Free, Flex and Plus, a model key also lets you pick that key's models instead of Auto. Operations Ditto runs for you, including fallbacks, use your balance at the listed price with the standard 15% service markup."
+    },
+    "App development needs an eligible company": {
+      "hash": "1e4f9df5da773e85",
+      "source": "App development needs an eligible company"
+    },
+    "App shortcuts work with desktop and hardware keyboards. Some combinations may remain reserved by your browser or operating system.": {
+      "hash": "0642bd5114be2f32",
+      "source": "App shortcuts work with desktop and hardware keyboards. Some combinations may remain reserved by your browser or operating system."
+    },
+    "Applied the edit to the document.": {
+      "hash": "ec256276fb7e1242",
+      "source": "Applied the edit to the document."
+    },
+    "Apply changes": {
+      "hash": "85045ccc056780a7",
+      "source": "Apply changes"
+    },
+    "Apply my 20% discount": {
+      "hash": "afa195f98497e0ba",
+      "source": "Apply my 20% discount"
+    },
+    "Apply the discount to the next invoice of your current monthly plan. Your plan and billing date stay the same.": {
+      "hash": "62df00d344d6e7fe",
+      "source": "Apply the discount to the next invoice of your current monthly plan. Your plan and billing date stay the same."
+    },
+    "Approval canceled": {
+      "hash": "2b96e911dd6f000e",
+      "source": "Approval canceled"
+    },
+    "Approval expired": {
+      "hash": "70d86a3f48cd9a1c",
+      "source": "Approval expired"
+    },
+    "Approval timed out. No feedback was sent.": {
+      "hash": "816357f0a4863b72",
+      "source": "Approval timed out. No feedback was sent."
+    },
+    "Approving…": {
+      "hash": "e99dcb0a97a2320d",
+      "source": "Approving…"
+    },
+    "As a skill, AI re-reads the whole skill on every turn.": {
+      "hash": "d7852f9684cc3849",
+      "source": "As a skill, AI re-reads the whole skill on every turn."
+    },
+    "Ask for another change…": {
+      "hash": "8ccc50040b2ef2a3",
+      "source": "Ask for another change…"
+    },
+    "Auto chooses the model for you. Add your own provider key to pick its models, or upgrade to Pro to pick any model and use Fusion.": {
+      "hash": "ae919e264623061f",
+      "source": "Auto chooses the model for you. Add your own provider key to pick its models, or upgrade to Pro to pick any model and use Fusion."
+    },
+    "Auto-top-up is off.": {
+      "hash": "93fb60726549b6da",
+      "source": "Auto-top-up is off."
+    },
+    "Auto-top-up is off. No automatic charges will be made.": {
+      "hash": "ac18e60189b7e05f",
+      "source": "Auto-top-up is off. No automatic charges will be made."
+    },
+    "Auto-top-up is on.": {
+      "hash": "cd7823ea829a62b9",
+      "source": "Auto-top-up is on."
+    },
+    "Auto-top-up is paused because a recent payment was refunded or disputed. You can still turn it off.": {
+      "hash": "b096c8b4d7525a55",
+      "source": "Auto-top-up is paused because a recent payment was refunded or disputed. You can still turn it off."
+    },
+    "Auto-top-up is paused while new billing purchases are unavailable. No new automatic charges start; a payment already in progress may still complete. Your setting stays on and refills resume when purchases reopen. Turn it off to stop them.": {
+      "hash": "3cb8120589ab6696",
+      "source": "Auto-top-up is paused while new billing purchases are unavailable. No new automatic charges start; a payment already in progress may still complete. Your setting stays on and refills resume when purchases reopen. Turn it off to stop them."
+    },
+    "Auto-top-up settings are unavailable. Try again before making changes.": {
+      "hash": "3da2092e41cbd0b5",
+      "source": "Auto-top-up settings are unavailable. Try again before making changes."
+    },
+    "Automatic charges this month: {0}. Pending charges: {1}. Manual purchases and your subscription are separate.": {
+      "hash": "045b25d039eb055e",
+      "source": "Automatic charges this month: {0}. Pending charges: {1}. Manual purchases and your subscription are separate."
+    },
+    "Automatic credit top-ups": {
+      "hash": "419909fa394eec3f",
+      "source": "Automatic credit top-ups"
+    },
+    "Automatically add credits when your balance runs low. Off until you opt in.": {
+      "hash": "1968cf0977dabd42",
+      "source": "Automatically add credits when your balance runs low. Off until you opt in."
+    },
+    "Automatically organize saved memories": {
+      "hash": "58ba600c7ab92843",
+      "source": "Automatically organize saved memories"
+    },
+    "Available for new work": {
+      "hash": "e37cd5ab943914aa",
+      "source": "Available for new work"
+    },
+    "Available to this Ditto": {
+      "hash": "5000edb3f199f9be",
+      "source": "Available to this Ditto"
+    },
+    "Balance threshold (USD)": {
+      "hash": "96ef9978840fd0d8",
+      "source": "Balance threshold (USD)"
+    },
+    "Before": {
+      "hash": "9bb725005055412c",
+      "source": "Before"
+    },
+    "Birthdays": {
+      "hash": "a0164f21d8741f56",
+      "source": "Birthdays"
+    },
+    "Blocked. Allow notifications for Ditto in your browser or system settings.": {
+      "hash": "aea1264e645f4780",
+      "source": "Blocked. Allow notifications for Ditto in your browser or system settings."
+    },
+    "Buy credits instead": {
+      "hash": "2ef44d8f9d70a3ad",
+      "source": "Buy credits instead"
+    },
+    "Call is still active. You can ask a new question or end the call.": {
+      "hash": "1a034dad596c1f95",
+      "source": "Call is still active. You can ask a new question or end the call."
+    },
+    "Capacity grace ends {0}. Reads, exports and deletion stay available.": {
+      "hash": "0d669a2e633c628f",
+      "source": "Capacity grace ends {0}. Reads, exports and deletion stay available."
+    },
+    "Change {{label}} shortcut, currently {{binding}}": {
+      "hash": "804424d53f92c20e",
+      "source": "Change {{label}} shortcut, currently {{binding}}"
+    },
+    "Change payment method": {
+      "hash": "6e1b3d4c493ef1e2",
+      "source": "Change payment method"
+    },
+    "Change undone": {
+      "hash": "e18ed8fe51c5ff6f",
+      "source": "Change undone"
+    },
+    "Changes applied": {
+      "hash": "9cf6dbd76c0ce2a2",
+      "source": "Changes applied"
+    },
+    "chat": {
+      "hash": "31e06f7d89feb99a",
+      "source": "chat"
+    },
+    "Chat connections require a paid plan": {
+      "hash": "3479d787decc9790",
+      "source": "Chat connections require a paid plan"
+    },
+    "Chat connections require a paid plan. Compare plans in Settings › Usage to connect this app.": {
+      "hash": "319590037b92fae6",
+      "source": "Chat connections require a paid plan. Compare plans in Settings › Usage to connect this app."
+    },
+    "Check the provider URL": {
+      "hash": "df4fd35141c0b176",
+      "source": "Check the provider URL"
+    },
+    "Check your connection and try again. If the problem continues, reload Ditto.": {
+      "hash": "33482ff44fe22214",
+      "source": "Check your connection and try again. If the problem continues, reload Ditto."
+    },
+    "Checking company access…": {
+      "hash": "2c739626ceda0fd7",
+      "source": "Checking company access…"
+    },
+    "Checking model access…": {
+      "hash": "2141564b816ad7e3",
+      "source": "Checking model access…"
+    },
+    "Checking plan access…": {
+      "hash": "f41dc3d31768defa",
+      "source": "Checking plan access…"
+    },
+    "Checking workspace access…": {
+      "hash": "8f3aab607a742344",
+      "source": "Checking workspace access…"
+    },
+    "Checking your reward…": {
+      "hash": "25cd9a388c731a11",
+      "source": "Checking your reward…"
+    },
+    "Choices": {
+      "hash": "2f75b64ac9163e81",
+      "source": "Choices"
+    },
+    "Choose {{plan}}": {
+      "hash": "7d0f39900b2d5267",
+      "source": "Choose {{plan}}"
+    },
+    "Choose a direction": {
+      "hash": "c1120f24153bd83e",
+      "source": "Choose a direction"
+    },
+    "Choose a Ditto plan": {
+      "hash": "c5a33285cd8670b9",
+      "source": "Choose a Ditto plan"
+    },
+    "Choose a file": {
+      "hash": "3e10c3cd6e0d1448",
+      "source": "Choose a file"
+    },
+    "Choose a plan": {
+      "hash": "4c6fab7d6595acd7",
+      "source": "Choose a plan"
+    },
+    "Choose a skill": {
+      "hash": "70a5cc6292024819",
+      "source": "Choose a skill"
+    },
+    "Choose filters, then show the matching models. Your choices apply as you change them.": {
+      "hash": "86fabe4716926a15",
+      "source": "Choose filters, then show the matching models. Your choices apply as you change them."
+    },
+    "Choose how to pay for usage, then review the price before continuing.": {
+      "hash": "2be8fad6cfe0b773",
+      "source": "Choose how to pay for usage, then review the price before continuing."
+    },
+    "Choose Markdown file": {
+      "hash": "da4b40493f5a2bc4",
+      "source": "Choose Markdown file"
+    },
+    "Choose the key combinations that keep Ditto close at hand. Bindings are saved on this device.": {
+      "hash": "68c7c078736ea070",
+      "source": "Choose the key combinations that keep Ditto close at hand. Bindings are saved on this device."
+    },
+    "Choose what to include.": {
+      "hash": "13efbeaae80328c5",
+      "source": "Choose what to include."
+    },
+    "Choose what you'd like to receive. You can use Ditto without these emails and change your choices through any email's preferences link.": {
+      "hash": "8eede8bde02464a8",
+      "source": "Choose what you'd like to receive. You can use Ditto without these emails and change your choices through any email's preferences link."
+    },
+    "Claim reward": {
+      "hash": "345ee1d9e594a9e1",
+      "source": "Claim reward"
+    },
+    "Cleanup applied": {
+      "hash": "3fa1e7fd7a8d3df7",
+      "source": "Cleanup applied"
+    },
+    "Cleanup suggestions couldn't be loaded.": {
+      "hash": "eb1604751e189ae4",
+      "source": "Cleanup suggestions couldn't be loaded."
+    },
+    "Close document assistant": {
+      "hash": "ce2f649d1c6c789a",
+      "source": "Close document assistant"
+    },
+    "Close model filters": {
+      "hash": "ebd7c9a23b8a103e",
+      "source": "Close model filters"
+    },
+    "Close repository selector": {
+      "hash": "6fc061dea641a6f5",
+      "source": "Close repository selector"
+    },
+    "Close setup": {
+      "hash": "ef0e47fa2625d2b3",
+      "source": "Close setup"
+    },
+    "Close skills": {
+      "hash": "309ec5679c5c62cb",
+      "source": "Close skills"
+    },
+    "Close the code step reference": {
+      "hash": "7724d830afd479df",
+      "source": "Close the code step reference"
+    },
+    "Code step": {
+      "hash": "ba8581d4de95a285",
+      "source": "Code step"
+    },
+    "Code step reference": {
+      "hash": "493ba0f636864c79",
+      "source": "Code step reference"
+    },
+    "Compacting conversation…": {
+      "hash": "3009824f48008f8f",
+      "source": "Compacting conversation…"
+    },
+    "Compacting working context…": {
+      "hash": "d35c2b33eabfc393",
+      "source": "Compacting working context…"
+    },
+    "Compaction didn't finish. Ditto will try again later.": {
+      "hash": "674c3896d7b50b49",
+      "source": "Compaction didn't finish. Ditto will try again later."
+    },
+    "Company access couldn't be checked.": {
+      "hash": "54b0e3cc5c0dd3df",
+      "source": "Company access couldn't be checked."
+    },
+    "Company settings are not available for this account.": {
+      "hash": "a99386c91059627f",
+      "source": "Company settings are not available for this account."
+    },
+    "Compare all plans on our pricing page (opens in a new tab)": {
+      "hash": "14bc0966c5007245",
+      "source": "Compare all plans on our pricing page (opens in a new tab)"
+    },
+    "Confirm and continue": {
+      "hash": "bae9a1332c2fdfcb",
+      "source": "Confirm and continue"
+    },
+    "Confirm the code from your terminal to run {0} on {1}.": {
+      "hash": "5bc49c6e36612a59",
+      "source": "Confirm the code from your terminal to run {0} on {1}."
+    },
+    "Connect to Ditto Partners": {
+      "hash": "26c607e1b9240aa6",
+      "source": "Connect to Ditto Partners"
+    },
+    "Connected chat": {
+      "hash": "b10cbcb3e22083ed",
+      "source": "Connected chat"
+    },
+    "Connecting…": {
+      "hash": "72021eb70e91b4d5",
+      "source": "Connecting…"
+    },
+    "Connection changed before approval. No feedback was sent.": {
+      "hash": "39451c957e6e7cd8",
+      "source": "Connection changed before approval. No feedback was sent."
+    },
+    "Connection recovered. Please tell me what you’d like to do next.": {
+      "hash": "9a46135c79e562d7",
+      "source": "Connection recovered. Please tell me what you’d like to do next."
+    },
+    "Connection recovered. Unmute to continue.": {
+      "hash": "251dcc685d5dac71",
+      "source": "Connection recovered. Unmute to continue."
+    },
+    "Consolidate MCP sessions": {
+      "hash": "b744154b7fd77d19",
+      "source": "Consolidate MCP sessions"
+    },
+    "Contents": {
+      "hash": "437aea62a5bd6ad4",
+      "source": "Contents"
+    },
+    "Continue on Stripe in your browser": {
+      "hash": "be927e3383145c46",
+      "source": "Continue on Stripe in your browser"
+    },
+    "Continue reviewing history": {
+      "hash": "ea244516e66b962f",
+      "source": "Continue reviewing history"
+    },
+    "Continue to Flex Checkout": {
+      "hash": "46808de4a75f242f",
+      "source": "Continue to Flex Checkout"
+    },
+    "Continue to Stripe": {
+      "hash": "0c45ad0c9a4dbe5d",
+      "source": "Continue to Stripe"
+    },
+    "Continue with monthly Plus": {
+      "hash": "b0288055a6044b1e",
+      "source": "Continue with monthly Plus"
+    },
+    "Continue with monthly Pro": {
+      "hash": "916b905e84d83c2a",
+      "source": "Continue with monthly Pro"
+    },
+    "Control alerts delivered to this installed app.": {
+      "hash": "cb545b4293f47fb9",
+      "source": "Control alerts delivered to this installed app."
+    },
+    "Copying…": {
+      "hash": "d250fad8b1a28a6f",
+      "source": "Copying…"
+    },
+    "Correct": {
+      "hash": "aca01a1a3a27d35c",
+      "source": "Correct"
+    },
+    "Correct: {{fact}}": {
+      "hash": "5b09ca68c4cd03db",
+      "source": "Correct: {{fact}}"
+    },
+    "Corrected value": {
+      "hash": "41de34995b255355",
+      "source": "Corrected value"
+    },
+    "Could not check plan access. Please try again.": {
+      "hash": "e29e2932eeba55db",
+      "source": "Could not check plan access. Please try again."
+    },
+    "Could not refresh. Showing your saved files.": {
+      "hash": "12e2612bbac30338",
+      "source": "Could not refresh. Showing your saved files."
+    },
+    "Couldn't apply the newsletter offer": {
+      "hash": "e2dbcdb431975f79",
+      "source": "Couldn't apply the newsletter offer"
+    },
+    "Couldn't change the default account.": {
+      "hash": "a599332366ce7b57",
+      "source": "Couldn't change the default account."
+    },
+    "Couldn't change the MCP session": {
+      "hash": "32c3117c445ee233",
+      "source": "Couldn't change the MCP session"
+    },
+    "Couldn't check the provider URL": {
+      "hash": "b07ea73f09bdae84",
+      "source": "Couldn't check the provider URL"
+    },
+    "Couldn't complete this action. Please try again.": {
+      "hash": "66d2b314d59d7e84",
+      "source": "Couldn't complete this action. Please try again."
+    },
+    "Couldn't delete the task": {
+      "hash": "57f3e7e4572f9187",
+      "source": "Couldn't delete the task"
+    },
+    "Couldn't edit the document": {
+      "hash": "b9098559739b688c",
+      "source": "Couldn't edit the document"
+    },
+    "Couldn't import the skill": {
+      "hash": "b44b13e22ffe8358",
+      "source": "Couldn't import the skill"
+    },
+    "Couldn't load organization billing status": {
+      "hash": "a1e9335ef8579410",
+      "source": "Couldn't load organization billing status"
+    },
+    "Couldn't load skills.": {
+      "hash": "3fe085ef58973f4f",
+      "source": "Couldn't load skills."
+    },
+    "Couldn't load this guide's instructions.": {
+      "hash": "0aad4319f4de078d",
+      "source": "Couldn't load this guide's instructions."
+    },
+    "Couldn't load what Ditto knows about you": {
+      "hash": "965ab8ac904e1a1d",
+      "source": "Couldn't load what Ditto knows about you"
+    },
+    "Couldn’t open this panel": {
+      "hash": "ea387284d992f9a2",
+      "source": "Couldn’t open this panel"
+    },
+    "Couldn't put that back": {
+      "hash": "1cb98eb5e1895255",
+      "source": "Couldn't put that back"
+    },
+    "Couldn't read the file": {
+      "hash": "0bfea306eab12272",
+      "source": "Couldn't read the file"
+    },
+    "Couldn't remove that": {
+      "hash": "896e85eaa7e639a4",
+      "source": "Couldn't remove that"
+    },
+    "Couldn't save that": {
+      "hash": "4ee3e155463fcb96",
+      "source": "Couldn't save that"
+    },
+    "Couldn't save the provider key": {
+      "hash": "5cdb917f047271c1",
+      "source": "Couldn't save the provider key"
+    },
+    "Couldn't scan MCP history": {
+      "hash": "3b3cac29a94647c7",
+      "source": "Couldn't scan MCP history"
+    },
+    "Couldn’t send feedback": {
+      "hash": "cfe976d4329da616",
+      "source": "Couldn’t send feedback"
+    },
+    "Couldn't send your answer": {
+      "hash": "f1c38d9affb9d081",
+      "source": "Couldn't send your answer"
+    },
+    "Credit purchases are paused because the payment or tax policy could not be verified. No credits or charges were created. Try again after billing support confirms availability.": {
+      "hash": "068b14db0d2f7be4",
+      "source": "Credit purchases are paused because the payment or tax policy could not be verified. No credits or charges were created. Try again after billing support confirms availability."
+    },
+    "Current legacy subscription": {
+      "hash": "95a897614e728562",
+      "source": "Current legacy subscription"
+    },
+    "Current theme": {
+      "hash": "4089af3e4041ac84",
+      "source": "Current theme"
+    },
+    "Current voice": {
+      "hash": "732f2be2e29dc0d2",
+      "source": "Current voice"
+    },
+    "Declining {{tool}}…": {
+      "hash": "95d00cfb19e75188",
+      "source": "Declining {{tool}}…"
+    },
+    "Declining request…": {
+      "hash": "29636759dcf4a978",
+      "source": "Declining request…"
+    },
+    "Declining…": {
+      "hash": "fb03c72b9ced6a80",
+      "source": "Declining…"
+    },
+    "Default {{name}} account updated.": {
+      "hash": "4a73956b8744ffe7",
+      "source": "Default {{name}} account updated."
+    },
+    "Default limits give members a share of the org allowance. The owner can adjust individual limits; unused headroom remains in the shared pool.": {
+      "hash": "d248a32498680073",
+      "source": "Default limits give members a share of the org allowance. The owner can adjust individual limits; unused headroom remains in the shared pool."
+    },
+    "Default monthly member limit (USD)": {
+      "hash": "bb9f7c4aa2c1e492",
+      "source": "Default monthly member limit (USD)"
+    },
+    "Deposit: {0}. Payment total including tax: {1}. Payment fee reserve: {2}. Net usage credits: {3}. Quote expires {4}.": {
+      "hash": "51fb7f7d8415bd65",
+      "source": "Deposit: {0}. Payment total including tax: {1}. Payment fee reserve: {2}. Net usage credits: {3}. Quote expires {4}."
+    },
+    "Destination: {0}": {
+      "hash": "20783c91d943bc50",
+      "source": "Destination: {0}"
+    },
+    "Developer apps and API keys require a personal company or a team company where your role is Owner or Admin.": {
+      "hash": "60563a15b71aee86",
+      "source": "Developer apps and API keys require a personal company or a team company where your role is Owner or Admin."
+    },
+    "Developer-distribution apps": {
+      "hash": "0e78a661e861b766",
+      "source": "Developer-distribution apps"
+    },
+    "Diet": {
+      "hash": "0f81aa60e0df8ad8",
+      "source": "Diet"
+    },
+    "Disable auto-top-up": {
+      "hash": "75d2e76e889297cd",
+      "source": "Disable auto-top-up"
+    },
+    "Discard request": {
+      "hash": "fee76d27cd2c780d",
+      "source": "Discard request"
+    },
+    "Discarded the proposal. The document was not changed.": {
+      "hash": "657379d206c7466f",
+      "source": "Discarded the proposal. The document was not changed."
+    },
+    "Dismiss: {{title}}": {
+      "hash": "dec86bac5269b226",
+      "source": "Dismiss: {{title}}"
+    },
+    "Ditto {0}": {
+      "hash": "c020d391e0db2cdb",
+      "source": "Ditto {0}"
+    },
+    "Ditto chooses the right agent and session within the permissions listed above. Turn this off to select a fixed destination.": {
+      "hash": "79d773702d22efb3",
+      "source": "Ditto chooses the right agent and session within the permissions listed above. Turn this off to select a fixed destination."
+    },
+    "Ditto couldn't make this change without affecting protected formatting or content. Try a smaller selection or a more specific request.": {
+      "hash": "0eb52b6f2315bf7b",
+      "source": "Ditto couldn't make this change without affecting protected formatting or content. Try a smaller selection or a more specific request."
+    },
+    "Ditto couldn't match part of this document. Try again.": {
+      "hash": "d5b22a188614dea5",
+      "source": "Ditto couldn't match part of this document. Try again."
+    },
+    "Ditto couldn't prepare that edit. Try a more specific request.": {
+      "hash": "55140e67306b97ac",
+      "source": "Ditto couldn't prepare that edit. Try a more specific request."
+    },
+    "Ditto didn't change any text. Try a more specific request.": {
+      "hash": "e44e1b813ac6909b",
+      "source": "Ditto didn't change any text. Try a more specific request."
+    },
+    "Ditto doesn't have a bot for this app yet.": {
+      "hash": "f9a537bdd039d95d",
+      "source": "Ditto doesn't have a bot for this app yet."
+    },
+    "Ditto follows this step's instructions with you in a chat, asking as it goes. Start it from any chat by typing @ and its name.": {
+      "hash": "a5267bcb789d1076",
+      "source": "Ditto follows this step's instructions with you in a chat, asking as it goes. Start it from any chat by typing @ and its name."
+    },
+    "Ditto is following this guide with you in this chat.": {
+      "hash": "01dde5b547fb97e4",
+      "source": "Ditto is following this guide with you in this chat."
+    },
+    "Ditto is reading your earlier conversations. What it finds will show up here in a few minutes.": {
+      "hash": "ea4bc35ff74d69d7",
+      "source": "Ditto is reading your earlier conversations. What it finds will show up here in a few minutes."
+    },
+    "Ditto returned an empty edit. Please try again.": {
+      "hash": "66eea90f87ea3266",
+      "source": "Ditto returned an empty edit. Please try again."
+    },
+    "Ditto returned an incomplete edit. Try again.": {
+      "hash": "51a7e33cc0fa7040",
+      "source": "Ditto returned an incomplete edit. Try again."
+    },
+    "Ditto returned overlapping versions. Try again.": {
+      "hash": "478f35c9af376b53",
+      "source": "Ditto returned overlapping versions. Try again."
+    },
+    "Ditto uses the default account unless you ask for a specific one.": {
+      "hash": "b3100d51eff9b77c",
+      "source": "Ditto uses the default account unless you ask for a specific one."
+    },
+    "Ditto uses this account unless you name another": {
+      "hash": "2bf931560cee380c",
+      "source": "Ditto uses this account unless you name another"
+    },
+    "Document editing conversation": {
+      "hash": "6281744809c76d14",
+      "source": "Document editing conversation"
+    },
+    "Document editing instructions": {
+      "hash": "d56072c74d71dcbb",
+      "source": "Document editing instructions"
+    },
+    "Don't ask again": {
+      "hash": "1a6eb57d1b913685",
+      "source": "Don't ask again"
+    },
+    "Don't run": {
+      "hash": "9e55c5e755013c9a",
+      "source": "Don't run"
+    },
+    "Don't run {{tool}}": {
+      "hash": "7de91d9e84fecbc6",
+      "source": "Don't run {{tool}}"
+    },
+    "Don't save": {
+      "hash": "cd76b2debde1165d",
+      "source": "Don't save"
+    },
+    "Done by:": {
+      "hash": "25d10a79e0fa86e1",
+      "source": "Done by:"
+    },
+    "Download a portable copy of your Ditto memory.": {
+      "hash": "3c6c9a70b8b854a9",
+      "source": "Download a portable copy of your Ditto memory."
+    },
+    "Download SKILL.md": {
+      "hash": "72746485b0c8c210",
+      "source": "Download SKILL.md"
+    },
+    "Drafts are kept. Ditto will reload when ready.": {
+      "hash": "bd82b09c4fe468bc",
+      "source": "Drafts are kept. Ditto will reload when ready."
+    },
+    "Drafts are saved.": {
+      "hash": "4611c4909fc14e5d",
+      "source": "Drafts are saved."
+    },
+    "e.g. Warm, Brief, Formal": {
+      "hash": "265e33e5630306a8",
+      "source": "e.g. Warm, Brief, Formal"
+    },
+    "Edit auto-top-up": {
+      "hash": "b8de0fadf582b0e9",
+      "source": "Edit auto-top-up"
+    },
+    "Edit instructions": {
+      "hash": "23e275114309dfff",
+      "source": "Edit instructions"
+    },
+    "Edit this file. Unread assistant reply.": {
+      "hash": "616f33be2f22215c",
+      "source": "Edit this file. Unread assistant reply."
+    },
+    "Edit variations": {
+      "hash": "1f5a3edfc2fa9f90",
+      "source": "Edit variations"
+    },
+    "Edit with Ditto": {
+      "hash": "38208d56a36b7a6c",
+      "source": "Edit with Ditto"
+    },
+    "Email me product updates and announcements.": {
+      "hash": "410bb00a0e08e881",
+      "source": "Email me product updates and announcements."
+    },
+    "Email me the Ditto newsletter.": {
+      "hash": "421468fc0673c4f6",
+      "source": "Email me the Ditto newsletter."
+    },
+    "Enable auto-top-up": {
+      "hash": "1c5c05304171097c",
+      "source": "Enable auto-top-up"
+    },
+    "Enter a full URL starting with http:// or https://.": {
+      "hash": "085e5240cf2c862b",
+      "source": "Enter a full URL starting with http:// or https://."
+    },
+    "Enter a public HTTP or HTTPS base URL without credentials, a query, or a fragment. Local and private addresses are not supported.": {
+      "hash": "43bffcf05d281b0f",
+      "source": "Enter a public HTTP or HTTPS base URL without credentials, a query, or a fragment. Local and private addresses are not supported."
+    },
+    "Enter a valid default member limit at this account's credit precision.": {
+      "hash": "88a9369fdacd91d2",
+      "source": "Enter a valid default member limit at this account's credit precision."
+    },
+    "Enter a valid HTTP or HTTPS base URL.": {
+      "hash": "ec277d915243534a",
+      "source": "Enter a valid HTTP or HTTPS base URL."
+    },
+    "Enter a valid member limit at this account's credit precision.": {
+      "hash": "a482b247c894dc9b",
+      "source": "Enter a valid member limit at this account's credit precision."
+    },
+    "Enter a valid org limit at this account's credit precision.": {
+      "hash": "6f4e19d6f541dafc",
+      "source": "Enter a valid org limit at this account's credit precision."
+    },
+    "Estimated cost": {
+      "hash": "9ccba222f889a6c0",
+      "source": "Estimated cost"
+    },
+    "Estimated cost:": {
+      "hash": "85f4ef04044749e5",
+      "source": "Estimated cost:"
+    },
+    "Explore {{label}}, {{count}} subject": {
+      "hash": "665aff3c2943eb14",
+      "source": "Explore {{label}}, {{count}} subject"
+    },
+    "Favorite": {
+      "hash": "ea713ecd8537f77e",
+      "source": "Favorite"
+    },
+    "Feedback not sent": {
+      "hash": "27f625e25d0b5247",
+      "source": "Feedback not sent"
+    },
+    "Feedback sent": {
+      "hash": "5ac70032199b6599",
+      "source": "Feedback sent"
+    },
+    "Files and memory": {
+      "hash": "1869edd3700e661e",
+      "source": "Files and memory"
+    },
+    "Filter and sort models": {
+      "hash": "4ddba1626bbdc4b7",
+      "source": "Filter and sort models"
+    },
+    "Filters: filter and sort models": {
+      "hash": "2b4ef8a81c723e3d",
+      "source": "Filters: filter and sort models"
+    },
+    "Find a memory subject": {
+      "hash": "c63e4193f65a9a1a",
+      "source": "Find a memory subject"
+    },
+    "Find a memory topic": {
+      "hash": "a0f7433ce7a1ae67",
+      "source": "Find a memory topic"
+    },
+    "Find a subject": {
+      "hash": "bd63157057d46c53",
+      "source": "Find a subject"
+    },
+    "Find a topic": {
+      "hash": "0e31c275d91ffebe",
+      "source": "Find a topic"
+    },
+    "Find conversations, settings, and actions.": {
+      "hash": "d9404e6c49f65448",
+      "source": "Find conversations, settings, and actions."
+    },
+    "Fixed": {
+      "hash": "1246fc93bca00b90",
+      "source": "Fixed"
+    },
+    "Flex payment eligibility could not be verified.": {
+      "hash": "7bf05eef3789c6da",
+      "source": "Flex payment eligibility could not be verified."
+    },
+    "Flex payments are being prepared.": {
+      "hash": "d4f7dc2918af0ad6",
+      "source": "Flex payments are being prepared."
+    },
+    "Flexible usage allowance": {
+      "hash": "03f72ca99928db0d",
+      "source": "Flexible usage allowance"
+    },
+    "Flexible usage and spending": {
+      "hash": "91e24df2e7cc35ba",
+      "source": "Flexible usage and spending"
+    },
+    "Flip camera": {
+      "hash": "c6fbc83ef22f21df",
+      "source": "Flip camera"
+    },
+    "For example: Denver": {
+      "hash": "264f1573d2887097",
+      "source": "For example: Denver"
+    },
+    "Friends could not be loaded.": {
+      "hash": "a4920253747e1d63",
+      "source": "Friends could not be loaded."
+    },
+    "Full pricing and billing terms": {
+      "hash": "91c10bbb477655bd",
+      "source": "Full pricing and billing terms"
+    },
+    "Fund org from my shared credits": {
+      "hash": "0eef3b7813359260",
+      "source": "Fund org from my shared credits"
+    },
+    "Fusion requires Pro": {
+      "hash": "1dfbcc1bfaeec8e6",
+      "source": "Fusion requires Pro"
+    },
+    "Get 20% off one monthly Plus or Pro subscription invoice. Credits, add-ons and annual plans are excluded.": {
+      "hash": "baab0c702058a08e",
+      "source": "Get 20% off one monthly Plus or Pro subscription invoice. Credits, add-ons and annual plans are excluded."
+    },
+    "Guide started": {
+      "hash": "002d4a492c237f24",
+      "source": "Guide started"
+    },
+    "Heading 1–6": {
+      "hash": "6aa9acddad1de444",
+      "source": "Heading 1–6"
+    },
+    "Help me draft a report about a problem or idea. Don't send it yet.": {
+      "hash": "072bc50be467cbff",
+      "source": "Help me draft a report about a problem or idea. Don't send it yet."
+    },
+    "Hide technical details": {
+      "hash": "63a216f458c2aacd",
+      "source": "Hide technical details"
+    },
+    "Hobbies": {
+      "hash": "2a6f4ac627084bc7",
+      "source": "Hobbies"
+    },
+    "Hold at least one modifier, then press a key. Press Escape to cancel.": {
+      "hash": "c5106197c58e45dc",
+      "source": "Hold at least one modifier, then press a key. Press Escape to cancel."
+    },
+    "Home": {
+      "hash": "3a78695388b38b5c",
+      "source": "Home"
+    },
+    "How Ditto responds": {
+      "hash": "de876bfdeb2e8d29",
+      "source": "How Ditto responds"
+    },
+    "I authorize Ditto to charge my saved payment method automatically, including while I am away, up to the monthly budget I set.": {
+      "hash": "b4a9ca162be1328b",
+      "source": "I authorize Ditto to charge my saved payment method automatically, including while I am away, up to the monthly budget I set."
+    },
+    "I authorize the quoted one-time Flex payment and accept the disclosed fee reserve and net usage credits. Auto-top-up remains off unless I enable it.": {
+      "hash": "a6271b53aa5cd451",
+      "source": "I authorize the quoted one-time Flex payment and accept the disclosed fee reserve and net usage credits. Auto-top-up remains off unless I enable it."
+    },
+    "I authorize this org to use my shared credits within the included-allowance cap and default member limits.": {
+      "hash": "8044c04f3a3acac7",
+      "source": "I authorize this org to use my shared credits within the included-allowance cap and default member limits."
+    },
+    "I have reviewed the price and timing, and authorize this subscription. This change does not enable auto-top-up.": {
+      "hash": "6554c3f64ede7e17",
+      "source": "I have reviewed the price and timing, and authorize this subscription. This change does not enable auto-top-up."
+    },
+    "Image unavailable": {
+      "hash": "7817cd06563196ee",
+      "source": "Image unavailable"
+    },
+    "Images could not be loaded": {
+      "hash": "e01d2b96ef6527a0",
+      "source": "Images could not be loaded"
+    },
+    "Images shared in this chat will appear here.": {
+      "hash": "d6ba5363e52e4649",
+      "source": "Images shared in this chat will appear here."
+    },
+    "Import a skill": {
+      "hash": "211f9507b0900fb6",
+      "source": "Import a skill"
+    },
+    "Import a SKILL.md": {
+      "hash": "562b1d6c2e72d55c",
+      "source": "Import a SKILL.md"
+    },
+    "Import as draft": {
+      "hash": "d3edec380c62e096",
+      "source": "Import as draft"
+    },
+    "Import preview ready": {
+      "hash": "e178e47f5465b7c5",
+      "source": "Import preview ready"
+    },
+    "Important updates stay in Notifications so you can return to them.": {
+      "hash": "0a915549dfd3236e",
+      "source": "Important updates stay in Notifications so you can return to them."
+    },
+    "Importing…": {
+      "hash": "c01c4324f1fa14fc",
+      "source": "Importing…"
+    },
+    "Improved": {
+      "hash": "c3b959224fda63f1",
+      "source": "Improved"
+    },
+    "In a chat, as a conversation": {
+      "hash": "0725d4356a78358a",
+      "source": "In a chat, as a conversation"
+    },
+    "In-app notifications": {
+      "hash": "20ba37c6f24035d9",
+      "source": "In-app notifications"
+    },
+    "Included credits are shared across inference, memory, voice, tools and workflow execution. Memory embeddings are part of the parent operation's charge.": {
+      "hash": "e1475c777b576904",
+      "source": "Included credits are shared across inference, memory, voice, tools and workflow execution. Memory embeddings are part of the parent operation's charge."
+    },
+    "Includes {0} of usage credits each month. The three months start when you claim them.": {
+      "hash": "39d037e3f8c003cf",
+      "source": "Includes {0} of usage credits each month. The three months start when you claim them."
+    },
+    "Includes {0} of usage credits. The month starts when you claim it.": {
+      "hash": "111ad5102883b662",
+      "source": "Includes {0} of usage credits. The month starts when you claim it."
+    },
+    "Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use List view for an accessible, keyboard-navigable list.": {
+      "hash": "3643c3bc07205ec2",
+      "source": "Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use List view for an accessible, keyboard-navigable list."
+    },
+    "It asks you {{n}} things in one form, instead of over several messages.": {
+      "hash": "984d1fb08e572720",
+      "source": "It asks you {{n}} things in one form, instead of over several messages."
+    },
+    "It asks you one thing, in a form.": {
+      "hash": "554a383ce1d1fa22",
+      "source": "It asks you one thing, in a form."
+    },
+    "It can run on a schedule, without you starting it.": {
+      "hash": "9621a76c2c6fa53b",
+      "source": "It can run on a schedule, without you starting it."
+    },
+    "It runs as a conversation, so there are no runs to list here. Start it from any chat by typing @ and its name.": {
+      "hash": "38165c6f55c8c041",
+      "source": "It runs as a conversation, so there are no runs to list here. Start it from any chat by typing @ and its name."
+    },
+    "It runs as a conversation. Start it from any chat by typing @ and its name.": {
+      "hash": "ef7883b4b6379f0a",
+      "source": "It runs as a conversation. Start it from any chat by typing @ and its name."
+    },
+    "Jump straight to your settings.": {
+      "hash": "3ac15b0a1550087d",
+      "source": "Jump straight to your settings."
+    },
+    "Jump to a topic": {
+      "hash": "04efd3b40201ce6b",
+      "source": "Jump to a topic"
+    },
+    "Jump to the chat directory and search conversations.": {
+      "hash": "e47e61b8978baa88",
+      "source": "Jump to the chat directory and search conversations."
+    },
+    "Keep default member limits at an equal share of the included allowance": {
+      "hash": "bbed788e50b907b6",
+      "source": "Keep default member limits at an equal share of the included allowance"
+    },
+    "Keep it as a guide instead": {
+      "hash": "3a27dd5f358eed8a",
+      "source": "Keep it as a guide instead"
+    },
+    "Keep it here": {
+      "hash": "0cd2b208dd68e3cd",
+      "source": "Keep it here"
+    },
+    "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
+      "hash": "2f2052d25d96fd30",
+      "source": "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    },
+    "Keep the org cap equal to the included allowance": {
+      "hash": "e3cfe894a19f9ddc",
+      "source": "Keep the org cap equal to the included allowance"
+    },
+    "Keep the request under 4,000 characters.": {
+      "hash": "e3ea6419d48651b0",
+      "source": "Keep the request under 4,000 characters."
+    },
+    "Keyboard shortcuts": {
+      "hash": "e9bef0b0f3c25e6e",
+      "source": "Keyboard shortcuts"
+    },
+    "Kinds of workflow": {
+      "hash": "70646f33d6be2990",
+      "source": "Kinds of workflow"
+    },
+    "Laid out a comparison": {
+      "hash": "6e856b09ee6e099e",
+      "source": "Laid out a comparison"
+    },
+    "Laid out a list": {
+      "hash": "345318ba0b585212",
+      "source": "Laid out a list"
+    },
+    "Laid out a table": {
+      "hash": "b7e1ac0840d1f11a",
+      "source": "Laid out a table"
+    },
+    "Laid out a timeline": {
+      "hash": "6a389b74a9d0102d",
+      "source": "Laid out a timeline"
+    },
+    "Laid out the details": {
+      "hash": "daec71cf9985d088",
+      "source": "Laid out the details"
+    },
+    "Laid out the numbers": {
+      "hash": "59e76a8bf2c997cc",
+      "source": "Laid out the numbers"
+    },
+    "Laying out a comparison...": {
+      "hash": "44aa3fea9573199e",
+      "source": "Laying out a comparison..."
+    },
+    "Laying out a list...": {
+      "hash": "ea52945245938f61",
+      "source": "Laying out a list..."
+    },
+    "Laying out a table...": {
+      "hash": "e377a290468368b1",
+      "source": "Laying out a table..."
+    },
+    "Laying out a timeline...": {
+      "hash": "c13cf914f0fce31e",
+      "source": "Laying out a timeline..."
+    },
+    "Laying out the details...": {
+      "hash": "4307f38fda18ca71",
+      "source": "Laying out the details..."
+    },
+    "Laying out the numbers...": {
+      "hash": "00d7087955da0764",
+      "source": "Laying out the numbers..."
+    },
+    "Legacy or native plan": {
+      "hash": "88a553df3f601845",
+      "source": "Legacy or native plan"
+    },
+    "Limits reset {0}. Org billing never grants access to the owner's personal Main memories. Raising a limit authorizes spending only when the shared wallet has funding.": {
+      "hash": "5fded2b676d14cc0",
+      "source": "Limits reset {0}. Org billing never grants access to the owner's personal Main memories. Raising a limit authorizes spending only when the shared wallet has funding."
+    },
+    "Live camera preview": {
+      "hash": "c72d4eebf11644a9",
+      "source": "Live camera preview"
+    },
+    "Load instructions for this Ditto. Add your request, then send.": {
+      "hash": "9a5bf583f68ecd7a",
+      "source": "Load instructions for this Ditto. Add your request, then send."
+    },
+    "Load older images": {
+      "hash": "b5e6c6dbea525fe9",
+      "source": "Load older images"
+    },
+    "Loading auto-top-up settings…": {
+      "hash": "57c05e78a5e87bb3",
+      "source": "Loading auto-top-up settings…"
+    },
+    "Loading image": {
+      "hash": "65999b80f01da101",
+      "source": "Loading image"
+    },
+    "Loading images…": {
+      "hash": "746e71d496ff1fdf",
+      "source": "Loading images…"
+    },
+    "Loading MCP cleanup…": {
+      "hash": "fb3c3d00669aebde",
+      "source": "Loading MCP cleanup…"
+    },
+    "Loading notifications…": {
+      "hash": "eae12e0d3bab022d",
+      "source": "Loading notifications…"
+    },
+    "Loading organization billing status": {
+      "hash": "90e6673fe74e1caa",
+      "source": "Loading organization billing status"
+    },
+    "Loading release notes…": {
+      "hash": "cd1141ca352e576c",
+      "source": "Loading release notes…"
+    },
+    "Loading skills…": {
+      "hash": "5546d5d6f57f25bd",
+      "source": "Loading skills…"
+    },
+    "Loading what Ditto knows about you": {
+      "hash": "e610adc3c309713b",
+      "source": "Loading what Ditto knows about you"
+    },
+    "Loading your account…": {
+      "hash": "8fa5b7ff1572cb90",
+      "source": "Loading your account…"
+    },
+    "Loading your model preference…": {
+      "hash": "2aacc3703cf4dc85",
+      "source": "Loading your model preference…"
+    },
+    "Long text": {
+      "hash": "4448b9ffe6965baa",
+      "source": "Long text"
+    },
+    "Looked up Ditto features": {
+      "hash": "ed996a8595e59016",
+      "source": "Looked up Ditto features"
+    },
+    "Looking up Ditto features...": {
+      "hash": "3930898033d6dfdc",
+      "source": "Looking up Ditto features..."
+    },
+    "Make {{account}} the default account": {
+      "hash": "61964f0bb0a1b14d",
+      "source": "Make {{account}} the default account"
+    },
+    "Make default": {
+      "hash": "f43b94251094a888",
+      "source": "Make default"
+    },
+    "Manual model selection requires Pro.": {
+      "hash": "abbe9a41d7f2c8ec",
+      "source": "Manual model selection requires Pro."
+    },
+    "Map view": {
+      "hash": "e57a70983c4f01c8",
+      "source": "Map view"
+    },
+    "Markdown instructions": {
+      "hash": "4c6a0b9deb708e1b",
+      "source": "Markdown instructions"
+    },
+    "Markdown only. Scripts and companion files aren't imported or run. App requirements don't connect apps or grant permissions.": {
+      "hash": "91754e861dbce975",
+      "source": "Markdown only. Scripts and companion files aren't imported or run. App requirements don't connect apps or grant permissions."
+    },
+    "MCP thread cleanup": {
+      "hash": "c6a6cf3ef39fe083",
+      "source": "MCP thread cleanup"
+    },
+    "Me (or: my daughter, my dog, coffee)": {
+      "hash": "b94a96c8f8003733",
+      "source": "Me (or: my daughter, my dog, coffee)"
+    },
+    "Members could not be loaded. License changes remain disabled.": {
+      "hash": "694fa53e8bd840d5",
+      "source": "Members could not be loaded. License changes remain disabled."
+    },
+    "Memory import finished": {
+      "hash": "43dad96e0f17dd40",
+      "source": "Memory import finished"
+    },
+    "Memory subjects": {
+      "hash": "a264525e7040684e",
+      "source": "Memory subjects"
+    },
+    "Memory view": {
+      "hash": "57c54820ce9759b7",
+      "source": "Memory view"
+    },
+    "Messages, updates, and confirmations appear below the app header.": {
+      "hash": "c9e0f81fdc0d8871",
+      "source": "Messages, updates, and confirmations appear below the app header."
+    },
+    "month": {
+      "hash": "a5c7d1719e284f2c",
+      "source": "month"
+    },
+    "Monthly auto-top-up budget (USD)": {
+      "hash": "efe9f78876f449bf",
+      "source": "Monthly auto-top-up budget (USD)"
+    },
+    "Monthly auto-top-up budget reached. Increase your budget or buy credits manually.": {
+      "hash": "26621b00d979d457",
+      "source": "Monthly auto-top-up budget reached. Increase your budget or buy credits manually."
+    },
+    "Monthly limit for {0} (USD)": {
+      "hash": "71347ecd37d75a4e",
+      "source": "Monthly limit for {0} (USD)"
+    },
+    "Monthly org spending limit (USD)": {
+      "hash": "ccc86b7c753cfcc7",
+      "source": "Monthly org spending limit (USD)"
+    },
+    "Monthly paid usage budget (USD)": {
+      "hash": "b3ea78a79ac7e645",
+      "source": "Monthly paid usage budget (USD)"
+    },
+    "Monthly total": {
+      "hash": "b6eb1800b6c84211",
+      "source": "Monthly total"
+    },
+    "Move between your personal and shared workspaces.": {
+      "hash": "8b44f8b197c70718",
+      "source": "Move between your personal and shared workspaces."
+    },
+    "Move focus back to the message composer.": {
+      "hash": "b227eb8d9f369b64",
+      "source": "Move focus back to the message composer."
+    },
+    "Move session to agent": {
+      "hash": "a99f60cdfda65eff",
+      "source": "Move session to agent"
+    },
+    "Names": {
+      "hash": "c3b29e6eef2cc49b",
+      "source": "Names"
+    },
+    "Needs your answer": {
+      "hash": "84ec74aa1a91b78b",
+      "source": "Needs your answer"
+    },
+    "New plan": {
+      "hash": "0e646825df9c2964",
+      "source": "New plan"
+    },
+    "New skill": {
+      "hash": "9bf06a86c934b7de",
+      "source": "New skill"
+    },
+    "New version ready. Drafts are kept.": {
+      "hash": "c70a1ed8d2d50ba3",
+      "source": "New version ready. Drafts are kept."
+    },
+    "No card, automatic renewal or charge. Purchased credits remain after the reward ends.": {
+      "hash": "e02c060001a78e67",
+      "source": "No card, automatic renewal or charge. Purchased credits remain after the reward ends."
+    },
+    "No cleanup suggestions are waiting for approval.": {
+      "hash": "a802278c80366b2b",
+      "source": "No cleanup suggestions are waiting for approval."
+    },
+    "No feedback reports yet": {
+      "hash": "eeb75011fc3b162c",
+      "source": "No feedback reports yet"
+    },
+    "No images in this chat yet": {
+      "hash": "529e04a5ddbdbf46",
+      "source": "No images in this chat yet"
+    },
+    "No matching enabled skills for this Ditto": {
+      "hash": "7a2678b3104a3850",
+      "source": "No matching enabled skills for this Ditto"
+    },
+    "No matching subjects": {
+      "hash": "7c916ea7a2edefe0",
+      "source": "No matching subjects"
+    },
+    "No matching topics": {
+      "hash": "b969b3f35d14c48a",
+      "source": "No matching topics"
+    },
+    "No matching voices": {
+      "hash": "8a16ef1ff39e55d1",
+      "source": "No matching voices"
+    },
+    "No monthly fee. Usage is prepaid; the deposit quote shows your net credits.": {
+      "hash": "4127faef9e085195",
+      "source": "No monthly fee. Usage is prepaid; the deposit quote shows your net credits."
+    },
+    "No recurring subscription": {
+      "hash": "f85906a72f84b737",
+      "source": "No recurring subscription"
+    },
+    "Not brought over": {
+      "hash": "ff341aa15bb3a601",
+      "source": "Not brought over"
+    },
+    "Not saved": {
+      "hash": "22b3467c1ba90e48",
+      "source": "Not saved"
+    },
+    "Nothing here yet. As you chat, Ditto notes lasting things about you, like where you live or what you prefer. You can also add them yourself.": {
+      "hash": "58af3d5b65af84df",
+      "source": "Nothing here yet. As you chat, Ditto notes lasting things about you, like where you live or what you prefer. You can also add them yourself."
+    },
+    "Nothing ready-made in this group yet.": {
+      "hash": "f9e4b106e0762aa2",
+      "source": "Nothing ready-made in this group yet."
+    },
+    "Nothing ready-made matches \"{0}\". Describe it above and Ditto drafts it for you.": {
+      "hash": "cb5ee266b7825326",
+      "source": "Nothing ready-made matches \"{0}\". Describe it above and Ditto drafts it for you."
+    },
+    "Notification": {
+      "hash": "7d31b83313991d4c",
+      "source": "Notification"
+    },
+    "Notifications appear here": {
+      "hash": "7eb67aa162fdb058",
+      "source": "Notifications appear here"
+    },
+    "Notifications are blocked. Allow them for Ditto in your browser or system settings.": {
+      "hash": "c345803361e177f5",
+      "source": "Notifications are blocked. Allow them for Ditto in your browser or system settings."
+    },
+    "One month of Plus, free": {
+      "hash": "03753b89771f0770",
+      "source": "One month of Plus, free"
+    },
+    "One of a list": {
+      "hash": "794bb492d0192a35",
+      "source": "One of a list"
+    },
+    "One shared credit allowance funds usage across resources.": {
+      "hash": "29725e6595a8d381",
+      "source": "One shared credit allowance funds usage across resources."
+    },
+    "one time": {
+      "hash": "c4f4fbd12ff31495",
+      "source": "one time"
+    },
+    "Only runs when its condition is met. Otherwise it is skipped.": {
+      "hash": "9b4a17ed03624306",
+      "source": "Only runs when its condition is met. Otherwise it is skipped."
+    },
+    "Only runs when its condition is met. Otherwise the workflow stops here.": {
+      "hash": "14c3a29509c05df6",
+      "source": "Only runs when its condition is met. Otherwise the workflow stops here."
+    },
+    "Open again": {
+      "hash": "ecae00bf50d90e8b",
+      "source": "Open again"
+    },
+    "Open an editable document before asking Ditto.": {
+      "hash": "2031441c01fc17de",
+      "source": "Open an editable document before asking Ditto."
+    },
+    "Open Companies": {
+      "hash": "82530b77044c8dfb",
+      "source": "Open Companies"
+    },
+    "Open image from {{sender}}": {
+      "hash": "12c49a89843b0f11",
+      "source": "Open image from {{sender}}"
+    },
+    "Open the model picker from the composer.": {
+      "hash": "a2fc0c10eb07672d",
+      "source": "Open the model picker from the composer."
+    },
+    "Open the quick keyboard shortcut guide.": {
+      "hash": "7b0f410525159bd8",
+      "source": "Open the quick keyboard shortcut guide."
+    },
+    "Open the reward link you received to continue.": {
+      "hash": "1431f3a8a4e6862f",
+      "source": "Open the reward link you received to continue."
+    },
+    "Opening Stripe…": {
+      "hash": "e11c4c82a65f3dce",
+      "source": "Opening Stripe…"
+    },
+    "Opens Stripe to securely save your card. No charge now. Return here to finish setup.": {
+      "hash": "cef8eabdad6c6a18",
+      "source": "Opens Stripe to securely save your card. No charge now. Return here to finish setup."
+    },
+    "Optional emails": {
+      "hash": "91a89a34ba0091cf",
+      "source": "Optional emails"
+    },
+    "Or import a skill": {
+      "hash": "2d39655de6af7800",
+      "source": "Or import a skill"
+    },
+    "Or paste a skill": {
+      "hash": "c520e2a2ab8ca7ad",
+      "source": "Or paste a skill"
+    },
+    "Or start from a ready-made one": {
+      "hash": "0f947ee7e286f28e",
+      "source": "Or start from a ready-made one"
+    },
+    "Org member licenses": {
+      "hash": "0d8f0efc3e315f0b",
+      "source": "Org member licenses"
+    },
+    "Org spending limits": {
+      "hash": "8f4860439332f988",
+      "source": "Org spending limits"
+    },
+    "Org usage: {0}. Reserved: {1}. Remaining under the cap: {2}.": {
+      "hash": "58a0f9e9230917a5",
+      "source": "Org usage: {0}. Reserved: {1}. Remaining under the cap: {2}."
+    },
+    "Org work uses the owner's credits. Limits include completed and reserved work; they do not create or reserve a separate org balance.": {
+      "hash": "1c667371c943d0ab",
+      "source": "Org work uses the owner's credits. Limits include completed and reserved work; they do not create or reserve a separate org balance."
+    },
+    "Organize MCP memories automatically": {
+      "hash": "4e6b1b9435950622",
+      "source": "Organize MCP memories automatically"
+    },
+    "Organize selected memories": {
+      "hash": "c27b603505bb2b14",
+      "source": "Organize selected memories"
+    },
+    "Orgs": {
+      "hash": "ff9e49b5d59f9ff2",
+      "source": "Orgs"
+    },
+    "Orgs on the flexible plan spend the owner's credits within org and member limits. Earlier org contracts keep their balances and financial history. Shared-key usage is tracked for accounting.": {
+      "hash": "5af6f6c7394a9729",
+      "source": "Orgs on the flexible plan spend the owner's credits within org and member limits. Earlier org contracts keep their balances and financial history. Shared-key usage is tracked for accounting."
+    },
+    "Outstanding usage debt": {
+      "hash": "e4ce8b7ed2346df1",
+      "source": "Outstanding usage debt"
+    },
+    "Partner guides and workflows": {
+      "hash": "663dd560049761d6",
+      "source": "Partner guides and workflows"
+    },
+    "Parts": {
+      "hash": "efbcd674b4f43dcc",
+      "source": "Parts"
+    },
+    "Parts ({{count}})": {
+      "hash": "defeb5bebf42e5c3",
+      "source": "Parts ({{count}})"
+    },
+    "Passport format and verification": {
+      "hash": "d1551422b44c9c53",
+      "source": "Passport format and verification"
+    },
+    "Paste the contents of the skill's SKILL.md here": {
+      "hash": "723013431c98252a",
+      "source": "Paste the contents of the skill's SKILL.md here"
+    },
+    "Pay as you go": {
+      "hash": "0ee0cdef83e013b7",
+      "source": "Pay as you go"
+    },
+    "Pay as you go after a {{amount}} top-up": {
+      "hash": "d5dad9d621096c78",
+      "source": "Pay as you go after a {{amount}} top-up"
+    },
+    "Payment method saved.": {
+      "hash": "2c91c3e82e7e257c",
+      "source": "Payment method saved."
+    },
+    "People": {
+      "hash": "7db20897053bb278",
+      "source": "People"
+    },
+    "Pick a day.": {
+      "hash": "b1d328c732762c91",
+      "source": "Pick a day."
+    },
+    "pick any": {
+      "hash": "f291848f2272bb75",
+      "source": "pick any"
+    },
+    "pick one": {
+      "hash": "8910469034b5cce7",
+      "source": "pick one"
+    },
+    "Plan approved": {
+      "hash": "18cf28eab4c491ab",
+      "source": "Plan approved"
+    },
+    "Plan information could not be verified. Subscription changes stay disabled.": {
+      "hash": "14828df45ad9a47c",
+      "source": "Plan information could not be verified. Subscription changes stay disabled."
+    },
+    "Plan selections here are for comparison. Choose and confirm changes in the billing portal.": {
+      "hash": "58cc3c1030bbe333",
+      "source": "Plan selections here are for comparison. Choose and confirm changes in the billing portal."
+    },
+    "Plan to do this in parts": {
+      "hash": "85f6e8d0abee8f40",
+      "source": "Plan to do this in parts"
+    },
+    "Plan unavailable": {
+      "hash": "897f33fc078959cf",
+      "source": "Plan unavailable"
+    },
+    "Plans and licenses": {
+      "hash": "f184128bcdff28b1",
+      "source": "Plans and licenses"
+    },
+    "Plus ends {0} without charging. Any paid upgrade stays in place.": {
+      "hash": "3717c206eef9a8c5",
+      "source": "Plus ends {0} without charging. Any paid upgrade stays in place."
+    },
+    "Popular": {
+      "hash": "76327dec9ae3a06a",
+      "source": "Popular"
+    },
+    "Prepare billing details": {
+      "hash": "69efa1ceec851f4b",
+      "source": "Prepare billing details"
+    },
+    "Preparing payment…": {
+      "hash": "a740d174abcb93f6",
+      "source": "Preparing payment…"
+    },
+    "Press new keys…": {
+      "hash": "557862eba3272d1d",
+      "source": "Press new keys…"
+    },
+    "Preview Flex deposit": {
+      "hash": "46c805c828ce1dd1",
+      "source": "Preview Flex deposit"
+    },
+    "Preview notification": {
+      "hash": "8c4555aea0016e6f",
+      "source": "Preview notification"
+    },
+    "Preview plan change": {
+      "hash": "1f1161fc98b7e0a4",
+      "source": "Preview plan change"
+    },
+    "Preview version": {
+      "hash": "ef91046c4294100c",
+      "source": "Preview version"
+    },
+    "Previewing": {
+      "hash": "31c9df53eaedfaf6",
+      "source": "Previewing"
+    },
+    "Price unavailable": {
+      "hash": "6a9e657bba78dd43",
+      "source": "Price unavailable"
+    },
+    "Pro ends {0} without charging. Any paid upgrade stays in place.": {
+      "hash": "1b477cc747372a38",
+      "source": "Pro ends {0} without charging. Any paid upgrade stays in place."
+    },
+    "Processing…": {
+      "hash": "42074396a441a347",
+      "source": "Processing…"
+    },
+    "Profiles could not be searched.": {
+      "hash": "a70c375663277f85",
+      "source": "Profiles could not be searched."
+    },
+    "Pronouns": {
+      "hash": "28104b8f1375cd40",
+      "source": "Pronouns"
+    },
+    "Published sites": {
+      "hash": "4838820aad069d6e",
+      "source": "Published sites"
+    },
+    "Purchased-credit balance": {
+      "hash": "5a695104400f283c",
+      "source": "Purchased-credit balance"
+    },
+    "Push alerts are available in the Ditto iPhone and Android apps, and when you install Ditto from your browser. In this browser, updates stay in the in-app notification bell.": {
+      "hash": "e1e08d74a551bc30",
+      "source": "Push alerts are available in the Ditto iPhone and Android apps, and when you install Ditto from your browser. In this browser, updates stay in the in-app notification bell."
+    },
+    "Putting it together": {
+      "hash": "c8c0cb8bae60cc5d",
+      "source": "Putting it together"
+    },
+    "Quoted amount due: {0}. Effective: {1}. The quoted change includes applicable tax and proration. Review and confirm within ten minutes; an expired quote requires another preview.": {
+      "hash": "2bf1ec5c22b3a627",
+      "source": "Quoted amount due: {0}. Effective: {1}. The quoted change includes applicable tax and proration. Review and confirm within ten minutes; an expired quote requires another preview."
+    },
+    "Ready-made workflows couldn't load. You can still describe what you want above.": {
+      "hash": "3eddea1b9642fe15",
+      "source": "Ready-made workflows couldn't load. You can still describe what you want above."
+    },
+    "Reconnecting — you can unmute once the call recovers.": {
+      "hash": "cadb82dd5822f669",
+      "source": "Reconnecting — you can unmute once the call recovers."
+    },
+    "Reconnecting…": {
+      "hash": "27b80374e1151af6",
+      "source": "Reconnecting…"
+    },
+    "Recovered an older local workbook. Saving creates a new Library copy.": {
+      "hash": "e681fedd5882dbb4",
+      "source": "Recovered an older local workbook. Saving creates a new Library copy."
+    },
+    "Refresh Flex eligibility": {
+      "hash": "da33be5e45b59e4c",
+      "source": "Refresh Flex eligibility"
+    },
+    "Related work stays together in MCP sessions. A new agent is created when needed.": {
+      "hash": "296b4af33340411b",
+      "source": "Related work stays together in MCP sessions. A new agent is created when needed."
+    },
+    "Relationship": {
+      "hash": "25490a10d071aef7",
+      "source": "Relationship"
+    },
+    "Release notes could not load.": {
+      "hash": "87b3a5771f95cf42",
+      "source": "Release notes could not load."
+    },
+    "Release notes for this version are not available yet.": {
+      "hash": "e81e60f20fbbf7e8",
+      "source": "Release notes for this version are not available yet."
+    },
+    "Release notes still couldn’t load. Reload Ditto to try again. Drafts are kept.": {
+      "hash": "f5e21b4f5f57928f",
+      "source": "Release notes still couldn’t load. Reload Ditto to try again. Drafts are kept."
+    },
+    "Reload current limits": {
+      "hash": "7a4ff35b67141fac",
+      "source": "Reload current limits"
+    },
+    "Reload Ditto": {
+      "hash": "e2e1043fb7c11ab5",
+      "source": "Reload Ditto"
+    },
+    "Reload saved skills": {
+      "hash": "dc9e3a5f8b25410e",
+      "source": "Reload saved skills"
+    },
+    "Reloading Ditto": {
+      "hash": "584ff3b5167adaba",
+      "source": "Reloading Ditto"
+    },
+    "Reloading…": {
+      "hash": "ea456dcf3d908b4e",
+      "source": "Reloading…"
+    },
+    "Remove empty session": {
+      "hash": "258a5e4467d3ea79",
+      "source": "Remove empty session"
+    },
+    "Remove skill": {
+      "hash": "a8597db6f24b4ea1",
+      "source": "Remove skill"
+    },
+    "Remove: {{fact}}": {
+      "hash": "1e7e1c630b433185",
+      "source": "Remove: {{fact}}"
+    },
+    "Removed. Ditto won't use this any more.": {
+      "hash": "359f9c1d4248afed",
+      "source": "Removed. Ditto won't use this any more."
+    },
+    "Rename session": {
+      "hash": "2cad0766accc2d3f",
+      "source": "Rename session"
+    },
+    "Required apps (comma separated)": {
+      "hash": "ab9a62b8490f236e",
+      "source": "Required apps (comma separated)"
+    },
+    "Reserved for running work": {
+      "hash": "b4e76d8b77d70ed4",
+      "source": "Reserved for running work"
+    },
+    "Reset {{label}} shortcut": {
+      "hash": "6aa08124d434bacd",
+      "source": "Reset {{label}} shortcut"
+    },
+    "Reset all": {
+      "hash": "645982c52b7c11ae",
+      "source": "Reset all"
+    },
+    "Resource usage could not be refreshed. Financial changes remain disabled.": {
+      "hash": "40c3115ada73f154",
+      "source": "Resource usage could not be refreshed. Financial changes remain disabled."
+    },
+    "Result not confirmed": {
+      "hash": "a5d341a5b0dbe582",
+      "source": "Result not confirmed"
+    },
+    "Retry company access": {
+      "hash": "f205ab849941056f",
+      "source": "Retry company access"
+    },
+    "Retry image": {
+      "hash": "3d4306798ac5f424",
+      "source": "Retry image"
+    },
+    "Retry images": {
+      "hash": "a9025cf2a70967ae",
+      "source": "Retry images"
+    },
+    "Retry or discard a failed request before sending another.": {
+      "hash": "c09e7953d230deaa",
+      "source": "Retry or discard a failed request before sending another."
+    },
+    "Retry plan access": {
+      "hash": "ce56ebb4384a1e57",
+      "source": "Retry plan access"
+    },
+    "Retry update": {
+      "hash": "d29ed82b9eebf877",
+      "source": "Retry update"
+    },
+    "Reusable instructions for this Ditto. It loads the full skill when needed and uses its connected apps. Type / in chat to choose a saved skill, or ask: “Save this as a skill.”": {
+      "hash": "d0ba4040652e419b",
+      "source": "Reusable instructions for this Ditto. It loads the full skill when needed and uses its connected apps. Type / in chat to choose a saved skill, or ask: “Save this as a skill.”"
+    },
+    "Review {{plan}}": {
+      "hash": "394c7ed563d39d71",
+      "source": "Review {{plan}}"
+    },
+    "Review {0}": {
+      "hash": "1d44c59d216504a9",
+      "source": "Review {0}"
+    },
+    "Review and confirm your subscription on Stripe, where you can enter your billing details. Stripe shows any tax, proration and the date your plan changes. Subscribing does not enable automatic top-ups.": {
+      "hash": "05df910a3dfd6488",
+      "source": "Review and confirm your subscription on Stripe, where you can enter your billing details. Stripe shows any tax, proration and the date your plan changes. Subscribing does not enable automatic top-ups."
+    },
+    "Review changes": {
+      "hash": "6a47708f4e14c122",
+      "source": "Review changes"
+    },
+    "Review document changes": {
+      "hash": "4538aa0209d983d4",
+      "source": "Review document changes"
+    },
+    "Review it": {
+      "hash": "b51f98f0333438dd",
+      "source": "Review it"
+    },
+    "Review MCP history": {
+      "hash": "d8cf64e868efa398",
+      "source": "Review MCP history"
+    },
+    "Review suggestions to organize saved memories, combine related sessions, and remove empty sessions. Changes wait for your approval and can be undone until the affected sessions change.": {
+      "hash": "13f1eab48b4ce37e",
+      "source": "Review suggestions to organize saved memories, combine related sessions, and remove empty sessions. Changes wait for your approval and can be undone until the affected sessions change."
+    },
+    "Reviewing history…": {
+      "hash": "d22cdd18afbf0b85",
+      "source": "Reviewing history…"
+    },
+    "Reward claimed": {
+      "hash": "534bcaeec2abcdda",
+      "source": "Reward claimed"
+    },
+    "Rewards are usage credits based on one subscriber's monthly plan price. Extra seats do not create extra rewards.": {
+      "hash": "cbac98efcfb9e104",
+      "source": "Rewards are usage credits based on one subscriber's monthly plan price. Extra seats do not create extra rewards."
+    },
+    "Run a workflow": {
+      "hash": "d30c07286c7dd0e4",
+      "source": "Run a workflow"
+    },
+    "Save auto-top-up limits": {
+      "hash": "8361378dbbb191bb",
+      "source": "Save auto-top-up limits"
+    },
+    "Save document": {
+      "hash": "b568cdeff403151a",
+      "source": "Save document"
+    },
+    "Save org spending limits": {
+      "hash": "e6a53f4ec0ddc39e",
+      "source": "Save org spending limits"
+    },
+    "Save skills": {
+      "hash": "775988ae34581d29",
+      "source": "Save skills"
+    },
+    "Save this document before asking for an edit.": {
+      "hash": "912a447b10307c32",
+      "source": "Save this document before asking for an edit."
+    },
+    "Save usage budget": {
+      "hash": "c2a0b597f55e12c8",
+      "source": "Save usage budget"
+    },
+    "Save your billing address and supported payment method with Stripe, then return to buy credits. This does not enable automatic top-ups.": {
+      "hash": "5904d48073e108aa",
+      "source": "Save your billing address and supported payment method with Stripe, then return to buy credits. This does not enable automatic top-ups."
+    },
+    "Save your billing address and supported payment method with Stripe, then return to review the subscription. This does not enable automatic top-ups.": {
+      "hash": "5bd90b877d2d6d52",
+      "source": "Save your billing address and supported payment method with Stripe, then return to review the subscription. This does not enable automatic top-ups."
+    },
+    "Saved the new value, but couldn't remove the old one": {
+      "hash": "d0c2d22e6c3e3efd",
+      "source": "Saved the new value, but couldn't remove the old one"
+    },
+    "Saved workflows": {
+      "hash": "c30cdde1847dad3d",
+      "source": "Saved workflows"
+    },
+    "Saved, but couldn't refresh org spending limits": {
+      "hash": "ba332704f5a6b568",
+      "source": "Saved, but couldn't refresh org spending limits"
+    },
+    "Say what the other answer is, or pick a listed one.": {
+      "hash": "508eb84749d400f1",
+      "source": "Say what the other answer is, or pick a listed one."
+    },
+    "Scheduled change: {0} with {1} seats at {2}.": {
+      "hash": "ac16e8b88cf0b6e1",
+      "source": "Scheduled change: {0} with {1} seats at {2}."
+    },
+    "Search ready-made workflows": {
+      "hash": "8845c8b184596451",
+      "source": "Search ready-made workflows"
+    },
+    "Search skills": {
+      "hash": "76c02b7eddcaa320",
+      "source": "Search skills"
+    },
+    "Search voices": {
+      "hash": "13d56cc377b51e89",
+      "source": "Search voices"
+    },
+    "Search: email, meals, money…": {
+      "hash": "eb5df4c244b3c600",
+      "source": "Search: email, meals, money…"
+    },
+    "See the memory": {
+      "hash": "be7573a8a458c2f2",
+      "source": "See the memory"
+    },
+    "See what changed": {
+      "hash": "e26ab4442124c2c9",
+      "source": "See what changed"
+    },
+    "See what’s new in version {{version}}.": {
+      "hash": "09b7b694c003260f",
+      "source": "See what’s new in version {{version}}."
+    },
+    "Selected text": {
+      "hash": "5f9f3af82191edf3",
+      "source": "Selected text"
+    },
+    "Send answer": {
+      "hash": "18737070e41c09dd",
+      "source": "Send answer"
+    },
+    "Send editing request": {
+      "hash": "f26ad54edd3bf1e4",
+      "source": "Send editing request"
+    },
+    "Send or clear your unsent message, then start the guide again.": {
+      "hash": "d18b33a874494389",
+      "source": "Send or clear your unsent message, then start the guide again."
+    },
+    "Separate choices with commas.": {
+      "hash": "6fc3c9560cfb6c2d",
+      "source": "Separate choices with commas."
+    },
+    "Session title: {0}": {
+      "hash": "8d25550242e6ba8f",
+      "source": "Session title: {0}"
+    },
+    "Set by the command in your terminal.": {
+      "hash": "151899aa4af44246",
+      "source": "Set by the command in your terminal."
+    },
+    "Set response preferences for your account or an individual agent.": {
+      "hash": "ce7179be8b24c53b",
+      "source": "Set response preferences for your account or an individual agent."
+    },
+    "Set up auto-top-up": {
+      "hash": "4c54d7bc3c8e26c1",
+      "source": "Set up auto-top-up"
+    },
+    "Several of a list": {
+      "hash": "11afa4c578927412",
+      "source": "Several of a list"
+    },
+    "Sharing paused while reconnecting": {
+      "hash": "b748301e77748c6d",
+      "source": "Sharing paused while reconnecting"
+    },
+    "Shortcut": {
+      "hash": "5753ea3780f34ad1",
+      "source": "Shortcut"
+    },
+    "Shortcut bindings": {
+      "hash": "abaf8a6fb2e9b938",
+      "source": "Shortcut bindings"
+    },
+    "Shortcut restored to its default": {
+      "hash": "8b60ea99838e09a3",
+      "source": "Shortcut restored to its default"
+    },
+    "Show models": {
+      "hash": "60c17efb597616a0",
+      "source": "Show models"
+    },
+    "Show shortcut reference": {
+      "hash": "2508c06f7b946831",
+      "source": "Show shortcut reference"
+    },
+    "Show technical details": {
+      "hash": "bde0de8fa103da67",
+      "source": "Show technical details"
+    },
+    "Showing the models your own provider keys run, free of credits. Pro unlocks every model and Fusion.": {
+      "hash": "fd642e511bbd2647",
+      "source": "Showing the models your own provider keys run, free of credits. Pro unlocks every model and Fusion."
+    },
+    "Showing the models your own provider keys run, free of credits. Pro unlocks every model.": {
+      "hash": "09922674fef74ff7",
+      "source": "Showing the models your own provider keys run, free of credits. Pro unlocks every model."
+    },
+    "Sign in or switch to a writable workspace to use Fusion": {
+      "hash": "cd48b113657191c7",
+      "source": "Sign in or switch to a writable workspace to use Fusion"
+    },
+    "Sign in to view your model options.": {
+      "hash": "d796ff0fbdb367ce",
+      "source": "Sign in to view your model options."
+    },
+    "Sign in with the approved email to review your reward. No card is required.": {
+      "hash": "05bc2e4adc175049",
+      "source": "Sign in with the approved email to review your reward. No card is required."
+    },
+    "Skills": {
+      "hash": "66d0f523a379b2de",
+      "source": "Skills"
+    },
+    "Skills could not be loaded.": {
+      "hash": "267bbe16d348e2bc",
+      "source": "Skills could not be loaded."
+    },
+    "Skills…": {
+      "hash": "1ae2e2f4bdb31eb5",
+      "source": "Skills…"
+    },
+    "Some current resources exceed the selected capacity: {0}. Review the migration and grace period before changing; data is not automatically deleted.": {
+      "hash": "84a526bc917a9043",
+      "source": "Some current resources exceed the selected capacity: {0}. Review the migration and grace period before changing; data is not automatically deleted."
+    },
+    "Some options could not preserve this document's formatting. The remaining options are shown below.": {
+      "hash": "82e33f6975172277",
+      "source": "Some options could not preserve this document's formatting. The remaining options are shown below."
+    },
+    "Spending limits could not be verified. Changes remain disabled.": {
+      "hash": "23dd4c2c6b37426e",
+      "source": "Spending limits could not be verified. Changes remain disabled."
+    },
+    "Spending settings changed elsewhere. Reload current limits before saving.": {
+      "hash": "bd3f77360e697165",
+      "source": "Spending settings changed elsewhere. Reload current limits before saving."
+    },
+    "Spreadsheet": {
+      "hash": "f3befcc6b14eaf32",
+      "source": "Spreadsheet"
+    },
+    "Start a fresh conversation.": {
+      "hash": "9b078d45a854cb5c",
+      "source": "Start a fresh conversation."
+    },
+    "Start a report in chat": {
+      "hash": "37dc81102f91b7a0",
+      "source": "Start a report in chat"
+    },
+    "Start documents and continue in Library": {
+      "hash": "cad689d5abeb3bde",
+      "source": "Start documents and continue in Library"
+    },
+    "Start in a chat": {
+      "hash": "b9c7c521241d4f50",
+      "source": "Start in a chat"
+    },
+    "Start in chat. Ditto will help prepare a draft, and nothing is sent until you choose to send it.": {
+      "hash": "561fcb7626610757",
+      "source": "Start in chat. Ditto will help prepare a draft, and nothing is sent until you choose to send it."
+    },
+    "Start Pro from your personal billing, then authorize this org to use your shared credits. An unbound org cannot purchase a separate wallet subscription.": {
+      "hash": "c37f991180c119b2",
+      "source": "Start Pro from your personal billing, then authorize this org to use your shared credits. An unbound org cannot purchase a separate wallet subscription."
+    },
+    "Started. Follow it in Tasks.": {
+      "hash": "2f26c9c5182e7c89",
+      "source": "Started. Follow it in Tasks."
+    },
+    "Starting camera…": {
+      "hash": "3cbe341e3ff8f136",
+      "source": "Starting camera…"
+    },
+    "Stop editing request": {
+      "hash": "f1006a2005bf1de9",
+      "source": "Stop editing request"
+    },
+    "Stripe needs your billing address and card before checkout. Your selected plan will be kept when you return. Saving a card does not start a subscription or enable auto-top-up.": {
+      "hash": "68875b0aaa4c6d6d",
+      "source": "Stripe needs your billing address and card before checkout. Your selected plan will be kept when you return. Saving a card does not start a subscription or enable auto-top-up."
+    },
+    "Stripe test mode. Use test cards for billing payments. Some resource usage remains unavailable during testing.": {
+      "hash": "2e9664668362eb83",
+      "source": "Stripe test mode. Use test cards for billing payments. Some resource usage remains unavailable during testing."
+    },
+    "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing.": {
+      "hash": "fac5a8ff1f817581",
+      "source": "Stripe test mode. Use test cards for subscription payments. Some resource usage remains unavailable during testing."
+    },
+    "Studio": {
+      "hash": "0aa91af2ec4c1fd7",
+      "source": "Studio"
+    },
+    "Subscribe to keep using Ditto": {
+      "hash": "fdb45cdf43bf4689",
+      "source": "Subscribe to keep using Ditto"
+    },
+    "Subscription purchases are paused because payment and tax policy could not be verified. Your current subscription remains unchanged.": {
+      "hash": "68a6b6242e2a43e8",
+      "source": "Subscription purchases are paused because payment and tax policy could not be verified. Your current subscription remains unchanged."
+    },
+    "Tasks and workflows": {
+      "hash": "6d6b0ade24a7103c",
+      "source": "Tasks and workflows"
+    },
+    "Technical details": {
+      "hash": "890ab358a55d7fce",
+      "source": "Technical details"
+    },
+    "Technical details about the files and signature.": {
+      "hash": "804cfd32ae0bfc94",
+      "source": "Technical details about the files and signature."
+    },
+    "Teleport capsules": {
+      "hash": "c75599537a5d4600",
+      "source": "Teleport capsules"
+    },
+    "Text size · {{percent}}%": {
+      "hash": "fb5fd3bfe635edb0",
+      "source": "Text size · {{percent}}%"
+    },
+    "That is too large to import. A skill can be up to 64 KB.": {
+      "hash": "07c52377bdea6317",
+      "source": "That is too large to import. A skill can be up to 64 KB."
+    },
+    "The automatic payment failed. Check your payment method. Credits are added only after payment succeeds.": {
+      "hash": "83dbb8d0e7216772",
+      "source": "The automatic payment failed. Check your payment method. Credits are added only after payment succeeds."
+    },
+    "The connection changed during the action. We can’t confirm whether feedback was sent.": {
+      "hash": "77e889b3915a885d",
+      "source": "The connection changed during the action. We can’t confirm whether feedback was sent."
+    },
+    "The current pass is complete. Review again after applying changes to continue organizing mixed history.": {
+      "hash": "3a4110f9093ae831",
+      "source": "The current pass is complete. Review again after applying changes to continue organizing mixed history."
+    },
+    "The document changed after this proposal. Ask again using the latest version.": {
+      "hash": "059fe94af7502123",
+      "source": "The document changed after this proposal. Ask again using the latest version."
+    },
+    "The document changed while Ditto was working. Ask again using the latest version.": {
+      "hash": "66dc7253fc157693",
+      "source": "The document changed while Ditto was working. Ask again using the latest version."
+    },
+    "The document is still opening. Try again in a moment.": {
+      "hash": "cd18f29fe7700299",
+      "source": "The document is still opening. Try again in a moment."
+    },
+    "The edit was too large. Try editing a smaller section.": {
+      "hash": "ef4cacfa030500ec",
+      "source": "The edit was too large. Try editing a smaller section."
+    },
+    "The Flex quote expired. Preview the deposit again.": {
+      "hash": "1ba654f016a5d9ac",
+      "source": "The Flex quote expired. Preview the deposit again."
+    },
+    "The image couldn't be displayed. Try downloading the original.": {
+      "hash": "329b3381c731e41c",
+      "source": "The image couldn't be displayed. Try downloading the original."
+    },
+    "The new plans are being prepared. This comparison does not change your current subscription or activate new allowances.": {
+      "hash": "e4c4569f0348a677",
+      "source": "The new plans are being prepared. This comparison does not change your current subscription or activate new allowances."
+    },
+    "The offer could not be checked. Try again later.": {
+      "hash": "42c09f9044bbd0cb",
+      "source": "The offer could not be checked. Try again later."
+    },
+    "the org owner": {
+      "hash": "dc645b31d9946d9d",
+      "source": "the org owner"
+    },
+    "The provider URL could not be checked right now. Try saving again.": {
+      "hash": "61b3416a7eb6c557",
+      "source": "The provider URL could not be checked right now. Try saving again."
+    },
+    "The selected plan changed. Preview the plan change again before confirming.": {
+      "hash": "1d05fe54d71a943a",
+      "source": "The selected plan changed. Preview the plan change again before confirming."
+    },
+    "The server couldn’t file the report.": {
+      "hash": "175997f1decf9021",
+      "source": "The server couldn’t file the report."
+    },
+    "The skill": {
+      "hash": "2a5b81a7162e4b0c",
+      "source": "The skill"
+    },
+    "The workflow stops here and asks you. It continues when you answer.": {
+      "hash": "dc66018c9f342dad",
+      "source": "The workflow stops here and asks you. It continues when you answer."
+    },
+    "The workflow stops here, shows you the result so far and asks you. It continues when you answer.": {
+      "hash": "7363e4460f81b8e0",
+      "source": "The workflow stops here, shows you the result so far and asks you. It continues when you answer."
+    },
+    "The workflow's question": {
+      "hash": "5b701c095320b571",
+      "source": "The workflow's question"
+    },
+    "This account has no endpoint named {0}. Switch accounts above, or run the command again with another --endpoint.": {
+      "hash": "ad402abd69e2b78b",
+      "source": "This account has no endpoint named {0}. Switch accounts above, or run the command again with another --endpoint."
+    },
+    "This caps paid overage execution, including reserved work. A $0 budget blocks paid overage while included allowances remain available. The automatic recharge budget separately caps new payment charges.": {
+      "hash": "f983d35715b15cc7",
+      "source": "This caps paid overage execution, including reserved work. A $0 budget blocks paid overage while included allowances remain available. The automatic recharge budget separately caps new payment charges."
+    },
+    "This document is not ready yet. Try again in a moment.": {
+      "hash": "db114e1995dd34b1",
+      "source": "This document is not ready yet. Try again in a moment."
+    },
+    "This document is too large for one edit. Select a smaller section.": {
+      "hash": "460e472db458127c",
+      "source": "This document is too large for one edit. Select a smaller section."
+    },
+    "This edit could not preserve the document's formatting. Ask for a smaller change.": {
+      "hash": "c9acd6064233301d",
+      "source": "This edit could not preserve the document's formatting. Ask for a smaller change."
+    },
+    "This is an unofficial WhatsApp connection. WhatsApp may disconnect or restrict it. If it disconnects, reconnect it here.": {
+      "hash": "69d725d982b8eb38",
+      "source": "This is an unofficial WhatsApp connection. WhatsApp may disconnect or restrict it. If it disconnects, reconnect it here."
+    },
+    "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it.": {
+      "hash": "c4a93bd4d5c9defe",
+      "source": "This is what Ditto knows about you right now, and it uses it in every chat. Correct anything that's wrong, or remove it."
+    },
+    "This isn't available on your account yet.": {
+      "hash": "e7f13cf5996b8c83",
+      "source": "This isn't available on your account yet."
+    },
+    "This limit caps automatic purchases, not spending from credits already in your wallet.": {
+      "hash": "f9b0e3e9f5e443fc",
+      "source": "This limit caps automatic purchases, not spending from credits already in your wallet."
+    },
+    "This offer is unavailable for this account. Check your email preferences.": {
+      "hash": "d8da53e025f315d5",
+      "source": "This offer is unavailable for this account. Check your email preferences."
+    },
+    "This org has not joined your shared plan. An owner on Pro can authorize org work to use their credits. Existing org balances and financial commitments must be resolved through supported billing controls first.": {
+      "hash": "2e70db28a410b59f",
+      "source": "This org has not joined your shared plan. An owner on Pro can authorize org work to use their credits. Existing org balances and financial commitments must be resolved through supported billing controls first."
+    },
+    "This org is funded by the Pro plan of {0}. Only they can upgrade the plan or add seats.": {
+      "hash": "2669eddddaff7efa",
+      "source": "This org is funded by the Pro plan of {0}. Only they can upgrade the plan or add seats."
+    },
+    "This org is not funded yet. The org owner can start Pro from their personal billing, fund this org and add seats for members.": {
+      "hash": "f7f09a38bc447a7b",
+      "source": "This org is not funded yet. The org owner can start Pro from their personal billing, fund this org and add seats for members."
+    },
+    "This plan was updated after this card. Open Tasks to review the latest version before approving.": {
+      "hash": "5e34ec59f7c30def",
+      "source": "This plan was updated after this card. Open Tasks to review the latest version before approving."
+    },
+    "This quote expired. Preview the plan change again before confirming.": {
+      "hash": "b11a1ea1b4ceaad2",
+      "source": "This quote expired. Preview the plan change again before confirming."
+    },
+    "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Customize → Workflows.": {
+      "hash": "f0464bd64b414dc1",
+      "source": "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Customize → Workflows."
+    },
+    "This subscription needs a separate plan review before the offer can be applied. Contact support for help.": {
+      "hash": "0454e7a692b3c501",
+      "source": "This subscription needs a separate plan review before the offer can be applied. Contact support for help."
+    },
+    "This suggestion is out of date and was removed. Review MCP history again to see current suggestions.": {
+      "hash": "2b12d153a22018f5",
+      "source": "This suggestion is out of date and was removed. Review MCP history again to see current suggestions."
+    },
+    "This usage allowance period ends: {0}.": {
+      "hash": "741e6cef13158627",
+      "source": "This usage allowance period ends: {0}."
+    },
+    "This workflow is paused. It continues when you answer.": {
+      "hash": "1f66ada5864b5d37",
+      "source": "This workflow is paused. It continues when you answer."
+    },
+    "Three months of Pro, free": {
+      "hash": "f39c51dd55437746",
+      "source": "Three months of Pro, free"
+    },
+    "to start": {
+      "hash": "a1f9533c097724a0",
+      "source": "to start"
+    },
+    "Top drawer": {
+      "hash": "47e56b0f159891c4",
+      "source": "Top drawer"
+    },
+    "Top-up amount (USD)": {
+      "hash": "66d546aa7075cc25",
+      "source": "Top-up amount (USD)"
+    },
+    "Top-ups must be $25–$1,000. Your monthly limit must cover at least one top-up, up to $10,000.": {
+      "hash": "ef30320cdb5c84db",
+      "source": "Top-ups must be $25–$1,000. Your monthly limit must cover at least one top-up, up to $10,000."
+    },
+    "Topic": {
+      "hash": "7e61847d61d65d9e",
+      "source": "Topic"
+    },
+    "Topic view": {
+      "hash": "9ee380eaacb3a2cc",
+      "source": "Topic view"
+    },
+    "Try again before changing billing settings.": {
+      "hash": "6d9da3384594e06e",
+      "source": "Try again before changing billing settings."
+    },
+    "Try again when the connected chat is available.": {
+      "hash": "b69c4bb30b4380c7",
+      "source": "Try again when the connected chat is available."
+    },
+    "Try another name or clear your search.": {
+      "hash": "819d1063818d0651",
+      "source": "Try another name or clear your search."
+    },
+    "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead.": {
+      "hash": "81630e302d012026",
+      "source": "Turn a Markdown skill into saved steps, or a guide followed in chat. To keep it as reusable agent instructions, open that Ditto’s Skills menu instead."
+    },
+    "Unable to change the subscription": {
+      "hash": "c4baa965a143f3cc",
+      "source": "Unable to change the subscription"
+    },
+    "Unable to fund the org from your plan": {
+      "hash": "08463b037b7e347e",
+      "source": "Unable to fund the org from your plan"
+    },
+    "Unable to load billing status. Try again.": {
+      "hash": "4f4d5d2f90769683",
+      "source": "Unable to load billing status. Try again."
+    },
+    "Unable to prepare billing details": {
+      "hash": "0c2af844ed1e0037",
+      "source": "Unable to prepare billing details"
+    },
+    "Unable to prepare the Flex deposit": {
+      "hash": "84fc0ee780fa2db2",
+      "source": "Unable to prepare the Flex deposit"
+    },
+    "Unable to preview the Flex deposit": {
+      "hash": "21bdf72213262649",
+      "source": "Unable to preview the Flex deposit"
+    },
+    "Unable to preview this plan change": {
+      "hash": "b25b79af08d36c44",
+      "source": "Unable to preview this plan change"
+    },
+    "Unable to reload current limits": {
+      "hash": "58e34d0afac2b3a0",
+      "source": "Unable to reload current limits"
+    },
+    "Unable to save org spending limits": {
+      "hash": "7a7fadd1f565557e",
+      "source": "Unable to save org spending limits"
+    },
+    "Unable to save the usage budget": {
+      "hash": "573799ac929766c1",
+      "source": "Unable to save the usage budget"
+    },
+    "Unable to update auto-top-up": {
+      "hash": "a67bd82c8c8681d9",
+      "source": "Unable to update auto-top-up"
+    },
+    "Unable to update this member's license": {
+      "hash": "a477c3ecfc251e6a",
+      "source": "Unable to update this member's license"
+    },
+    "Unable to verify org funding": {
+      "hash": "90221b1787d64df2",
+      "source": "Unable to verify org funding"
+    },
+    "Undid the edit. The previous document content was restored.": {
+      "hash": "4ac99250d9ce42d0",
+      "source": "Undid the edit. The previous document content was restored."
+    },
+    "Undo is available only while the affected sessions are idle and unchanged.": {
+      "hash": "95e8967c82215f03",
+      "source": "Undo is available only while the affected sessions are idle and unchanged."
+    },
+    "Undoing…": {
+      "hash": "62daa93abbe81f32",
+      "source": "Undoing…"
+    },
+    "Unlimited": {
+      "hash": "11dde17d6c3e2098",
+      "source": "Unlimited"
+    },
+    "Update didn’t finish": {
+      "hash": "d1b16ee12ef2c215",
+      "source": "Update didn’t finish"
+    },
+    "Update now": {
+      "hash": "63bf045213cebbaf",
+      "source": "Update now"
+    },
+    "Update required": {
+      "hash": "210ddabba40a4a3f",
+      "source": "Update required"
+    },
+    "Updating Ditto": {
+      "hash": "b4f010f43a382c4c",
+      "source": "Updating Ditto"
+    },
+    "Usage details and spending controls": {
+      "hash": "b6c546baff3a6fbe",
+      "source": "Usage details and spending controls"
+    },
+    "Usage is prepaid. Extra usage requires available credits. Auto-top-up remains a separate opt-in.": {
+      "hash": "71c5d181e8a774e3",
+      "source": "Usage is prepaid. Extra usage requires available credits. Auto-top-up remains a separate opt-in."
+    },
+    "Use {{max}} or less.": {
+      "hash": "4ef3fb57bc4cdb57",
+      "source": "Use {{max}} or less."
+    },
+    "Use {{min}} or more.": {
+      "hash": "4e24d446de8744fa",
+      "source": "Use {{min}} or more."
+    },
+    "Use a base URL without credentials, a query, or a fragment.": {
+      "hash": "ff3da78101734c18",
+      "source": "Use a base URL without credentials, a query, or a fragment."
+    },
+    "Use a public provider URL. Local and private addresses are not supported.": {
+      "hash": "4af57de4b39b0797",
+      "source": "Use a public provider URL. Local and private addresses are not supported."
+    },
+    "Use a skill": {
+      "hash": "b3f9d2207f238145",
+      "source": "Use a skill"
+    },
+    "Use default member limit": {
+      "hash": "65c1ba285dfad2f8",
+      "source": "Use default member limit"
+    },
+    "Use one of the choices.": {
+      "hash": "6c5c6ea3a8fa9abe",
+      "source": "Use one of the choices."
+    },
+    "Use the choices, separated by commas.": {
+      "hash": "ec52929ec8404273",
+      "source": "Use the choices, separated by commas."
+    },
+    "Use your Ditto account to access partner guides and workflows": {
+      "hash": "bb4ed7e92a4b32bb",
+      "source": "Use your Ditto account to access partner guides and workflows"
+    },
+    "Used: {0}. Reserved: {1}. Remaining: {2}.": {
+      "hash": "2ea4fd15de5cfa1b",
+      "source": "Used: {0}. Reserved: {1}. Remaining: {2}."
+    },
+    "Using the Ditto bot in this app requires a paid plan. Compare plans in Settings › Usage.": {
+      "hash": "73350865e3719ecb",
+      "source": "Using the Ditto bot in this app requires a paid plan. Compare plans in Settings › Usage."
+    },
+    "Verify the email address that received this offer to continue.": {
+      "hash": "5365169060a0606b",
+      "source": "Verify the email address that received this offer to continue."
+    },
+    "View plans and usage": {
+      "hash": "b0ee72f8fadac7fc",
+      "source": "View plans and usage"
+    },
+    "Wait for the workspace to load, then try again.": {
+      "hash": "b65b29f3b39f3790",
+      "source": "Wait for the workspace to load, then try again."
+    },
+    "Waiting for confirmation.": {
+      "hash": "43b2eaf33de607ad",
+      "source": "Waiting for confirmation."
+    },
+    "We'll email you a welcome and setup sequence to help you get started. You can stop these emails through their preferences link.": {
+      "hash": "1ca2ca53a52db49d",
+      "source": "We'll email you a welcome and setup sequence to help you get started. You can stop these emails through their preferences link."
+    },
+    "What changes": {
+      "hash": "9f036d41436122c9",
+      "source": "What changes"
+    },
+    "What Ditto follows": {
+      "hash": "4b847bfca4bda5da",
+      "source": "What Ditto follows"
+    },
+    "What Ditto sees": {
+      "hash": "06d23a93945b8157",
+      "source": "What Ditto sees"
+    },
+    "What Ditto should know": {
+      "hash": "b82d8856747e0171",
+      "source": "What Ditto should know"
+    },
+    "What the workflow found": {
+      "hash": "c424a810f73a6295",
+      "source": "What the workflow found"
+    },
+    "What would you like to change?": {
+      "hash": "2c029f3c3d0050ca",
+      "source": "What would you like to change?"
+    },
+    "What’s new": {
+      "hash": "37e6112e84a88385",
+      "source": "What’s new"
+    },
+    "When to use it": {
+      "hash": "13de039dea77ccae",
+      "source": "When to use it"
+    },
+    "When you run it": {
+      "hash": "5d06a91f57b14bea",
+      "source": "When you run it"
+    },
+    "When your balance falls below the threshold, add your chosen amount. The monthly limit includes tax and resets on the first day of each month (UTC).": {
+      "hash": "902e9b699504a770",
+      "source": "When your balance falls below the threshold, add your chosen amount. The monthly limit includes tax and resets on the first day of each month (UTC)."
+    },
+    "Who or what it's about": {
+      "hash": "103a815495e9652a",
+      "source": "Who or what it's about"
+    },
+    "Why this plan": {
+      "hash": "841b65578bf5523f",
+      "source": "Why this plan"
+    },
+    "Work": {
+      "hash": "104ab9213e28e4ff",
+      "source": "Work"
+    },
+    "Workflow drafts": {
+      "hash": "0548e06136c56b89",
+      "source": "Workflow drafts"
+    },
+    "Workflow saved": {
+      "hash": "077e94fd7f2d1ffa",
+      "source": "Workflow saved"
+    },
+    "Workflows waiting on you": {
+      "hash": "d83d45823421f0dc",
+      "source": "Workflows waiting on you"
+    },
+    "Working on your edit…": {
+      "hash": "73a0cbc523cc66e3",
+      "source": "Working on your edit…"
+    },
+    "Workspace access": {
+      "hash": "04c376f7f5526850",
+      "source": "Workspace access"
+    },
+    "year": {
+      "hash": "4cb4ea25583c2564",
+      "source": "year"
+    },
+    "yes or no": {
+      "hash": "82b00571373c31ba",
+      "source": "yes or no"
+    },
+    "You added this on {{date}}": {
+      "hash": "e582e3b51db6817e",
+      "source": "You added this on {{date}}"
+    },
+    "You can revoke access any time from Settings → Agents.": {
+      "hash": "b345b6fd9827bc60",
+      "source": "You can revoke access any time from Settings → Agents."
+    },
+    "You first said this on {{first}}, most recently on {{date}}": {
+      "hash": "49c2a4fbec93b8d8",
+      "source": "You first said this on {{first}}, most recently on {{date}}"
+    },
+    "You said this on {{date}}": {
+      "hash": "106c33f52531cad1",
+      "source": "You said this on {{date}}"
+    },
+    "Your {{vendor}} export is ready to review.": {
+      "hash": "fbf9d2c378bf218a",
+      "source": "Your {{vendor}} export is ready to review."
+    },
+    "Your bank requires authentication. Update your payment method in Stripe before enabling auto-top-up again.": {
+      "hash": "09c5762028593520",
+      "source": "Your bank requires authentication. Update your payment method in Stripe before enabling auto-top-up again."
+    },
+    "Your call can continue, but some speech may be missing from the transcript.": {
+      "hash": "17ed9d064fb119ab",
+      "source": "Your call can continue, but some speech may be missing from the transcript."
+    },
+    "Your company membership is available, but developer apps and API keys require a personal company or the Owner or Admin role in a team company.": {
+      "hash": "47193e3faf963bed",
+      "source": "Your company membership is available, but developer apps and API keys require a personal company or the Owner or Admin role in a team company."
+    },
+    "Your current legacy price, flexible grants, purchased balance and promised features remain unchanged unless you voluntarily switch. Leaving a retired plan closes ordinary self-service reentry; support can help correct an accidental change.": {
+      "hash": "af06ce83a585a805",
+      "source": "Your current legacy price, flexible grants, purchased balance and promised features remain unchanged unless you voluntarily switch. Leaving a retired plan closes ordinary self-service reentry; support can help correct an accidental change."
+    },
+    "Your discount has already been applied.": {
+      "hash": "6974bee7e5b4ab25",
+      "source": "Your discount has already been applied."
+    },
+    "Your Ditto reward": {
+      "hash": "2ace0720333d7a28",
+      "source": "Your Ditto reward"
+    },
+    "Your legacy flexible credits and existing contract continue. New pricing applies only after a voluntary plan change.": {
+      "hash": "9789adbdbf3c2d05",
+      "source": "Your legacy flexible credits and existing contract continue. New pricing applies only after a voluntary plan change."
+    },
+    "Your Library could not be loaded": {
+      "hash": "a2ed55d873d9f3af",
+      "source": "Your Library could not be loaded"
+    },
+    "Your model preference could not be loaded.": {
+      "hash": "98a4cd86f6051df4",
+      "source": "Your model preference could not be loaded."
+    },
+    "Your newsletter offer": {
+      "hash": "7863d5206aa99dec",
+      "source": "Your newsletter offer"
+    },
+    "Your paid subscription and included monthly allowance stay unchanged.": {
+      "hash": "e78bd54deea32287",
+      "source": "Your paid subscription and included monthly allowance stay unchanged."
+    },
+    "Your plan uses Auto to choose the model. Add your own provider key to pick its models, or upgrade to Pro to pick any model.": {
+      "hash": "27ae5c6020cd5ccd",
+      "source": "Your plan uses Auto to choose the model. Add your own provider key to pick its models, or upgrade to Pro to pick any model."
+    },
+    "Your refill amount is below the current $25 minimum. Raise the refill amount to keep auto-top-up running.": {
+      "hash": "aa1fc90987901eab",
+      "source": "Your refill amount is below the current $25 minimum. Raise the refill amount to keep auto-top-up running."
+    },
+    "Your wallet funds usage. There is no monthly credit reset.": {
+      "hash": "583523721b9d07c6",
+      "source": "Your wallet funds usage. There is no monthly credit reset."
     }
   }
 }
