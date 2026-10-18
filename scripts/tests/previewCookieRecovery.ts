@@ -10,6 +10,10 @@ export async function previewCookieRecovery(
   const url = new URL(target)
   if (!/^pr-[1-9][0-9]*-(app|backroom)\.heyditto\.ai$/.test(url.hostname))
     throw new Error("Recovery QA requires an owned PR app/Backroom origin")
+  // A fresh URL makes the probe reach the edge/origin instead of accepting a
+  // browser or CDN cache hit as evidence of recovery.
+  url.searchParams.set("cookie-recovery-attempt", crypto.randomUUID())
+  target = url.href
   const context = page.context()
   const baseline = await context.cookies()
   const legacyNames = new Set(
