@@ -227,6 +227,8 @@ export function githubAPI(
         await wait(delays[attempt])
         continue
       }
+      // Callers handle some of these (a 404 in eligibleCleanupPR) and carry on.
+      await response.body?.cancel().catch(() => {})
       throw Object.assign(
         new Error(`GitHub API ${response.status} for ${route}`),
         { status: response.status }

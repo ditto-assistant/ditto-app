@@ -301,8 +301,11 @@ test("GitHub GETs retry transient failures; 4xx and POSTs fail at once", async (
 
   // A 404 is an answer, not an outage.
   const missing = script(404, 200)
+  const before404 = cancelled
   await assert.rejects(missing.api(`${root}/pulls/1`), { status: 404 })
   assert.equal(missing.calls.length, 1)
+  // A handled error still releases its connection.
+  assert.equal(cancelled, before404 + 1)
 
   // The receipt comment is never retried, so it cannot be posted twice.
   const post = script(500, 201)
