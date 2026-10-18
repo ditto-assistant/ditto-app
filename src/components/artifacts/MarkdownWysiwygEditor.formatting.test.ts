@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest"
 import {
   editableElementToMarkdown,
   markdownToEditableHtml,
+  normalizeEditableMarkdownDOM,
 } from "./MarkdownWysiwygEditor"
 import {
-  editorTableHTML,
   editorFontFamilyCSS,
+  editorTableHTML,
   moveEditorTableCell,
   normalizeNativeFontElements,
 } from "./markdownEditorFormatting"
@@ -31,6 +32,63 @@ const roundtrip = (root: HTMLElement) => {
 }
 
 describe("document formatting persistence", () => {
+  it("preserves adjacent standard Markdown paragraphs through repeated saving", () => {
+    let root = host(markdownToEditableHtml("Alpha\n\nBeta\n\n> # Heading"))
+    expect(root.querySelectorAll(":scope > p")).toHaveLength(2)
+    for (let pass = 0; pass < 3; pass++) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toContain("Alpha\n\nBeta")
+      expect(
+        Array.from(
+          restored.querySelectorAll(":scope > p"),
+          (p) => p.textContent
+        )
+      ).toEqual(["Alpha", "Beta"])
+      expect(restored.querySelector("blockquote h1")?.textContent).toBe(
+        "Heading"
+      )
+      root = restored
+    }
+    expect(editableElementToMarkdown(host("<p>Alpha</p><p>Beta</p>"))).toBe(
+      "Alpha\nBeta"
+    )
+  })
+
+  it("keeps literal entity text through unrelated edits and repeated V1 saves", () => {
+    const literal = "Use &amp;lt;b&amp;gt; tags"
+    let root = host(markdownToEditableHtml(`${literal}\n\nEdit me`))
+    const editParagraph = Array.from(root.querySelectorAll("p")).find(
+      (paragraph) => paragraph.textContent === "Edit me"
+    )
+    expect(editParagraph).toBeDefined()
+    editParagraph!.textContent = "Edit me ok"
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toContain(literal)
+      expect(source).toContain("Edit me ok")
+      root = restored
+    }
+  })
+
+  it.each(["> note", "- item", "+ item", "1. foo", "7) bar", "---"])(
+    "preserves literal structural text %s in standard Markdown paragraphs",
+    (text) => {
+      let root = host(markdownToEditableHtml("Original\n\n> # Heading"))
+      const paragraph = root.querySelector("p")!
+      expect(paragraph.hasAttribute("data-markdown-standard")).toBe(true)
+      paragraph.textContent = text
+      for (let pass = 0; pass < 3; pass++) {
+        const { restored } = roundtrip(root)
+        expect(restored.firstElementChild?.tagName).toBe("P")
+        expect(restored.firstElementChild?.textContent).toBe(text)
+        expect(restored.querySelectorAll("ul,ol,hr")).toHaveLength(0)
+        expect(restored.querySelectorAll("blockquote")).toHaveLength(1)
+        root = restored
+      }
+    }
+  )
+
   it("keeps Ditto's font in-app and supplies portable fallbacks to other editors", () => {
     expect(editorFontFamilyCSS("Ditto Brand Local")).toBe(
       '"Ditto Brand Local", Arial, sans-serif'
@@ -101,6 +159,23 @@ describe("document formatting persistence", () => {
       "ditto://artifact/agent-1/image-1"
     )
   })
+  it("keeps an inline image after another paragraph is edited and reopened", () => {
+    const image = "![alt text](https://example.com/logo.png)"
+    const root = host(markdownToEditableHtml(`Logo ${image} here\n\nEdit me`))
+    const secondParagraph = Array.from(root.querySelectorAll("p")).find(
+      (paragraph) => paragraph.textContent === "Edit me"
+    )
+    expect(secondParagraph).toBeDefined()
+    secondParagraph!.textContent = "Edit me ok"
+
+    const saved = editableElementToMarkdown(root)
+    expect(saved).toContain(`Logo ${image} here`)
+    expect(saved).not.toContain(String.raw`\![alt text]`)
+    expect(saved).toContain("Edit me ok")
+
+    const reopened = host(markdownToEditableHtml(saved))
+    expect(editableElementToMarkdown(reopened)).toContain(`Logo ${image} here`)
+  })
   it("retains Ditto kind, id and agent through styled serialization and repeated reopening", () => {
     let root = host(
       markdownToEditableHtml(
@@ -133,6 +208,137 @@ describe("document formatting persistence", () => {
     expect(restored.querySelectorAll("th")).toHaveLength(2)
     expect(restored.querySelectorAll("td")).toHaveLength(2)
     expect(restored.querySelector("td")?.style.fontSize).toBe("32px")
+  })
+  it.each(["~~~", "~~literal~~", "<span>literal</span>"])(
+    "preserves standard Markdown literal %s and the following paragraph",
+    (literal) => {
+      let root = host(
+        markdownToEditableHtml("Original\n\nFollowing paragraph\n\n> # Heading")
+      )
+      root.querySelector("p")!.textContent = literal
+      for (let round = 0; round < 3; round += 1) {
+        const { restored } = roundtrip(root)
+        expect(restored.querySelector("p")?.textContent).toBe(literal)
+        expect(restored.querySelectorAll("p")[1]?.textContent).toBe(
+          "Following paragraph"
+        )
+        expect(restored.querySelector("pre,del,s,strike")).toBeNull()
+        expect(restored.querySelectorAll("blockquote")).toHaveLength(1)
+        root = restored
+      }
+    }
+  )
+  it("preserves a standard Markdown literal setext underline within a paragraph", () => {
+    let root = host(
+      markdownToEditableHtml("Original\n\nFollowing paragraph\n\n> # Heading")
+    )
+    root.querySelector("p")!.innerHTML = "Title<br>==="
+    for (let round = 0; round < 3; round += 1) {
+      const { restored } = roundtrip(root)
+      expect(restored.querySelector("p")?.textContent?.replace(/\s/g, "")).toBe(
+        "Title==="
+      )
+      expect(restored.querySelectorAll("p")[1]?.textContent).toBe(
+        "Following paragraph"
+      )
+      expect(restored.querySelectorAll("h1")).toHaveLength(1)
+      expect(restored.querySelector("blockquote h1")?.textContent).toBe(
+        "Heading"
+      )
+      root = restored
+    }
+  })
+  it.each([false, true])(
+    "escapes standard Markdown link labels once with normalization=%s",
+    (normalize) => {
+      for (const fixture of [
+        {
+          markdown: "[release (v2)](https://example.com)",
+          text: "release (v2)",
+          strong: false,
+        },
+        {
+          markdown: String.raw`[**release** \[draft\] \\ path](https://example.com)`,
+          text: String.raw`release [draft] \ path`,
+          strong: true,
+        },
+      ]) {
+        let root = host(
+          markdownToEditableHtml(`${fixture.markdown}\n\n> # Heading`)
+        )
+        expect(
+          root.querySelector("a")?.hasAttribute("data-markdown-link")
+        ).toBe(false)
+        for (let round = 0; round < 3; round += 1) {
+          if (normalize) normalizeEditableMarkdownDOM(root)
+          const { restored } = roundtrip(root)
+          expect(restored.querySelector("a")?.textContent).toBe(fixture.text)
+          expect(restored.querySelector("a")?.getAttribute("href")).toBe(
+            "https://example.com"
+          )
+          expect(!!restored.querySelector("a strong")).toBe(fixture.strong)
+          expect(restored.querySelector("blockquote h1")?.textContent).toBe(
+            "Heading"
+          )
+          root = restored
+        }
+      }
+    }
+  )
+  it.each(["", "\n\n> # Heading"])(
+    "keeps a typed exclamation mark before a link as text after saving%s",
+    (suffix) => {
+      let root = host(
+        markdownToEditableHtml(`[Launch](https://example.com)${suffix}`)
+      )
+      root.querySelector("a")!.before(document.createTextNode("!"))
+
+      for (let round = 0; round < 3; round += 1) {
+        const { source, restored } = roundtrip(root)
+        expect(source).toContain(String.raw`\![Launch](https://example.com)`)
+        expect(restored.querySelector("a")?.textContent).toBe("Launch")
+        expect(restored.querySelector("img")).toBeNull()
+        expect(restored.querySelector("p")?.textContent).toBe("!Launch")
+        root = restored
+      }
+    }
+  )
+  it("keeps standalone ordered-list parenthesis markers through saving", () => {
+    const markdown = "1) First\n2) Second"
+    let root = host(markdownToEditableHtml(markdown))
+
+    for (let round = 0; round < 3; round += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toBe(markdown)
+      expect(restored.querySelectorAll("ol li")).toHaveLength(2)
+      root = restored
+    }
+  })
+  it.each(["+ First\n\n- Second", "1) First\n\n1. Second"])(
+    "preserves each adjacent list marker through saving: %s",
+    (markdown) => {
+      let root = host(markdownToEditableHtml(markdown))
+      for (let round = 0; round < 3; round += 1) {
+        const { source, restored } = roundtrip(root)
+        expect(source).toBe(markdown)
+        root = restored
+      }
+    }
+  )
+  it("preserves a literal backslash before an exclamation and link", () => {
+    let root = host(markdownToEditableHtml("[Launch](https://example.com)"))
+    root.querySelector("a")!.before(document.createTextNode(String.raw`\!`))
+
+    for (let round = 0; round < 3; round += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toBe(String.raw`\\\![Launch](https://example.com)`)
+      expect(restored.querySelector("p")?.textContent).toBe(
+        String.raw`\!Launch`
+      )
+      expect(restored.querySelector("a")?.textContent).toBe("Launch")
+      expect(restored.querySelector("img")).toBeNull()
+      root = restored
+    }
   })
   it("keeps code literal, strike semantic and removes unsafe HTML attributes", () => {
     const markdown = "~~Old~~\n```ts\nconst value = `<span>literal</span>`\n```"
@@ -207,4 +413,38 @@ it("preserves fallback families and quoted commas when normalizing numeric font 
     '"Source Serif 4", serif'
   )
   expect(root.textContent).toBe("Text")
+})
+
+describe("compound Markdown soft endings between inline marks", () => {
+  it.each([
+    ["> # Heading\n> *foo*\n> *bar*", "foo bar", "em"],
+    ["&#65; **foo**\n**bar**", "A foo bar", "strong"],
+  ])("preserves exact inline whitespace in %s", (source, expected, mark) => {
+    let root = document.createElement("div")
+    root.innerHTML = markdownToEditableHtml(source)
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      expect(root.querySelector("p")?.textContent).toBe(expected)
+      expect(root.querySelectorAll(mark)).toHaveLength(2)
+      const serialized = editableElementToMarkdown(root)
+      root = document.createElement("div")
+      root.innerHTML = markdownToEditableHtml(serialized)
+    }
+  })
+})
+
+it("preserves standard heading hard breaks after repeated saving", () => {
+  let root = host('<h2 data-markdown-standard="true">First<br>Second</h2>')
+  for (let pass = 0; pass < 3; pass++) {
+    const { source, restored } = roundtrip(root)
+    expect(source).toContain("First<br>Second")
+    expect(restored.querySelector("h2 br")).not.toBeNull()
+    expect(restored.querySelector("h2")?.textContent).toBe("FirstSecond")
+    root = restored
+  }
+})
+it("keeps standard adjacent lists separated by exactly one blank line", () => {
+  const root = host(
+    '<ul data-markdown-standard="true"><li>First</li></ul><ol data-markdown-standard="true"><li>Second</li></ol>'
+  )
+  expect(editableElementToMarkdown(root)).toBe("- First\n\n1. Second")
 })
