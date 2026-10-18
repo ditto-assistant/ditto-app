@@ -40,7 +40,9 @@ export function createTimeline(options: {
   const [elapsed, setElapsed] = createSignal(0)
   const [speed, setSpeed] = createSignal(1)
   let next = 0
-  let frame = 0
+  // A timer, not requestAnimationFrame: rAF stops in background tabs and
+  // headless panes, which froze playback during QA.
+  let frame: ReturnType<typeof setTimeout> | undefined
   let last = 0
 
   const applyUntil = (ms: number) => {
@@ -50,7 +52,8 @@ export function createTimeline(options: {
     }
   }
 
-  const tick = (now: number) => {
+  const tick = () => {
+    const now = performance.now()
     const ms = elapsed() + (now - last) * speed()
     last = now
     setElapsed(Math.min(ms, duration))
@@ -59,11 +62,11 @@ export function createTimeline(options: {
       setPlaying(false)
       return
     }
-    frame = requestAnimationFrame(tick)
+    frame = setTimeout(tick, 16)
   }
 
   const stop = () => {
-    cancelAnimationFrame(frame)
+    clearTimeout(frame)
     setPlaying(false)
   }
 
@@ -79,7 +82,7 @@ export function createTimeline(options: {
     if (elapsed() >= duration) reset()
     setPlaying(true)
     last = performance.now()
-    frame = requestAnimationFrame(tick)
+    frame = setTimeout(tick, 16)
   }
 
   onCleanup(stop)

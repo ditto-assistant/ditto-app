@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js"
 import { render } from "solid-js/web"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -11,6 +12,15 @@ import { ModalProvider } from "@/hooks/useModal"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { BookmarkProvider } from "@/contexts/BookmarkContext"
+import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
+import { ComposeProvider } from "@/contexts/ComposeContext"
+import { LiveModeProvider } from "@/contexts/LiveModeContext"
+import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import { ConversationProvider } from "@/hooks/useConversationHistory"
+import { ReadAloudProvider } from "@/hooks/useReadAloud"
+import { MemoryNodeViewerProvider } from "@/hooks/useMemoryNodeViewer"
+import { ThreadProvider } from "@/hooks/useThreads"
 import { MockupShell } from "./Shell"
 import "@/styles/global.css"
 import "@/components/v2/v2.css"
@@ -30,6 +40,30 @@ const queryClient = new QueryClient({
     queries: { retry: false, staleTime: 60000, refetchOnWindowFocus: false },
   },
 })
+
+// FullApp's chat contexts, so chat components (message parts, cards) mount
+// exactly as they do in the app.
+const ChatProviders = (props: { children: JSX.Element }) => (
+  <ThreadProvider>
+    <ConversationProvider>
+      <AIDataConsentProvider>
+        <ChatSocketProvider>
+          <LiveModeProvider>
+            <ComposeProvider>
+              <ReadAloudProvider>
+                <MemoryNodeViewerProvider>
+                  <ModalProvider registry={{}}>
+                    <BookmarkProvider>{props.children}</BookmarkProvider>
+                  </ModalProvider>
+                </MemoryNodeViewerProvider>
+              </ReadAloudProvider>
+            </ComposeProvider>
+          </LiveModeProvider>
+        </ChatSocketProvider>
+      </AIDataConsentProvider>
+    </ConversationProvider>
+  </ThreadProvider>
+)
 
 const root = document.getElementById("root")!
 
@@ -51,9 +85,9 @@ if (import.meta.env.VITE_SIMULATOR !== "true") {
                         <GraphParamProvider>
                           <ImageViewerProvider>
                             <SettingsSidebarProvider>
-                              <ModalProvider registry={{}}>
+                              <ChatProviders>
                                 <MockupShell />
-                              </ModalProvider>
+                              </ChatProviders>
                             </SettingsSidebarProvider>
                           </ImageViewerProvider>
                         </GraphParamProvider>
