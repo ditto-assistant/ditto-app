@@ -1,6 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/App.tsx", "faircopy.config.ts", "src/a2ui-demo-entry.tsx"],
+  "entry": [
+    "src/App.tsx",
+    "faircopy.config.ts",
+    "src/a2ui-demo-entry.tsx",
+    "src/catalog/catalog.tsx",
+    "src/catalog/frame.tsx",
+    "src/catalog/app.tsx"
+  ],
   "project": ["src/**/*.{ts,tsx,js,jsx}"],
   "ignore": [
     ".bun-cache/**",

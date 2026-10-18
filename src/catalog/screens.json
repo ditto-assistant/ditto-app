@@ -1,0 +1,1739 @@
+[
+  {
+    "id": "home",
+    "label": "Home",
+    "group": "Chats",
+    "route": "/",
+    "source": "src/components/v2/V2HomeSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "chat",
+    "label": "Chat",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/ChatFeed.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route",
+    "simulatorRoute": "/chat/main?snapshot=chat"
+  },
+  {
+    "id": "chat-connected",
+    "label": "Connected chat",
+    "group": "Chats",
+    "route": "/chat/:threadId",
+    "source": "src/components/v2/V2ConnectorChatSurface.tsx",
+    "kind": "screen",
+    "access": "Thread",
+    "states": ["empty", "populated"],
+    "capture": "route",
+    "simulatorRoute": "/chat/external%3Aslack-sim-frontend"
+  },
+  {
+    "id": "chat-archive",
+    "label": "Archived chats",
+    "group": "Chats",
+    "route": "/chat/archive",
+    "source": "src/components/modals/Settings/ArchivedTabContent.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "temporary",
+    "label": "Temporary chats",
+    "group": "Chats",
+    "route": "/temporary",
+    "source": "src/components/v2/V2TemporaryChatSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "friends",
+    "label": "Friends",
+    "group": "Workspace",
+    "route": "/friends",
+    "source": "src/components/v2/V2FriendsSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "browser",
+    "label": "Browser",
+    "group": "Workspace",
+    "route": "/browser",
+    "source": "src/components/BrowserSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "code",
+    "label": "Code",
+    "group": "Workspace",
+    "route": "/code",
+    "source": "src/components/code/V2CodeSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "tasks",
+    "label": "Tasks",
+    "group": "Workspace",
+    "route": "/files/tasks",
+    "source": "src/components/agent-tasks/AgentTasksSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "files-recents",
+    "label": "Suggested",
+    "group": "Files",
+    "route": "/files",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-favorites",
+    "label": "Favorites",
+    "group": "Files",
+    "route": "/files/favorites",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-folders",
+    "label": "Folders",
+    "group": "Files",
+    "route": "/files/folders",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-all",
+    "label": "All files",
+    "group": "Files",
+    "route": "/files/all",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-docs",
+    "label": "Documents",
+    "group": "Files",
+    "route": "/files/docs",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-projects",
+    "label": "Projects",
+    "group": "Files",
+    "route": "/files/projects",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-images",
+    "label": "Images",
+    "group": "Files",
+    "route": "/files/images",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "files-audio",
+    "label": "Audio",
+    "group": "Files",
+    "route": "/files/audio",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated", "loading", "error"],
+    "capture": "route"
+  },
+  {
+    "id": "memories-subjects",
+    "label": "Memories",
+    "group": "Memory",
+    "route": "/files/memories",
+    "source": "src/components/MemoriesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "memories-map",
+    "label": "Memory graph",
+    "group": "Memory",
+    "route": "/files/graph",
+    "source": "src/components/MemoriesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "memories-insights",
+    "label": "Insights",
+    "group": "Memory",
+    "route": "/files/insights",
+    "source": "src/components/MemoriesSurface.tsx",
+    "kind": "screen",
+    "states": ["empty", "populated"],
+    "capture": "route"
+  },
+  {
+    "id": "settings-general",
+    "label": "Profile",
+    "group": "Settings",
+    "route": "/settings/general",
+    "source": "src/components/modals/Settings/AccountTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-companies",
+    "label": "Companies",
+    "group": "Settings",
+    "route": "/settings/companies",
+    "source": "src/components/modals/Settings/CompaniesTabContent.tsx",
+    "kind": "screen",
+    "access": "Companies flag",
+    "capture": "route"
+  },
+  {
+    "id": "settings-preferences",
+    "label": "Appearance",
+    "group": "Settings",
+    "route": "/settings/preferences",
+    "source": "src/components/modals/Settings/PreferencesTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-keyboard",
+    "label": "Keyboard shortcuts",
+    "group": "Settings",
+    "route": "/settings/keyboard",
+    "source": "src/components/modals/Settings/KeyboardShortcutsTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-voice",
+    "label": "Voice & audio",
+    "group": "Settings",
+    "route": "/settings/voice",
+    "source": "src/components/modals/Settings/VoiceSettingsContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-notifications",
+    "label": "Notifications",
+    "group": "Settings",
+    "route": "/settings/notifications",
+    "source": "src/components/modals/Settings/NotificationsTabContent.tsx",
+    "kind": "screen",
+    "access": "Notifications flag",
+    "capture": "route"
+  },
+  {
+    "id": "settings-usage",
+    "label": "Plans & usage",
+    "group": "Settings",
+    "route": "/settings/usage",
+    "source": "src/components/modals/Settings/UsageTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-import",
+    "label": "Import",
+    "group": "Settings",
+    "route": "/settings/import",
+    "source": "src/components/modals/Settings/ImportTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-passport",
+    "label": "Export & backup",
+    "group": "Settings",
+    "route": "/settings/passport",
+    "source": "src/components/modals/Settings/PassportTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-danger",
+    "label": "Privacy & account",
+    "group": "Settings",
+    "route": "/settings/danger",
+    "source": "src/components/modals/Settings/Settings.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-code-mode",
+    "label": "Code Mode",
+    "group": "Settings",
+    "route": "/settings/code-mode",
+    "source": "src/components/automations/CodeModeDocsSurface.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-developer",
+    "label": "App development",
+    "group": "Settings",
+    "route": "/settings/developer",
+    "source": "src/components/modals/Settings/AdminTabContent.tsx",
+    "kind": "screen",
+    "access": "Apps flag",
+    "capture": "route"
+  },
+  {
+    "id": "settings-dev",
+    "label": "Dev",
+    "group": "Settings",
+    "route": "/settings/dev",
+    "source": "src/components/modals/Settings/DevTabContent.tsx",
+    "kind": "screen",
+    "access": "Unpinned dev environment",
+    "capture": "route"
+  },
+  {
+    "id": "settings-feedback",
+    "label": "Feedback",
+    "group": "Settings",
+    "route": "/settings/feedback",
+    "source": "src/components/modals/Settings/FeedbackTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "settings-about",
+    "label": "About Ditto",
+    "group": "Settings",
+    "route": "/settings/about",
+    "source": "src/components/modals/Settings/AboutTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "ai-agents",
+    "label": "Agent integrations",
+    "group": "Agents & AI",
+    "route": "/ai/agents",
+    "source": "src/components/v2/V2AgentsSurface.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "ai-instructions",
+    "label": "Instructions",
+    "group": "Agents & AI",
+    "route": "/ai/instructions",
+    "source": "src/components/modals/Settings/InstructionExtensionsSection.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "ai-groups",
+    "label": "Memory settings",
+    "group": "Agents & AI",
+    "route": "/ai/groups",
+    "source": "src/components/modals/Settings/KnowledgeGraphsTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "ai-workflows",
+    "label": "Workflows",
+    "group": "Agents & AI",
+    "route": "/ai/workflows",
+    "source": "src/components/workflows/WorkflowsSurface.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "ai-models",
+    "label": "Models",
+    "group": "Agents & AI",
+    "route": "/ai/models",
+    "source": "src/components/model-preferences/ModelPreferencesModal.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "ai-router",
+    "label": "Model routing",
+    "group": "Agents & AI",
+    "route": "/ai/router",
+    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
+    "kind": "screen",
+    "access": "Apps flag",
+    "capture": "route"
+  },
+  {
+    "id": "connections-apps",
+    "label": "Apps & services",
+    "group": "Connections",
+    "route": "/connections/apps",
+    "source": "src/components/modals/Settings/AppsTabContent.tsx",
+    "kind": "screen",
+    "access": "Apps or chat connectors flag",
+    "capture": "route"
+  },
+  {
+    "id": "connections-mcp",
+    "label": "MCP servers & tools",
+    "group": "Connections",
+    "route": "/connections/mcp",
+    "source": "src/components/modals/Settings/MCPKeysTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "connections-ditto-code",
+    "label": "Ditto Code",
+    "group": "Connections",
+    "route": "/connections/ditto-code",
+    "source": "src/components/modals/Settings/DittoCodeTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "connections-teleport",
+    "label": "Teleport",
+    "group": "Connections",
+    "route": "/connections/teleport",
+    "source": "src/components/modals/Settings/TeleportTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "connections-storage",
+    "label": "Private storage",
+    "group": "Connections",
+    "route": "/connections/storage",
+    "source": "src/components/modals/Settings/StorageTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "connections-secrets",
+    "label": "Secrets",
+    "group": "Connections",
+    "route": "/connections/secrets",
+    "source": "src/components/modals/Settings/SecretsTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "file-document-edit",
+    "label": "Document editor",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "access": "Artifact",
+    "states": ["editing", "saving", "saved", "conflict"],
+    "capture": "route",
+    "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main"
+  },
+  {
+    "id": "file-document-read",
+    "label": "Document reading",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "access": "Artifact",
+    "trigger": {
+      "role": "button",
+      "name": "Switch to reading mode"
+    },
+    "states": ["markdown"],
+    "capture": "trigger",
+    "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Switch to reading mode"
+      }
+    ]
+  },
+  {
+    "id": "file-document-source",
+    "label": "Document source",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "access": "Artifact",
+    "states": ["markdown"],
+    "capture": "trigger",
+    "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main",
+    "trigger": {
+      "role": "button",
+      "name": "Show file source"
+    },
+    "actions": [
+      {
+        "role": "button",
+        "name": "Show file source"
+      }
+    ]
+  },
+  {
+    "id": "file-image",
+    "label": "Image preview",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "access": "Artifact",
+    "states": ["image"],
+    "capture": "route",
+    "simulatorRoute": "/files/images?artifact=sim-image-1&owner=main"
+  },
+  {
+    "id": "file-audio",
+    "label": "Audio player",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "states": ["audio"],
+    "capture": "fixture",
+    "fixtureId": "file-audio"
+  },
+  {
+    "id": "file-pdf",
+    "label": "PDF preview",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "states": ["pdf"],
+    "capture": "fixture",
+    "fixtureId": "file-pdf"
+  },
+  {
+    "id": "file-csv",
+    "label": "Table preview",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "states": ["csv"],
+    "capture": "fixture",
+    "fixtureId": "file-csv"
+  },
+  {
+    "id": "file-html",
+    "label": "App preview",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "access": "Artifact",
+    "states": ["html"],
+    "capture": "route",
+    "simulatorRoute": "/files/projects?artifact=sim-project-index-html&owner=main"
+  },
+  {
+    "id": "file-text",
+    "label": "Text preview",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "access": "Artifact",
+    "states": ["text"],
+    "capture": "route",
+    "simulatorRoute": "/files/docs?artifact=sim-project-app-js&owner=main"
+  },
+  {
+    "id": "file-binary",
+    "label": "File download",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "screen",
+    "states": ["binary"],
+    "capture": "fixture",
+    "fixtureId": "file-binary"
+  },
+  {
+    "id": "code-task",
+    "label": "Code task",
+    "group": "Details",
+    "route": "/code",
+    "source": "src/components/code/V2CodeSurface.tsx",
+    "kind": "screen",
+    "access": "Selection",
+    "capture": "context"
+  },
+  {
+    "id": "code-project",
+    "label": "Code project",
+    "group": "Details",
+    "route": "/code",
+    "source": "src/components/code/V2CodeProjectEditor.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "code-project"
+  },
+  {
+    "id": "task-detail",
+    "label": "Task details",
+    "group": "Details",
+    "route": "/files/tasks",
+    "source": "src/components/agent-tasks/AgentJobDetail.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "task-detail"
+  },
+  {
+    "id": "workflow-task",
+    "label": "Workflow task",
+    "group": "Details",
+    "route": "/files/tasks",
+    "source": "src/components/agent-tasks/AgentWorkflowDetail.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "workflow-task"
+  },
+  {
+    "id": "workflow-editor",
+    "label": "Workflow editor",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/workflows/WorkflowEditor.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "actions": [
+      {
+        "role": "button",
+        "name": "New workflow"
+      }
+    ],
+    "fixtureId": "workflow-editor"
+  },
+  {
+    "id": "workflow-automation",
+    "label": "Scheduled workflow",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/automations/AutomationDetail.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "workflow-automation"
+  },
+  {
+    "id": "workflow-run",
+    "label": "Workflow run",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/automations/AutomationRunDetail.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "workflow-run"
+  },
+  {
+    "id": "recipe-detail",
+    "label": "Workflow steps",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/recipes/RecipeDetail.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "recipe-detail"
+  },
+  {
+    "id": "recipe-run",
+    "label": "Workflow step run",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/recipes/RecipeRunDetail.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "recipe-run"
+  },
+  {
+    "id": "memory-subject",
+    "label": "Memory subject",
+    "group": "Details",
+    "route": "/files/memories",
+    "source": "src/components/SubjectSurface.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "memory-subject"
+  },
+  {
+    "id": "login",
+    "label": "Sign in",
+    "group": "Account & setup",
+    "route": "/login",
+    "source": "src/components/Login.tsx",
+    "kind": "screen",
+    "access": "Signed out",
+    "capture": "route",
+    "simulatorRoute": "/login?signedOut=1"
+  },
+  {
+    "id": "signup",
+    "label": "Create account",
+    "group": "Account & setup",
+    "route": "/signup",
+    "source": "src/components/Login.tsx",
+    "kind": "screen",
+    "access": "Signed out",
+    "capture": "route",
+    "simulatorRoute": "/signup?signedOut=1"
+  },
+  {
+    "id": "onboarding",
+    "label": "Onboarding",
+    "group": "Account & setup",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/OnboardingScreen.tsx",
+    "kind": "screen",
+    "access": "New account",
+    "capture": "route",
+    "simulatorRoute": "/onboarding?scenario=empty",
+    "states": [
+      "terms",
+      "role",
+      "handle",
+      "apps",
+      "template",
+      "agent",
+      "notifications",
+      "done"
+    ]
+  },
+  {
+    "id": "device",
+    "label": "Device authorization",
+    "group": "Account & setup",
+    "route": "/device",
+    "source": "src/screens/DeviceAuth.tsx",
+    "kind": "screen",
+    "access": "Device code",
+    "capture": "context"
+  },
+  {
+    "id": "cli-auth",
+    "label": "CLI authorization",
+    "group": "Account & setup",
+    "route": "/cli-auth",
+    "source": "src/screens/CLIAuth.tsx",
+    "kind": "screen",
+    "access": "CLI request",
+    "capture": "context"
+  },
+  {
+    "id": "slack-link",
+    "label": "Slack connection",
+    "group": "Account & setup",
+    "route": "/connect/slack-link",
+    "source": "src/screens/SlackLinkScreen.tsx",
+    "kind": "screen",
+    "access": "Slack link",
+    "capture": "context"
+  },
+  {
+    "id": "connector-callback",
+    "label": "Connection selection",
+    "group": "Account & setup",
+    "route": "/connect/oauth/:provider",
+    "source": "src/screens/ConnectorOAuthCallback.tsx",
+    "kind": "screen",
+    "access": "OAuth return",
+    "capture": "context",
+    "states": ["server selection", "connection recovery"]
+  },
+  {
+    "id": "discord-link",
+    "label": "Discord connection",
+    "group": "Account & setup",
+    "route": "/connect/discord-link",
+    "source": "src/screens/DiscordLinkScreen.tsx",
+    "kind": "screen",
+    "access": "Discord link",
+    "capture": "context"
+  },
+  {
+    "id": "oauth-consent",
+    "label": "OAuth consent",
+    "group": "Account & setup",
+    "route": "/oauth/consent",
+    "source": "src/screens/OAuthConsent.tsx",
+    "kind": "screen",
+    "access": "Authorization request",
+    "capture": "context"
+  },
+  {
+    "id": "mcp-onboarding",
+    "label": "MCP connection",
+    "group": "Account & setup",
+    "route": "/mcp",
+    "source": "src/screens/MCPSettings.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "mcp-new-key",
+    "label": "MCP key creation",
+    "group": "Account & setup",
+    "route": "/mcp/newkey",
+    "source": "src/screens/MCPSettings.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "agent-claim",
+    "label": "Claim agent",
+    "group": "Account & setup",
+    "route": "/agent/claim",
+    "source": "src/screens/AgentClaim.tsx",
+    "kind": "screen",
+    "access": "Claim token",
+    "capture": "context"
+  },
+  {
+    "id": "app-invite",
+    "label": "App invitation",
+    "group": "Account & setup",
+    "route": "/apps/invite/:token",
+    "source": "src/screens/AppInviteAccept.tsx",
+    "kind": "screen",
+    "access": "Invitation",
+    "capture": "context"
+  },
+  {
+    "id": "company-invite",
+    "label": "Company invitation",
+    "group": "Account & setup",
+    "route": "/companies/join/:token",
+    "source": "src/screens/CompanyInviteAccept.tsx",
+    "kind": "screen",
+    "access": "Invitation",
+    "capture": "context"
+  },
+  {
+    "id": "app-tryout",
+    "label": "App tryout",
+    "group": "Account & setup",
+    "route": "/apps/tryout/:token",
+    "source": "src/screens/TryoutAccept.tsx",
+    "kind": "screen",
+    "access": "Tryout token",
+    "capture": "context"
+  },
+  {
+    "id": "graph-transfers",
+    "label": "Graph transfers",
+    "group": "Account & setup",
+    "route": "/graphs/transfers",
+    "source": "src/screens/GraphTransfers.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "graph-claim",
+    "label": "Claim graph",
+    "group": "Account & setup",
+    "route": "/kg/claim/:token",
+    "source": "src/screens/KgKeyClaim.tsx",
+    "kind": "screen",
+    "access": "Claim token",
+    "capture": "context"
+  },
+  {
+    "id": "app-consent",
+    "label": "App permissions",
+    "group": "Account & setup",
+    "route": "/apps/consent/:id",
+    "source": "src/screens/AppConsent.tsx",
+    "kind": "screen",
+    "access": "App request",
+    "capture": "context"
+  },
+  {
+    "id": "connect-openclaw",
+    "label": "Connect OpenClaw",
+    "group": "Account & setup",
+    "route": "/connect/openclaw",
+    "source": "src/screens/OpenClawConnect.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "connect-hermes",
+    "label": "Connect Hermes",
+    "group": "Account & setup",
+    "route": "/connect/hermes",
+    "source": "src/screens/HermesConnect.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "connect-claude",
+    "label": "Connect Claude",
+    "group": "Account & setup",
+    "route": "/connect/claude",
+    "source": "src/screens/ClaudeConnect.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
+    "id": "onboarding-terms",
+    "label": "Terms",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/TermsStep.tsx",
+    "kind": "screen",
+    "states": ["terms"],
+    "capture": "fixture",
+    "simulatorRoute": "/onboarding?scenario=empty",
+    "fixtureId": "onboarding-terms"
+  },
+  {
+    "id": "onboarding-role",
+    "label": "Role",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/RoleStep.tsx",
+    "kind": "screen",
+    "states": ["role"],
+    "capture": "fixture",
+    "fixtureId": "onboarding-role"
+  },
+  {
+    "id": "onboarding-handle",
+    "label": "Handle",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/HandleStep.tsx",
+    "kind": "screen",
+    "states": ["handle"],
+    "capture": "fixture",
+    "fixtureId": "onboarding-handle"
+  },
+  {
+    "id": "onboarding-apps",
+    "label": "Connect apps",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/AppsStep.tsx",
+    "kind": "screen",
+    "states": ["apps"],
+    "capture": "fixture",
+    "fixtureId": "onboarding-apps"
+  },
+  {
+    "id": "onboarding-agent",
+    "label": "Choose agent",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/AgentStep.tsx",
+    "kind": "screen",
+    "states": ["agent"],
+    "capture": "fixture",
+    "fixtureId": "onboarding-agent"
+  },
+  {
+    "id": "onboarding-notifications",
+    "label": "Notifications",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/NotificationsStep.tsx",
+    "kind": "screen",
+    "states": ["notifications"],
+    "capture": "fixture",
+    "fixtureId": "onboarding-notifications"
+  },
+  {
+    "id": "onboarding-done",
+    "label": "Ready",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/components/onboarding/steps/DoneStep.tsx",
+    "kind": "screen",
+    "states": ["done"],
+    "capture": "fixture",
+    "fixtureId": "onboarding-done"
+  },
+  {
+    "id": "onboarding-template",
+    "label": "Template setup",
+    "group": "Onboarding",
+    "route": "/onboarding",
+    "source": "src/screens/TemplateOnboarding.tsx",
+    "kind": "screen",
+    "access": "Template journey",
+    "capture": "context"
+  },
+  {
+    "id": "region-blocked",
+    "label": "Region unavailable",
+    "group": "Account & setup",
+    "route": "/",
+    "source": "src/screens/RegionBlocked.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "region-blocked"
+  },
+  {
+    "id": "quick-search",
+    "label": "Search",
+    "group": "App",
+    "route": "/",
+    "source": "src/components/QuickSearch.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "Search Ditto"
+    },
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Search Ditto"
+      }
+    ]
+  },
+  {
+    "id": "notifications-panel",
+    "label": "Notification center",
+    "group": "App",
+    "route": "/",
+    "source": "src/components/v2/V2NotificationsPanel.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "Notifications"
+    },
+    "capture": "trigger",
+    "actions": [
+      {
+        "selector": "button[aria-controls=\"v2-header-notifications-drawer\"]"
+      }
+    ]
+  },
+  {
+    "id": "create",
+    "label": "Create",
+    "group": "App",
+    "route": "/",
+    "source": "src/components/v2/V2CreateSheet.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "Create"
+    },
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Open app menu",
+        "optional": true
+      },
+      {
+        "role": "button",
+        "name": "Create"
+      }
+    ]
+  },
+  {
+    "id": "new-thread",
+    "label": "Edit chat",
+    "group": "Chats",
+    "route": "/",
+    "source": "src/components/threads/NewThreadModal.tsx",
+    "kind": "overlay",
+    "capture": "trigger",
+    "simulatorRoute": "/chat/sim-history-long",
+    "actions": [
+      {
+        "selector": ".v2-thread-row-menu"
+      },
+      {
+        "role": "menuitem",
+        "name": "Rename"
+      }
+    ]
+  },
+  {
+    "id": "new-agent",
+    "label": "New Ditto",
+    "group": "Chats",
+    "route": "/",
+    "source": "src/components/v2/V2NewAgentSheet.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "New Ditto"
+    },
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Open app menu",
+        "optional": true
+      },
+      {
+        "role": "button",
+        "name": "Create"
+      },
+      {
+        "selector": ".v2-create-sheet button",
+        "textPrefix": "New Ditto"
+      }
+    ]
+  },
+  {
+    "id": "new-agent-legacy",
+    "label": "New task",
+    "group": "Agents & AI",
+    "route": "/files/tasks",
+    "source": "src/components/agent-tasks/NewAgentModal.tsx",
+    "kind": "overlay",
+    "access": "Agent creation",
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "New Task"
+      }
+    ]
+  },
+  {
+    "id": "compose",
+    "label": "Expanded composer",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/modals/ComposeModal.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "compose"
+  },
+  {
+    "id": "image-viewer",
+    "label": "Image viewer",
+    "group": "Files",
+    "route": "/files/images",
+    "source": "src/components/modals/ImageViewer.tsx",
+    "kind": "overlay",
+    "access": "Image",
+    "trigger": {
+      "role": "button",
+      "name": "Open image viewer"
+    },
+    "capture": "trigger",
+    "simulatorRoute": "/files/images?artifact=sim-image-1&owner=main",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Open image viewer"
+      }
+    ]
+  },
+  {
+    "id": "camera",
+    "label": "Camera",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/modals/CameraModal.tsx",
+    "kind": "overlay",
+    "access": "Camera permission",
+    "capture": "context"
+  },
+  {
+    "id": "document-assistant",
+    "label": "Edit with Ditto",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/artifacts/DocumentAssistantSheet.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "Edit with Ditto"
+    },
+    "capture": "fixture",
+    "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Edit with Ditto"
+      }
+    ],
+    "states": ["prompt", "suggestion", "variations", "clarification", "error"],
+    "fixtureId": "document-assistant"
+  },
+  {
+    "id": "file-share",
+    "label": "Share file",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "overlay",
+    "access": "Artifact",
+    "trigger": {
+      "role": "button",
+      "name": "Share"
+    },
+    "capture": "trigger",
+    "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Share"
+      }
+    ]
+  },
+  {
+    "id": "file-details",
+    "label": "File details",
+    "group": "Files",
+    "route": "/files",
+    "source": "src/components/artifacts/ArtifactDetailsDialog.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "Details"
+    },
+    "capture": "fixture",
+    "simulatorRoute": "/files/images?artifact=sim-image-1&owner=main",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Details"
+      }
+    ],
+    "fixtureId": "file-details"
+  },
+  {
+    "id": "file-rename",
+    "label": "Rename file",
+    "group": "Files",
+    "route": "/files",
+    "source": "src/components/artifacts/RenameArtifactDialog.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "Rename"
+    },
+    "capture": "fixture",
+    "simulatorRoute": "/files/images?artifact=sim-image-1&owner=main",
+    "actions": [
+      {
+        "selector": ".v2-preview-actions [aria-label^=\"More file actions for\"]"
+      },
+      {
+        "role": "menuitem",
+        "name": "Rename"
+      }
+    ],
+    "fixtureId": "file-rename"
+  },
+  {
+    "id": "file-organize-review",
+    "label": "Organization suggestions",
+    "group": "Files",
+    "route": "/files",
+    "source": "src/components/v2/V2FileSuggestionsReviewDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "file-organize-review"
+  },
+  {
+    "id": "artifacts-hub",
+    "label": "Artifacts",
+    "group": "Files",
+    "route": "/files",
+    "source": "src/components/ArtifactsModal.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "artifacts-hub"
+  },
+  {
+    "id": "memory-node",
+    "label": "Memory details",
+    "group": "Memory",
+    "route": "/files/memories",
+    "source": "src/components/modals/MemoryNodeModal.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "memory-node"
+  },
+  {
+    "id": "subject-modal",
+    "label": "Subject details",
+    "group": "Memory",
+    "route": "/files/memories",
+    "source": "src/components/modals/SubjectModal.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "subject-modal"
+  },
+  {
+    "id": "personality-info",
+    "label": "Personality information",
+    "group": "Memory",
+    "route": "/files/insights",
+    "source": "src/components/PersonalityInfoDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "personality-info"
+  },
+  {
+    "id": "model-picker",
+    "label": "Model picker",
+    "group": "Agents & AI",
+    "route": "/chat",
+    "source": "src/components/modals/ModelSwitchModal.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "model-picker"
+  },
+  {
+    "id": "model-detail",
+    "label": "Model details",
+    "group": "Agents & AI",
+    "route": "/ai/models",
+    "source": "src/components/model-preferences/ModelDetailSheet.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "actions": [
+      {
+        "selector": "button[aria-label^=\"View details for\"]"
+      }
+    ],
+    "fixtureId": "model-detail"
+  },
+  {
+    "id": "chat-app",
+    "label": "Chat app connection",
+    "group": "Connections",
+    "route": "/connections/apps",
+    "source": "src/components/modals/Settings/ChatAppDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "states": [
+      "connected",
+      "disconnected",
+      "QR pairing",
+      "credentials",
+      "recovery"
+    ],
+    "fixtureId": "chat-app"
+  },
+  {
+    "id": "connector-recovery",
+    "label": "Reconnect app",
+    "group": "Connections",
+    "route": "/connections/apps",
+    "source": "src/components/v2/ConnectorRecoveryDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "connector-recovery"
+  },
+  {
+    "id": "secret-form",
+    "label": "Secret editor",
+    "group": "Connections",
+    "route": "/connections/secrets",
+    "source": "src/components/modals/Settings/secrets/SecretFormDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Add a secret"
+      }
+    ],
+    "fixtureId": "secret-form"
+  },
+  {
+    "id": "secrets-unlock",
+    "label": "Unlock secrets",
+    "group": "Connections",
+    "route": "/connections/secrets",
+    "source": "src/components/modals/Settings/secrets/PassphraseDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "secrets-unlock"
+  },
+  {
+    "id": "secrets-rotate",
+    "label": "Change passphrase",
+    "group": "Connections",
+    "route": "/connections/secrets",
+    "source": "src/components/modals/Settings/secrets/RotatePassphraseDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Change"
+      }
+    ],
+    "fixtureId": "secrets-rotate"
+  },
+  {
+    "id": "agent-projects",
+    "label": "Agent projects",
+    "group": "Agents & AI",
+    "route": "/ai/agents",
+    "source": "src/components/agents/AgentProjectsDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "agent-projects"
+  },
+  {
+    "id": "agent-merge",
+    "label": "Merge agents",
+    "group": "Agents & AI",
+    "route": "/ai/agents",
+    "source": "src/components/agents/MergeAgentsDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "agent-merge"
+  },
+  {
+    "id": "agent-move",
+    "label": "Move agent",
+    "group": "Agents & AI",
+    "route": "/ai/agents",
+    "source": "src/components/agents/MoveAgentDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "agent-move"
+  },
+  {
+    "id": "agent-transfer",
+    "label": "Transfer agent",
+    "group": "Agents & AI",
+    "route": "/ai/agents",
+    "source": "src/components/agents/TransferAgentDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "agent-transfer"
+  },
+  {
+    "id": "provider-key-recovery",
+    "label": "Provider key recovery",
+    "group": "Settings",
+    "route": "/settings/usage",
+    "source": "src/components/ProviderKeyRecoveryDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "provider-key-recovery"
+  },
+  {
+    "id": "usage-limit",
+    "label": "Usage limit",
+    "group": "Settings",
+    "route": "/settings/usage",
+    "source": "src/components/UsageLimitDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "usage-limit"
+  },
+  {
+    "id": "whats-new",
+    "label": "What\u2019s new",
+    "group": "Settings",
+    "route": "/settings/about",
+    "source": "src/components/WhatsNew/WhatsNew.tsx",
+    "kind": "overlay",
+    "trigger": {
+      "role": "button",
+      "name": "What's new"
+    },
+    "capture": "fixture",
+    "actions": [
+      {
+        "role": "button",
+        "name": "What's new"
+      }
+    ],
+    "fixtureId": "whats-new"
+  },
+  {
+    "id": "keyboard-help",
+    "label": "Keyboard shortcuts",
+    "group": "App",
+    "route": "/",
+    "source": "src/components/modals/KeyboardShortcutsModal.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "keyboard-help"
+  },
+  {
+    "id": "terms-dialog",
+    "label": "Terms of service",
+    "group": "Account & setup",
+    "route": "/",
+    "source": "src/components/ui/TermsOfServiceDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "terms-dialog"
+  },
+  {
+    "id": "ai-consent",
+    "label": "AI data consent",
+    "group": "Account & setup",
+    "route": "/",
+    "source": "src/components/AIDataConsentDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "ai-consent"
+  },
+  {
+    "id": "notification-permission",
+    "label": "Notification permission",
+    "group": "Account & setup",
+    "route": "/",
+    "source": "src/components/NativeNotificationPermissionPrompt.tsx",
+    "kind": "overlay",
+    "access": "Native permission",
+    "capture": "context"
+  },
+  {
+    "id": "feedback-report",
+    "label": "Feedback report",
+    "group": "Feedback",
+    "route": "/chat",
+    "source": "src/components/chat-message/FeedbackReportDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "feedback-report"
+  },
+  {
+    "id": "feedback-comment",
+    "label": "Feedback conversation",
+    "group": "Feedback",
+    "route": "/settings/feedback",
+    "source": "src/components/chat-message/FeedbackCommentDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "feedback-comment"
+  },
+  {
+    "id": "feedback-flag",
+    "label": "Flag response",
+    "group": "Feedback",
+    "route": "/chat",
+    "source": "src/components/chat-message/FeedbackFlagDialog.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "feedback-flag"
+  },
+  {
+    "id": "generated-ui",
+    "label": "Interactive result",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/v2/GenUICardModal.tsx",
+    "kind": "overlay",
+    "access": "Generated UI",
+    "capture": "context"
+  },
+  {
+    "id": "live-mode",
+    "label": "Live mode",
+    "group": "Chats",
+    "route": "/chat",
+    "source": "src/components/LiveMode.tsx",
+    "kind": "overlay",
+    "access": "Microphone permission",
+    "capture": "context"
+  },
+  {
+    "id": "google-workspace",
+    "label": "Google Workspace (existing connection)",
+    "group": "Details",
+    "route": "/connections/apps",
+    "source": "src/components/modals/Settings/GoogleWorkspacePanel.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "google-workspace",
+    "access": "Connected legacy account"
+  },
+  {
+    "id": "company-details",
+    "label": "Company details",
+    "group": "Details",
+    "route": "/settings/companies",
+    "source": "src/components/modals/Settings/CompaniesTabContent.tsx",
+    "kind": "screen",
+    "access": "Selection",
+    "capture": "context"
+  },
+  {
+    "id": "automation-form",
+    "label": "Schedule editor",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/automations/AutomationForm.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "automation-form"
+  },
+  {
+    "id": "recipe-form",
+    "label": "Workflow step editor",
+    "group": "Details",
+    "route": "/ai/workflows",
+    "source": "src/components/recipes/RecipeForm.tsx",
+    "kind": "screen",
+    "capture": "fixture",
+    "fixtureId": "recipe-form"
+  },
+  {
+    "id": "chat-details",
+    "label": "Chat details",
+    "group": "Chats",
+    "route": "/chat/:threadId",
+    "source": "src/components/v2/V2ContextRightPane.tsx",
+    "kind": "overlay",
+    "simulatorRoute": "/chat/sim-history-long",
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Show chat details"
+      }
+    ]
+  },
+  {
+    "id": "file-share-friends",
+    "label": "Share with friends",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/v2/V2FilePreview.tsx",
+    "kind": "overlay",
+    "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main",
+    "access": "Sharing selection",
+    "capture": "context"
+  },
+  {
+    "id": "model-comparison",
+    "label": "Compare models",
+    "group": "Agents & AI",
+    "route": "/ai/models",
+    "source": "src/components/model-preferences/ModelComparison.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "model-comparison"
+  },
+  {
+    "id": "file-create",
+    "label": "New file",
+    "group": "Files",
+    "route": "/files",
+    "source": "src/components/v2/V2FilesSurface.tsx",
+    "kind": "screen",
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Open app menu",
+        "optional": true
+      },
+      {
+        "role": "button",
+        "name": "Create"
+      },
+      {
+        "selector": ".v2-create-sheet button",
+        "textPrefix": "New file"
+      }
+    ]
+  },
+  {
+    "id": "app-menu",
+    "label": "App menu",
+    "group": "App",
+    "route": "/",
+    "source": "src/components/v2/V2Shell.tsx",
+    "kind": "overlay",
+    "capture": "trigger",
+    "actions": [
+      {
+        "role": "button",
+        "name": "Open app menu"
+      }
+    ],
+    "access": "Mobile drawer"
+  },
+  {
+    "id": "document-assistant-variations",
+    "label": "Edit variations",
+    "group": "Files",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "source": "src/components/artifacts/DocumentAssistantSheet.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "document-assistant-variations"
+  },
+  {
+    "id": "model-details-full",
+    "label": "Model capabilities",
+    "group": "Agents & AI",
+    "route": "/ai/models",
+    "source": "src/components/model-preferences/ModelDetails.tsx",
+    "kind": "overlay",
+    "capture": "fixture",
+    "fixtureId": "model-details-full"
+  },
+  {
+    "id": "memory-node-connector",
+    "label": "Connected memory",
+    "group": "Memory",
+    "source": "src/components/modals/MemoryNodeModal.tsx",
+    "kind": "overlay",
+    "route": "/files/memories",
+    "capture": "fixture",
+    "fixtureId": "memory-node-connector"
+  },
+  {
+    "id": "document-docx",
+    "label": "Word preview",
+    "group": "Files",
+    "source": "src/components/DocxArtifactViewer.tsx",
+    "kind": "screen",
+    "route": "/files/docs?artifact=:artifactId&owner=:owner",
+    "capture": "fixture",
+    "fixtureId": "document-docx",
+    "access": "DOCX flag",
+    "states": ["document"]
+  }
+]
