@@ -201,7 +201,16 @@ block stops requesting it but does not turn the flag off for an account that
 already has it; the override lasts until the preview database is reset.
 
 Accounts are deleted from
-Firebase when the PR closes. The backend refuses this email domain on
+Firebase when the PR closes: `destroy` removes every login Firebase holds for
+the scope, not only the handles in today's roster, and the lane reapers
+(`preview-cleanup.yml`'s nightly reconcile, `scheduled-preview-cleanup.yml`)
+delete the scope's logins when they retire a closed lane. Anything that still
+slips through is caught by the nightly `preview-account-sweep.yml`, which
+deletes logins whose PR is CLOSED or MERGED (read live from GitHub; unknown is
+spared) and `local-*` logins older than 30 days. It is a dry run unless the
+repository variable `PREVIEW_ACCOUNT_SWEEP_APPLY` is `true` or a manual run
+checks `apply`; locally, `bun scripts/preview-account-sweep.ts` prints the same
+report and `--apply` deletes. The backend refuses this email domain on
 production, and the endpoint is a 404 outside preview-mode runtimes, so a
 backend branch without the endpoint still gets Firebase logins but reports
 "backend lacks endpoint" in the comment.
