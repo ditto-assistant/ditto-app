@@ -240,6 +240,9 @@ const VoiceSettingsContent: Component = () => {
   })
 
   createEffect(() => {
+    // An empty successful refresh temporarily has no catalog to compare with;
+    // keep an in-flight preview unless a search explicitly hides the voice.
+    if (!voiceSearch().trim() && retainedVoices.length === 0) return
     const visibleNames = new Set(
       Object.values(voicesByGender())
         .flat()
