@@ -817,6 +817,19 @@ function V2StudioRecentChats(props: {
   const [expandedAgents, setExpandedAgents] = createSignal<ReadonlySet<string>>(
     new Set(["ditto:main"])
   )
+  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
+  const kgID = useActiveGraphKgID()
+  // Branded clients are peers of Ditto, so discover them even while Ditto is
+  // collapsed. The directory retains its existing account/Space isolation.
+  const directory = useChatAgentDirectory(
+    () =>
+      view() === "apps" &&
+      (mcpBrandingEnabled() || expandedApps().has("ditto")),
+    () => ""
+  )
+  const agents = createMemo(() =>
+    dedupeAgents([...directory.agents(), ...(threads.sidebarAgents?.() ?? [])])
+  )
   const pendingThread = () =>
     mainSurface() === "new-chat" ? pendingAgentThread() : null
   // Run once for each new draft (also when the mobile drawer remounts).
@@ -838,6 +851,18 @@ function V2StudioRecentChats(props: {
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
+  const contactsForDitto = (sessions: readonly Session[]) =>
+    buildV2ChatContacts(
+      sessions,
+      [],
+      undefined,
+      agents(),
+      kgID(),
+      mcpBrandingEnabled()
+    ).filter((contact) => contact.kind === "ditto" || contact.kind === "agent")
+  const clientContacts = createMemo(() =>
+    contactsForDitto(rows()).filter((contact) => !!contact.logoKey)
+  )
   // One list means ONE list: Ditto chats and connected conversations share a
   // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
@@ -1327,7 +1352,10 @@ function V2StudioRecentChats(props: {
       </div>
     )
   }
-  const DittoAgent = (props: { contact: Accessor<V2ChatContact> }) => {
+  const DittoAgent = (props: {
+    contact: Accessor<V2ChatContact>
+    topLevel?: boolean
+  }) => {
     const expanded = () => expandedAgents().has(props.contact().id)
     const ownsPendingThread = () =>
       !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
@@ -1351,7 +1379,9 @@ function V2StudioRecentChats(props: {
       agentId: () => props.contact().agentId ?? "",
       search: () => "",
       enabled: () =>
-        view() === "apps" && expandedApps().has("ditto") && expanded(),
+        view() === "apps" &&
+        (props.topLevel || expandedApps().has("ditto")) &&
+        expanded(),
     })
     const threadsForAgent = createMemo(() => {
       const contact = props.contact()
@@ -1388,6 +1418,7 @@ function V2StudioRecentChats(props: {
     return (
       <section
         class="v2-studio-agent-group"
+        classList={{ "is-client-root": !!props.topLevel }}
         aria-label={`${props.contact().name} threads`}
         data-chat-agent-id={props.contact().agentId}
       >
@@ -1409,7 +1440,7 @@ function V2StudioRecentChats(props: {
               {(logoKey) => (
                 <ConnectorLogo
                   logoKey={logoKey()}
-                  size={18}
+                  size={props.topLevel ? 16 : 18}
                   decorative
                   mcpClient
                 />
@@ -1498,29 +1529,8 @@ function V2StudioRecentChats(props: {
     )
   }
   const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
-    const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
-    const kgID = useActiveGraphKgID()
-    const directory = useChatAgentDirectory(
-      () => view() === "apps" && expandedApps().has("ditto"),
-      () => ""
-    )
-    const agents = createMemo(() =>
-      dedupeAgents([
-        ...directory.agents(),
-        ...(threads.sidebarAgents?.() ?? []),
-      ])
-    )
     const contacts = createMemo(() =>
-      buildV2ChatContacts(
-        props.sessions(),
-        [],
-        undefined,
-        agents(),
-        kgID(),
-        mcpBrandingEnabled()
-      ).filter(
-        (contact) => contact.kind === "ditto" || contact.kind === "agent"
-      )
+      contactsForDitto(props.sessions()).filter((contact) => !contact.logoKey)
     )
     return (
       <div class="v2-studio-agents" aria-label="Ditto agents and threads">
@@ -1827,15 +1837,22 @@ function V2StudioRecentChats(props: {
           <Match when={view() === "apps"}>
             <Key each={appGroups()} by="id">
               {(group) => (
-                <Group
-                  label={group().label}
-                  rows={group().rows}
-                  provider={group().provider}
-                  id={group().id}
-                  collapsible
-                  scoped
-                  total={group().total}
-                />
+                <>
+                  <Group
+                    label={group().label}
+                    rows={group().rows}
+                    provider={group().provider}
+                    id={group().id}
+                    collapsible
+                    scoped
+                    total={group().total}
+                  />
+                  <Show when={group().id === "ditto"}>
+                    <Key each={clientContacts()} by="id">
+                      {(contact) => <DittoAgent contact={contact} topLevel />}
+                    </Key>
+                  </Show>
+                </>
               )}
             </Key>
           </Match>
