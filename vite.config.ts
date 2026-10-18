@@ -223,7 +223,16 @@ export default defineConfig(({ mode }) => ({
               clientsClaim: false,
               maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
               navigateFallback: "/index.html",
-              navigateFallbackDenylist: [/^\/api/], // Don't cache API responses
+              navigateFallbackDenylist: [
+                /^\/api/, // Don't cache API responses
+                // OAuth consent always loads the deployed build from the
+                // network (index.html is served no-store). A cached shell
+                // would show whatever consent screen this browser last
+                // installed — DITTO-1009's raw "org" row was a pre-Oct-1
+                // build — and the update prompt never reaches a one-off
+                // visitor arriving from another app's sign-in (DITTO-1057).
+                /^\/oauth\//,
+              ],
               runtimeCaching: [
                 {
                   // Cache a locale dictionary only once the user actually
