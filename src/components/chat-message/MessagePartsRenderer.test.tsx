@@ -2894,7 +2894,7 @@ describe("compact assistant transcript", () => {
     }
   )
 
-  it("puts closed execution Details to the right of pricing beneath the answer", async () => {
+  it("puts closed execution Details before the answer and pricing after it", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "The useful answer." }, usage]}
@@ -2911,10 +2911,9 @@ describe("compact assistant transcript", () => {
       answer.compareDocumentPosition(pricing) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
-      pricing.compareDocumentPosition(details) &
-        Node.DOCUMENT_POSITION_FOLLOWING
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
-    expect(details.closest(".chat-response-billing-row")).toBeTruthy()
+    expect(details.closest(".chat-response-billing-row")).toBeNull()
     expect(
       container.querySelector(".chat-token-usage-summary")
     ).not.toHaveClass("min-w-max")
@@ -2948,10 +2947,10 @@ describe("compact assistant transcript", () => {
     const copy = screen.getByRole("button", { name: "Copy answer" })
     const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
     const answer = screen.getByText("Answer")
-    expect(details.closest(".chat-response-billing-row")).toBeTruthy()
+    expect(details.closest(".chat-response-billing-row")).toBeNull()
     expect(copy.closest(".chat-response-billing-row")).toBeNull()
     expect(
-      answer.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
       answer.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING
@@ -2964,6 +2963,69 @@ describe("compact assistant transcript", () => {
     await fireEvent.click(details)
     expect(screen.getByRole("button", { name: "Copy answer" })).toBe(copy)
   })
+
+  it.each(
+    (["text", "image", "tool_result_image"] as const).flatMap((type) =>
+      [true, false].map((streaming) => ({ type, streaming }))
+    )
+  )(
+    "keeps execution details before $type output while streaming=$streaming",
+    ({ type, streaming }) => {
+      const output: ContentV2 = {
+        type,
+        content:
+          type === "text"
+            ? "Placement answer"
+            : "https://images.example/placement.png",
+        ...(type === "tool_result_image"
+          ? {
+              toolCallResponse: {
+                id: "placement-image",
+                output: JSON.stringify({ title: "Placement image" }),
+              },
+            }
+          : {}),
+      }
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[
+            {
+              type: "reasoning",
+              content: "Inspecting the response",
+              isStreaming: streaming,
+            },
+            output,
+            ...(!streaming ? [usage] : []),
+          ]}
+          keyPrefix={`placement-${type}`}
+          compactAssistant
+          isMessageStreaming={streaming}
+          footer={<button>Copy answer</button>}
+        />
+      ))
+      const details = screen.getByRole("button", {
+        name: /^(Working|Details)(?:\s|$)/,
+      })
+      const answer =
+        type === "text"
+          ? screen.getByText("Placement answer")
+          : container.querySelector("img")
+      expect(answer).not.toBeNull()
+      expect(
+        details.compareDocumentPosition(answer!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      const copy = screen.getByRole("button", { name: "Copy answer" })
+      expect(
+        answer!.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(
+        screen.getAllByRole("button", { name: /^(Working|Details)(?:\s|$)/ })
+      ).toHaveLength(1)
+      expect(details.closest(".chat-response-billing-row")).toBeNull()
+      expect(copy.closest(".chat-response-details")).toBeNull()
+    }
+  )
 
   it("keeps actions available when a reply has no activity details", () => {
     render(() => (
