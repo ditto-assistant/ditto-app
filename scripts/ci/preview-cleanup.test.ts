@@ -300,5 +300,7 @@ test("GitHub GETs retry transient failures; 4xx and POSTs fail at once", async (
   await assert.rejects(post.api(`${root}/issues/1/comments`, { body: "x" }), {
     status: 500,
   })
-  assert.deepEqual(post.calls, [`POST https://api.github.com/${root}/issues/1/comments`])
+  assert.deepEqual(post.calls, [
+    `POST https://api.github.com/${root}/issues/1/comments`,
+  ])
 })
