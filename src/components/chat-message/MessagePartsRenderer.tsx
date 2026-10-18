@@ -592,7 +592,7 @@ function getToolMeta(name: string): {
 }
 
 interface MessagePartsRendererProps {
-  /** Message actions share the Details trigger rail; never enter its disclosure. */
+  /** Message actions stay after the answer, outside its execution disclosure. */
   footer?: import("solid-js").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
@@ -3349,6 +3349,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
+          <Show when={compactDetails()}>
+            {(group) => (
+              <ActivityGroup groupKey={group().key} items={group().items} />
+            )}
+          </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
             <Show
@@ -3408,12 +3413,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Show>
           </Show>
-          <Show
-            when={
-              props.compactAssistant &&
-              (compactUsageItems().length > 0 || compactDetails())
-            }
-          >
+          <Show when={props.compactAssistant && compactUsageItems().length > 0}>
             <div class="chat-response-billing-row not-prose">
               <Key each={compactUsageItems()} by="key">
                 {(item) => {
@@ -3423,11 +3423,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   ) : null
                 }}
               </Key>
-              <Show when={compactDetails()}>
-                {(group) => (
-                  <ActivityGroup groupKey={group().key} items={group().items} />
-                )}
-              </Show>
             </div>
           </Show>
         </div>
