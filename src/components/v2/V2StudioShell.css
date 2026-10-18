@@ -515,6 +515,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Recognized MCP clients sit alongside Ditto and the connected apps. */
+.v2-studio-agent-group.is-client-root .v2-studio-agent-toggle {
+  min-height: 34px;
+  gap: 8px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.v2-studio-agent-group.is-client-root .v2-agent-row-menu {
+  right: 30px;
+}
+.v2-studio-agent-group.is-client-root > .v2-studio-agent-threads {
+  padding-left: 24px;
+}
 .v2-agent-row-menu {
   display: inline-grid;
   place-items: center;
@@ -613,7 +629,7 @@
   .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle {
     min-height: 44px;
   }
-  .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-toggle span {
+  .v2-studio-agent-head:has(.v2-agent-row-menu) .v2-studio-agent-name {
     padding-right: 56px;
   }
 }

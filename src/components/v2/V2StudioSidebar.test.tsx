@@ -1102,7 +1102,7 @@ describe("Studio sidebar live navigation", () => {
     expect(mocks.scopedCalls).toContain("ditto")
   })
   it.each([true, false])(
-    "gates client logos beneath Ditto (flag %s) and retains saved-thread navigation",
+    "shows opted-in clients as peers immediately after Ditto (flag %s)",
     async (enabled) => {
       mocks.featureFlags = { mcp_auto_routing: enabled }
       mocks.agents = ["codex", "claude-code", "cursor", "unverified"].map(
@@ -1144,17 +1144,25 @@ describe("Studio sidebar live navigation", () => {
         ])
       render(() => <V2StudioSidebar />)
       const ditto = screen.getByRole("region", { name: "Ditto" })
-      await fireEvent.click(
-        within(ditto).getByRole("button", { name: "Expand Ditto chats" })
-      )
+      // Client groups work with Ditto collapsed; flag-off keeps the old tree.
+      if (!enabled)
+        await fireEvent.click(
+          within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+        )
       for (const [id, name] of [
         ["codex", "Codex"],
         ["claude-code", "Claude Code"],
         ["cursor", "Cursor"],
       ]) {
-        const group = within(ditto).getByRole("region", {
+        const group = screen.getByRole("region", {
           name: `${name} threads`,
         })
+        expect(ditto.contains(group)).toBe(!enabled)
+        expect(group.classList.contains("is-client-root")).toBe(enabled)
+        expect(
+          screen.getAllByRole("region", { name: `${name} threads` })
+        ).toHaveLength(1)
+        if (enabled) expect(group.parentElement).toBe(ditto.parentElement)
         expect(
           group.querySelector(
             ".v2-studio-agent-toggle span[aria-hidden='true'] svg"
@@ -1169,12 +1177,71 @@ describe("Studio sidebar live navigation", () => {
         )
         expect(mocks.openThread).toHaveBeenCalledWith(`${id}-saved`)
       }
+      if (enabled) {
+        const peers = Array.from(ditto.parentElement!.children)
+        expect(
+          peers
+            .slice(peers.indexOf(ditto) + 1, peers.indexOf(ditto) + 4)
+            .map((peer) => peer.getAttribute("aria-label"))
+        ).toEqual(
+          expect.arrayContaining([
+            "Codex threads",
+            "Claude Code threads",
+            "Cursor threads",
+          ])
+        )
+        await fireEvent.click(
+          within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+        )
+      }
       const unverified = within(ditto).getByRole("region", {
         name: "Codex lookalike threads",
       })
       expect(within(unverified).queryByRole("img")).toBeNull()
     }
   )
+
+  it("loads a root client's older threads without expanding Ditto", async () => {
+    mocks.featureFlags = { mcp_auto_routing: true }
+    mocks.agents = [
+      {
+        id: "codex",
+        kind: "chat",
+        name: "Compiler assistant",
+        mainThreadId: "codex-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        connections: [],
+        metadata: { mcpHarness: { id: "codex", evidence: "initialize" } },
+      },
+    ]
+    mocks.rows = () => []
+    mocks.scopedRows.codex = [
+      session("older-codex-save", {
+        agentId: "codex",
+        threadKind: "mcp_session",
+        title: "Older compiler task",
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+    expect(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Compiler assistant threads" })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Older compiler task" })
+    )
+    expect(mocks.scopedCalls).toContain("codex")
+    expect(mocks.openThread).toHaveBeenCalledWith("older-codex-save")
+    expect(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+  })
 
   it("nests native and MCP threads under their owning agents, including older pages", async () => {
     mocks.agents = [
