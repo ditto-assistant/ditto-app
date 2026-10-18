@@ -33025,6 +33025,10 @@
     "AI is used {{n}} times per run, plus once for each item it goes through.": {
       "hash": "ddc48e7d73bd295d",
       "source": "AI is used {{n}} times per run, plus once for each item it goes through."
+    },
+    "Other access this app asked for ({{scope}})": {
+      "hash": "5d333f934d5b6c2d",
+      "source": "Other access this app asked for ({{scope}})"
     }
   }
 }
