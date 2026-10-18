@@ -120,7 +120,10 @@ function SetView(props: { slug: string; version?: string }) {
   onMount(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (target?.closest("input, textarea, select, [contenteditable]")) return
+      if (
+        target?.closest("input, textarea, select, button, a, [contenteditable]")
+      )
+        return
       if (event.key === "ArrowRight") go(activeIndex() + 1)
       if (event.key === "ArrowLeft") go(activeIndex() - 1)
       if (event.key === " " && timeline()) {
