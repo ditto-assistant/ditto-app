@@ -1,3 +1,5 @@
+import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
@@ -1403,7 +1405,17 @@ function V2StudioRecentChats(props: {
               size={13}
               class={expanded() ? "" : "is-collapsed"}
             />
-            <span>{props.contact().name}</span>
+            <Show when={props.contact().logoKey}>
+              {(logoKey) => (
+                <ConnectorLogo
+                  logoKey={logoKey()}
+                  size={18}
+                  decorative
+                  mcpClient
+                />
+              )}
+            </Show>
+            <span class="v2-studio-agent-name">{props.contact().name}</span>
           </button>
           <Show when={props.contact().agentId}>
             {(agentId) => (
@@ -1486,6 +1498,7 @@ function V2StudioRecentChats(props: {
     )
   }
   const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
+    const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
     const kgID = useActiveGraphKgID()
     const directory = useChatAgentDirectory(
       () => view() === "apps" && expandedApps().has("ditto"),
@@ -1503,7 +1516,8 @@ function V2StudioRecentChats(props: {
         [],
         undefined,
         agents(),
-        kgID()
+        kgID(),
+        mcpBrandingEnabled()
       ).filter(
         (contact) => contact.kind === "ditto" || contact.kind === "agent"
       )

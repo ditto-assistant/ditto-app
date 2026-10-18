@@ -39,7 +39,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -168,44 +168,96 @@ export function oauthClientDisplayName(
 }
 
 /**
- * Plain-language label for a requested scope on the consent screen. The app's
- * own rationale (from its consent profile) is shown under it when present.
+ * Plain-language label for every scope the backend can grant (its
+ * grantableScopes, mirrored in consent-scopes.json and checked by the consent
+ * tests). The app's own rationale (from its consent profile) is shown under it
+ * when present.
  */
-export function consentScopeLabel(scope: string): string {
-  switch (scope) {
-    case "partner:guide":
-      return msg(
-        "Use your Ditto account to access partner guides and workflows"
-      )
-    case "openid":
-      return msg("Confirm who you are (your Ditto account id)")
-    case "email":
-      return msg("See your email address")
-    case "profile":
-      return msg("See your name and profile picture")
-    case "credits:spend":
-      return msg("Spend your Ditto credits (up to a daily limit you set)")
-    case "memory:read":
-    case "mcp:read":
-      return msg("Read your memories")
-    case "memory:write":
-    case "mcp:write":
-      return msg("Save and edit memories")
-    case "memory:delete":
-      return msg("Delete memories")
-    case "memory:publish":
-      return msg("Publish memories")
-    case "offline_access":
-      return msg("Stay connected while you're away")
-    case "operator":
-      return msg("Act as you in Ditto's admin tools, with your own permissions")
-    case "org":
-      return msg(
-        "See which Ditto organizations you're in and your role in each"
-      )
-    default:
-      return scope
-  }
+const CONSENT_SCOPE_LABELS: Record<string, string> = {
+  "partner:guide": msg(
+    "Use your Ditto account to access partner guides and workflows"
+  ),
+  openid: msg("Confirm who you are (your Ditto account id)"),
+  email: msg("See your email address"),
+  profile: msg("See your name and profile picture"),
+  "credits:spend": msg(
+    "Spend your Ditto credits (up to a daily limit you set)"
+  ),
+  "memory:read": msg("Read your memories"),
+  "mcp:read": msg("Read your memories"),
+  "memory:write": msg("Save and edit memories"),
+  "mcp:write": msg("Save and edit memories"),
+  "memory:delete": msg("Delete memories"),
+  "memory:publish": msg("Publish memories"),
+  offline_access: msg("Stay connected while you're away"),
+  operator: msg("Act as you in Ditto's admin tools, with your own permissions"),
+  // The did_orgs claim: each active organization's name, id and your role.
+  org: msg("See which Ditto organizations you're in and your role in each"),
+}
+
+/**
+ * The label for a requested scope, or null when the screen has none. Callers
+ * must never show the bare id in its place (see `consentScopeLine`).
+ */
+export function consentScopeLabel(scope: string): string | null {
+  return Object.hasOwn(CONSENT_SCOPE_LABELS, scope)
+    ? CONSENT_SCOPE_LABELS[scope]
+    : null
+}
+
+/**
+ * The consent line for one scope. A scope without a label is shown as
+ * unrecognized access, never as a bare id that reads like a permission, and
+ * is logged so the gap is noticed.
+ */
+export function consentScopeLine(scope: string, t: TranslateFn): string {
+  const label = consentScopeLabel(scope)
+  if (label) return t(label)
+  console.warn("[oauth consent] no label for requested scope", scope)
+  return t(msg("Other access this app asked for ({{scope}})"), { scope })
+}
+
+/**
+ * Scopes a client that is not a registered app (an MCP connector's dynamic
+ * registration or a client-metadata URL) is never granted. Authorize drops
+ * the app-only ones (backend appOnlyScopes in pkg/oauth/scopes.go: sign-in
+ * identity, organization membership, acting as the member) and refuses
+ * credits:spend unless the client is an enabled registered app.
+ */
+const NOT_FOR_BARE_CLIENTS = [
+  "openid",
+  "email",
+  "profile",
+  "org",
+  "operator",
+  "credits:spend",
+]
+
+/**
+ * The scopes to list on the consent screen: what the client will actually be
+ * granted, one line per distinct permission (the legacy mcp:* scopes read the
+ * same as memory:*). A bare client (`bareClient`) asks for everything
+ * discovery advertises, but authorize grants it only memory access, so listing
+ * the rest would promise access it never gets. A bare client asking for
+ * nothing else is refused by the backend; its request is shown unfiltered.
+ */
+export function grantedConsentScopes(
+  scope: string | undefined,
+  bareClient: boolean
+): string[] {
+  const requested = consentScopes(scope)
+  const kept = bareClient
+    ? requested.filter((s) => !NOT_FOR_BARE_CLIENTS.includes(s))
+    : requested
+  const granted = kept.some((s) => s !== "offline_access") ? kept : requested
+  const labels = new Set<string>()
+  return granted.filter((s) => {
+    const label = consentScopeLabel(s)
+    if (label === null) return true
+    if (labels.has(label)) return false
+    labels.add(label)
+    return true
+  })
 }
 
 /**
@@ -415,6 +467,12 @@ export default function OAuthConsent() {
   }))
   const consentContext = () =>
     contextQuery.isSuccess ? contextQuery.data : null
+  // Not a registered app: a client-metadata URL never is, and the context
+  // says so for anything else. Unknown (still loading, or an older backend)
+  // keeps every requested scope on screen.
+  const bareClient = () =>
+    /^https?:\/\//i.test(clientId()) || consentContext()?.isApp === false
+  const listedScopes = () => grantedConsentScopes(scope(), bareClient())
   // A registered app's audience is unknown until this answers: never let the
   // person authorize before they can see whether they are inside it.
   const contextLoading = () => contextQuery.isLoading
@@ -921,14 +979,14 @@ export default function OAuthConsent() {
                     <Show
                       when={
                         (profile() !== null || signInOnly()) &&
-                        consentScopes(scope()).length > 0
+                        listedScopes().length > 0
                       }
                     >
                       <ul
                         class="space-y-2 rounded-lg border border-border p-3 text-sm"
                         aria-label={t(msg("Requested permissions"))}
                       >
-                        <For each={consentScopes(scope())}>
+                        <For each={listedScopes()}>
                           {(s) => (
                             <li>
                               <p class="font-medium">
@@ -950,7 +1008,7 @@ export default function OAuthConsent() {
                                           ),
                                       }
                                     )
-                                  : t(consentScopeLabel(s))}
+                                  : consentScopeLine(s, t)}
                               </p>
                               <Show
                                 when={
@@ -982,7 +1040,7 @@ export default function OAuthConsent() {
                     <Show
                       when={
                         (profile() !== null || signInOnly()) &&
-                        requestsSpending(scope())
+                        listedScopes().includes("credits:spend")
                       }
                     >
                       <fieldset
