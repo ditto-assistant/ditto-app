@@ -64,6 +64,8 @@ export function createTimeline(options: {
       setPlaying(false)
       throw error
     }
+    // A step may pause (or restart) the timeline; don't re-arm behind it.
+    if (!playing()) return
     if (ms >= duration) {
       setPlaying(false)
       return
