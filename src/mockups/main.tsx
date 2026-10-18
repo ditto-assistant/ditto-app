@@ -11,7 +11,7 @@ import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import { ModalProvider } from "@/hooks/useModal"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { readStoredAppearance, writeStoredAppearance } from "@/lib/appearance"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -29,11 +29,11 @@ import "./mockups.css"
 
 // The same provider stack as the catalog frame, so real components render
 // with local simulator data and never reach a live account.
+// ?theme=light|dark changes only the theme of whatever appearance is stored.
 const theme = new URL(location.href).searchParams.get("theme")
-writeStoredAppearance({
-  ...DEFAULT_APPEARANCE,
-  theme: theme === "light" ? "light" : "dark",
-})
+if (theme === "light" || theme === "dark") {
+  writeStoredAppearance({ ...readStoredAppearance(), theme })
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {

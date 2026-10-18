@@ -57,7 +57,13 @@ export function createTimeline(options: {
     const ms = elapsed() + (now - last) * speed()
     last = now
     setElapsed(Math.min(ms, duration))
-    applyUntil(ms)
+    try {
+      applyUntil(ms)
+    } catch (error) {
+      // A throwing step must not leave the bar saying "Pause" on a dead clock.
+      setPlaying(false)
+      throw error
+    }
     if (ms >= duration) {
       setPlaying(false)
       return

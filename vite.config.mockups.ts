@@ -11,7 +11,7 @@ const port = Number(process.env.MOCKUPS_PORT || 3013)
 const rewrite: Connect.NextHandleFunction = (req, _res, next) => {
   const url = req.url ?? "/"
   const path = url.split("?")[0]
-  if (path === "/" || /^\/mockups(\/[^.]*)?$/.test(path)) {
+  if (path === "/" || /^\/mockups(?:\/[^/]+)*\/?$/.test(path)) {
     req.url = "/mockups.html" + url.slice(path.length)
   }
   next()

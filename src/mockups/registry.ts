@@ -22,9 +22,15 @@ const toEntries = (
     load: async () => (await load()).default,
   }))
 
+// A route is the slug alone, so a committed set wins over a same-named scratch set.
+const committedEntries = toEntries(committed, false)
+const committedSlugs = new Set(committedEntries.map(({ slug }) => slug))
+
 export const mockupSets: RegisteredSet[] = [
-  ...toEntries(committed, false),
-  ...toEntries(scratch, true),
+  ...committedEntries,
+  ...toEntries(scratch, true).filter(
+    (entry) => !committedSlugs.has(entry.slug)
+  ),
 ].sort((a, b) => a.slug.localeCompare(b.slug))
 
 /** `/mockups/<set>/<version>` → its parts; anything else is the index. */
