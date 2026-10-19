@@ -94,7 +94,9 @@ function seedDraft(brief = "First note") {
 describe("V2 Studio document entry", () => {
   it("saves a local project for a created artifact and reopens through Library by ID", async () => {
     render(() => <V2StudioEntrySurface />)
-    await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Create document" })
+    )
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
@@ -182,7 +184,9 @@ describe("V2 Studio document entry", () => {
       mocks.uid = "member-b"
     })
     render(() => <V2StudioEntrySurface />)
-    await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Create document" })
+    )
     await waitFor(() => expect(mocks.createDocument).toHaveBeenCalledOnce())
     expect(readCreativeProjectDraft(draftScope).status).toBe("missing")
   })

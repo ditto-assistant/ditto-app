@@ -78,11 +78,11 @@ export default function V2StudioEntrySurface() {
     >
       <V2StudioImageWorkbench />
       <div class="v2-studio-entry-content">
-        <p class="v2-studio-entry-eyebrow">Studio · internal preview</p>
-        <h2>Start a document</h2>
+        <p class="v2-studio-entry-eyebrow">Also in Studio / Documents</p>
+        <h2>Work with words.</h2>
         <p class="v2-studio-entry-intro">
-          Create a document in this workspace. It opens in the existing Library
-          editor, where the same artifact can be revised and exported.
+          Start a document in this workspace, then write, revise, and export it
+          from Library.
         </p>
         <div class="v2-studio-entry-actions">
           <button
@@ -93,7 +93,9 @@ export default function V2StudioEntrySurface() {
             }
             onClick={() => void createDocument()}
           >
-            {directory.createPending() ? "Creating document…" : "New document"}
+            {directory.createPending()
+              ? "Creating document…"
+              : "Create document"}
           </button>
           <button
             type="button"

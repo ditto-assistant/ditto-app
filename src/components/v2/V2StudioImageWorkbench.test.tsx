@@ -141,12 +141,9 @@ describe("Image Studio in the real app", () => {
       return "Image created"
     })
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.input(
-      screen.getByRole("textbox", { name: "Image brief" }),
-      {
-        target: { value: "A blue bird" },
-      }
-    )
+    await fireEvent.input(screen.getByRole("textbox", { name: "Your brief" }), {
+      target: { value: "A blue bird" },
+    })
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
@@ -157,16 +154,12 @@ describe("Image Studio in the real app", () => {
     expect(image.getAttribute("src")).toBe("blob:studio-image")
     await fireEvent.load(image)
     expect(
-      screen
-        .getByRole("button", { name: "Download image" })
-        .hasAttribute("disabled")
+      screen.getByRole("button", { name: "Download" }).hasAttribute("disabled")
     ).toBe(false)
     const download = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {})
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Download image" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Download" }))
     await waitFor(() =>
       expect(mocks.content).toHaveBeenCalledWith("main", first.id, {
         kg: "",
@@ -187,7 +180,7 @@ describe("Image Studio in the real app", () => {
     render(() => <V2StudioImageWorkbench />)
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     await fireEvent.input(
-      screen.getByRole("textbox", { name: "Revise selected image" }),
+      screen.getByRole("textbox", { name: "What should change?" }),
       {
         target: { value: "Put the bird in flight" },
       }
@@ -235,7 +228,7 @@ describe("Image Studio in the real app", () => {
       ).status
     ).toBe("saved")
     await fireEvent.input(
-      screen.getByRole("textbox", { name: "Revise selected image" }),
+      screen.getByRole("textbox", { name: "What should change?" }),
       {
         target: { value: "Put the bird in flight" },
       }
@@ -261,12 +254,9 @@ describe("Image Studio in the real app", () => {
   it("does not save a text-only answer as an image", async () => {
     mocks.prompt.mockResolvedValue("Here is an image concept")
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.input(
-      screen.getByRole("textbox", { name: "Image brief" }),
-      {
-        target: { value: "A blue bird" },
-      }
-    )
+    await fireEvent.input(screen.getByRole("textbox", { name: "Your brief" }), {
+      target: { value: "A blue bird" },
+    })
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
     await waitFor(() =>
       expect(screen.getByText(/No saved image was returned/)).toBeTruthy()
@@ -277,7 +267,7 @@ describe("Image Studio in the real app", () => {
   it("starts from a real Library image under the same artifact identity", async () => {
     mocks.images = [first]
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.click(screen.getByRole("button", { name: "Blue bird" }))
+    await fireEvent.click(screen.getByText("Blue bird").closest("button")!)
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
@@ -293,12 +283,9 @@ describe("Image Studio in the real app", () => {
       return "Image created"
     })
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.input(
-      screen.getByRole("textbox", { name: "Image brief" }),
-      {
-        target: { value: "A blue bird" },
-      }
-    )
+    await fireEvent.input(screen.getByRole("textbox", { name: "Your brief" }), {
+      target: { value: "A blue bird" },
+    })
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
     await waitFor(() => expect(mocks.prompt).toHaveBeenCalledOnce())
     expect(readCreativeProjectDraft(draftScope).status).toBe("missing")
@@ -308,7 +295,7 @@ describe("Image Studio in the real app", () => {
   it("disables generation outside Main Memory", () => {
     mocks.kgID = "app_12_owner"
     render(() => <V2StudioImageWorkbench />)
-    expect(screen.getByText(/Main Memory only/)).toBeTruthy()
+    expect(screen.getByText(/available in Main Memory/)).toBeTruthy()
     expect(
       screen
         .getByRole("button", { name: "Create image" })
@@ -321,7 +308,7 @@ describe("Image Studio in the real app", () => {
     seedProject()
     render(() => <V2StudioImageWorkbench />)
 
-    expect(screen.getByText(/current plan does not include/)).toBeTruthy()
+    expect(screen.getByText(/Your plan does not include/)).toBeTruthy()
     expect(
       screen
         .getByRole("button", { name: "Create image" })
@@ -334,12 +321,10 @@ describe("Image Studio in the real app", () => {
         .hasAttribute("disabled")
     ).toBe(true)
     expect(
-      screen
-        .getByRole("button", { name: "Download image" })
-        .hasAttribute("disabled")
+      screen.getByRole("button", { name: "Download" }).hasAttribute("disabled")
     ).toBe(false)
 
-    await fireEvent.click(screen.getByRole("button", { name: "Upgrade plan" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Explore plans" }))
     expect(mocks.openSettings).toHaveBeenCalledExactlyOnceWith("usage")
     expect(mocks.prompt).not.toHaveBeenCalled()
   })
@@ -352,9 +337,7 @@ describe("Image Studio in the real app", () => {
       expect(screen.getByText(/changed since Studio recorded it/)).toBeTruthy()
     )
     expect(
-      screen
-        .getByRole("button", { name: "Download image" })
-        .hasAttribute("disabled")
+      screen.getByRole("button", { name: "Download" }).hasAttribute("disabled")
     ).toBe(true)
   })
 })
