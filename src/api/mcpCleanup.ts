@@ -47,3 +47,32 @@ export function decideMCPCleanup(
     { method: "POST", body: { decision } }
   )
 }
+
+const MCPClientReorgItemSchema = z.object({
+  memoryId: z.string(),
+  title: z.string(),
+  sourceThreadId: z.string(),
+  targetAgentId: z.string(),
+  targetThreadId: z.string(),
+  threadTitle: z.string(),
+  reason: z.string(),
+  confidence: z.number(),
+  fingerprint: z.string(),
+  client: z
+    .object({ id: z.string(), name: z.string(), evidence: z.string() })
+    .nullable()
+    .optional(),
+})
+export type MCPClientReorgItem = z.infer<typeof MCPClientReorgItemSchema>
+export function previewMCPClientReorg(kg: string | undefined, after: string) {
+  return fetchDittoAPIOrThrow(
+    mcpCleanupUrl(kg, "/client-preview"),
+    z.object({
+      items: z.array(MCPClientReorgItemSchema),
+      nextCursor: z.string(),
+      scanned: z.number().int(),
+      applied: z.literal(false),
+    }),
+    { method: "POST", body: { after } }
+  )
+}

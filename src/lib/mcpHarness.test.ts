@@ -2,6 +2,22 @@ import { describe, expect, it } from "vitest"
 import { mcpHarnessIdentity } from "./mcpHarness"
 
 describe("MCP harness identity", () => {
+  it("renders an unknown OAuth app from server-recorded identity", () => {
+    expect(
+      mcpHarnessIdentity({
+        mcpHarness: {
+          id: "oauth:stable",
+          name: "Research Notebook",
+          logoUri: "https://notebook.example/icon.png",
+          evidence: "oauth_profile",
+        },
+      })
+    ).toEqual({
+      name: "Research Notebook",
+      logoKey: "mcp",
+      logoUri: "https://notebook.example/icon.png",
+    })
+  })
   it("uses the canonical product name and bundled logo", () => {
     expect(
       mcpHarnessIdentity({

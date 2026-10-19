@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
 import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
 
@@ -73,4 +73,32 @@ it.each([
     enabled.container.querySelector("span[aria-hidden='true'] svg")
   ).not.toBeNull()
   expect(enabled.container.querySelector('[role="img"]')).toBeNull()
+})
+
+it("uses a recorded OAuth logo and falls back when the image fails", async () => {
+  const { container } = render(() =>
+    ConnectorLogo({
+      mcpClient: true,
+      logoKey: "mcp",
+      logoUri: "https://example.com/icon.png",
+      decorative: true,
+    })
+  )
+  const img = container.querySelector("img")!
+  expect(img).not.toBeNull()
+  expect(img).toHaveAttribute("referrerpolicy", "no-referrer")
+  expect(img).toHaveAttribute("aria-hidden", "true")
+  await fireEvent.error(img)
+  expect(container.querySelector("img")).toBeNull()
+  expect(container.querySelector("svg.text-muted-foreground")).not.toBeNull()
+})
+it.each([
+  "javascript:alert(1)",
+  "http://example.com/icon.png",
+  "https://user:secret@example.com/icon.png",
+])("does not load unsafe logo URI %s", (logoUri) => {
+  const { container } = render(() =>
+    ConnectorLogo({ mcpClient: true, logoUri })
+  )
+  expect(container.querySelector("img")).toBeNull()
 })

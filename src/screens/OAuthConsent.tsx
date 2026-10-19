@@ -1143,9 +1143,10 @@ export default function OAuthConsent() {
                           </span>
                           <span class="block text-xs text-muted-foreground">
                             <T>
-                              Ditto chooses the right agent and session within
-                              the permissions listed above. Turn this off to
-                              select a fixed destination.
+                              Ditto identifies the connected app and organizes
+                              its memories into client threads within the
+                              permissions listed above. Turn this off to select
+                              a fixed destination.
                             </T>
                           </span>
                         </span>

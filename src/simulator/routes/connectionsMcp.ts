@@ -284,6 +284,12 @@ export const mcpServerRoutes: SimulatorRoute[] = [
   // The default demo has no external saved history to reorganize. Answer the
   // gated review surface locally so it never contacts a real workspace.
   route("GET", "/api/v5/mcp/cleanup", () => ({ proposals: [] })),
+  route("POST", "/api/v5/mcp/cleanup/client-preview", () => ({
+    items: [],
+    nextCursor: "",
+    scanned: 0,
+    applied: false,
+  })),
   route("POST", "/api/v5/mcp/cleanup/scan", () => ({
     proposals: [],
     nextCursor: "",

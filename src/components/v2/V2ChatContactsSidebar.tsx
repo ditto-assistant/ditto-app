@@ -2255,6 +2255,7 @@ function ContactMark(props: {
         <Match when={props.contact.kind === "agent" && props.contact.logoKey}>
           <ConnectorLogo
             logoKey={props.contact.logoKey}
+            logoUri={props.contact.logoUri}
             mcpClient
             decorative
             size={props.large ? 32 : props.compact ? 28 : 22}

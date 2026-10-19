@@ -1,5 +1,5 @@
 import { MessageCircle } from "lucide-solid"
-import { Component, type JSX, Show, splitProps } from "solid-js"
+import { Component, createSignal, type JSX, Show, splitProps } from "solid-js"
 import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
 import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
@@ -88,6 +88,7 @@ interface ConnectorLogoProps {
   mcpClient?: boolean
   /** Brand key: a connector's logoKey, falling back to its provider/id. */
   logoKey?: string
+  logoUri?: string
   provider?: string
   /** Pixel size of the inner glyph (default 24). */
   size?: number
@@ -109,6 +110,7 @@ interface ConnectorLogoProps {
 const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   const [local] = splitProps(props, [
     "logoKey",
+    "logoUri",
     "decorative",
     "mcpClient",
     "provider",
@@ -129,7 +131,20 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   // `named` is false when an ancestor already carries the image role and its
   // label — the avatar wrapper below. Nesting a second named image inside the
   // first describes one logo twice.
-  const glyph = (named: boolean): JSX.Element => (
+  const [failedUri, setFailedUri] = createSignal("")
+  const imageUri = () => {
+    if (!local.mcpClient || !local.logoUri || failedUri() === local.logoUri)
+      return undefined
+    try {
+      const u = new URL(local.logoUri)
+      return u.protocol === "https:" && !u.username && !u.password
+        ? u.href
+        : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const bundledGlyph = (named: boolean): JSX.Element => (
     <Show
       when={svg()}
       fallback={
@@ -151,6 +166,23 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
           role={named ? "img" : undefined}
           aria-label={named ? label() : undefined}
           aria-hidden={named ? undefined : "true"}
+        />
+      )}
+    </Show>
+  )
+
+  const glyph = (named: boolean): JSX.Element => (
+    <Show when={imageUri()} fallback={bundledGlyph(named)}>
+      {(uri) => (
+        <img
+          src={uri()}
+          alt={named ? label() : ""}
+          aria-hidden={named ? undefined : "true"}
+          width={glyphSize()}
+          height={glyphSize()}
+          class="shrink-0 object-contain"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUri(local.logoUri ?? "")}
         />
       )}
     </Show>
