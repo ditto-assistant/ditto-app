@@ -313,7 +313,7 @@
 
 .v2-studio-image-manual-tools button,
 .v2-studio-image-manual-actions button {
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -688,7 +688,7 @@
 
   .v2-studio-image-tool-switch button {
     min-width: 58px;
-    min-height: 32px;
+    min-height: 44px;
     text-align: center;
   }
 
