@@ -88,6 +88,7 @@ it("uses a recorded OAuth logo and falls back when the image fails", async () =>
   const img = container.querySelector("img")!
   expect(img).not.toBeNull()
   expect(img).toHaveAttribute("referrerpolicy", "no-referrer")
+  expect(img).not.toHaveAttribute("crossorigin")
   expect(img).toHaveAttribute("aria-hidden", "true")
   await fireEvent.error(img)
   expect(container.querySelector("img")).toBeNull()
@@ -121,4 +122,27 @@ it("does not let an abandoned image error suppress a replacement logo", async ()
   await fireEvent.error(first)
   expect(container.querySelector("img")).toBe(second)
   expect(second).toHaveAttribute("src", "https://example.com/second.png")
+})
+
+it("retries a revisited logo and ignores errors from its abandoned instance", async () => {
+  const [uri, setUri] = createSignal("https://example.com/first.png")
+  const { container } = render(() =>
+    ConnectorLogo({
+      mcpClient: true,
+      get logoUri() {
+        return uri()
+      },
+    })
+  )
+  const first = container.querySelector("img")!
+  await fireEvent.error(first)
+  expect(container.querySelector("img")).toBeNull()
+  setUri("https://example.com/second.png")
+  expect(container.querySelector("img")).not.toBeNull()
+  setUri("https://example.com/first.png")
+  const retry = container.querySelector("img")!
+  expect(retry).not.toBeNull()
+  expect(retry).not.toBe(first)
+  await fireEvent.error(first)
+  expect(container.querySelector("img")).toBe(retry)
 })

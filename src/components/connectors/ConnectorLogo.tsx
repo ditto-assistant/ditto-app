@@ -1,5 +1,12 @@
 import { MessageCircle } from "lucide-solid"
-import { Component, createSignal, type JSX, Show, splitProps } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  type JSX,
+  Show,
+  splitProps,
+} from "solid-js"
 import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
 import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
@@ -131,20 +138,20 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   // `named` is false when an ancestor already carries the image role and its
   // label — the avatar wrapper below. Nesting a second named image inside the
   // first describes one logo twice.
-  const [failedUri, setFailedUri] = createSignal("")
-  const imageUri = () => {
+  const logoRequest = createMemo(() => {
     if (!local.mcpClient || !local.logoUri) return undefined
     try {
       const u = new URL(local.logoUri)
-      return u.protocol === "https:" &&
-        !u.username &&
-        !u.password &&
-        failedUri() !== u.href
-        ? u.href
-        : undefined
+      if (u.protocol !== "https:" || u.username || u.password) return undefined
+      const [failed, setFailed] = createSignal(false)
+      return { uri: u.href, failed, setFailed }
     } catch {
       return undefined
     }
+  })
+  const imageRequest = () => {
+    const request = logoRequest()
+    return request && !request.failed() ? request : undefined
   }
   const bundledGlyph = (named: boolean): JSX.Element => (
     <Show
@@ -174,18 +181,17 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   )
 
   const glyph = (named: boolean): JSX.Element => (
-    <Show keyed when={imageUri()} fallback={bundledGlyph(named)}>
-      {(uri) => (
+    <Show keyed when={imageRequest()} fallback={bundledGlyph(named)}>
+      {(request) => (
         <img
-          src={uri}
+          src={request.uri}
           alt={named ? label() : ""}
           aria-hidden={named ? undefined : "true"}
           width={glyphSize()}
           height={glyphSize()}
           class="shrink-0 object-contain"
           referrerPolicy="no-referrer"
-          crossOrigin="anonymous"
-          onError={() => setFailedUri(uri)}
+          onError={() => request.setFailed(true)}
         />
       )}
     </Show>
