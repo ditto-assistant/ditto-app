@@ -1067,7 +1067,11 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
     expect(within(summary).getByText(/\$80.00 of credits/)).toBeTruthy()
     expect(summary).not.toHaveTextContent(/GB/)
-    expect(within(summary).getByText(/Additional usage varies/)).toBeTruthy()
+    expect(
+      within(summary).getByText(
+        /Additional usage uses existing purchased credits/
+      )
+    ).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
 
