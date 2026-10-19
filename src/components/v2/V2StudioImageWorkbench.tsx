@@ -837,6 +837,9 @@ export default function V2StudioImageWorkbench() {
             <button
               type="button"
               class="v2-studio-image-primary"
+              aria-label={
+                work() === "edit" ? "Making version…" : "Make new version"
+              }
               disabled={
                 !canGenerate() ||
                 loaded()?.key !== selectedKey() ||
@@ -846,7 +849,12 @@ export default function V2StudioImageWorkbench() {
               }
               onClick={() => void generate("edit")}
             >
-              {work() === "edit" ? "Making version…" : "Make new version"}
+              <span class="v2-studio-image-label-desktop">
+                {work() === "edit" ? "Making version…" : "Make new version"}
+              </span>
+              <span class="v2-studio-image-label-mobile" aria-hidden="true">
+                {work() === "edit" ? "Working…" : "Make version"}
+              </span>
             </button>
           </section>
         </Show>

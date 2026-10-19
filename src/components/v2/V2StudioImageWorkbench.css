@@ -133,7 +133,14 @@
   font: inherit;
   font-size: 0.82rem;
   line-height: 1.35;
+  white-space: nowrap;
+  overflow: auto;
   resize: vertical;
+}
+
+.v2-studio-image-composer textarea:focus {
+  min-height: 96px;
+  white-space: normal;
 }
 
 .v2-studio-image-composer textarea::placeholder {
