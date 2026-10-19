@@ -391,7 +391,31 @@
 @media (min-width: 901px) {
   .v2-studio-image-sidebar:has(.v2-studio-image-manual-tools),
   .v2-studio-image-sidebar:has(.v2-studio-image-adjustments) {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .v2-studio-image-sidebar:has(.v2-studio-image-manual-tools)
+    .v2-studio-image-tool-switch,
+  .v2-studio-image-sidebar:has(.v2-studio-image-adjustments)
+    .v2-studio-image-tool-switch {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .v2-studio-image-manual-tools,
+  .v2-studio-image-adjustments {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .v2-studio-image-adjustments {
+    flex-wrap: nowrap;
+    gap: 24px;
+  }
+
+  .v2-studio-image-manual-actions {
+    grid-column: 2;
+    grid-row: 1;
   }
 }
 
