@@ -432,6 +432,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({ dataUpdatedAt: 0 }),
+  useFeature: () => () => false,
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
@@ -761,6 +762,26 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       window.localStorage.getItem("ditto.v2.desktopSidebarWidth")
     ).toBeNull()
+  })
+
+  it("gives Studio the icon rail while preserving the sidebar preference for other surfaces", () => {
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+
+    setMainSurface("studio")
+    expect(shell).toHaveClass("is-desktop-rail-only")
+    expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
+    expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
+    expect(
+      window.localStorage.getItem("ditto.v2.desktopSidebarCollapsed")
+    ).toBeNull()
+
+    setMainSurface("chat")
+    expect(shell).not.toHaveClass("is-desktop-rail-only")
+    expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
   })
 
   it("keeps the rail collapsed across compact and chat surfaces until explicitly expanded", async () => {

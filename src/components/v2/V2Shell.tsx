@@ -302,7 +302,9 @@ export default function V2Shell(props: V2ShellProps) {
     setRightSidebarOpen(false)
   })
   const desktopContextPaneVisible = (): boolean =>
-    desktopShowsContextPane() && !desktopSidebarCollapsed()
+    desktopShowsContextPane() &&
+    !desktopSidebarCollapsed() &&
+    mainSurface() !== "studio"
   const desktopSidebarHasChatHistory = (): boolean =>
     v2PanelShowsChats(mainSurface())
   const desktopSidebarCanResize = (): boolean =>
@@ -749,7 +751,7 @@ export default function V2Shell(props: V2ShellProps) {
             }
           >
             <V2DesktopSidebarBoundary
-              collapsed={desktopSidebarCollapsed()}
+              collapsed={!desktopContextPaneVisible()}
               onToggle={toggleDesktopSidebar}
             />
             <Show when={desktopSidebarCanResize()}>
@@ -779,7 +781,7 @@ export default function V2Shell(props: V2ShellProps) {
           </aside>
         </Show>
 
-        <Show when={isDesktop()}>
+        <Show when={isDesktop() && mainSurface() !== "studio"}>
           {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar,
               just past the icon rail, and never moves. It folds only the
               context panel; the rail stays. While folded, New chat sits

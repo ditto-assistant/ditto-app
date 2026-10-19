@@ -442,11 +442,6 @@ function V2StudioRailedSidebar(props: {
             <V2CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
           </div>
         </Show>
-        <Show when={studioActive()}>
-          <p class="v2-studio-sidebar-status">
-            Documents created here open in the Library editor.
-          </p>
-        </Show>
         <div
           class="v2-studio-panel-home"
           hidden={
