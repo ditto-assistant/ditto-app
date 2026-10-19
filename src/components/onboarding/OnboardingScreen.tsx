@@ -152,6 +152,13 @@ export default function OnboardingScreen() {
   })()
 
   const tosAccepted = () => hasAcceptedCurrentTOS(tos.status, tos.tos, uid())
+  // The signup email choices belong to an account's first acceptance, wherever
+  // it happens: a new account also reaches the terms-only flow, from a deep
+  // link or an app sign-in. The backend refuses them from an account that
+  // accepted an earlier version, so that account only re-accepts. A backend
+  // that predates ever_accepted keeps the old rule.
+  const termsUpdateOnly = () =>
+    tos.status?.ever_accepted ?? mode() === "terms-only"
   const handle = () =>
     userQuery.isPending
       ? ""
@@ -620,7 +627,7 @@ export default function OnboardingScreen() {
                       <Match when={step() === "terms"}>
                         <TermsStep
                           eyebrow={eyebrow()}
-                          updateOnly={mode() === "terms-only"}
+                          updateOnly={termsUpdateOnly()}
                           accepted={tosAccepted()}
                           onAccepted={onTermsAccepted}
                         />
