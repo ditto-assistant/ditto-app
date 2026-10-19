@@ -1,26 +1,17 @@
 .v2-studio-shell .v2-studio-entry {
   min-height: 0;
   overflow: auto;
-  padding: clamp(20px, 4vw, 52px);
+  padding: clamp(16px, 2vw, 28px);
   color: var(--v2-ink);
 }
 
 .v2-studio-entry-content {
   width: min(100%, 1240px);
   margin: 24px auto 0;
-  padding: 28px;
+  padding: 20px;
   border: 1px solid var(--v2-line);
   border-radius: 18px;
   background: var(--v2-surface);
-}
-
-.v2-studio-entry-eyebrow {
-  margin: 0 0 16px;
-  color: var(--v2-muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .v2-studio-entry h1 {
@@ -32,10 +23,15 @@
 }
 
 .v2-studio-entry-content > h2 {
-  margin: 0 0 10px;
-  font-size: clamp(1.45rem, 3vw, 2rem);
+  margin: 0 0 6px;
+  font-size: 1.1rem;
   font-weight: 650;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
+}
+
+.v2-studio-entry-content > .v2-studio-entry-intro {
+  font-size: 0.85rem;
+  line-height: 1.5;
 }
 
 .v2-studio-entry-intro {
@@ -50,7 +46,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 28px 0 16px;
+  margin: 14px 0 12px;
 }
 
 .v2-studio-entry-actions button {

@@ -440,15 +440,7 @@ export default function V2StudioImageWorkbench() {
   return (
     <section class="v2-studio-image" aria-label="Image Studio">
       <header class="v2-studio-image-heading">
-        <div>
-          <p class="v2-studio-entry-eyebrow">Studio / Images</p>
-          <h1>Make something visual.</h1>
-          <p class="v2-studio-entry-intro">
-            Start with an idea or a saved image. Every finished version lives in
-            your Library.
-          </p>
-        </div>
-        <span class="v2-studio-image-preview-badge">Preview</span>
+        <h1>Images</h1>
       </header>
 
       <div class="v2-studio-image-workbench">
@@ -458,13 +450,9 @@ export default function V2StudioImageWorkbench() {
             aria-labelledby="studio-create-title"
           >
             <div class="v2-studio-image-panel-heading">
-              <span class="v2-studio-image-step">01</span>
-              <div>
-                <h2 id="studio-create-title">Create an image</h2>
-                <p>Describe what you want to see.</p>
-              </div>
+              <h2 id="studio-create-title">Create</h2>
             </div>
-            <label for="studio-image-prompt">Your brief</label>
+            <label for="studio-image-prompt">Prompt</label>
             <textarea
               id="studio-image-prompt"
               value={createPrompt()}
@@ -511,13 +499,9 @@ export default function V2StudioImageWorkbench() {
               aria-labelledby="studio-revise-title"
             >
               <div class="v2-studio-image-panel-heading">
-                <span class="v2-studio-image-step">02</span>
-                <div>
-                  <h2 id="studio-revise-title">Refine this image</h2>
-                  <p>Keep the original and save a new version.</p>
-                </div>
+                <h2 id="studio-revise-title">Edit selected image</h2>
               </div>
-              <label for="studio-image-edit">What should change?</label>
+              <label for="studio-image-edit">Edit instructions</label>
               <textarea
                 id="studio-image-edit"
                 value={editPrompt()}
@@ -545,10 +529,7 @@ export default function V2StudioImageWorkbench() {
 
         <section class="v2-studio-image-stage" aria-label="Image preview">
           <div class="v2-studio-image-stage-heading">
-            <div>
-              <span class="v2-studio-image-kicker">Canvas</span>
-              <h2>{project()?.title || "Your next image"}</h2>
-            </div>
+            <h2>{project()?.title || "Preview"}</h2>
             <Show when={project()}>
               <span class="v2-studio-image-saved">Saved in Library</span>
             </Show>
@@ -558,13 +539,9 @@ export default function V2StudioImageWorkbench() {
               when={project()}
               fallback={
                 <div class="v2-studio-image-empty">
-                  <div class="v2-studio-image-empty-art" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </div>
-                  <strong>A space for your ideas</strong>
-                  <p>Write a brief or choose an image from Library to begin.</p>
+                  <ImageIcon size={30} strokeWidth={1.4} aria-hidden="true" />
+                  <strong>No image selected</strong>
+                  <p>Create one or choose an image from Library.</p>
                 </div>
               }
             >
@@ -596,7 +573,6 @@ export default function V2StudioImageWorkbench() {
           </div>
           <Show when={project()}>
             <div class="v2-studio-image-stage-footer">
-              <p>Choose a version, then download it or open the source file.</p>
               <div class="v2-studio-image-actions">
                 <button
                   type="button"
@@ -665,10 +641,7 @@ export default function V2StudioImageWorkbench() {
             aria-labelledby="studio-projects-title"
           >
             <div class="v2-studio-image-panel-title">
-              <div>
-                <span class="v2-studio-image-kicker">Continue working</span>
-                <h2 id="studio-projects-title">Recent projects</h2>
-              </div>
+              <h2 id="studio-projects-title">Recent projects</h2>
             </div>
             <div class="v2-studio-image-picks">
               <For each={recent()}>
@@ -710,19 +683,12 @@ export default function V2StudioImageWorkbench() {
             aria-labelledby="studio-library-title"
           >
             <div class="v2-studio-image-panel-title">
-              <div>
-                <span class="v2-studio-image-kicker">
-                  Use an existing image
-                </span>
-                <h2 id="studio-library-title">Start from Library</h2>
-              </div>
+              <h2 id="studio-library-title">Library images</h2>
             </div>
             <Show
               when={imageChoices().length > 0}
               fallback={
-                <p class="v2-studio-image-no-picks">
-                  No Library images yet. Your creations will appear here.
-                </p>
+                <p class="v2-studio-image-no-picks">No Library images yet.</p>
               }
             >
               <div class="v2-studio-image-picks">

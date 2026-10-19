@@ -141,7 +141,7 @@ describe("Image Studio in the real app", () => {
       return "Image created"
     })
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.input(screen.getByRole("textbox", { name: "Your brief" }), {
+    await fireEvent.input(screen.getByRole("textbox", { name: "Prompt" }), {
       target: { value: "A blue bird" },
     })
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
@@ -180,7 +180,7 @@ describe("Image Studio in the real app", () => {
     render(() => <V2StudioImageWorkbench />)
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     await fireEvent.input(
-      screen.getByRole("textbox", { name: "What should change?" }),
+      screen.getByRole("textbox", { name: "Edit instructions" }),
       {
         target: { value: "Put the bird in flight" },
       }
@@ -228,7 +228,7 @@ describe("Image Studio in the real app", () => {
       ).status
     ).toBe("saved")
     await fireEvent.input(
-      screen.getByRole("textbox", { name: "What should change?" }),
+      screen.getByRole("textbox", { name: "Edit instructions" }),
       {
         target: { value: "Put the bird in flight" },
       }
@@ -254,7 +254,7 @@ describe("Image Studio in the real app", () => {
   it("does not save a text-only answer as an image", async () => {
     mocks.prompt.mockResolvedValue("Here is an image concept")
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.input(screen.getByRole("textbox", { name: "Your brief" }), {
+    await fireEvent.input(screen.getByRole("textbox", { name: "Prompt" }), {
       target: { value: "A blue bird" },
     })
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
@@ -283,7 +283,7 @@ describe("Image Studio in the real app", () => {
       return "Image created"
     })
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.input(screen.getByRole("textbox", { name: "Your brief" }), {
+    await fireEvent.input(screen.getByRole("textbox", { name: "Prompt" }), {
       target: { value: "A blue bird" },
     })
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))

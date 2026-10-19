@@ -78,11 +78,9 @@ export default function V2StudioEntrySurface() {
     >
       <V2StudioImageWorkbench />
       <div class="v2-studio-entry-content">
-        <p class="v2-studio-entry-eyebrow">Also in Studio / Documents</p>
-        <h2>Work with words.</h2>
+        <h2>Documents</h2>
         <p class="v2-studio-entry-intro">
-          Start a document in this workspace, then write, revise, and export it
-          from Library.
+          Create a document, then edit and export it in Library.
         </p>
         <div class="v2-studio-entry-actions">
           <button
