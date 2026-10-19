@@ -150,6 +150,9 @@ describe("native app OAuth boundary", () => {
     expect(invalidate).toHaveBeenCalledTimes(4)
     await hook.connect("other", "other-native")
     expect(mocks.connect).toHaveBeenCalledTimes(1)
+    expect(mocks.toast).toHaveBeenCalledWith(
+      "Finish or close the open connection window first."
+    )
     popup.closed = true
     const retry = { location: { href: "" }, closed: false, close: vi.fn() }
     vi.mocked(window.open).mockReturnValue(retry as unknown as Window)

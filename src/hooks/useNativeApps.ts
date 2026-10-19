@@ -86,7 +86,12 @@ export function useConnectNativeApp() {
   })
 
   const connect = async (appId: string, providerId: string) => {
-    if (busyApp() || (popup && !popup.closed) || !user()?.uid) return
+    if (busyApp() || !user()?.uid) return
+    if (popup && !popup.closed) {
+      popup.focus?.()
+      toast.error(t(msg("Finish or close the open connection window first.")))
+      return
+    }
     if (settle) clearTimeout(settle)
     settle = undefined
     const uid = user()!.uid

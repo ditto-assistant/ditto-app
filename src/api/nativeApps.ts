@@ -69,7 +69,7 @@ export const connectNativeApp = (app: string, provider: string) =>
         .refine((value) => {
           const url = new URL(value)
           return (
-            (import.meta.env.VITE_SIMULATOR &&
+            (import.meta.env.VITE_SIMULATOR === "true" &&
               typeof window !== "undefined" &&
               url.protocol === "http:" &&
               url.origin === window.location.origin) ||

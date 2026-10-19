@@ -74,6 +74,8 @@ describe("native app connection API", () => {
     }
     vi.stubEnv("VITE_SIMULATOR", "")
     await expect(connectNativeApp("owned", "native")).rejects.toThrow()
+    vi.stubEnv("VITE_SIMULATOR", "false")
+    await expect(connectNativeApp("owned", "native")).rejects.toThrow()
     vi.stubEnv("VITE_SIMULATOR", "true")
     await expect(connectNativeApp("owned", "native")).resolves.toEqual(
       state.response
