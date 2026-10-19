@@ -807,47 +807,32 @@
 
 @media (max-width: 620px) {
   .v2-studio-image {
-    height: auto;
+    height: calc(100dvh - 100px);
     min-height: 0;
   }
 
-  .v2-studio-image-stage:has(img, canvas) {
-    flex: 0 0 auto;
-    height: auto;
+  .v2-studio-image-stage {
+    flex: 1 1 auto;
     min-height: 0;
   }
 
-  .v2-studio-image-stage:not(.is-filled)
-    .v2-studio-image-preview:has(img, canvas) {
-    display: block;
-    flex: 0 0 auto;
-    overflow: hidden;
+  .v2-studio-image-preview {
+    min-height: 0;
   }
 
   .v2-studio-image-stage:not(.is-filled) .v2-studio-image-preview img,
   .v2-studio-image-stage:not(.is-filled) .v2-studio-image-canvas-wrap canvas {
     display: block;
-    width: 100%;
     height: auto;
-    max-width: none;
-    max-height: none;
+    max-width: 100%;
+    max-height: calc(100dvh - 220px);
     box-shadow: none;
   }
 
   .v2-studio-image-stage:not(.is-filled) .v2-studio-image-canvas-wrap {
-    width: 100%;
-    max-width: none;
-    max-height: none;
+    max-width: 100%;
+    max-height: 100%;
     box-shadow: none;
-  }
-
-  .v2-studio-image-stage.is-filled:has(img, canvas) {
-    height: max(calc(100dvh - 212px), 320px);
-  }
-
-  .v2-studio-image-stage.is-filled .v2-studio-image-preview {
-    display: grid;
-    flex: 1 1 auto;
   }
 
   .v2-studio-image-view-controls {
