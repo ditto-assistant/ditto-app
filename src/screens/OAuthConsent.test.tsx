@@ -1236,6 +1236,7 @@ describe("OAuth consent scope labels", () => {
       "memory:write",
       "memory:delete",
       "memory:publish",
+      "apps:read",
       "offline_access",
     ])
     // A registered app, or an audience not yet known, keeps the identity and
@@ -1250,6 +1251,7 @@ describe("OAuth consent scope labels", () => {
       "memory:write",
       "memory:delete",
       "memory:publish",
+      "apps:read",
       "offline_access",
     ])
     expect(grantedConsentScopes("mcp:read mcp:write", true)).toEqual([

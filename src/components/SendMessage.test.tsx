@@ -2814,6 +2814,45 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe(""))
     })
 
+    it("prefers native app ownership over a connected legacy app mention", () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      realComposerQueries.set("native-apps", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: {
+          apps: [
+            {
+              id: "github",
+              name: "Ditto GitHub",
+              description: "Native app fixture",
+              enabled: true,
+              connectionStatus: "connected",
+              capabilities: [{ enabled: true }],
+              iconUrl: "",
+            },
+          ],
+        },
+      }))
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const github = props?.items.filter((item) => item.key === "app:github")
+      expect(github).toHaveLength(1)
+      expect(github?.[0]).toMatchObject({
+        label: "Ditto GitHub",
+        detail: "Native app fixture",
+        contextMention: { type: "app", id: "github", token: "@app:github" },
+      })
+    })
+
     it("offers connected first-party GitHub as an atomic app mention", async () => {
       mockUseGitHubStatus.mockReturnValue({
         data: { connected: true },

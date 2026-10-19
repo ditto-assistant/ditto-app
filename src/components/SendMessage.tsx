@@ -239,6 +239,7 @@ import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import {
   mentionAllowedByPolicy,
   mentionToolPolicy,
+  mergeAppMentionOptions,
 } from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
@@ -325,6 +326,7 @@ import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
+import { useNativeApps } from "@/hooks/useNativeApps"
 import type { MCPServer } from "@/api/mcpServers"
 import {
   activeComposerContextMentions,
@@ -1877,6 +1879,7 @@ export default function SendMessage(props: SendMessageProps) {
   const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
   const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
   const mcpServers = useMCPServersList(contextPickerActive)
+  const ownedApps = useNativeApps(contextPickerActive)
   const composioApps = useComposioApps(() => ({
     enabled: contextPickerActive(),
     status: "connected",
@@ -2054,7 +2057,34 @@ export default function SendMessage(props: SendMessageProps) {
           },
         ]
       : []
-    const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
+    void ownedApps.dataUpdatedAt
+    const nativeOwnedApps: MentionOption[] = (
+      untrackedQueryData(ownedApps)?.apps ?? []
+    )
+      .filter(
+        (app) =>
+          app.enabled &&
+          app.connectionStatus === "connected" &&
+          app.capabilities.some((tool) => tool.enabled)
+      )
+      .map((app) => ({
+        key: `app:${app.id}`,
+        kind: "app",
+        label: app.name,
+        detail: app.description,
+        token: appMentionToken(app.id),
+        iconUrl: app.iconUrl,
+        contextMention: {
+          type: "app",
+          id: app.id,
+          token: appMentionToken(app.id),
+        },
+      }))
+    const apps = mergeAppMentionOptions(
+      nativeOwnedApps,
+      [...githubApp, ...googleWorkspaceApp],
+      connectedApps
+    )
     // React to successful cache revisions without reading Solid Query's data
     // resource under the app-root Suspense owner.
     void mcpServers.dataUpdatedAt
