@@ -9,8 +9,8 @@
   display: flex;
   align-items: stretch;
   gap: 24px;
-  height: 48px;
-  padding: 0 20px;
+  height: 40px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--v2-line);
   background: var(--v2-surface);
 }

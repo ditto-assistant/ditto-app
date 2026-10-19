@@ -474,228 +474,6 @@ export default function V2StudioImageWorkbench() {
       classList={{ "has-project": !!project() }}
       aria-label="Image Studio"
     >
-      <div class="v2-studio-image-workbench">
-        <aside class="v2-studio-image-sidebar" aria-label="Image tools">
-          <div class="v2-studio-image-tool-switch" aria-label="Image actions">
-            <button
-              type="button"
-              aria-pressed={tool() === "create"}
-              onClick={() => setTool("create")}
-            >
-              Create
-            </button>
-            <button
-              type="button"
-              aria-pressed={tool() === "edit"}
-              disabled={!project()}
-              onClick={() => setTool("edit")}
-            >
-              Edit
-            </button>
-          </div>
-          <Show when={tool() === "create"}>
-            <section
-              class="v2-studio-image-composer"
-              aria-labelledby="studio-create-title"
-            >
-              <h2 id="studio-create-title" class="v2-studio-image-sr-only">
-                Create image
-              </h2>
-              <label for="studio-image-prompt">Prompt</label>
-              <textarea
-                id="studio-image-prompt"
-                value={createPrompt()}
-                onInput={(event) => setCreatePrompt(event.currentTarget.value)}
-                placeholder="A quiet bookstore at dusk, warm light through the windows…"
-                maxLength={10_000}
-              />
-              <button
-                type="button"
-                class="v2-studio-image-primary"
-                disabled={!canGenerate() || !createPrompt().trim() || !!work()}
-                onClick={() => void generate("create")}
-              >
-                {work() === "create" ? "Creating image…" : "Create image"}
-              </button>
-            </section>
-          </Show>
-
-          <Show when={tool() === "edit" && project()}>
-            <section
-              class="v2-studio-image-composer"
-              aria-labelledby="studio-revise-title"
-            >
-              <h2 id="studio-revise-title" class="v2-studio-image-sr-only">
-                Edit selected image
-              </h2>
-              <label for="studio-image-edit">Edit instructions</label>
-              <textarea
-                id="studio-image-edit"
-                value={editPrompt()}
-                onInput={(event) => setEditPrompt(event.currentTarget.value)}
-                placeholder="Make the light softer and add more space around the subject…"
-                maxLength={10_000}
-              />
-              <button
-                type="button"
-                class="v2-studio-image-primary"
-                disabled={
-                  !canGenerate() ||
-                  loaded()?.key !== selectedKey() ||
-                  !imageReady() ||
-                  !editPrompt().trim() ||
-                  !!work()
-                }
-                onClick={() => void generate("edit")}
-              >
-                {work() === "edit" ? "Making version…" : "Make new version"}
-              </button>
-            </section>
-          </Show>
-          <Show when={!inMain()}>
-            <p role="status" class="v2-studio-image-help">
-              Image creation is available in Main Memory while graph image
-              storage is being completed.
-            </p>
-          </Show>
-          <Show
-            when={
-              inMain() &&
-              profile.isSuccess &&
-              (profile.data?.planTier ?? 0) === 0
-            }
-          >
-            <div role="status" class="v2-studio-image-plan-gate">
-              <p>Your plan does not include image creation or editing.</p>
-              <button
-                type="button"
-                onClick={() => surfaces.openSettings("usage")}
-              >
-                Explore plans
-              </button>
-            </div>
-          </Show>
-        </aside>
-
-        <section class="v2-studio-image-stage" aria-label="Image preview">
-          <div class="v2-studio-image-stage-heading">
-            <h2>{project()?.title || "Preview"}</h2>
-            <Show when={project()}>
-              <span class="v2-studio-image-saved">Saved in Library</span>
-            </Show>
-          </div>
-          <div class="v2-studio-image-preview">
-            <Show
-              when={project()}
-              fallback={
-                <div class="v2-studio-image-empty">
-                  <ImageIcon size={30} strokeWidth={1.4} aria-hidden="true" />
-                  <strong>No image selected</strong>
-                  <p>Create one or choose an image from Library.</p>
-                </div>
-              }
-            >
-              {(active) => (
-                <Show
-                  when={loaded()?.key === selectedKey() && loaded()}
-                  fallback={
-                    <p class="v2-studio-image-loading">
-                      {loadingImage()
-                        ? "Loading the Library image…"
-                        : "This image could not be displayed. Its Library file is unchanged."}
-                    </p>
-                  }
-                >
-                  {(image) => (
-                    <img
-                      src={image().url}
-                      alt={image().artifact.title || active().title}
-                      onLoad={() => setImageReady(true)}
-                      onError={() => {
-                        setImageReady(false)
-                        setNotice("The stored image could not be displayed.")
-                      }}
-                    />
-                  )}
-                </Show>
-              )}
-            </Show>
-          </div>
-          <Show when={project()}>
-            <div class="v2-studio-image-stage-footer">
-              <div class="v2-studio-image-actions">
-                <button
-                  type="button"
-                  disabled={
-                    loaded()?.key !== selectedKey() || !imageReady() || !!work()
-                  }
-                  onClick={() => void exportImage()}
-                >
-                  {work() === "export" ? "Downloading…" : "Download"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ref = selected()
-                    if (ref)
-                      directory.openArtifactById(ref.artifactId, ref.agentId)
-                  }}
-                >
-                  Show in Library
-                </button>
-              </div>
-            </div>
-            <div class="v2-studio-image-version-panel">
-              <div class="v2-studio-image-panel-title">
-                <h3>Versions</h3>
-                <span>{project()?.outputs.length} saved</span>
-              </div>
-              <div class="v2-studio-image-versions" aria-label="Image versions">
-                <For each={project()?.outputs || []}>
-                  {(output, index) => (
-                    <button
-                      class="v2-studio-image-version"
-                      type="button"
-                      aria-pressed={
-                        selected()?.agentId === output.agentId &&
-                        selected()?.artifactId === output.artifactId &&
-                        selected()?.revision === output.revision
-                      }
-                      disabled={!!work()}
-                      onClick={() => selectVersion(index())}
-                    >
-                      <span
-                        class="v2-studio-image-version-thumb"
-                        aria-hidden="true"
-                      >
-                        <Show
-                          when={imageThumbnail(output)}
-                          fallback={<ImageIcon size={20} strokeWidth={1.5} />}
-                        >
-                          {(url) => <img src={url()} alt="" loading="lazy" />}
-                        </Show>
-                      </span>
-                      <span>Version {index() + 1}</span>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-          </Show>
-        </section>
-      </div>
-
-      <Show when={notice()}>
-        <div class="v2-studio-image-notice" role="status">
-          <span>{notice()}</span>
-          <Show when={conflicted()}>
-            <button type="button" disabled={!!work()} onClick={reloadProject}>
-              Reload newer project
-            </button>
-          </Show>
-        </div>
-      </Show>
-
       <div class="v2-studio-image-source-grid">
         <div class="v2-studio-image-source-switch" aria-label="Image sources">
           <button
@@ -836,7 +614,227 @@ export default function V2StudioImageWorkbench() {
             </Show>
           </section>
         </Show>
+        <Show when={project()}>
+          <div class="v2-studio-image-version-panel">
+            <div class="v2-studio-image-panel-title">
+              <h3>Versions</h3>
+              <span>{project()?.outputs.length} saved</span>
+            </div>
+            <div class="v2-studio-image-versions" aria-label="Image versions">
+              <For each={project()?.outputs || []}>
+                {(output, index) => (
+                  <button
+                    class="v2-studio-image-version"
+                    type="button"
+                    aria-pressed={
+                      selected()?.agentId === output.agentId &&
+                      selected()?.artifactId === output.artifactId &&
+                      selected()?.revision === output.revision
+                    }
+                    disabled={!!work()}
+                    onClick={() => selectVersion(index())}
+                  >
+                    <span
+                      class="v2-studio-image-version-thumb"
+                      aria-hidden="true"
+                    >
+                      <Show
+                        when={imageThumbnail(output)}
+                        fallback={<ImageIcon size={20} strokeWidth={1.5} />}
+                      >
+                        {(url) => <img src={url()} alt="" loading="lazy" />}
+                      </Show>
+                    </span>
+                    <span>Version {index() + 1}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
       </div>
+
+      <section class="v2-studio-image-stage" aria-label="Image preview">
+        <div class="v2-studio-image-stage-heading">
+          <h2>{project()?.title || "Preview"}</h2>
+          <Show when={project()}>
+            <span class="v2-studio-image-saved">Saved in Library</span>
+          </Show>
+        </div>
+        <div class="v2-studio-image-preview">
+          <Show
+            when={project()}
+            fallback={
+              <div class="v2-studio-image-empty">
+                <ImageIcon size={30} strokeWidth={1.4} aria-hidden="true" />
+                <strong>No image selected</strong>
+                <p>Create one or choose an image from Library.</p>
+              </div>
+            }
+          >
+            {(active) => (
+              <Show
+                when={loaded()?.key === selectedKey() && loaded()}
+                fallback={
+                  <p class="v2-studio-image-loading">
+                    {loadingImage()
+                      ? "Loading the Library image…"
+                      : "This image could not be displayed. Its Library file is unchanged."}
+                  </p>
+                }
+              >
+                {(image) => (
+                  <img
+                    src={image().url}
+                    alt={image().artifact.title || active().title}
+                    onLoad={() => setImageReady(true)}
+                    onError={() => {
+                      setImageReady(false)
+                      setNotice("The stored image could not be displayed.")
+                    }}
+                  />
+                )}
+              </Show>
+            )}
+          </Show>
+        </div>
+        <Show when={project()}>
+          <div class="v2-studio-image-stage-footer">
+            <div class="v2-studio-image-actions">
+              <button
+                type="button"
+                disabled={
+                  loaded()?.key !== selectedKey() || !imageReady() || !!work()
+                }
+                onClick={() => void exportImage()}
+              >
+                {work() === "export" ? "Downloading…" : "Download"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ref = selected()
+                  if (ref)
+                    directory.openArtifactById(ref.artifactId, ref.agentId)
+                }}
+              >
+                Show in Library
+              </button>
+            </div>
+          </div>
+        </Show>
+      </section>
+
+      <aside class="v2-studio-image-sidebar" aria-label="Image tools">
+        <div class="v2-studio-image-tool-switch" aria-label="Image actions">
+          <button
+            type="button"
+            aria-pressed={tool() === "create"}
+            onClick={() => setTool("create")}
+          >
+            Create
+          </button>
+          <button
+            type="button"
+            aria-pressed={tool() === "edit"}
+            disabled={!project()}
+            onClick={() => setTool("edit")}
+          >
+            Edit
+          </button>
+        </div>
+        <Show when={tool() === "create"}>
+          <section
+            class="v2-studio-image-composer"
+            aria-labelledby="studio-create-title"
+          >
+            <h2 id="studio-create-title" class="v2-studio-image-sr-only">
+              Create image
+            </h2>
+            <label for="studio-image-prompt">Prompt</label>
+            <textarea
+              id="studio-image-prompt"
+              value={createPrompt()}
+              onInput={(event) => setCreatePrompt(event.currentTarget.value)}
+              placeholder="A quiet bookstore at dusk, warm light through the windows…"
+              maxLength={10_000}
+            />
+            <button
+              type="button"
+              class="v2-studio-image-primary"
+              disabled={!canGenerate() || !createPrompt().trim() || !!work()}
+              onClick={() => void generate("create")}
+            >
+              {work() === "create" ? "Creating image…" : "Create image"}
+            </button>
+          </section>
+        </Show>
+
+        <Show when={tool() === "edit" && project()}>
+          <section
+            class="v2-studio-image-composer"
+            aria-labelledby="studio-revise-title"
+          >
+            <h2 id="studio-revise-title" class="v2-studio-image-sr-only">
+              Edit selected image
+            </h2>
+            <label for="studio-image-edit">Edit instructions</label>
+            <textarea
+              id="studio-image-edit"
+              value={editPrompt()}
+              onInput={(event) => setEditPrompt(event.currentTarget.value)}
+              placeholder="Make the light softer and add more space around the subject…"
+              maxLength={10_000}
+            />
+            <button
+              type="button"
+              class="v2-studio-image-primary"
+              disabled={
+                !canGenerate() ||
+                loaded()?.key !== selectedKey() ||
+                !imageReady() ||
+                !editPrompt().trim() ||
+                !!work()
+              }
+              onClick={() => void generate("edit")}
+            >
+              {work() === "edit" ? "Making version…" : "Make new version"}
+            </button>
+          </section>
+        </Show>
+        <Show when={!inMain()}>
+          <p role="status" class="v2-studio-image-help">
+            Image creation is available in Main Memory while graph image storage
+            is being completed.
+          </p>
+        </Show>
+        <Show
+          when={
+            inMain() && profile.isSuccess && (profile.data?.planTier ?? 0) === 0
+          }
+        >
+          <div role="status" class="v2-studio-image-plan-gate">
+            <p>Your plan does not include image creation or editing.</p>
+            <button
+              type="button"
+              onClick={() => surfaces.openSettings("usage")}
+            >
+              Explore plans
+            </button>
+          </div>
+        </Show>
+
+        <Show when={notice()}>
+          <div class="v2-studio-image-notice" role="status">
+            <span>{notice()}</span>
+            <Show when={conflicted()}>
+              <button type="button" disabled={!!work()} onClick={reloadProject}>
+                Reload newer project
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </aside>
     </section>
   )
 }
