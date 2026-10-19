@@ -308,6 +308,7 @@ export const AppCatalog: Component<{
   onDirectoryViewChange?: (view: ConnectionDirectoryView) => void
 }> = (props) => {
   const t = useT()
+  const { user: authUser } = useAuth()
   const ownedAppsQuery = useNativeApps()
   const ownedAppsData = useRetainedQueryData({
     get isSuccess() {
@@ -323,26 +324,38 @@ export const AppCatalog: Component<{
   const ownedConnect = useConnectNativeApp()
   const [ownedAppId, setOwnedAppId] = createSignal("")
   onMount(completeNativeAppCallback)
+  const nativeAppCache = new Map<string, NativeCatalogApp>()
   const allNativeApps = createMemo<NativeCatalogApp[]>(() => [
     ...(props.nativeApps ?? []),
-    ...(ownedAppsData()?.apps ?? []).map((app) => ({
-      slug: app.id,
-      name: app.name,
-      description: app.description,
-      categories: app.categories,
-      icon: <AppIcon url={app.iconUrl} alt="" />,
-      connected: app.enabled && app.connectionStatus === "connected",
-      status: settingsAppStatus(app.connectionStatus),
-      connecting: ownedConnect.busyApp() === app.id,
-      onManage: () => setOwnedAppId(app.id),
-      onConnect:
-        app.enabled && app.providers.some((provider) => provider.canConnect)
-          ? () => {
-              const provider = app.providers.find((item) => item.canConnect)
-              if (provider) void ownedConnect.connect(app.id, provider.id)
-            }
-          : undefined,
-    })),
+    ...(ownedAppsData()?.apps ?? []).map((app) => {
+      const next: NativeCatalogApp = {
+        slug: app.id,
+        name: app.name,
+        description: app.description,
+        categories: app.categories,
+        icon: <AppIcon url={app.iconUrl} alt="" />,
+        connected: app.enabled && app.connectionStatus === "connected",
+        status: settingsAppStatus(app.connectionStatus),
+        connecting: ownedConnect.busyApp() === app.id,
+        onManage: () => setOwnedAppId(app.id),
+        onConnect:
+          app.enabled && app.providers.some((provider) => provider.canConnect)
+            ? () => {
+                const provider = app.providers.find((item) => item.canConnect)
+                if (provider) void ownedConnect.connect(app.id, provider.id)
+              }
+            : undefined,
+      }
+      const key = `${authUser()?.uid ?? ""}:${app.id}`
+      const cached = nativeAppCache.get(key)
+      if (cached) {
+        untrack(() => modifyMutable(cached, reconcile(next)))
+        return cached
+      }
+      const stable = createMutable(next)
+      nativeAppCache.set(key, stable)
+      return stable
+    }),
   ])
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
@@ -516,11 +529,13 @@ export const AppCatalog: Component<{
     if (showingConnectedIssues() && connectedIssues.hasNextPage)
       void connectedIssues.fetchNextPage()
   }
-  const { user: authUser } = useAuth()
   let nativeOwner = authUser()?.uid
   createEffect(() => {
     const uid = authUser()?.uid
-    if (uid !== nativeOwner) setOwnedAppId("")
+    if (uid !== nativeOwner) {
+      nativeAppCache.clear()
+      setOwnedAppId("")
+    }
     nativeOwner = uid
   })
   const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()

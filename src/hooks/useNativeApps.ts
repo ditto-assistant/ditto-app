@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { connectNativeApp, listNativeApps } from "@/api/nativeApps"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { toast } from "@/lib/toast"
 import { getErrorMessage } from "@/types/errors"
@@ -34,6 +35,7 @@ export function useRefreshNativeApps() {
 }
 
 export function useConnectNativeApp() {
+  const t = useT()
   const { user } = useAuth()
   const refresh = useRefreshNativeApps()
   const [busyApp, setBusyApp] = createSignal("")
@@ -86,7 +88,7 @@ export function useConnectNativeApp() {
       "popup,width=560,height=760"
     )
     if (!popup) {
-      toast.error("Allow pop-ups to connect this app.")
+      toast.error(t(msg("Allow pop-ups to connect this app.")))
       return
     }
     setBusyApp(appId)

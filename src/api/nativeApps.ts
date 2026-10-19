@@ -84,7 +84,14 @@ export const disconnectNativeApp = (
 ) =>
   fetchDittoAPIOrThrow(
     connectionBase(app, connection),
-    z.object({ success: z.literal(true) }),
+    z
+      .object({
+        success: z.literal(true).optional(),
+        disconnected: z.literal(true).optional(),
+        warning: z.string().optional(),
+        manageUrl: z.string().optional(),
+      })
+      .refine((value) => value.success || value.disconnected),
     { method: "DELETE" }
   )
 export const setNativeAppDefault = (

@@ -9,7 +9,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { getErrorMessage } from "@/types/errors"
 import { toast } from "@/lib/toast"
-import { T, Var } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -27,6 +27,7 @@ export default function NativeAppConnectionDialog(props: {
   onOpenChange: (open: boolean) => void
   onRetry: () => void
 }) {
+  const t = useT()
   const { user } = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
   const connect = useConnectNativeApp()
@@ -53,10 +54,13 @@ export default function NativeAppConnectionDialog(props: {
     if (
       disconnect &&
       !(await requestConfirmation({
-        title: `Disconnect ${app.name}?`,
-        content:
-          "Ditto will lose access to this account. Workflows that use it may need another connection.",
-        confirmLabel: "Disconnect",
+        title: t(msg("Disconnect {{app}}?"), { app: app.name }),
+        content: t(
+          msg(
+            "Ditto will lose access to this account. Workflows that use it may need another connection."
+          )
+        ),
+        confirmLabel: t(msg("Disconnect")),
         drawerPriority: true,
         variant: "destructive",
       }))
@@ -65,8 +69,29 @@ export default function NativeAppConnectionDialog(props: {
     if (user()?.uid !== uid) return
     setPending(connection.id)
     try {
-      if (disconnect) await disconnectNativeApp(app.id, connection)
-      else await setNativeAppDefault(app.id, connection)
+      if (disconnect) {
+        const result = await disconnectNativeApp(app.id, connection)
+        if (result.warning && user()?.uid === uid) {
+          let manageUrl = ""
+          try {
+            const url = new URL(result.manageUrl ?? "")
+            if (url.protocol === "https:" && !url.username && !url.password)
+              manageUrl = url.href
+          } catch {
+            /* No provider management link. */
+          }
+          toast.warning(result.warning, {
+            important: true,
+            action: manageUrl
+              ? {
+                  label: t(msg("Manage provider access")),
+                  onClick: () =>
+                    window.open(manageUrl, "_blank", "noopener,noreferrer"),
+                }
+              : undefined,
+          })
+        }
+      } else await setNativeAppDefault(app.id, connection)
       if (user()?.uid === uid) refresh()
     } catch (error) {
       if (user()?.uid === uid) toast.error(getErrorMessage(error))

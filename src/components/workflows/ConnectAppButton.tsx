@@ -204,6 +204,7 @@ export const ConnectAppButton: Component<{
   }
 
   const working = () =>
+    (props.requirement.connect?.kind === "native" && nativeApps.isPending) ||
     !!native.busyApp() ||
     busy() ||
     composio.isPending ||
