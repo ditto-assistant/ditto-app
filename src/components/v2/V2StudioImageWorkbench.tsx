@@ -131,7 +131,7 @@ export default function V2StudioImageWorkbench(
   const [tool, setTool] = createSignal<"create" | "edit" | "crop" | "adjust">(
     "create"
   )
-  const [viewMode, setViewMode] = createSignal<"fit" | "fill">("fill")
+  const [viewMode, setViewMode] = createSignal<"fit" | "fill">("fit")
   const [viewPosition, setViewPosition] = createSignal({ x: 50, y: 50 })
   let panStart: {
     x: number
@@ -1245,7 +1245,7 @@ export default function V2StudioImageWorkbench(
         </Show>
         <Show when={planLocked() && (tool() === "create" || tool() === "edit")}>
           <div role="status" class="v2-studio-image-plan-gate">
-            <p>AI image creation and editing aren't included in your plan.</p>
+            <p>Your plan doesn't include AI image generation or editing.</p>
             <button
               type="button"
               class="v2-studio-image-primary"

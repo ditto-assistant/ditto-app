@@ -177,7 +177,7 @@ describe("Image Studio in the real app", () => {
     await screen.findByRole("img", { name: "Blue bird" })
 
     const stage = screen.getByRole("region", { name: "Image preview" })
-    expect(stage.classList.contains("is-filled")).toBe(true)
+    expect(stage.classList.contains("is-filled")).toBe(false)
     await fireEvent.click(screen.getByRole("button", { name: "Fit" }))
     expect(stage.classList.contains("is-filled")).toBe(false)
     await fireEvent.click(screen.getByRole("button", { name: "Fill" }))
@@ -400,7 +400,9 @@ describe("Image Studio in the real app", () => {
     seedProject()
     render(() => <V2StudioImageWorkbench />)
 
-    expect(screen.getByText(/AI image creation and editing/)).toBeTruthy()
+    expect(
+      screen.getByText(/plan doesn't include AI image generation or editing/)
+    ).toBeTruthy()
     await fireEvent.click(screen.getByRole("button", { name: "Generate" }))
     expect(screen.queryByRole("button", { name: "Create image" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Prompt" })).toBeNull()
