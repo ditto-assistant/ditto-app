@@ -133,11 +133,13 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   // first describes one logo twice.
   const [failedUri, setFailedUri] = createSignal("")
   const imageUri = () => {
-    if (!local.mcpClient || !local.logoUri || failedUri() === local.logoUri)
-      return undefined
+    if (!local.mcpClient || !local.logoUri) return undefined
     try {
       const u = new URL(local.logoUri)
-      return u.protocol === "https:" && !u.username && !u.password
+      return u.protocol === "https:" &&
+        !u.username &&
+        !u.password &&
+        failedUri() !== u.href
         ? u.href
         : undefined
     } catch {
@@ -172,17 +174,18 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   )
 
   const glyph = (named: boolean): JSX.Element => (
-    <Show when={imageUri()} fallback={bundledGlyph(named)}>
+    <Show keyed when={imageUri()} fallback={bundledGlyph(named)}>
       {(uri) => (
         <img
-          src={uri()}
+          src={uri}
           alt={named ? label() : ""}
           aria-hidden={named ? undefined : "true"}
           width={glyphSize()}
           height={glyphSize()}
           class="shrink-0 object-contain"
           referrerPolicy="no-referrer"
-          onError={() => setFailedUri(local.logoUri ?? "")}
+          crossOrigin="anonymous"
+          onError={() => setFailedUri(uri)}
         />
       )}
     </Show>

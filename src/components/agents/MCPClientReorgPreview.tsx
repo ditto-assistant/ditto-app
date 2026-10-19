@@ -19,9 +19,11 @@ export default function MCPClientReorgPreview() {
   const [cursor, setCursor] = createSignal("")
   const [scanned, setScanned] = createSignal(0)
   const [started, setStarted] = createSignal(false)
+  let generation = 0
   createEffect(() => {
     void kg()
     void user()?.uid
+    generation++
     setItems([])
     setCursor("")
     setScanned(0)
@@ -32,16 +34,27 @@ export default function MCPClientReorgPreview() {
       kg: string | undefined
       uid: string | undefined
       after: string
+      generation: number
     }) => previewMCPClientReorg(input.kg, input.after),
     onSuccess: (result, input) => {
-      if (input.kg !== kg() || input.uid !== user()?.uid) return
+      if (
+        input.generation !== generation ||
+        input.kg !== kg() ||
+        input.uid !== user()?.uid
+      )
+        return
       setItems((previous) => [...previous, ...result.items])
       setCursor(result.nextCursor)
       setScanned((count) => count + result.scanned)
       setStarted(true)
     },
     onError: (error: unknown, input) => {
-      if (input.kg !== kg() || input.uid !== user()?.uid) return
+      if (
+        input.generation !== generation ||
+        input.kg !== kg() ||
+        input.uid !== user()?.uid
+      )
+        return
       notifyError(error, t, {
         operation: msg("Couldn't preview MCP organization"),
         where: "mcp-client-reorg-preview",
@@ -61,9 +74,17 @@ export default function MCPClientReorgPreview() {
       </p>
       <Button
         variant="outline"
-        disabled={preview.isPending || (started() && !cursor())}
+        disabled={
+          preview.isPending || kg() === undefined || (started() && !cursor())
+        }
         onClick={() =>
-          preview.mutate({ kg: kg(), uid: user()?.uid, after: cursor() })
+          kg() !== undefined &&
+          preview.mutate({
+            kg: kg(),
+            uid: user()?.uid,
+            after: cursor(),
+            generation,
+          })
         }
       >
         <Show when={!preview.isPending} fallback={<T>Preparing preview…</T>}>

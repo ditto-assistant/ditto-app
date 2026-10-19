@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
+import { createSignal } from "solid-js"
 import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
 
 describe("presentationalSvg", () => {
@@ -101,4 +102,23 @@ it.each([
     ConnectorLogo({ mcpClient: true, logoUri })
   )
   expect(container.querySelector("img")).toBeNull()
+})
+
+it("does not let an abandoned image error suppress a replacement logo", async () => {
+  const [uri, setUri] = createSignal("https://example.com/first.png")
+  const { container } = render(() =>
+    ConnectorLogo({
+      mcpClient: true,
+      get logoUri() {
+        return uri()
+      },
+    })
+  )
+  const first = container.querySelector("img")!
+  setUri("https://example.com/second.png")
+  const second = container.querySelector("img")!
+  expect(second).not.toBe(first)
+  await fireEvent.error(first)
+  expect(container.querySelector("img")).toBe(second)
+  expect(second).toHaveAttribute("src", "https://example.com/second.png")
 })
