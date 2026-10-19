@@ -679,8 +679,8 @@
   .v2-studio-image {
     display: flex;
     flex-direction: column;
-    height: auto;
-    min-height: 0;
+    height: max(calc(100dvh - 100px), 560px);
+    min-height: 560px;
   }
 
   .v2-studio-image-sidebar {
@@ -720,7 +720,8 @@
 
   .v2-studio-image-stage {
     order: 1;
-    height: min(60dvh, 540px);
+    flex: 1 1 auto;
+    height: auto;
     min-height: 320px;
   }
 
@@ -810,7 +811,6 @@
   }
 
   .v2-studio-image-stage {
-    height: 330px;
     min-height: 330px;
   }
 
