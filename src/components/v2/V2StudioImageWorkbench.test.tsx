@@ -171,6 +171,22 @@ function seedProject() {
 }
 
 describe("Image Studio in the real app", () => {
+  it("lets the viewer switch between a filled mobile canvas and the full image", async () => {
+    seedProject()
+    render(() => <V2StudioImageWorkbench />)
+    await screen.findByRole("img", { name: "Blue bird" })
+
+    const stage = screen.getByRole("region", { name: "Image preview" })
+    expect(stage.classList.contains("is-filled")).toBe(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Fit" }))
+    expect(stage.classList.contains("is-filled")).toBe(false)
+    await fireEvent.click(screen.getByRole("button", { name: "Fill" }))
+    expect(stage.classList.contains("is-filled")).toBe(true)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Crop" }))
+    expect(stage.classList.contains("is-filled")).toBe(false)
+  })
+
   it("shows saved image previews in projects, versions, and Library", async () => {
     seedProject()
     mocks.images = [

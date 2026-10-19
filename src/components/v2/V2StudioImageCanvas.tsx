@@ -9,6 +9,7 @@ export default function V2StudioImageCanvas(props: {
   blob: Blob
   recipe: ImageEditRecipe
   cropping: boolean
+  viewPosition?: { x: number; y: number }
   title: string
   onCrop: (crop: ImageCrop, complete: boolean) => void
   onReady: (ready: boolean) => void
@@ -80,6 +81,9 @@ export default function V2StudioImageCanvas(props: {
         role="img"
         aria-label={props.title}
         classList={{ "is-cropping": props.cropping }}
+        style={{
+          "object-position": `${props.viewPosition?.x ?? 50}% ${props.viewPosition?.y ?? 50}%`,
+        }}
         onPointerDown={(event) => {
           if (!props.cropping || !ready()) return
           dragStart = point(event)

@@ -131,6 +131,57 @@ export default function V2StudioImageWorkbench(
   const [tool, setTool] = createSignal<"create" | "edit" | "crop" | "adjust">(
     "create"
   )
+  const [viewMode, setViewMode] = createSignal<"fit" | "fill">("fill")
+  const [viewPosition, setViewPosition] = createSignal({ x: 50, y: 50 })
+  let panStart: {
+    x: number
+    y: number
+    positionX: number
+    positionY: number
+  } | null = null
+  const fillView = () => viewMode() === "fill" && tool() !== "crop"
+  const panImage = (event: PointerEvent) => {
+    if (!panStart) return
+    const preview = event.currentTarget as HTMLElement
+    const visual = preview.querySelector("img, canvas") as
+      | HTMLImageElement
+      | HTMLCanvasElement
+      | null
+    if (!visual) return
+    const width =
+      visual instanceof HTMLImageElement ? visual.naturalWidth : visual.width
+    const height =
+      visual instanceof HTMLImageElement ? visual.naturalHeight : visual.height
+    if (!width || !height) return
+    const scale = Math.max(
+      preview.clientWidth / width,
+      preview.clientHeight / height
+    )
+    const overflowX = Math.max(0, width * scale - preview.clientWidth)
+    const overflowY = Math.max(0, height * scale - preview.clientHeight)
+    setViewPosition({
+      x: overflowX
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              panStart.positionX -
+                ((event.clientX - panStart.x) / overflowX) * 100
+            )
+          )
+        : 50,
+      y: overflowY
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              panStart.positionY -
+                ((event.clientY - panStart.y) / overflowY) * 100
+            )
+          )
+        : 50,
+    })
+  }
   const [recipe, setRecipe] = createSignal<ImageEditRecipe>(initialImageEdit)
   const [undoStack, setUndoStack] = createSignal<ImageEditRecipe[]>([])
   const [redoStack, setRedoStack] = createSignal<ImageEditRecipe[]>([])
@@ -812,8 +863,32 @@ export default function V2StudioImageWorkbench(
         </Show>
       </div>
 
-      <section class="v2-studio-image-stage" aria-label="Image preview">
-        <div class="v2-studio-image-preview">
+      <section
+        class="v2-studio-image-stage"
+        classList={{ "is-filled": fillView() }}
+        aria-label="Image preview"
+      >
+        <div
+          class="v2-studio-image-preview"
+          onPointerDown={(event) => {
+            if (!fillView() || !window.matchMedia("(max-width: 900px)").matches)
+              return
+            panStart = {
+              x: event.clientX,
+              y: event.clientY,
+              positionX: viewPosition().x,
+              positionY: viewPosition().y,
+            }
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={panImage}
+          onPointerUp={() => {
+            panStart = null
+          }}
+          onPointerCancel={() => {
+            panStart = null
+          }}
+        >
           <Show
             when={project()}
             fallback={
@@ -842,6 +917,9 @@ export default function V2StudioImageWorkbench(
                       <img
                         src={image().url}
                         alt={image().artifact.title || active().title}
+                        style={{
+                          "object-position": `${viewPosition().x}% ${viewPosition().y}%`,
+                        }}
                         onLoad={() => setImageReady(true)}
                         onError={() => {
                           setImageReady(false)
@@ -855,6 +933,7 @@ export default function V2StudioImageWorkbench(
                       recipe={recipe()}
                       title={image().artifact.title || active().title}
                       cropping={tool() === "crop"}
+                      viewPosition={viewPosition()}
                       onReady={setImageReady}
                       onCrop={(crop: ImageCrop, complete) => {
                         if (!cropStart) cropStart = recipe()
@@ -872,6 +951,30 @@ export default function V2StudioImageWorkbench(
             )}
           </Show>
         </div>
+        <Show
+          when={
+            project() && loaded()?.key === selectedKey() && tool() !== "crop"
+          }
+        >
+          <div class="v2-studio-image-view-controls" aria-label="Image view">
+            <button
+              type="button"
+              aria-pressed={viewMode() === "fit"}
+              onClick={() => setViewMode("fit")}
+              title="Show the entire image"
+            >
+              Fit
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode() === "fill"}
+              onClick={() => setViewMode("fill")}
+              title="Fill the workspace; drag to inspect hidden edges. The saved image is unchanged."
+            >
+              Fill
+            </button>
+          </div>
+        </Show>
         <Show
           when={props.headerHost && props.active !== false}
           fallback={headerControls()}

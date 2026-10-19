@@ -229,17 +229,6 @@
   place-items: center;
   overflow: auto;
   background-color: var(--v2-raised);
-  background-image:
-    linear-gradient(45deg, rgb(127 127 127 / 4%) 25%, transparent 25%),
-    linear-gradient(-45deg, rgb(127 127 127 / 4%) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgb(127 127 127 / 4%) 75%),
-    linear-gradient(-45deg, transparent 75%, rgb(127 127 127 / 4%) 75%);
-  background-position:
-    0 0,
-    0 12px,
-    12px -12px,
-    -12px 0;
-  background-size: 24px 24px;
 }
 
 .v2-studio-image-preview img {
@@ -268,6 +257,10 @@
 .v2-studio-image-canvas-wrap canvas.is-cropping {
   cursor: crosshair;
   touch-action: none;
+}
+
+.v2-studio-image-view-controls {
+  display: none;
 }
 
 .v2-studio-image-crop-outline {
@@ -670,6 +663,62 @@
 }
 
 @media (max-width: 900px) {
+  .v2-studio-image-stage.is-filled .v2-studio-image-preview {
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .v2-studio-image-stage.is-filled .v2-studio-image-preview:active {
+    cursor: grabbing;
+  }
+
+  .v2-studio-image-stage.is-filled .v2-studio-image-preview img,
+  .v2-studio-image-stage.is-filled .v2-studio-image-canvas-wrap canvas {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    object-fit: cover;
+    box-shadow: none;
+  }
+
+  .v2-studio-image-stage.is-filled .v2-studio-image-canvas-wrap {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    box-shadow: none;
+  }
+
+  .v2-studio-image-view-controls {
+    display: flex;
+    position: absolute;
+    z-index: 2;
+    right: 12px;
+    bottom: 12px;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--v2-line);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--v2-surface) 92%, transparent);
+  }
+
+  .v2-studio-image-view-controls button {
+    min-width: 44px;
+    min-height: 34px;
+    border: 0;
+    border-radius: 4px;
+    color: var(--v2-muted);
+    font-size: 0.72rem;
+    font-weight: 650;
+  }
+
+  .v2-studio-image-view-controls button[aria-pressed="true"] {
+    color: var(--v2-ink);
+    background: var(--v2-raised);
+  }
+
   .v2-studio-image {
     display: flex;
     flex-direction: column;
