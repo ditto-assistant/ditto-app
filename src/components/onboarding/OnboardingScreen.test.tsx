@@ -43,6 +43,10 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
   signOut: vi.fn(() => Promise.resolve()),
   tosAccepted: null as unknown as () => boolean,
+  tosStatus: { has_accepted: false } as {
+    has_accepted: boolean
+    ever_accepted?: boolean
+  },
   setTosAccepted: null as unknown as (value: boolean) => void,
   profile: null as unknown as OnboardingProfile,
   handle: "",
@@ -61,7 +65,9 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useTermsOfService", () => ({
   useTermsOfService: () => ({
-    status: { has_accepted: false },
+    get status() {
+      return mocks.tosStatus
+    },
     tos: { id: 1, version: "2.0", content: "", published_at: "" },
     tosLoading: false,
     statusLoading: false,
@@ -136,7 +142,15 @@ vi.mock("@/screens/TemplateOnboarding", () => ({
   }),
 }))
 
-vi.mock("./steps/TermsStep", () => stepMock("terms", "onAccepted"))
+vi.mock("./steps/TermsStep", () => ({
+  // Records whether the step was asked for re-acceptance only, which is what
+  // hides the signup email choices.
+  default: (props: StepProps & { updateOnly?: unknown }) => {
+    const root = stepMock("terms", "onAccepted").default(props)
+    root.dataset.updateOnly = String(props.updateOnly)
+    return root
+  },
+}))
 vi.mock("./steps/RoleStep", () => ({
   default: (props: { onSubmit: (role: string, detail: string) => void }) => (
     <div data-testid="step-role">
@@ -196,6 +210,7 @@ describe("OnboardingScreen", () => {
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
+    mocks.tosStatus = { has_accepted: false }
     const [accepted, setAccepted] = createSignal(false)
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
@@ -323,6 +338,20 @@ describe("OnboardingScreen", () => {
       replace: true,
     })
     expect(mocks.patch).not.toHaveBeenCalled()
+  })
+
+  it("offers a new account the signup emails even when it only accepts the terms", () => {
+    // A brand-new account that lands on a deep link or an app sign-in.
+    mocks.params = { return: "/chat/abc" }
+    mocks.tosStatus = { has_accepted: false, ever_accepted: false }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("false")
+  })
+
+  it("does not offer signup emails to an account accepting revised terms", () => {
+    mocks.tosStatus = { has_accepted: false, ever_accepted: true }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("true")
   })
 
   it("lets a consented account skip the rest of setup", async () => {
