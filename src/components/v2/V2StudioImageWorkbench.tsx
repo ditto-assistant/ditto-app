@@ -753,13 +753,19 @@ export default function V2StudioImageWorkbench() {
               </button>
               <button
                 type="button"
+                aria-label="Show in Library"
                 onClick={() => {
                   const ref = selected()
                   if (ref)
                     directory.openArtifactById(ref.artifactId, ref.agentId)
                 }}
               >
-                Show in Library
+                <span class="v2-studio-image-label-desktop">
+                  Show in Library
+                </span>
+                <span class="v2-studio-image-label-mobile" aria-hidden="true">
+                  Library
+                </span>
               </button>
             </div>
           </Show>
