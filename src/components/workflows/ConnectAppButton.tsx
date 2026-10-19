@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Loader2, Plug } from "@/components/v2/V2AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
+import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
 import { useGitHubOAuth } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
@@ -46,6 +48,10 @@ export const ConnectAppButton: Component<{
   const { user } = useAuth()
   const refresh = useRefreshConnections()
   const composio = useConnectComposioApp()
+  const native = useConnectNativeApp()
+  const nativeApps = useNativeApps(
+    () => props.requirement.connect?.kind === "native"
+  )
   const google = useGoogleOAuth()
   const googleStatus = useGoogleStatus()
   const github = useGitHubOAuth()
@@ -150,6 +156,22 @@ export const ConnectAppButton: Component<{
     setBusy(true)
     try {
       switch (c.kind) {
+        case "native": {
+          const app = untrackedQueryData(nativeApps)?.apps.find(
+            (app) => app.id === c.appId && app.enabled
+          )
+          const provider = app?.providers.find(
+            (provider) =>
+              provider.canConnect && (!c.provider || c.provider === provider.id)
+          )
+          setBusy(false)
+          if (app && provider) {
+            await native.connect(app.id, provider.id)
+            settle()
+          } else
+            toast.error(t(msg("This app is not available for your account.")))
+          return
+        }
         case "composio":
           if (c.toolkit) connectComposio(c.toolkit)
           else setBusy(false)
@@ -182,6 +204,7 @@ export const ConnectAppButton: Component<{
   }
 
   const working = () =>
+    !!native.busyApp() ||
     busy() ||
     composio.isPending ||
     google.isConnecting() ||

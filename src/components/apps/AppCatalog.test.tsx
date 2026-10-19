@@ -12,6 +12,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
 
+vi.mock("@/hooks/useNativeApps", () => ({
+  useNativeApps: () => ({
+    data: { apps: [] },
+    isSuccess: true,
+    isPlaceholderData: false,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useConnectNativeApp: () => ({ connect: vi.fn(), busyApp: () => "" }),
+  useRefreshNativeApps: () => vi.fn(),
+  completeNativeAppCallback: vi.fn(),
+}))
+
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),

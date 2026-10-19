@@ -9,12 +9,14 @@
  * store with connectionsMcp.ts.
  */
 import { appConnectionRoutes } from "./connectionsApps"
+import { nativeAppRoutes } from "./connectionsNativeApps"
 import { mcpServerRoutes } from "./connectionsMcp"
 import { passportRoutes } from "./connectionsPassport"
 import type { SimulatorRoute } from "./router"
 import { secretsRoutes } from "./connectionsSecrets"
 
 export const connectionRoutes: SimulatorRoute[] = [
+  ...nativeAppRoutes,
   ...mcpServerRoutes,
   ...appConnectionRoutes,
   ...secretsRoutes,
