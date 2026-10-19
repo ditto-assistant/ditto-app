@@ -245,7 +245,6 @@ export default function V2StudioImageWorkbench() {
         .catch(() => {
           if (epoch !== loadEpoch || !sameScope(current)) return
           setLoadingImage(false)
-          setNotice("This image could not be reopened from Library.")
         })
     })
   )
@@ -705,7 +704,7 @@ export default function V2StudioImageWorkbench() {
                   <p class="v2-studio-image-loading">
                     {loadingImage()
                       ? "Loading the Library image…"
-                      : "This image could not be displayed. Its Library file is unchanged."}
+                      : "This image could not be reopened from Library."}
                   </p>
                 }
               >
@@ -801,6 +800,7 @@ export default function V2StudioImageWorkbench() {
             <label for="studio-image-prompt">Prompt</label>
             <textarea
               id="studio-image-prompt"
+              rows={1}
               value={createPrompt()}
               onInput={(event) => setCreatePrompt(event.currentTarget.value)}
               placeholder="A quiet bookstore at dusk, warm light through the windows…"
@@ -828,6 +828,7 @@ export default function V2StudioImageWorkbench() {
             <label for="studio-image-edit">Edit instructions</label>
             <textarea
               id="studio-image-edit"
+              rows={1}
               value={editPrompt()}
               onInput={(event) => setEditPrompt(event.currentTarget.value)}
               placeholder="Make the light softer and add more space around the subject…"
