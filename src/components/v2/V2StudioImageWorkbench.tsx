@@ -986,6 +986,13 @@ export default function V2StudioImageWorkbench(
                   </span>
                   <input
                     type="range"
+                    aria-label={
+                      name === "brightness"
+                        ? "Brightness"
+                        : name === "contrast"
+                          ? "Contrast"
+                          : "Saturation"
+                    }
                     min="0"
                     max="200"
                     value={recipe()[name]}
