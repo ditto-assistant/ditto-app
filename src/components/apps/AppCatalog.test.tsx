@@ -298,6 +298,38 @@ describe("AppCatalog", () => {
 
   afterEach(cleanup)
 
+  it("labels paused native cleanup as Manage instead of reconnecting", async () => {
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "paused",
+            name: "Paused app",
+            description: "Integration paused",
+            categories: [],
+            connected: false,
+            status: "attention",
+            manageOnly: true,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Manage Paused app" })
+    expect(
+      within(button.closest(".v2-settings-row") as HTMLElement).getAllByText(
+        "Manage"
+      ).length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Paused app" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(button)
+    expect(manage).toHaveBeenCalledOnce()
+  })
+
   it("defaults to a dense list and persists the optional card view", () => {
     render(() => <AppCatalog />)
 

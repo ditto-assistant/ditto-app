@@ -139,6 +139,8 @@ export type NativeCatalogApp = {
   onManage: () => void
   onConnect?: () => void
   connecting?: boolean
+  /** Native account management can remain available after rollout is paused. */
+  manageOnly?: boolean
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
@@ -334,6 +336,7 @@ export const AppCatalog: Component<{
         description: app.description,
         categories: app.categories,
         icon: <AppIcon url={app.iconUrl} alt="" />,
+        manageOnly: !app.enabled,
         connected: app.enabled && app.connectionStatus === "connected",
         status: settingsAppStatus(app.connectionStatus),
         connecting: ownedConnect.busyApp() === app.id,
@@ -1431,9 +1434,11 @@ export const AppCatalog: Component<{
                           {app.description}
                           <Show when={app.status === "attention"}>
                             <span class="block text-foreground min-[480px]:hidden">
-                              {app.attentionCountedInCatalog
-                                ? t(msg("Review connection"))
-                                : t(msg("Reconnect"))}
+                              {app.manageOnly
+                                ? t(msg("Manage"))
+                                : app.attentionCountedInCatalog
+                                  ? t(msg("Review connection"))
+                                  : t(msg("Reconnect"))}
                             </span>
                           </Show>
                         </>
@@ -1457,13 +1462,15 @@ export const AppCatalog: Component<{
                             class="v2-connection-action-label"
                             aria-hidden="true"
                           >
-                            {app.status === "attention"
-                              ? app.attentionCountedInCatalog
-                                ? t(msg("Review connection"))
-                                : t(msg("Reconnect"))
-                              : app.connected
-                                ? t(msg("Manage"))
-                                : t(msg("Set up"))}
+                            {app.manageOnly
+                              ? t(msg("Manage"))
+                              : app.status === "attention"
+                                ? app.attentionCountedInCatalog
+                                  ? t(msg("Review connection"))
+                                  : t(msg("Reconnect"))
+                                : app.connected
+                                  ? t(msg("Manage"))
+                                  : t(msg("Set up"))}
                           </span>
                         )
                       }
@@ -1472,13 +1479,15 @@ export const AppCatalog: Component<{
                         (app.connected ? "connected" : "available")
                       }
                       ariaLabel={
-                        app.status === "attention"
-                          ? app.attentionCountedInCatalog
-                            ? t(msg("Review {{name}} connection"), {
-                                name: app.name,
-                              })
-                            : t(msg("Reconnect {{name}}"), { name: app.name })
-                          : undefined
+                        app.manageOnly
+                          ? t(msg("Manage {{name}}"), { name: app.name })
+                          : app.status === "attention"
+                            ? app.attentionCountedInCatalog
+                              ? t(msg("Review {{name}} connection"), {
+                                  name: app.name,
+                                })
+                              : t(msg("Reconnect {{name}}"), { name: app.name })
+                            : undefined
                       }
                       onOpen={app.onManage}
                     />
