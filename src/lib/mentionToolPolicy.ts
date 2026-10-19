@@ -106,10 +106,16 @@ export function mentionAllowedByPolicy(
 export function mergeAppMentionOptions<
   T extends { contextMention?: { id: string } },
 >(native: readonly T[], legacy: readonly T[], vendor: readonly T[]): T[] {
-  const ids = new Set(native.map((app) => app.contextMention?.id))
+  const ids = new Set(
+    native.flatMap((app) => (app.contextMention ? [app.contextMention.id] : []))
+  )
   return [
-    ...legacy.filter((app) => !ids.has(app.contextMention?.id)),
+    ...legacy.filter(
+      (app) => !app.contextMention || !ids.has(app.contextMention.id)
+    ),
     ...native,
-    ...vendor.filter((app) => !ids.has(app.contextMention?.id)),
+    ...vendor.filter(
+      (app) => !app.contextMention || !ids.has(app.contextMention.id)
+    ),
   ]
 }

@@ -138,4 +138,17 @@ describe("native app mention ownership", () => {
     ])
     expect(new Set(merged.map((app) => app.key)).size).toBe(merged.length)
   })
+  it("keeps unrelated options without context IDs", () => {
+    type Option = { key: string; contextMention?: { id: string } }
+    const options = mergeAppMentionOptions<Option>(
+      [{ key: "native-no-id" }],
+      [{ key: "legacy-no-id" }],
+      [{ key: "vendor-no-id" }]
+    )
+    expect(options.map((option) => option.key)).toEqual([
+      "legacy-no-id",
+      "native-no-id",
+      "vendor-no-id",
+    ])
+  })
 })
