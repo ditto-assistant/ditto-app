@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   connectNativeApp,
   disconnectNativeApp,
+  getNativeAppConnectAttempt,
   setNativeAppDefault,
 } from "./nativeApps"
 const state = vi.hoisted(() => ({ response: {} as unknown, fetch: vi.fn() }))
@@ -85,4 +86,54 @@ describe("native app connection API", () => {
     }
     await expect(connectNativeApp("owned", "native")).rejects.toThrow()
   })
+})
+
+it("reads only the explicit app/provider/attempt with the captured principal and no browser cache", async () => {
+  const user = { uid: "owner" } as import("firebase/auth").User
+  const signal = new AbortController().signal
+  state.response = {
+    status: "connected",
+    connectionId: "same-existing-account",
+  }
+  await expect(
+    getNativeAppConnectAttempt("owned app", "native/provider", "attempt/a", {
+      user,
+      signal,
+    })
+  ).resolves.toEqual(state.response)
+  expect(state.fetch.mock.calls[0][0]).toBe(
+    "/api/v5/connected-apps/owned%20app/providers/native%2Fprovider/connect-attempts/attempt%2Fa"
+  )
+  expect(state.fetch.mock.calls[0][2]).toEqual({
+    user,
+    signal,
+    cache: "no-store",
+  })
+  state.response = { status: "connected" }
+  await expect(
+    getNativeAppConnectAttempt("owned", "native", "a")
+  ).rejects.toThrow()
+  state.response = { status: "pretend-connected", connectionId: "x" }
+  await expect(
+    getNativeAppConnectAttempt("owned", "native", "a")
+  ).rejects.toThrow()
+})
+it("preserves a nonempty completion receipt without exposing extra OAuth fields", async () => {
+  const user = { uid: "owner" } as import("firebase/auth").User
+  state.response = {
+    authorizationUrl: "https://provider.example/authorize",
+    attemptId: "opaque-attempt",
+    state: "secret",
+    token: "secret",
+  }
+  expect(await connectNativeApp("owned", "native", { user })).toEqual({
+    authorizationUrl: "https://provider.example/authorize",
+    attemptId: "opaque-attempt",
+  })
+  expect(state.fetch.mock.calls[0][2].user).toBe(user)
+  state.response = {
+    authorizationUrl: "https://provider.example/authorize",
+    attemptId: "",
+  }
+  await expect(connectNativeApp("owned", "native")).rejects.toThrow()
 })

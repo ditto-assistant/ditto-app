@@ -167,7 +167,6 @@ export const ConnectAppButton: Component<{
           setBusy(false)
           if (app && provider) {
             await native.connect(app.id, provider.id)
-            settle()
           } else
             toast.error(t(msg("This app is not available for your account.")))
           return
@@ -216,9 +215,12 @@ export const ConnectAppButton: Component<{
     props.requirement.connect?.kind === "google" && googleConnected()
 
   const label = () =>
-    turnOn()
-      ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
-      : t(msg("Connect {{app}}"), { app: props.requirement.app })
+    props.requirement.connect?.kind === "native" &&
+    native.checkApp() === props.requirement.connect.appId
+      ? t(msg("Check connection"))
+      : turnOn()
+        ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
+        : t(msg("Connect {{app}}"), { app: props.requirement.app })
 
   if (props.look === "text")
     return (

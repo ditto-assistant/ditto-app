@@ -139,6 +139,7 @@ export type NativeCatalogApp = {
   onManage: () => void
   onConnect?: () => void
   connecting?: boolean
+  checkConnection?: boolean
   /** Native account management can remain available after rollout is paused. */
   manageOnly?: boolean
 }
@@ -340,6 +341,7 @@ export const AppCatalog: Component<{
         connected: app.enabled && app.connectionStatus === "connected",
         status: settingsAppStatus(app.connectionStatus),
         connecting: ownedConnect.busyApp() === app.id,
+        checkConnection: ownedConnect.checkApp() === app.id,
         onManage: () => setOwnedAppId(app.id),
         onConnect:
           app.enabled && app.providers.some((provider) => provider.canConnect)
@@ -1453,6 +1455,8 @@ export const AppCatalog: Component<{
                           >
                             {app.connecting ? (
                               <T>Connecting</T>
+                            ) : app.checkConnection ? (
+                              <T>Check connection</T>
                             ) : (
                               <T>Connect</T>
                             )}
@@ -1698,7 +1702,11 @@ const NativeCatalogAppRow: Component<{
           {props.app.connecting ? (
             <T>Connecting</T>
           ) : !props.app.connected && props.app.onConnect ? (
-            <T>Connect</T>
+            props.app.checkConnection ? (
+              <T>Check connection</T>
+            ) : (
+              <T>Connect</T>
+            )
           ) : (
             <T>Manage</T>
           )}
