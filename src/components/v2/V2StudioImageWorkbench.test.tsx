@@ -143,6 +143,8 @@ describe("Image Studio in the real app", () => {
       { ...first, previewURL: "https://example.com/blue-bird.png" },
     ]
     render(() => <V2StudioImageWorkbench />)
+    expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
 
     await waitFor(() =>
       expect(
@@ -158,6 +160,10 @@ describe("Image Studio in the real app", () => {
         .querySelector("img")
         ?.getAttribute("src")
     ).toBe("blob:studio-image")
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
 
     await fireEvent.click(screen.getByRole("button", { name: "Library" }))
     expect(
@@ -229,6 +235,7 @@ describe("Image Studio in the real app", () => {
         },
       })
     )
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
     expect(
       screen
         .getByRole("button", { name: "Version 2" })
@@ -300,6 +307,7 @@ describe("Image Studio in the real app", () => {
   it("starts from a real Library image under the same artifact identity", async () => {
     mocks.images = [first]
     render(() => <V2StudioImageWorkbench />)
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
     await fireEvent.click(screen.getByRole("button", { name: "Library" }))
     await fireEvent.click(screen.getByText("Blue bird").closest("button")!)
     await waitFor(() =>

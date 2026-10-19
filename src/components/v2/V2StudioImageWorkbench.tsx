@@ -110,7 +110,21 @@ export default function V2StudioImageWorkbench() {
   const [sourceTab, setSourceTab] = createSignal<"projects" | "library">(
     "projects"
   )
+  const [sourcesOpen, setSourcesOpen] = createSignal(false)
   const selected = createMemo(() => project()?.selectedOutput ?? null)
+  const selectedVersion = createMemo(() => {
+    const current = project()
+    const ref = selected()
+    if (!current || !ref) return 0
+    return (
+      current.outputs.findIndex(
+        (output) =>
+          output.agentId === ref.agentId &&
+          output.artifactId === ref.artifactId &&
+          output.revision === ref.revision
+      ) + 1
+    )
+  })
   const imageThumbnail = (
     ref: {
       agentId: string
@@ -195,6 +209,7 @@ export default function V2StudioImageWorkbench() {
         setLocalRevision(first?.localRevision ?? 0)
         setTool(first ? "edit" : "create")
         setSourceTab("projects")
+        setSourcesOpen(false)
         setNotice("")
         setConflicted(false)
       })
@@ -293,6 +308,7 @@ export default function V2StudioImageWorkbench() {
       }
       directory.noteOpenedArtifact(artifact)
       setTool("edit")
+      setSourcesOpen(false)
       setNotice("Library image opened in Studio.")
     } catch {
       if (sameScope(current))
@@ -409,8 +425,10 @@ export default function V2StudioImageWorkbench() {
       },
       updatedAt: Math.max(existing.updatedAt, Date.now()),
     }
-    if (saveProject(next, current, localRevision()))
+    if (saveProject(next, current, localRevision())) {
+      setSourcesOpen(false)
       setNotice(`Version ${index + 1} selected.`)
+    }
   }
 
   const reloadProject = () => {
@@ -471,10 +489,23 @@ export default function V2StudioImageWorkbench() {
   return (
     <section
       class="v2-studio-image"
-      classList={{ "has-project": !!project() }}
+      classList={{
+        "has-project": !!project(),
+        "sources-open": sourcesOpen(),
+      }}
       aria-label="Image Studio"
     >
-      <div class="v2-studio-image-source-grid">
+      <div
+        id="studio-image-sources"
+        class="v2-studio-image-source-grid"
+        hidden={!sourcesOpen()}
+      >
+        <div class="v2-studio-image-sources-heading">
+          <h2>Assets</h2>
+          <button type="button" onClick={() => setSourcesOpen(false)}>
+            Close
+          </button>
+        </div>
         <div class="v2-studio-image-source-switch" aria-label="Image sources">
           <button
             type="button"
@@ -522,6 +553,7 @@ export default function V2StudioImageWorkbench() {
                         setProject(draft.manifest)
                         setLocalRevision(draft.localRevision)
                         setTool("edit")
+                        setSourcesOpen(false)
                         setNotice("")
                       }}
                     >
@@ -655,12 +687,6 @@ export default function V2StudioImageWorkbench() {
       </div>
 
       <section class="v2-studio-image-stage" aria-label="Image preview">
-        <div class="v2-studio-image-stage-heading">
-          <h2>{project()?.title || "Preview"}</h2>
-          <Show when={project()}>
-            <span class="v2-studio-image-saved">Saved in Library</span>
-          </Show>
-        </div>
         <div class="v2-studio-image-preview">
           <Show
             when={project()}
@@ -698,8 +724,23 @@ export default function V2StudioImageWorkbench() {
             )}
           </Show>
         </div>
-        <Show when={project()}>
-          <div class="v2-studio-image-stage-footer">
+        <div class="v2-studio-image-stage-footer">
+          <button
+            type="button"
+            class="v2-studio-image-assets-trigger"
+            aria-expanded={sourcesOpen()}
+            aria-controls="studio-image-sources"
+            onClick={() => setSourcesOpen((open) => !open)}
+          >
+            Assets
+          </button>
+          <Show when={project()}>
+            <div class="v2-studio-image-stage-meta">
+              <h2>{project()?.title}</h2>
+              <span>
+                Version {selectedVersion()} of {project()?.outputs.length}
+              </span>
+            </div>
             <div class="v2-studio-image-actions">
               <button
                 type="button"
@@ -721,8 +762,8 @@ export default function V2StudioImageWorkbench() {
                 Show in Library
               </button>
             </div>
-          </div>
-        </Show>
+          </Show>
+        </div>
       </section>
 
       <aside class="v2-studio-image-sidebar" aria-label="Image tools">
