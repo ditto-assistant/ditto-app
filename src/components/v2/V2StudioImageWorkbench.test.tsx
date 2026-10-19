@@ -386,18 +386,16 @@ describe("Image Studio in the real app", () => {
 
     expect(screen.getByText(/AI image creation and editing/)).toBeTruthy()
     await fireEvent.click(screen.getByRole("button", { name: "Generate" }))
-    expect(
-      screen
-        .getByRole("button", { name: "Create image" })
-        .hasAttribute("disabled")
-    ).toBe(true)
+    expect(screen.queryByRole("button", { name: "Create image" })).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Prompt" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "AI edit" }))
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     expect(
-      screen
-        .getByRole("button", { name: "Make new version" })
-        .hasAttribute("disabled")
-    ).toBe(true)
+      screen.queryByRole("button", { name: "Make new version" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("textbox", { name: "Edit instructions" })
+    ).toBeNull()
     expect(
       screen.getByRole("button", { name: "Download" }).hasAttribute("disabled")
     ).toBe(false)

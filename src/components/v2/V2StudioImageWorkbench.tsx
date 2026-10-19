@@ -94,6 +94,8 @@ export default function V2StudioImageWorkbench(
     graph().canWrite &&
     profile.isSuccess &&
     (profile.data?.planTier ?? 0) > 0
+  const planLocked = () =>
+    inMain() && profile.isSuccess && (profile.data?.planTier ?? 0) === 0
   const [draftRevision, setDraftRevision] = createSignal(0)
   const recent = createMemo(() => {
     void draftRevision()
@@ -1063,7 +1065,7 @@ export default function V2StudioImageWorkbench(
             </button>
           </div>
         </Show>
-        <Show when={tool() === "create"}>
+        <Show when={tool() === "create" && !planLocked()}>
           <section
             class="v2-studio-image-composer"
             aria-labelledby="studio-create-title"
@@ -1091,7 +1093,7 @@ export default function V2StudioImageWorkbench(
           </section>
         </Show>
 
-        <Show when={tool() === "edit" && project()}>
+        <Show when={tool() === "edit" && project() && !planLocked()}>
           <section
             class="v2-studio-image-composer"
             aria-labelledby="studio-revise-title"
@@ -1138,18 +1140,12 @@ export default function V2StudioImageWorkbench(
             is being completed.
           </p>
         </Show>
-        <Show
-          when={
-            inMain() &&
-            (tool() === "create" || tool() === "edit") &&
-            profile.isSuccess &&
-            (profile.data?.planTier ?? 0) === 0
-          }
-        >
+        <Show when={planLocked() && (tool() === "create" || tool() === "edit")}>
           <div role="status" class="v2-studio-image-plan-gate">
             <p>AI image creation and editing aren't included in your plan.</p>
             <button
               type="button"
+              class="v2-studio-image-primary"
               onClick={() => surfaces.openSettings("usage")}
             >
               Explore plans

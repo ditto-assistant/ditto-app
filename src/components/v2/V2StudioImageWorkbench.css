@@ -177,21 +177,15 @@
 }
 
 .v2-studio-image-plan-gate {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px 8px;
+  gap: 8px;
   grid-column: 2;
 }
 
-.v2-studio-image-plan-gate button {
-  min-height: 30px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--v2-action);
-  font-size: 0.76rem;
-  font-weight: 650;
+.v2-studio-image .v2-studio-image-plan-gate .v2-studio-image-primary {
+  width: 140px;
 }
 
 .v2-studio-image-stage {

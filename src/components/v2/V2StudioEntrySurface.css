@@ -81,6 +81,11 @@
     scrollbar-width: none;
   }
 
+  .v2-shell-header[data-device="mobile"]:has(.v2-studio-header-controls)
+    .v2-studio-header-leading {
+    margin-inline-end: auto;
+  }
+
   .v2-studio-header-controls::-webkit-scrollbar {
     display: none;
   }
