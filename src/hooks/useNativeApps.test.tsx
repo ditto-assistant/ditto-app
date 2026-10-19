@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   user: () => ({ uid: "owner" }),
   toast: vi.fn(),
   notify: vi.fn(),
+  freshTemplates: vi.fn(),
 }))
 vi.mock("@/api/nativeApps", () => ({
   connectNativeApp: mocks.connect,
@@ -25,6 +26,10 @@ vi.mock("@/lib/apiBase", () => ({
 }))
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toast } }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
+vi.mock("@/api/workflowTemplates", () => ({
+  fetchFreshWorkflowTemplates: mocks.freshTemplates,
+  WORKFLOW_TEMPLATES_QUERY_KEY: "workflow-templates",
+}))
 
 describe("native app OAuth completion", () => {
   let client: QueryClient
@@ -51,6 +56,7 @@ describe("native app OAuth completion", () => {
     mocks.list.mockReset()
     mocks.toast.mockReset()
     mocks.notify.mockReset()
+    mocks.freshTemplates.mockReset().mockResolvedValue({ templates: [] })
     mocks.user = () => ({ uid: "owner" })
   })
   afterEach(() => {
@@ -84,6 +90,12 @@ describe("native app OAuth completion", () => {
       })
     )
 
+  const flushCatalogRefresh = async () => {
+    // The canonical cache bypass completes before tool/template invalidations.
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
   it("finishes without an opener message while the provider window remains open, only after its authenticated receipt", async () => {
     vi.useFakeTimers()
     const invalidate = vi.spyOn(client, "invalidateQueries"),
@@ -116,6 +128,28 @@ describe("native app OAuth completion", () => {
     expect(invalidate).toHaveBeenCalledTimes(4)
   })
 
+  it("bypasses the template server cache once only after this attempt is confirmed", async () => {
+    vi.useFakeTimers()
+    const hook = mount(),
+      invalidate = vi.spyOn(client, "invalidateQueries")
+    await hook.connect("teamsnap", "teamsnap-native")
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mocks.freshTemplates).not.toHaveBeenCalled()
+    expect(invalidate).not.toHaveBeenCalled()
+    mocks.status.mockResolvedValue({
+      status: "connected",
+      connectionId: "account",
+    })
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(mocks.freshTemplates).toHaveBeenCalledTimes(1)
+    expect(mocks.freshTemplates).toHaveBeenCalledWith("owner")
+    expect(
+      invalidate.mock.calls.map(([value]) => value?.queryKey)
+    ).toContainEqual(["workflow-templates"])
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.freshTemplates).toHaveBeenCalledTimes(1)
+  })
+
   it("finishes after server confirmation even if an embedded browser refuses window.close", async () => {
     mocks.status.mockResolvedValue({
       status: "connected",
@@ -128,6 +162,7 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("teamsnap", "teamsnap-native")
     expect(hook.busyApp()).toBe("")
+    await flushCatalogRefresh()
     expect(invalidate).toHaveBeenCalledTimes(4)
     expect(mocks.toast).not.toHaveBeenCalled()
   })
@@ -259,6 +294,7 @@ describe("native app OAuth completion", () => {
     signal("https://attacker.example", popup as unknown as Window, "legacy")
     expect(invalidate).toHaveBeenCalledTimes(4)
     signal("https://api.example.com", popup as unknown as Window, "legacy")
+    await flushCatalogRefresh()
     expect(invalidate).toHaveBeenCalledTimes(8)
     expect(mocks.status).not.toHaveBeenCalled()
   })
@@ -391,6 +427,7 @@ describe("native app OAuth completion", () => {
     expect(mocks.toast).toHaveBeenCalledWith(
       "This connection check expired. Review your connected accounts or connect again."
     )
+    await flushCatalogRefresh()
     expect(invalidate).toHaveBeenCalledTimes(4)
     await vi.advanceTimersByTimeAsync(120000)
     expect(mocks.status).toHaveBeenCalledTimes(1)
@@ -582,6 +619,7 @@ describe("native app OAuth completion", () => {
     signal("https://api.example.com", popup as unknown as Window, "legacy")
     expect(hook.busyApp()).toBe("")
     expect(mocks.status).not.toHaveBeenCalled()
+    await flushCatalogRefresh()
     expect(invalidate).toHaveBeenCalledTimes(4)
   })
 })

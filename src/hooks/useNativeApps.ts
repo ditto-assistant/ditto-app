@@ -7,6 +7,7 @@ import {
 } from "@/api/nativeApps"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
+import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { toast } from "@/lib/toast"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
@@ -28,14 +29,13 @@ export function useNativeApps(enabled: Accessor<boolean> = () => true) {
 
 export function useRefreshNativeApps() {
   const client = useQueryClient()
+  const refreshConnections = useRefreshConnections()
   return () => {
-    for (const key of [
-      NATIVE_APPS_QUERY_KEY,
-      "automation-tools",
-      "agent-tools",
-      "workflow-templates",
-    ])
+    for (const key of [NATIVE_APPS_QUERY_KEY, "agent-tools"])
       void client.invalidateQueries({ queryKey: [key] })
+    // Client invalidation alone can re-read the server's old catalog. Reuse
+    // the canonical refresh=1 bypass once AFTER a confirmed connection change.
+    void refreshConnections()
   }
 }
 
