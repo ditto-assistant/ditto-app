@@ -115,11 +115,13 @@ beforeEach(() => {
   mocks.content.mockImplementation(async () => ({
     blob: async () => new Blob(["real image bytes"], { type: "image/png" }),
   }))
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: mocks.createObjectURL,
-    revokeObjectURL: mocks.revokeObjectURL,
-  })
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = mocks.createObjectURL
+      static revokeObjectURL = mocks.revokeObjectURL
+    }
+  )
 })
 
 afterEach(() => {
@@ -135,6 +137,37 @@ function seedProject() {
 }
 
 describe("Image Studio in the real app", () => {
+  it("shows saved image previews in projects, versions, and Library", async () => {
+    seedProject()
+    mocks.images = [
+      { ...first, previewURL: "https://example.com/blue-bird.png" },
+    ]
+    render(() => <V2StudioImageWorkbench />)
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Version 1" })
+          .querySelector("img")
+          ?.getAttribute("src")
+      ).toBe("blob:studio-image")
+    )
+    expect(
+      screen
+        .getByRole("button", { name: /Blue bird/ })
+        .querySelector("img")
+        ?.getAttribute("src")
+    ).toBe("blob:studio-image")
+
+    await fireEvent.click(screen.getByRole("button", { name: "Library" }))
+    expect(
+      screen
+        .getByRole("button", { name: /Blue bird/ })
+        .querySelector("img")
+        ?.getAttribute("src")
+    ).toBe("https://example.com/blue-bird.png")
+  })
+
   it("accepts a presented canonical image only after reading its Library bytes", async () => {
     mocks.prompt.mockImplementation(async (options) => {
       options.onArtifactPresented({ artifact: first })

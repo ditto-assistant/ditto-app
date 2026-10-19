@@ -28,7 +28,7 @@ import {
   readCreativeProjectDraft,
   writeCreativeProjectDraft,
 } from "@/lib/creativeProjectManifest"
-import { isImageArtifact } from "@/lib/artifactTypes"
+import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
 import {
   addImageVersion,
   imageProjectForArtifact,
@@ -111,6 +111,29 @@ export default function V2StudioImageWorkbench() {
     "projects"
   )
   const selected = createMemo(() => project()?.selectedOutput ?? null)
+  const imageThumbnail = (
+    ref: {
+      agentId: string
+      artifactId: string
+      revision: number
+    } | null
+  ) => {
+    if (!ref) return ""
+    const current = loaded()
+    if (current?.key === `${scopeKey()}:${refKey(ref)}`) return current.url
+    const artifact = imageChoices().find(
+      (candidate) =>
+        candidate.agentId === ref.agentId &&
+        candidate.id === ref.artifactId &&
+        candidate.revision === ref.revision
+    )
+    const preview = artifact
+      ? safeBrowserURL(
+          artifact.previewURL || artifact.fileURL || artifact.downloadURL
+        )
+      : ""
+    return preview
+  }
   const selectedKey = () => {
     const ref = selected()
     return ref ? `${scopeKey()}:${refKey(ref)}` : ""
@@ -631,6 +654,7 @@ export default function V2StudioImageWorkbench() {
                 <For each={project()?.outputs || []}>
                   {(output, index) => (
                     <button
+                      class="v2-studio-image-version"
                       type="button"
                       aria-pressed={
                         selected()?.agentId === output.agentId &&
@@ -640,7 +664,18 @@ export default function V2StudioImageWorkbench() {
                       disabled={!!work()}
                       onClick={() => selectVersion(index())}
                     >
-                      Version {index() + 1}
+                      <span
+                        class="v2-studio-image-version-thumb"
+                        aria-hidden="true"
+                      >
+                        <Show
+                          when={imageThumbnail(output)}
+                          fallback={<ImageIcon size={20} strokeWidth={1.5} />}
+                        >
+                          {(url) => <img src={url()} alt="" loading="lazy" />}
+                        </Show>
+                      </span>
+                      <span>Version {index() + 1}</span>
                     </button>
                   )}
                 </For>
@@ -716,7 +751,12 @@ export default function V2StudioImageWorkbench() {
                         class="v2-studio-image-pick-icon"
                         aria-hidden="true"
                       >
-                        <ImageIcon size={17} strokeWidth={1.7} />
+                        <Show
+                          when={imageThumbnail(draft.manifest.selectedOutput)}
+                          fallback={<ImageIcon size={17} strokeWidth={1.7} />}
+                        >
+                          {(url) => <img src={url()} alt="" loading="lazy" />}
+                        </Show>
                       </span>
                       <span class="v2-studio-image-pick-copy">
                         <strong>{draft.manifest.title}</strong>
@@ -761,7 +801,16 @@ export default function V2StudioImageWorkbench() {
                         class="v2-studio-image-pick-icon"
                         aria-hidden="true"
                       >
-                        <ImageIcon size={17} strokeWidth={1.7} />
+                        <Show
+                          when={safeBrowserURL(
+                            artifact.previewURL ||
+                              artifact.fileURL ||
+                              artifact.downloadURL
+                          )}
+                          fallback={<ImageIcon size={17} strokeWidth={1.7} />}
+                        >
+                          {(url) => <img src={url()} alt="" loading="lazy" />}
+                        </Show>
                       </span>
                       <span class="v2-studio-image-pick-copy">
                         <strong>{artifact.title || artifact.path}</strong>
