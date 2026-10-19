@@ -127,6 +127,60 @@ describe("waitForAuthReady", () => {
 // Tests: fetchWithDittoHeaders
 // ============================================================================
 
+describe("aborting before request dispatch", () => {
+  it("does not ask for a token or dispatch an already-aborted request", async () => {
+    mockFetch.mockClear()
+    auth.currentUser = { uid: "u-aborted", email: null, getIdToken: vi.fn() }
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      fetchWithDittoHeaders((uid) => `/users/${uid}`, {
+        method: "POST",
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(auth.currentUser.getIdToken).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("settles a stalled token wait and never posts after the token arrives late", async () => {
+    mockFetch.mockClear()
+    let finishToken!: (token: string) => void
+    auth.currentUser = {
+      uid: "user-stalled-token",
+      email: null,
+      getIdToken: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            finishToken = resolve
+          })
+      ),
+    }
+    const controller = new AbortController()
+    const request = fetchWithDittoHeaders(
+      (uid) => `/api/v5/users/${uid}/connector-threads/thread/messages`,
+      { method: "POST", signal: controller.signal }
+    ).then(
+      () => "sent",
+      () => "aborted"
+    )
+    await vi.waitFor(() =>
+      expect(auth.currentUser?.getIdToken).toHaveBeenCalled()
+    )
+    controller.abort(new DOMException("Send timed out", "TimeoutError"))
+    const outcome = await Promise.race([
+      request,
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve("still pending"), 0)
+      ),
+    ])
+    finishToken("late-token")
+    await request
+    expect(outcome).toBe("aborted")
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+})
+
 describe("fetchWithDittoHeaders", () => {
   beforeEach(() => {
     vi.clearAllMocks()

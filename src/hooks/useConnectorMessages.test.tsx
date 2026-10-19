@@ -8,7 +8,11 @@ import { flush } from "solid-js"
  */
 
 import { renderHook, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -279,6 +283,30 @@ describe("useConnectorMessages send", () => {
       {props.children}
     </QueryClientProvider>
   )
+
+  it("does not silently queue a send behind a stale offline hint", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: new TypeError("Failed to fetch"),
+    })
+    const onSendError = vi.fn()
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "thread-A", { onSendError }),
+      { wrapper }
+    )
+    onlineManager.setOnline(false)
+    try {
+      result.send("offline message")
+      await flush()
+      await flush()
+      expect(onSendError).toHaveBeenCalledTimes(1)
+      expect(result.isSending()).toBe(false)
+    } finally {
+      onlineManager.setOnline(true)
+      await flush()
+      cleanup()
+      queryClient.clear()
+    }
+  })
 
   it("targets the thread that was active at send time, not after a switch", async () => {
     let resolveSend: (value: unknown) => void = () => {}

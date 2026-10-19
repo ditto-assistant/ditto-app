@@ -3,6 +3,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 import type { User } from "firebase/auth"
+import { abortable } from "@/lib/abortable"
 
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
@@ -575,7 +576,12 @@ export interface ConnectorMention {
  * 422 carries a connector-level `{error}` meant for the user (rate limits,
  * revoked scopes, …); 403 means the send flag is off for this account.
  */
-export function sendConnectorMessage(
+// Include auth, dispatch, upload and response parsing in one deadline. Text
+// should settle promptly; attachments get a separate budget for their bytes.
+export const CONNECTOR_SEND_TIMEOUT_MS = 30_000
+export const CONNECTOR_UPLOAD_TIMEOUT_MS = 120_000
+
+export async function sendConnectorMessage(
   sessionID: string,
   text: string,
   actionId: string,
@@ -585,20 +591,49 @@ export function sendConnectorMessage(
   const files = opts.files ?? []
   const mentions = opts.mentions ?? []
   const replyToMessageId = opts.replyToMessageId ?? ""
-  return fetchDittoAPI(
-    (uid) => `${connectorThreadURL(uid, sessionID)}/messages`,
-    ConnectorMessageEnvelopeSchema,
-    {
-      method: "POST",
-      user,
-      // Multipart only when there is something to upload: a plain message keeps
-      // the small JSON body (and its much tighter server-side size limit).
-      body:
-        files.length > 0
-          ? connectorSendForm(text, actionId, files, replyToMessageId, mentions)
-          : { text, actionId, replyToMessageId, mentions },
+  const controller = new AbortController()
+  const timeout = setTimeout(
+    () =>
+      controller.abort(
+        new DOMException("Connector send timed out", "TimeoutError")
+      ),
+    files.length > 0 ? CONNECTOR_UPLOAD_TIMEOUT_MS : CONNECTOR_SEND_TIMEOUT_MS
+  )
+  try {
+    const result = await abortable(controller.signal, () =>
+      fetchDittoAPI(
+        (uid) => `${connectorThreadURL(uid, sessionID)}/messages`,
+        ConnectorMessageEnvelopeSchema,
+        {
+          method: "POST",
+          signal: controller.signal,
+          user,
+          // Multipart only when there is something to upload: a plain message keeps
+          // the small JSON body (and its much tighter server-side size limit).
+          body:
+            files.length > 0
+              ? connectorSendForm(
+                  text,
+                  actionId,
+                  files,
+                  replyToMessageId,
+                  mentions
+                )
+              : { text, actionId, replyToMessageId, mentions },
+        }
+      )
+    )
+    return result.err ? result : { ok: result.ok.message }
+  } catch (error) {
+    return {
+      err:
+        error instanceof Error || error instanceof DOMException
+          ? error
+          : new Error("Connector send failed"),
     }
-  ).then((r) => (r.err ? r : { ok: r.ok.message }))
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 /** The multipart body of a send with attachments; "file" repeats per upload. */

@@ -77,7 +77,6 @@ import {
   type ConnectorDeleteIntent,
   retireConnectorDeleteIntent,
 } from "@/lib/connectorDeleteIntents"
-import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -85,6 +84,8 @@ import {
   useQueryCacheRevision,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { toUserFacingError } from "@/lib/errors"
+import { msg, useT } from "@/i18n"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
 // WebSocket invalidations are the realtime path. While the socket is degraded,
@@ -451,6 +452,11 @@ export function useConnectorMessages(
   // (a TanStack-level retry, or re-mutating with the same variables) carries
   // the same id and the server dedups instead of double-posting.
   const sendMutation = useMutation(() => ({
+    // An offline hint must not create an invisible queue of real messages.
+    // Attempt once with the API's bounded deadline, then return draft control
+    // to the person. Reconnection alone must never post an abandoned intent.
+    networkMode: "always",
+    retry: false,
     mutationFn: async (input: ConnectorSendVariables) => {
       const result = await sendConnectorMessage(
         input.sessionID,
@@ -602,7 +608,9 @@ export function useConnectorMessages(
       error,
       variables
     )
-    toast.error(connectorSendErrorMessage(error), {
+    const failure = toUserFacingError(error, t)
+    toast.error(t(msg("Send not confirmed. Your draft is still here.")), {
+      description: failure.message,
       duration: action ? 12_000 : undefined,
       action,
     })
