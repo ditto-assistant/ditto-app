@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   connectNativeApp,
   disconnectNativeApp,
@@ -14,6 +14,10 @@ beforeEach(() => {
   state.fetch.mockImplementation(async (_url, schema) =>
     schema.parse(state.response)
   )
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 describe("native app connection API", () => {
   it("keeps OAuth browser binding in the cookie flow and rejects active content redirects", async () => {
@@ -62,5 +66,21 @@ describe("native app connection API", () => {
       "/api/v5/connected-apps/owned/providers/native/connections/second/default"
     )
     expect(state.fetch.mock.calls[0][2].method).toBe("PUT")
+  })
+  it("allows a same-origin LAN HTTP redirect only in an explicit simulator build", async () => {
+    vi.stubGlobal("window", { location: new URL("http://192.168.1.5:5173") })
+    state.response = {
+      authorizationUrl: "http://192.168.1.5:5173/settings/apps",
+    }
+    vi.stubEnv("VITE_SIMULATOR", "")
+    await expect(connectNativeApp("owned", "native")).rejects.toThrow()
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    await expect(connectNativeApp("owned", "native")).resolves.toEqual(
+      state.response
+    )
+    state.response = {
+      authorizationUrl: "http://192.168.1.6:5173/settings/apps",
+    }
+    await expect(connectNativeApp("owned", "native")).rejects.toThrow()
   })
 })

@@ -291,6 +291,7 @@ export function consentScopes(scope?: string): string[] {
     "mcp:write",
     "memory:delete",
     "memory:publish",
+    "apps:read",
     "offline_access",
   ]
   const requested = new Set((scope ?? "").split(/\s+/).filter(Boolean))

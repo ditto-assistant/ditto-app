@@ -13,7 +13,7 @@ async function open(mode: string) {
     {},
     { timeout: 120000 }
   )
-  await p.evaluate(() => window.__dittoSimulator.openSettingsTab("apps"))
+  await p.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
   return p
 }
 let p = await open("available")
@@ -53,16 +53,17 @@ assert.equal(
     .count(),
   0
 )
+await d.getByText("Pilot account", { exact: true }).waitFor()
 await d.getByRole("button", { name: "Disconnect", exact: true }).first().click()
 await p
   .getByRole("dialog", { name: "Disconnect TeamSnap?" })
   .getByRole("button", { name: "Disconnect", exact: true })
   .click()
-await p.waitForTimeout(600)
-assert.equal(
-  await d.getByText("Connected pilot account", { exact: true }).count(),
-  0
-)
+await d
+  .getByText("Pilot account", { exact: true })
+  .waitFor({ state: "detached", timeout: 10000 })
+assert.equal(await d.getByText("Pilot account", { exact: true }).count(), 0)
+await d.getByText("Second pilot account", { exact: true }).waitFor()
 console.log(
   "PASS paused integration allows owned disconnect, no connect/default"
 )

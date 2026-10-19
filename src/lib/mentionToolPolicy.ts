@@ -100,3 +100,16 @@ export function mentionAllowedByPolicy(
     }
   }
 }
+
+/** Prefer trusted native ownership for a shared app ID while keeping unrelated
+ * legacy/vendor entries and their presentation order intact. */
+export function mergeAppMentionOptions<
+  T extends { contextMention?: { id: string } },
+>(native: readonly T[], legacy: readonly T[], vendor: readonly T[]): T[] {
+  const ids = new Set(native.map((app) => app.contextMention?.id))
+  return [
+    ...legacy.filter((app) => !ids.has(app.contextMention?.id)),
+    ...native,
+    ...vendor.filter((app) => !ids.has(app.contextMention?.id)),
+  ]
+}

@@ -44,6 +44,13 @@ export function useConnectNativeApp() {
   let settle: ReturnType<typeof setTimeout> | undefined
   let owner = ""
   let expectedApp = ""
+  const scheduleRefresh = () => {
+    if (settle) clearTimeout(settle)
+    settle = setTimeout(() => {
+      settle = undefined
+      refresh()
+    }, 2500)
+  }
   const onMessage = (event: MessageEvent) => {
     if (
       event.origin !== new URL(getAPIBaseURL(), window.location.href).origin ||
@@ -54,7 +61,7 @@ export function useConnectNativeApp() {
       return
     refresh()
     stop()
-    settle = setTimeout(refresh, 2500)
+    scheduleRefresh()
   }
   window.addEventListener("message", onMessage)
   const stop = () => {
@@ -79,14 +86,12 @@ export function useConnectNativeApp() {
   })
 
   const connect = async (appId: string, providerId: string) => {
-    if (busyApp() || !user()?.uid) return
+    if (busyApp() || (popup && !popup.closed) || !user()?.uid) return
+    if (settle) clearTimeout(settle)
+    settle = undefined
     const uid = user()!.uid
     expectedApp = appId
-    popup = window.open(
-      "",
-      "ditto-native-connect",
-      "popup,width=560,height=760"
-    )
+    popup = window.open("", "_blank", "popup,width=560,height=760")
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect this app.")))
       return
@@ -106,13 +111,12 @@ export function useConnectNativeApp() {
           return
         }
         polls += 1
-        refresh()
         if (popup?.closed || polls >= 48) {
           stop()
           // Closing a popup is not proof of connection. Re-read the actual
           // account state after the callback has finished storing credentials.
           refresh()
-          settle = setTimeout(refresh, 2500)
+          scheduleRefresh()
         }
       }, 2500)
     } catch (error) {

@@ -80,10 +80,12 @@ export const nativeAppRoutes: SimulatorRoute[] = [
       if (params.app !== "teamsnap" || mode() === "paused")
         return failure(404, "App unavailable")
       window.setTimeout(() => {
+        let id = "synthetic-new"
+        while (connections().some((account) => account.id === id)) id += "-next"
         accounts = [
           ...connections(),
           {
-            id: "synthetic-new",
+            id,
             provider: "teamsnap-native",
             label: "Connected pilot account",
             status: "connected",

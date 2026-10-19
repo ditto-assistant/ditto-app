@@ -237,6 +237,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import {
+  mergeAppMentionOptions,
   mentionAllowedByPolicy,
   mentionToolPolicy,
 } from "@/lib/mentionToolPolicy"
@@ -2079,15 +2080,11 @@ export default function SendMessage(props: SendMessageProps) {
           token: appMentionToken(app.id),
         },
       }))
-    const nativeIDs = new Set(
-      nativeOwnedApps.map((app) => app.contextMention?.id)
+    const apps = mergeAppMentionOptions(
+      nativeOwnedApps,
+      [...githubApp, ...googleWorkspaceApp],
+      connectedApps
     )
-    const apps = [
-      ...githubApp,
-      ...googleWorkspaceApp,
-      ...nativeOwnedApps,
-      ...connectedApps.filter((app) => !nativeIDs.has(app.contextMention.id)),
-    ]
     // React to successful cache revisions without reading Solid Query's data
     // resource under the app-root Suspense owner.
     void mcpServers.dataUpdatedAt

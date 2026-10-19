@@ -1,3 +1,4 @@
+import { mergeAppMentionOptions } from "./mentionToolPolicy"
 import { describe, expect, it } from "vitest"
 import type { AgentTool } from "@/api/agentTools"
 import {
@@ -110,5 +111,31 @@ describe("mentionAllowedByPolicy", () => {
     expect(
       mentionAllowedByPolicy({ kind: "repository", id: "a/b" }, open)
     ).toBe(true)
+  })
+})
+
+describe("native app mention ownership", () => {
+  it("replaces matching legacy and vendor IDs while keeping unrelated apps", () => {
+    const entry = (id: string, owner: string) => ({
+      key: `app:${id}`,
+      owner,
+      contextMention: { id },
+    })
+    const merged = mergeAppMentionOptions(
+      [entry("github", "ditto"), entry("google-workspace", "ditto")],
+      [
+        entry("github", "legacy"),
+        entry("google-workspace", "legacy"),
+        entry("slack", "legacy"),
+      ],
+      [entry("github", "vendor"), entry("gmail", "vendor")]
+    )
+    expect(merged.map((app) => [app.contextMention.id, app.owner])).toEqual([
+      ["slack", "legacy"],
+      ["github", "ditto"],
+      ["google-workspace", "ditto"],
+      ["gmail", "vendor"],
+    ])
+    expect(new Set(merged.map((app) => app.key)).size).toBe(merged.length)
   })
 })
