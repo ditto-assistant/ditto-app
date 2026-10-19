@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { onMount } from "solid-js"
 import {
   readCreativeProjectDraft,
   writeCreativeProjectDraft,
@@ -26,9 +27,21 @@ const mocks = vi.hoisted(() => ({
   openSettings: vi.fn(),
   createObjectURL: vi.fn(() => "blob:studio-image"),
   revokeObjectURL: vi.fn(),
+  createArtifact: vi.fn(),
+  exportEdit: vi.fn(),
 }))
 
 vi.mock("@/api/LLM", () => ({ prompt: mocks.prompt }))
+vi.mock("@/lib/studioImageEdits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studioImageEdits")>()),
+  exportImageEdit: mocks.exportEdit,
+}))
+vi.mock("@/components/v2/V2StudioImageCanvas", () => ({
+  default: (props: { onReady: (ready: boolean) => void }) => {
+    onMount(() => props.onReady(true))
+    return <canvas aria-label="Edited preview" />
+  },
+}))
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   readAgentArtifactDetail: mocks.read,
@@ -57,6 +70,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openSettings: mocks.openSettings }),
 }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useCreateAgentArtifact: () => ({ mutateAsync: mocks.createArtifact }),
   useRecentArtifactsInfinite: () => ({
     isSuccess: true,
     data: { pages: [{ items: mocks.images }] },
@@ -107,9 +121,29 @@ beforeEach(() => {
   mocks.kgID = ""
   mocks.planTier = 1
   mocks.images = []
+  mocks.exportEdit.mockResolvedValue(
+    new Blob(["edited png"], { type: "image/png" })
+  )
+  mocks.createArtifact.mockResolvedValue({
+    ...edited,
+    id: "manual-2",
+    artifactType: "image",
+    title: "Blue-bird-edit.png",
+    metadata: { sourceArtifactID: first.id },
+  })
   mocks.read.mockImplementation(
     async (_agentId: string, artifactId: string) => ({
-      artifact: artifactId === edited.id ? edited : first,
+      artifact:
+        artifactId === "manual-2"
+          ? {
+              ...edited,
+              id: "manual-2",
+              artifactType: "image",
+              title: "Blue-bird-edit.png",
+            }
+          : artifactId === edited.id
+            ? edited
+            : first,
     })
   )
   mocks.content.mockImplementation(async () => ({
@@ -350,14 +384,14 @@ describe("Image Studio in the real app", () => {
     seedProject()
     render(() => <V2StudioImageWorkbench />)
 
-    expect(screen.getByText(/Your plan does not include/)).toBeTruthy()
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    expect(screen.getByText(/AI image creation and editing/)).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }))
     expect(
       screen
         .getByRole("button", { name: "Create image" })
         .hasAttribute("disabled")
     ).toBe(true)
-    await fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await fireEvent.click(screen.getByRole("button", { name: "AI edit" }))
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     expect(
       screen
@@ -383,5 +417,32 @@ describe("Image Studio in the real app", () => {
     expect(
       screen.getByRole("button", { name: "Download" }).hasAttribute("disabled")
     ).toBe(true)
+  })
+
+  it("saves a manual edit as a new Library version without the AI plan", async () => {
+    mocks.planTier = 0
+    seedProject()
+    render(() => <V2StudioImageWorkbench />)
+    await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Crop" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Rotate right" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save version" }))
+    await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
+    expect(mocks.createArtifact.mock.calls[0][0]).toMatchObject({
+      agentId: "main",
+      artifactType: "image",
+      contentType: "image/png",
+      metadata: {
+        sourceArtifactID: first.id,
+        studioEditRecipe: { rotation: 90 },
+      },
+    })
+    await waitFor(() =>
+      expect(readCreativeProjectDraft(draftScope)).toMatchObject({
+        status: "ready",
+        draft: { manifest: { selectedOutput: { artifactId: "manual-2" } } },
+      })
+    )
+    expect(mocks.prompt).not.toHaveBeenCalled()
   })
 })

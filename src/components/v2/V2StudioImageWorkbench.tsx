@@ -8,6 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { ChevronRight, Image as ImageIcon } from "lucide-solid"
 import {
   type AgentArtifact,
@@ -17,9 +18,13 @@ import {
 } from "@/api/agentArtifacts"
 import { type ArtifactPresentedEventData, prompt } from "@/api/LLM"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import V2StudioImageCanvas from "@/components/v2/V2StudioImageCanvas"
 import { v2PreviewDownloadName } from "@/components/v2/v2FilePreviewChrome"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
+import {
+  useCreateAgentArtifact,
+  useRecentArtifactsInfinite,
+} from "@/hooks/useAgentArtifacts"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useUser } from "@/hooks/useUser"
@@ -35,10 +40,22 @@ import {
   recentStudioImageDrafts,
   type StudioImageScope,
 } from "@/lib/studioImageProjects"
+import {
+  exportImageEdit,
+  type ImageCrop,
+  imageEditChanged,
+  type ImageEditRecipe,
+  initialImageEdit,
+} from "@/lib/studioImageEdits"
 import "./V2StudioImageWorkbench.css"
 
-type LoadedImage = { key: string; artifact: AgentArtifact; url: string }
-type Work = "" | "create" | "edit" | "import" | "export"
+type LoadedImage = {
+  key: string
+  artifact: AgentArtifact
+  url: string
+  blob: Blob
+}
+type Work = "" | "create" | "edit" | "import" | "export" | "save"
 
 const refKey = (ref: {
   agentId: string
@@ -54,12 +71,15 @@ function imageFromPresentation(
 }
 
 /** Internal real-app Image slice. The backend image tools currently persist only to Main Memory. */
-export default function V2StudioImageWorkbench() {
+export default function V2StudioImageWorkbench(
+  props: { headerHost?: HTMLElement | null; active?: boolean } = {}
+) {
   const directory = useV2FilesDirectory()
   const graph = useActiveGraphState()
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
+  const createArtifact = useCreateAgentArtifact()
   const scope = (): StudioImageScope | null => {
     const uid = user()?.uid
     return uid && graph().ready ? { uid, graphKgID: graph().kgID } : null
@@ -106,7 +126,38 @@ export default function V2StudioImageWorkbench() {
   const [work, setWork] = createSignal<Work>("")
   const [notice, setNotice] = createSignal("")
   const [conflicted, setConflicted] = createSignal(false)
-  const [tool, setTool] = createSignal<"create" | "edit">("create")
+  const [tool, setTool] = createSignal<"create" | "edit" | "crop" | "adjust">(
+    "create"
+  )
+  const [recipe, setRecipe] = createSignal<ImageEditRecipe>(initialImageEdit)
+  const [undoStack, setUndoStack] = createSignal<ImageEditRecipe[]>([])
+  const [redoStack, setRedoStack] = createSignal<ImageEditRecipe[]>([])
+  let cropStart: ImageEditRecipe | null = null
+  let sliderStart: ImageEditRecipe | null = null
+  const updateRecipe = (next: ImageEditRecipe) => {
+    setUndoStack((stack) => [...stack, recipe()])
+    setRedoStack([])
+    setRecipe(next)
+  }
+  const resetEdits = () => {
+    setRecipe(initialImageEdit)
+    setUndoStack([])
+    setRedoStack([])
+  }
+  const undo = () => {
+    const stack = undoStack()
+    if (!stack.length) return
+    setRedoStack((next) => [...next, recipe()])
+    setRecipe(stack[stack.length - 1])
+    setUndoStack(stack.slice(0, -1))
+  }
+  const redo = () => {
+    const stack = redoStack()
+    if (!stack.length) return
+    setUndoStack((next) => [...next, recipe()])
+    setRecipe(stack[stack.length - 1])
+    setRedoStack(stack.slice(0, -1))
+  }
   const [sourceTab, setSourceTab] = createSignal<"projects" | "library">(
     "projects"
   )
@@ -168,7 +219,12 @@ export default function V2StudioImageWorkbench() {
     currentObjectURL = value ? URL.createObjectURL(value.blob) : ""
     setLoaded(
       value
-        ? { key: value.key, artifact: value.artifact, url: currentObjectURL }
+        ? {
+            key: value.key,
+            artifact: value.artifact,
+            url: currentObjectURL,
+            blob: value.blob,
+          }
         : null
     )
     setImageReady(false)
@@ -218,6 +274,7 @@ export default function V2StudioImageWorkbench() {
 
   createEffect(
     on(selectedKey, (key) => {
+      resetEdits()
       const epoch = ++loadEpoch
       const ref = selected()
       const current = scope()
@@ -485,6 +542,74 @@ export default function V2StudioImageWorkbench() {
     }
   }
 
+  const saveManualVersion = async () => {
+    const current = scope()
+    const existing = project()
+    const source = selected()
+    const image = loaded()
+    const edit = recipe()
+    if (
+      !current ||
+      !inMain() ||
+      !graph().canWrite ||
+      !existing ||
+      !source ||
+      !image ||
+      image.key !== selectedKey() ||
+      !imageReady() ||
+      !imageEditChanged(edit) ||
+      work()
+    )
+      return
+    setWork("save")
+    setNotice("Saving edited image…")
+    try {
+      const output = await exportImageEdit(image.blob, edit)
+      if (!sameScope(current)) return
+      const bytes = new Uint8Array(await output.arrayBuffer())
+      let binary = ""
+      for (let index = 0; index < bytes.length; index += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
+      if (!sameScope(current)) return
+      const filename = `${existing.title.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 60) || "Image"}-edit.png`
+      const created = await createArtifact.mutateAsync({
+        kg: current.graphKgID,
+        agentId: "main",
+        path: `studio/${existing.projectId}/${crypto.randomUUID()}.png`,
+        title: filename,
+        artifactType: "image",
+        fileType: "png",
+        contentType: "image/png",
+        originalFilename: filename,
+        contentBase64: btoa(binary),
+        metadata: {
+          sourceArtifactID: source.artifactId,
+          sourceAgentID: source.agentId,
+          sourceRevision: source.revision,
+          studioEditRecipe: edit,
+        },
+        suppressErrorToast: true,
+      })
+      if (!sameScope(current)) return
+      const { artifact } = await readImage(created.agentId, created.id, current)
+      if (!sameScope(current)) return
+      const next = addImageVersion(existing, artifact, "Manual edit")
+      if (!next || !saveProject(next, current, localRevision())) return
+      directory.noteOpenedArtifact(artifact)
+      resetEdits()
+      setNotice("Edited version saved in Library.")
+    } catch (error) {
+      if (sameScope(current))
+        setNotice(
+          error instanceof Error
+            ? error.message
+            : "The edited image could not be saved."
+        )
+    } finally {
+      setWork("")
+    }
+  }
+
   return (
     <section
       class="v2-studio-image"
@@ -709,66 +834,48 @@ export default function V2StudioImageWorkbench() {
                 }
               >
                 {(image) => (
-                  <img
-                    src={image().url}
-                    alt={image().artifact.title || active().title}
-                    onLoad={() => setImageReady(true)}
-                    onError={() => {
-                      setImageReady(false)
-                      setNotice("The stored image could not be displayed.")
-                    }}
-                  />
+                  <Show
+                    when={tool() === "crop" || tool() === "adjust"}
+                    fallback={
+                      <img
+                        src={image().url}
+                        alt={image().artifact.title || active().title}
+                        onLoad={() => setImageReady(true)}
+                        onError={() => {
+                          setImageReady(false)
+                          setNotice("The stored image could not be displayed.")
+                        }}
+                      />
+                    }
+                  >
+                    <V2StudioImageCanvas
+                      blob={image().blob}
+                      recipe={recipe()}
+                      title={image().artifact.title || active().title}
+                      cropping={tool() === "crop"}
+                      onReady={setImageReady}
+                      onCrop={(crop: ImageCrop, complete) => {
+                        if (!cropStart) cropStart = recipe()
+                        setRecipe({ ...recipe(), crop })
+                        if (complete) {
+                          setUndoStack((stack) => [...stack, cropStart!])
+                          setRedoStack([])
+                          cropStart = null
+                        }
+                      }}
+                    />
+                  </Show>
                 )}
               </Show>
             )}
           </Show>
         </div>
-        <div class="v2-studio-image-stage-footer">
-          <button
-            type="button"
-            class="v2-studio-image-assets-trigger"
-            aria-expanded={sourcesOpen()}
-            aria-controls="studio-image-sources"
-            onClick={() => setSourcesOpen((open) => !open)}
-          >
-            Assets
-          </button>
-          <Show when={project()}>
-            <div class="v2-studio-image-stage-meta">
-              <h2>{project()?.title}</h2>
-              <span>
-                Version {selectedVersion()} of {project()?.outputs.length}
-              </span>
-            </div>
-            <div class="v2-studio-image-actions">
-              <button
-                type="button"
-                disabled={
-                  loaded()?.key !== selectedKey() || !imageReady() || !!work()
-                }
-                onClick={() => void exportImage()}
-              >
-                {work() === "export" ? "Downloading…" : "Download"}
-              </button>
-              <button
-                type="button"
-                aria-label="Show in Library"
-                onClick={() => {
-                  const ref = selected()
-                  if (ref)
-                    directory.openArtifactById(ref.artifactId, ref.agentId)
-                }}
-              >
-                <span class="v2-studio-image-label-desktop">
-                  Show in Library
-                </span>
-                <span class="v2-studio-image-label-mobile" aria-hidden="true">
-                  Library
-                </span>
-              </button>
-            </div>
-          </Show>
-        </div>
+        <Show
+          when={props.headerHost && props.active !== false}
+          fallback={headerControls()}
+        >
+          <Portal mount={props.headerHost!}>{headerControls()}</Portal>
+        </Show>
       </section>
 
       <aside class="v2-studio-image-sidebar" aria-label="Image tools">
@@ -778,7 +885,7 @@ export default function V2StudioImageWorkbench() {
             aria-pressed={tool() === "create"}
             onClick={() => setTool("create")}
           >
-            Create
+            Generate
           </button>
           <button
             type="button"
@@ -786,9 +893,169 @@ export default function V2StudioImageWorkbench() {
             disabled={!project()}
             onClick={() => setTool("edit")}
           >
-            Edit
+            AI edit
+          </button>
+          <button
+            type="button"
+            aria-pressed={tool() === "crop"}
+            disabled={!project()}
+            onClick={() => setTool("crop")}
+          >
+            Crop
+          </button>
+          <button
+            type="button"
+            aria-pressed={tool() === "adjust"}
+            disabled={!project()}
+            onClick={() => setTool("adjust")}
+          >
+            Adjust
           </button>
         </div>
+        <Show when={tool() === "crop" && project()}>
+          <div
+            class="v2-studio-image-manual-tools"
+            aria-label="Crop and transform"
+          >
+            <span class="v2-studio-image-tool-hint">Drag on image to crop</span>
+            <button
+              type="button"
+              onClick={() =>
+                updateRecipe({
+                  ...recipe(),
+                  rotation: ((recipe().rotation + 270) %
+                    360) as ImageEditRecipe["rotation"],
+                })
+              }
+            >
+              Rotate left
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateRecipe({
+                  ...recipe(),
+                  rotation: ((recipe().rotation + 90) %
+                    360) as ImageEditRecipe["rotation"],
+                })
+              }
+            >
+              Rotate right
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateRecipe({ ...recipe(), flipX: !recipe().flipX })
+              }
+            >
+              Flip horizontal
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateRecipe({ ...recipe(), flipY: !recipe().flipY })
+              }
+            >
+              Flip vertical
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateRecipe({ ...recipe(), crop: initialImageEdit.crop })
+              }
+            >
+              Clear crop
+            </button>
+          </div>
+        </Show>
+        <Show when={tool() === "adjust" && project()}>
+          <div
+            class="v2-studio-image-adjustments"
+            aria-label="Image adjustments"
+          >
+            <For each={["brightness", "contrast", "saturation"] as const}>
+              {(name) => (
+                <label>
+                  <span>
+                    {name === "brightness"
+                      ? "Brightness"
+                      : name === "contrast"
+                        ? "Contrast"
+                        : "Saturation"}{" "}
+                    <output>{recipe()[name]}%</output>
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="200"
+                    value={recipe()[name]}
+                    onFocus={() => {
+                      sliderStart = recipe()
+                    }}
+                    onPointerDown={() => {
+                      sliderStart = recipe()
+                    }}
+                    onInput={(event) =>
+                      setRecipe({
+                        ...recipe(),
+                        [name]: Number(event.currentTarget.value),
+                      })
+                    }
+                    onChange={() => {
+                      if (
+                        sliderStart &&
+                        JSON.stringify(sliderStart) !== JSON.stringify(recipe())
+                      ) {
+                        setUndoStack((stack) => [...stack, sliderStart!])
+                        setRedoStack([])
+                      }
+                      sliderStart = null
+                    }}
+                  />
+                </label>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={(tool() === "crop" || tool() === "adjust") && project()}>
+          <div class="v2-studio-image-manual-actions">
+            <button
+              type="button"
+              disabled={!undoStack().length || !!work()}
+              onClick={undo}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              disabled={!redoStack().length || !!work()}
+              onClick={redo}
+            >
+              Redo
+            </button>
+            <button
+              type="button"
+              disabled={!imageEditChanged(recipe()) || !!work()}
+              onClick={resetEdits}
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              class="v2-studio-image-primary"
+              disabled={
+                !inMain() ||
+                !graph().canWrite ||
+                !imageReady() ||
+                !imageEditChanged(recipe()) ||
+                !!work()
+              }
+              onClick={() => void saveManualVersion()}
+            >
+              {work() === "save" ? "Saving…" : "Save version"}
+            </button>
+          </div>
+        </Show>
         <Show when={tool() === "create"}>
           <section
             class="v2-studio-image-composer"
@@ -866,11 +1133,14 @@ export default function V2StudioImageWorkbench() {
         </Show>
         <Show
           when={
-            inMain() && profile.isSuccess && (profile.data?.planTier ?? 0) === 0
+            inMain() &&
+            (tool() === "create" || tool() === "edit") &&
+            profile.isSuccess &&
+            (profile.data?.planTier ?? 0) === 0
           }
         >
           <div role="status" class="v2-studio-image-plan-gate">
-            <p>Your plan does not include image creation or editing.</p>
+            <p>AI image creation and editing aren't included in your plan.</p>
             <button
               type="button"
               onClick={() => surfaces.openSettings("usage")}
@@ -893,4 +1163,52 @@ export default function V2StudioImageWorkbench() {
       </aside>
     </section>
   )
+
+  function headerControls() {
+    return (
+      <div class="v2-studio-image-stage-footer">
+        <button
+          type="button"
+          class="v2-studio-image-assets-trigger"
+          aria-expanded={sourcesOpen()}
+          aria-controls="studio-image-sources"
+          onClick={() => setSourcesOpen((open) => !open)}
+        >
+          Assets
+        </button>
+        <Show when={project()}>
+          <div class="v2-studio-image-stage-meta">
+            <h2>{project()?.title}</h2>
+            <span>
+              Version {selectedVersion()} of {project()?.outputs.length}
+            </span>
+          </div>
+          <div class="v2-studio-image-actions">
+            <button
+              type="button"
+              disabled={
+                loaded()?.key !== selectedKey() || !imageReady() || !!work()
+              }
+              onClick={() => void exportImage()}
+            >
+              {work() === "export" ? "Downloading…" : "Download"}
+            </button>
+            <button
+              type="button"
+              aria-label="Show in Library"
+              onClick={() => {
+                const ref = selected()
+                if (ref) directory.openArtifactById(ref.artifactId, ref.agentId)
+              }}
+            >
+              <span class="v2-studio-image-label-desktop">Show in Library</span>
+              <span class="v2-studio-image-label-mobile" aria-hidden="true">
+                Library
+              </span>
+            </button>
+          </div>
+        </Show>
+      </div>
+    )
+  }
 }

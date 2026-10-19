@@ -15,6 +15,78 @@
   background: var(--v2-surface);
 }
 
+.v2-studio-header-controls {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 12px;
+}
+
+.v2-studio-header-controls > div {
+  display: contents;
+}
+
+.v2-shell-header:has(.v2-studio-header-controls) .v2-studio-header-leading {
+  flex: 0 0 auto;
+}
+
+.v2-studio-header-controls .v2-studio-tool-nav {
+  flex: 0 0 auto;
+  height: 68px;
+  padding: 0;
+  gap: 14px;
+  border: 0;
+  background: transparent;
+}
+
+.v2-studio-header-controls .v2-studio-tool-nav button {
+  font-size: 0.78rem;
+}
+
+.v2-studio-header-controls .v2-studio-image-stage-footer {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  position: static;
+  min-width: 0;
+  margin-left: 6px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--v2-line);
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.v2-studio-header-controls .v2-studio-image-stage-meta {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .v2-studio-header-controls {
+    gap: 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .v2-studio-header-controls::-webkit-scrollbar {
+    display: none;
+  }
+  .v2-studio-header-controls .v2-studio-image-stage-meta {
+    display: none;
+  }
+  .v2-studio-header-controls .v2-studio-tool-nav {
+    gap: 10px;
+    height: 56px;
+  }
+  .v2-studio-header-controls .v2-studio-image-stage-footer {
+    flex: 0 0 auto;
+    gap: 2px;
+    padding-left: 6px;
+    margin-left: 2px;
+  }
+}
+
 .v2-studio-tool-nav button {
   position: relative;
   padding: 0;

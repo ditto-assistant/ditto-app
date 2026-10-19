@@ -4,7 +4,7 @@
   grid-template-rows: minmax(0, 1fr) auto;
   position: relative;
   width: 100%;
-  height: calc(100dvh - 88px);
+  height: calc(100dvh - 68px);
   min-height: 560px;
   color: var(--v2-ink);
   background: var(--v2-surface);
@@ -254,6 +254,97 @@
   max-height: calc(100% - 24px);
   object-fit: contain;
   box-shadow: 0 14px 40px rgb(0 0 0 / 20%);
+}
+
+.v2-studio-image-canvas-wrap {
+  position: relative;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  line-height: 0;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 20%);
+}
+
+.v2-studio-image-canvas-wrap canvas {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 190px);
+  object-fit: contain;
+}
+
+.v2-studio-image-canvas-wrap canvas.is-cropping {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.v2-studio-image-crop-outline {
+  position: absolute;
+  border: 1px solid white;
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 40%);
+  pointer-events: none;
+}
+
+.v2-studio-image-manual-tools,
+.v2-studio-image-manual-actions,
+.v2-studio-image-adjustments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.v2-studio-image-manual-tools button,
+.v2-studio-image-manual-actions button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--v2-muted);
+  font-size: 0.75rem;
+}
+
+.v2-studio-image-manual-tools button:hover,
+.v2-studio-image-manual-actions button:hover:not(:disabled) {
+  border-color: var(--v2-line);
+  color: var(--v2-ink);
+}
+.v2-studio-image-tool-hint {
+  color: var(--v2-muted);
+  font-size: 0.75rem;
+}
+.v2-studio-image-adjustments label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--v2-muted);
+  font-size: 0.72rem;
+}
+.v2-studio-image-adjustments label span {
+  min-width: 85px;
+}
+.v2-studio-image-adjustments output {
+  color: var(--v2-ink);
+  font-variant-numeric: tabular-nums;
+}
+.v2-studio-image-adjustments input {
+  width: 105px;
+  accent-color: var(--v2-action);
+}
+.v2-studio-image-manual-actions {
+  margin-left: auto;
+}
+.v2-studio-image .v2-studio-image-manual-actions .v2-studio-image-primary {
+  width: auto;
+  min-width: 110px;
+  color: var(--v2-surface);
+  background: var(--v2-ink);
+}
+
+@media (min-width: 901px) {
+  .v2-studio-image-sidebar:has(.v2-studio-image-manual-tools),
+  .v2-studio-image-sidebar:has(.v2-studio-image-adjustments) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
 }
 
 .v2-studio-image-empty {

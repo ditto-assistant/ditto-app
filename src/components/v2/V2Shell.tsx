@@ -1300,6 +1300,9 @@ function V2ShellHeader(props: {
           </h1>
         </div>
       </div>
+      <Show when={mainSurface() === "studio"}>
+        <div id="v2-studio-header-controls" class="v2-studio-header-controls" />
+      </Show>
       <button
         type="button"
         class="v2-studio-icon-button v2-header-search-trigger"

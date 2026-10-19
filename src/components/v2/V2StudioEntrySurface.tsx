@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onMount, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import { toast } from "@/lib/toast"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2StudioImageWorkbench from "@/components/v2/V2StudioImageWorkbench"
@@ -26,6 +27,10 @@ export default function V2StudioEntrySurface() {
   const surfaces = useSurfaceCoordinator()
   const [activeTool, setActiveTool] = createSignal<"images" | "documents">(
     "images"
+  )
+  const [headerHost, setHeaderHost] = createSignal<HTMLElement | null>(null)
+  onMount(() =>
+    setHeaderHost(document.getElementById("v2-studio-header-controls"))
   )
   const scope = (): StudioDocumentScope | null => {
     const uid = user()?.uid
@@ -79,24 +84,14 @@ export default function V2StudioEntrySurface() {
       data-main-surface="studio"
       aria-label="Studio"
     >
-      <nav class="v2-studio-tool-nav" aria-label="Studio tools">
-        <button
-          type="button"
-          aria-current={activeTool() === "images" ? "page" : undefined}
-          onClick={() => setActiveTool("images")}
-        >
-          Images
-        </button>
-        <button
-          type="button"
-          aria-current={activeTool() === "documents" ? "page" : undefined}
-          onClick={() => setActiveTool("documents")}
-        >
-          Documents
-        </button>
-      </nav>
+      <Show when={headerHost()} fallback={tabs()}>
+        {(host) => <Portal mount={host()}>{tabs()}</Portal>}
+      </Show>
       <div class="v2-studio-tool-panel" hidden={activeTool() !== "images"}>
-        <V2StudioImageWorkbench />
+        <V2StudioImageWorkbench
+          headerHost={headerHost()}
+          active={activeTool() === "images"}
+        />
       </div>
       <div class="v2-studio-tool-panel" hidden={activeTool() !== "documents"}>
         <div class="v2-studio-entry-content">
@@ -170,6 +165,27 @@ export default function V2StudioEntrySurface() {
       </div>
     </section>
   )
+
+  function tabs() {
+    return (
+      <nav class="v2-studio-tool-nav" aria-label="Studio tools">
+        <button
+          type="button"
+          aria-current={activeTool() === "images" ? "page" : undefined}
+          onClick={() => setActiveTool("images")}
+        >
+          Images
+        </button>
+        <button
+          type="button"
+          aria-current={activeTool() === "documents" ? "page" : undefined}
+          onClick={() => setActiveTool("documents")}
+        >
+          Documents
+        </button>
+      </nav>
+    )
+  }
 }
 
 function StudioDocumentDraft(props: {
