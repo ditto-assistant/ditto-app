@@ -94,6 +94,7 @@ function seedDraft(brief = "First note") {
 describe("V2 Studio document entry", () => {
   it("saves a local project for a created artifact and reopens through Library by ID", async () => {
     render(() => <V2StudioEntrySurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
     await fireEvent.click(
       screen.getByRole("button", { name: "Create document" })
     )
@@ -135,6 +136,7 @@ describe("V2 Studio document entry", () => {
   it("shows a stale note conflict and reloads the newer local revision", async () => {
     seedDraft()
     render(() => <V2StudioEntrySurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
     const current = readCreativeProjectDraft(draftScope)
     if (current.status !== "ready") throw new Error("Expected seeded draft")
     expect(
@@ -184,6 +186,7 @@ describe("V2 Studio document entry", () => {
       mocks.uid = "member-b"
     })
     render(() => <V2StudioEntrySurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
     await fireEvent.click(
       screen.getByRole("button", { name: "Create document" })
     )

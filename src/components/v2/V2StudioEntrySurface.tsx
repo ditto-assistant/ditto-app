@@ -24,6 +24,9 @@ export default function V2StudioEntrySurface() {
   const graph = useActiveGraphState()
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
+  const [activeTool, setActiveTool] = createSignal<"images" | "documents">(
+    "images"
+  )
   const scope = (): StudioDocumentScope | null => {
     const uid = user()?.uid
     return uid && graph().ready ? { uid, graphKgID: graph().kgID } : null
@@ -76,74 +79,94 @@ export default function V2StudioEntrySurface() {
       data-main-surface="studio"
       aria-label="Studio"
     >
-      <V2StudioImageWorkbench />
-      <div class="v2-studio-entry-content">
-        <h2>Documents</h2>
-        <p class="v2-studio-entry-intro">
-          Create a document, then edit and export it in Library.
-        </p>
-        <div class="v2-studio-entry-actions">
-          <button
-            type="button"
-            class="v2-studio-entry-primary"
-            disabled={
-              !graph().ready || !graph().canWrite || directory.createPending()
-            }
-            onClick={() => void createDocument()}
-          >
-            {directory.createPending()
-              ? "Creating document…"
-              : "Create document"}
-          </button>
-          <button
-            type="button"
-            class="v2-studio-entry-secondary"
-            onClick={() =>
-              surfaces.openFiles({
-                workspaceId: null,
-                view: "recents",
-                navigation: "browse",
-              })
-            }
-          >
-            Browse Library
-          </button>
+      <nav class="v2-studio-tool-nav" aria-label="Studio tools">
+        <button
+          type="button"
+          aria-current={activeTool() === "images" ? "page" : undefined}
+          onClick={() => setActiveTool("images")}
+        >
+          Images
+        </button>
+        <button
+          type="button"
+          aria-current={activeTool() === "documents" ? "page" : undefined}
+          onClick={() => setActiveTool("documents")}
+        >
+          Documents
+        </button>
+      </nav>
+      <div class="v2-studio-tool-panel" hidden={activeTool() !== "images"}>
+        <V2StudioImageWorkbench />
+      </div>
+      <div class="v2-studio-tool-panel" hidden={activeTool() !== "documents"}>
+        <div class="v2-studio-entry-content">
+          <h2>Documents</h2>
+          <p class="v2-studio-entry-intro">
+            Create a document, then edit and export it in Library.
+          </p>
+          <div class="v2-studio-entry-actions">
+            <button
+              type="button"
+              class="v2-studio-entry-primary"
+              disabled={
+                !graph().ready || !graph().canWrite || directory.createPending()
+              }
+              onClick={() => void createDocument()}
+            >
+              {directory.createPending()
+                ? "Creating document…"
+                : "Create document"}
+            </button>
+            <button
+              type="button"
+              class="v2-studio-entry-secondary"
+              onClick={() =>
+                surfaces.openFiles({
+                  workspaceId: null,
+                  view: "recents",
+                  navigation: "browse",
+                })
+              }
+            >
+              Browse Library
+            </button>
+          </div>
+          <Show when={graph().ready && !graph().canWrite}>
+            <p role="status" class="v2-studio-entry-access">
+              This workspace is read-only. You can browse its Library.
+            </p>
+          </Show>
+          <Show when={recent().drafts.length > 0}>
+            <section
+              class="v2-studio-entry-recents"
+              aria-label="Recent Studio documents"
+            >
+              <h2>Continue a document</h2>
+              <For each={recent().drafts}>
+                {(draft) => (
+                  <StudioDocumentDraft
+                    draft={draft}
+                    scope={{ uid: draft.uid, graphKgID: draft.graphKgID }}
+                    currentScope={scope}
+                    onOpen={(agentId, artifactId) =>
+                      directory.openArtifactById(artifactId, agentId)
+                    }
+                  />
+                )}
+              </For>
+            </section>
+          </Show>
+          <Show when={recent().invalidCount > 0 || recent().storageUnavailable}>
+            <p class="v2-studio-entry-access" role="status">
+              Some local Studio notes could not be reopened. Their Library files
+              are unchanged.
+            </p>
+          </Show>
+          <p class="v2-studio-entry-scope">
+            This preview uses the existing document editor and Library artifact.
+            Video and audio creation are not available here yet.
+          </p>
         </div>
-        <Show when={graph().ready && !graph().canWrite}>
-          <p role="status" class="v2-studio-entry-access">
-            This workspace is read-only. You can browse its Library.
-          </p>
-        </Show>
-        <Show when={recent().drafts.length > 0}>
-          <section
-            class="v2-studio-entry-recents"
-            aria-label="Recent Studio documents"
-          >
-            <h2>Continue a document</h2>
-            <For each={recent().drafts}>
-              {(draft) => (
-                <StudioDocumentDraft
-                  draft={draft}
-                  scope={{ uid: draft.uid, graphKgID: draft.graphKgID }}
-                  currentScope={scope}
-                  onOpen={(agentId, artifactId) =>
-                    directory.openArtifactById(artifactId, agentId)
-                  }
-                />
-              )}
-            </For>
-          </section>
-        </Show>
-        <Show when={recent().invalidCount > 0 || recent().storageUnavailable}>
-          <p class="v2-studio-entry-access" role="status">
-            Some local Studio notes could not be reopened. Their Library files
-            are unchanged.
-          </p>
-        </Show>
-        <p class="v2-studio-entry-scope">
-          This preview uses the existing document editor and Library artifact.
-          Video and audio creation are not available here yet.
-        </p>
       </div>
     </section>
   )

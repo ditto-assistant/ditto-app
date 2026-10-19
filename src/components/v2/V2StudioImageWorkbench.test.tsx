@@ -267,6 +267,7 @@ describe("Image Studio in the real app", () => {
   it("starts from a real Library image under the same artifact identity", async () => {
     mocks.images = [first]
     render(() => <V2StudioImageWorkbench />)
+    await fireEvent.click(screen.getByRole("button", { name: "Library" }))
     await fireEvent.click(screen.getByText("Blue bird").closest("button")!)
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
@@ -309,11 +310,13 @@ describe("Image Studio in the real app", () => {
     render(() => <V2StudioImageWorkbench />)
 
     expect(screen.getByText(/Your plan does not include/)).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }))
     expect(
       screen
         .getByRole("button", { name: "Create image" })
         .hasAttribute("disabled")
     ).toBe(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Edit" }))
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     expect(
       screen

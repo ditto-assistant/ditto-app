@@ -106,6 +106,10 @@ export default function V2StudioImageWorkbench() {
   const [work, setWork] = createSignal<Work>("")
   const [notice, setNotice] = createSignal("")
   const [conflicted, setConflicted] = createSignal(false)
+  const [tool, setTool] = createSignal<"create" | "edit">("create")
+  const [sourceTab, setSourceTab] = createSignal<"projects" | "library">(
+    "projects"
+  )
   const selected = createMemo(() => project()?.selectedOutput ?? null)
   const selectedKey = () => {
     const ref = selected()
@@ -166,6 +170,8 @@ export default function V2StudioImageWorkbench() {
       batch(() => {
         setProject(first?.manifest ?? null)
         setLocalRevision(first?.localRevision ?? 0)
+        setTool(first ? "edit" : "create")
+        setSourceTab("projects")
         setNotice("")
         setConflicted(false)
       })
@@ -263,6 +269,7 @@ export default function V2StudioImageWorkbench() {
         if (!next || !saveProject(next, current, 0)) return
       }
       directory.noteOpenedArtifact(artifact)
+      setTool("edit")
       setNotice("Library image opened in Studio.")
     } catch {
       if (sameScope(current))
@@ -347,6 +354,7 @@ export default function V2StudioImageWorkbench() {
       if (!saveProject(next, current, mode === "create" ? 0 : localRevision()))
         return
       directory.noteOpenedArtifact(artifact)
+      setTool("edit")
       setNotice(
         mode === "create"
           ? "Image saved in Library."
@@ -438,69 +446,65 @@ export default function V2StudioImageWorkbench() {
   }
 
   return (
-    <section class="v2-studio-image" aria-label="Image Studio">
-      <header class="v2-studio-image-heading">
-        <h1>Images</h1>
-      </header>
-
+    <section
+      class="v2-studio-image"
+      classList={{ "has-project": !!project() }}
+      aria-label="Image Studio"
+    >
       <div class="v2-studio-image-workbench">
-        <div class="v2-studio-image-sidebar">
-          <section
-            class="v2-studio-image-composer"
-            aria-labelledby="studio-create-title"
-          >
-            <div class="v2-studio-image-panel-heading">
-              <h2 id="studio-create-title">Create</h2>
-            </div>
-            <label for="studio-image-prompt">Prompt</label>
-            <textarea
-              id="studio-image-prompt"
-              value={createPrompt()}
-              onInput={(event) => setCreatePrompt(event.currentTarget.value)}
-              placeholder="A quiet bookstore at dusk, warm light through the windows…"
-              maxLength={10_000}
-            />
+        <aside class="v2-studio-image-sidebar" aria-label="Image tools">
+          <div class="v2-studio-image-tool-switch" aria-label="Image actions">
             <button
               type="button"
-              class="v2-studio-image-primary"
-              disabled={!canGenerate() || !createPrompt().trim() || !!work()}
-              onClick={() => void generate("create")}
+              aria-pressed={tool() === "create"}
+              onClick={() => setTool("create")}
             >
-              {work() === "create" ? "Creating image…" : "Create image"}
+              Create
             </button>
-            <Show when={!inMain()}>
-              <p role="status" class="v2-studio-image-help">
-                Image creation is available in Main Memory while graph image
-                storage is being completed.
-              </p>
-            </Show>
-            <Show
-              when={
-                inMain() &&
-                profile.isSuccess &&
-                (profile.data?.planTier ?? 0) === 0
-              }
+            <button
+              type="button"
+              aria-pressed={tool() === "edit"}
+              disabled={!project()}
+              onClick={() => setTool("edit")}
             >
-              <div role="status" class="v2-studio-image-plan-gate">
-                <p>Your plan does not include image creation or editing.</p>
-                <button
-                  type="button"
-                  onClick={() => surfaces.openSettings("usage")}
-                >
-                  Explore plans
-                </button>
-              </div>
-            </Show>
-          </section>
-
-          <Show when={project()}>
+              Edit
+            </button>
+          </div>
+          <Show when={tool() === "create"}>
             <section
-              class="v2-studio-image-composer v2-studio-image-revise"
+              class="v2-studio-image-composer"
+              aria-labelledby="studio-create-title"
+            >
+              <h2 id="studio-create-title" class="v2-studio-image-sr-only">
+                Create image
+              </h2>
+              <label for="studio-image-prompt">Prompt</label>
+              <textarea
+                id="studio-image-prompt"
+                value={createPrompt()}
+                onInput={(event) => setCreatePrompt(event.currentTarget.value)}
+                placeholder="A quiet bookstore at dusk, warm light through the windows…"
+                maxLength={10_000}
+              />
+              <button
+                type="button"
+                class="v2-studio-image-primary"
+                disabled={!canGenerate() || !createPrompt().trim() || !!work()}
+                onClick={() => void generate("create")}
+              >
+                {work() === "create" ? "Creating image…" : "Create image"}
+              </button>
+            </section>
+          </Show>
+
+          <Show when={tool() === "edit" && project()}>
+            <section
+              class="v2-studio-image-composer"
               aria-labelledby="studio-revise-title"
             >
-              <div class="v2-studio-image-panel-heading">
-                <h2 id="studio-revise-title">Edit selected image</h2>
-              </div>
+              <h2 id="studio-revise-title" class="v2-studio-image-sr-only">
+                Edit selected image
+              </h2>
               <label for="studio-image-edit">Edit instructions</label>
               <textarea
                 id="studio-image-edit"
@@ -525,7 +529,30 @@ export default function V2StudioImageWorkbench() {
               </button>
             </section>
           </Show>
-        </div>
+          <Show when={!inMain()}>
+            <p role="status" class="v2-studio-image-help">
+              Image creation is available in Main Memory while graph image
+              storage is being completed.
+            </p>
+          </Show>
+          <Show
+            when={
+              inMain() &&
+              profile.isSuccess &&
+              (profile.data?.planTier ?? 0) === 0
+            }
+          >
+            <div role="status" class="v2-studio-image-plan-gate">
+              <p>Your plan does not include image creation or editing.</p>
+              <button
+                type="button"
+                onClick={() => surfaces.openSettings("usage")}
+              >
+                Explore plans
+              </button>
+            </div>
+          </Show>
+        </aside>
 
         <section class="v2-studio-image-stage" aria-label="Image preview">
           <div class="v2-studio-image-stage-heading">
@@ -635,56 +662,85 @@ export default function V2StudioImageWorkbench() {
       </Show>
 
       <div class="v2-studio-image-source-grid">
-        <Show when={recent().length > 0}>
+        <div class="v2-studio-image-source-switch" aria-label="Image sources">
+          <button
+            type="button"
+            aria-pressed={sourceTab() === "projects"}
+            onClick={() => setSourceTab("projects")}
+          >
+            Projects
+          </button>
+          <Show when={inMain()}>
+            <button
+              type="button"
+              aria-pressed={sourceTab() === "library"}
+              onClick={() => setSourceTab("library")}
+            >
+              Library
+            </button>
+          </Show>
+        </div>
+        <Show when={sourceTab() === "projects"}>
           <section
             class="v2-studio-image-projects"
             aria-labelledby="studio-projects-title"
           >
-            <div class="v2-studio-image-panel-title">
-              <h2 id="studio-projects-title">Recent projects</h2>
-            </div>
-            <div class="v2-studio-image-picks">
-              <For each={recent()}>
-                {(draft) => (
-                  <button
-                    type="button"
-                    aria-current={
-                      project()?.projectId === draft.manifest.projectId
-                        ? "true"
-                        : undefined
-                    }
-                    disabled={!!work()}
-                    onClick={() => {
-                      setProject(draft.manifest)
-                      setLocalRevision(draft.localRevision)
-                      setNotice("")
-                    }}
-                  >
-                    <span class="v2-studio-image-pick-icon" aria-hidden="true">
-                      <ImageIcon size={17} strokeWidth={1.7} />
-                    </span>
-                    <span class="v2-studio-image-pick-copy">
-                      <strong>{draft.manifest.title}</strong>
-                      <small>
-                        {draft.manifest.outputs.length} saved version
-                        {draft.manifest.outputs.length === 1 ? "" : "s"}
-                      </small>
-                    </span>
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </button>
-                )}
-              </For>
-            </div>
+            <h2 id="studio-projects-title" class="v2-studio-image-sr-only">
+              Recent projects
+            </h2>
+            <Show
+              when={recent().length > 0}
+              fallback={
+                <p class="v2-studio-image-no-picks">No image projects yet.</p>
+              }
+            >
+              <div class="v2-studio-image-picks">
+                <For each={recent()}>
+                  {(draft) => (
+                    <button
+                      type="button"
+                      aria-current={
+                        project()?.projectId === draft.manifest.projectId
+                          ? "true"
+                          : undefined
+                      }
+                      disabled={!!work()}
+                      onClick={() => {
+                        setProject(draft.manifest)
+                        setLocalRevision(draft.localRevision)
+                        setTool("edit")
+                        setNotice("")
+                      }}
+                    >
+                      <span
+                        class="v2-studio-image-pick-icon"
+                        aria-hidden="true"
+                      >
+                        <ImageIcon size={17} strokeWidth={1.7} />
+                      </span>
+                      <span class="v2-studio-image-pick-copy">
+                        <strong>{draft.manifest.title}</strong>
+                        <small>
+                          {draft.manifest.outputs.length} saved version
+                          {draft.manifest.outputs.length === 1 ? "" : "s"}
+                        </small>
+                      </span>
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
           </section>
         </Show>
-        <Show when={inMain()}>
+        <Show when={inMain() && sourceTab() === "library"}>
           <section
             class="v2-studio-image-projects"
             aria-labelledby="studio-library-title"
           >
-            <div class="v2-studio-image-panel-title">
-              <h2 id="studio-library-title">Library images</h2>
-            </div>
+            <h2 id="studio-library-title" class="v2-studio-image-sr-only">
+              Library images
+            </h2>
             <Show
               when={imageChoices().length > 0}
               fallback={

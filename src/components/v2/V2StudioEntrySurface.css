@@ -1,15 +1,59 @@
 .v2-studio-shell .v2-studio-entry {
   min-height: 0;
   overflow: auto;
-  padding: clamp(16px, 2vw, 28px);
+  padding: 0;
   color: var(--v2-ink);
+}
+
+.v2-studio-tool-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  height: 48px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+}
+
+.v2-studio-tool-nav button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  color: var(--v2-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.v2-studio-tool-nav button[aria-current="page"] {
+  color: var(--v2-ink);
+}
+
+.v2-studio-tool-nav button[aria-current="page"]::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--v2-action);
+  content: "";
+}
+
+.v2-studio-tool-nav button:focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: -2px;
+}
+
+.v2-studio-tool-panel[hidden] {
+  display: none;
 }
 
 .v2-studio-entry-content {
   width: min(100%, 1240px);
-  margin: 16px auto 0;
-  padding: 16px 0 0;
-  border-top: 1px solid var(--v2-line);
+  margin: 0 auto;
+  padding: 24px;
 }
 
 .v2-studio-entry h1 {
