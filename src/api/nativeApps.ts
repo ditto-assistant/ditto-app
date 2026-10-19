@@ -13,6 +13,8 @@ export const NativeAppConnectionSchema = z.object({
     .object({ email: z.string().optional(), name: z.string().optional() })
     .optional(),
   isDefault: z.boolean(),
+  access: z.enum(["read", "read_write"]).optional(),
+  canEnableEditing: z.boolean().optional(),
 })
 export type NativeAppConnection = z.infer<typeof NativeAppConnectionSchema>
 
@@ -37,7 +39,12 @@ export const NativeAppSchema = z.object({
   ]),
   statusUnavailable: z.boolean(),
   providers: z.array(
-    z.object({ id: z.string(), authModel: z.string(), canConnect: z.boolean() })
+    z.object({
+      id: z.string(),
+      authModel: z.string(),
+      canConnect: z.boolean(),
+      supportedAccess: z.array(z.enum(["read", "read_write"])).optional(),
+    })
   ),
   connections: z.array(NativeAppConnectionSchema),
   capabilities: z.array(
@@ -61,6 +68,17 @@ const connectionBase = (app: string, connection: NativeAppConnection) =>
 export const listNativeApps = () =>
   fetchDittoAPIOrThrow("/api/v5/connected-apps", NativeAppsSchema)
 type ConnectRequestOptions = Pick<FetchDittoAPIOptions, "user" | "signal">
+export type NativeAppAuthorization = {
+  connectionId?: string
+  access?: "read" | "read_write"
+}
+/** Older adapters keep their existing connect behavior and request no new scope. */
+export const nativeAppConnectAccess = (
+  provider: NativeApp["providers"][number]
+): NativeAppAuthorization =>
+  provider.supportedAccess?.includes("read_write")
+    ? { access: "read_write" }
+    : {}
 export const NativeAppConnectAttemptSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("connected"), connectionId: z.string().min(1) }),
   z.object({ status: z.enum(["pending", "failed", "expired"]) }),
@@ -80,9 +98,10 @@ export const getNativeAppConnectAttempt = (
 export const connectNativeApp = (
   app: string,
   provider: string,
-  options: ConnectRequestOptions = {}
-) =>
-  fetchDittoAPIOrThrow(
+  options: ConnectRequestOptions & NativeAppAuthorization = {}
+) => {
+  const { access, connectionId, ...request } = options
+  return fetchDittoAPIOrThrow(
     `${appBase(app, provider)}/connect`,
     z.object({
       authorizationUrl: z
@@ -103,8 +122,17 @@ export const connectNativeApp = (
       connectionId: z.string().optional(),
       attemptId: z.string().min(1).optional(),
     }),
-    { ...options, method: "POST", body: {}, credentials: "include" }
+    {
+      ...request,
+      method: "POST",
+      body: {
+        ...(access ? { access } : {}),
+        ...(connectionId ? { connectionId } : {}),
+      },
+      credentials: "include",
+    }
   )
+}
 export const disconnectNativeApp = (
   app: string,
   connection: NativeAppConnection

@@ -4,14 +4,25 @@ import { failure, route, type SimulatorRoute } from "./router"
 // Explicit fixture opt-in for native-app UI review. This never contacts a
 // provider or proves OAuth. Production uses only authenticated backend state.
 let accounts: NativeApp["connections"] | undefined
-const attempts = new Map<string, { expiresAt: number; connectionId?: string }>()
+const attempts = new Map<
+  string,
+  { expiresAt: number; connectionId?: string; failed?: boolean }
+>()
 const mode = () =>
   typeof window === "undefined"
     ? ""
     : (new URLSearchParams(window.location.search).get("nativeState") ?? "")
 const connections = () =>
   accounts ??
-  (["connected", "paused"].includes(mode())
+  ([
+    "connected",
+    "paused",
+    "write-upgrade",
+    "write-denied",
+    "write-waiting",
+    "write-paused",
+    "write-unknown",
+  ].includes(mode())
     ? [
         {
           id: "synthetic-a",
@@ -20,6 +31,9 @@ const connections = () =>
           status: "connected" as const,
           identity: { email: "pilot@example.com" },
           isDefault: true,
+          ...(mode().startsWith("write-") && mode() !== "write-unknown"
+            ? { access: "read" as const, canEnableEditing: true }
+            : {}),
         },
         {
           id: "synthetic-b",
@@ -28,6 +42,9 @@ const connections = () =>
           status: "connected" as const,
           identity: { email: "second@example.com" },
           isDefault: false,
+          ...(mode().startsWith("write-") && mode() !== "write-unknown"
+            ? { access: "read" as const, canEnableEditing: true }
+            : {}),
         },
       ]
     : [])
@@ -39,21 +56,23 @@ const fixture = (): NativeApp => ({
     "Read your TeamSnap Classic schedules, rosters and team discussions.",
   source: "ditto",
   version: "1",
-  enabled: mode() !== "paused",
+  enabled: !["paused", "write-paused"].includes(mode()),
   iconUrl: "",
   categories: ["Sports"],
-  connectionStatus:
-    mode() === "paused"
-      ? "needs_attention"
-      : connections().length
-        ? "connected"
-        : "available",
+  connectionStatus: ["paused", "write-paused"].includes(mode())
+    ? "needs_attention"
+    : connections().length
+      ? "connected"
+      : "available",
   statusUnavailable: false,
   providers: [
     {
       id: "teamsnap-native",
       authModel: "user_oauth",
-      canConnect: mode() !== "paused",
+      canConnect: !["paused", "write-paused"].includes(mode()),
+      ...(mode().startsWith("write-")
+        ? { supportedAccess: ["read" as const, "read_write" as const] }
+        : {}),
     },
   ],
   connections: connections(),
@@ -77,15 +96,50 @@ export const nativeAppRoutes: SimulatorRoute[] = [
   route(
     "POST",
     "/api/v5/connected-apps/:app/providers/:provider/connect",
-    ({ params }) => {
-      if (params.app !== "teamsnap" || mode() === "paused")
+    ({ params, body }) => {
+      if (
+        params.app !== "teamsnap" ||
+        params.provider !== "teamsnap-native" ||
+        ["paused", "write-paused"].includes(mode())
+      )
         return failure(404, "App unavailable")
+      if (
+        body.access !== undefined &&
+        body.access !== "read" &&
+        body.access !== "read_write"
+      )
+        return failure(400, "Invalid access")
+      const target =
+        typeof body.connectionId === "string" ? body.connectionId : undefined
+      if (target && !connections().some((account) => account.id === target))
+        return failure(404, "Account unavailable")
+      const access = body.access === "read_write" ? "read_write" : "read"
+      if (access === "read_write" && !mode().startsWith("write-"))
+        return failure(400, "Editing unavailable")
       const attemptId = crypto.randomUUID()
       attempts.set(attemptId, { expiresAt: Date.now() + 600_000 })
       // Retain a brief expired response even when polling has already stopped.
       window.setTimeout(() => attempts.delete(attemptId), 660_000)
       window.setTimeout(
         () => {
+          const attempt = attempts.get(attemptId)
+          if (!attempt) return
+          if (
+            mode() === "write-denied" ||
+            (target && !connections().some((account) => account.id === target))
+          ) {
+            attempt.failed = true
+            return
+          }
+          if (target) {
+            accounts = connections().map((account) =>
+              account.id === target
+                ? { ...account, access, canEnableEditing: access === "read" }
+                : account
+            )
+            attempt.connectionId = target
+            return
+          }
           let id = "synthetic-new"
           while (connections().some((account) => account.id === id))
             id += "-next"
@@ -99,10 +153,13 @@ export const nativeAppRoutes: SimulatorRoute[] = [
               status: "connected",
               identity: { email: "new@example.com" },
               isDefault: connections().length === 0,
+              access,
+              canEnableEditing:
+                access === "read" && mode().startsWith("write-"),
             },
           ]
         },
-        mode() === "waiting" ? 180_000 : 800
+        ["waiting", "write-waiting"].includes(mode()) ? 180_000 : 800
       )
       return {
         attemptId,
@@ -122,6 +179,7 @@ export const nativeAppRoutes: SimulatorRoute[] = [
       )
         return failure(404, "Connection attempt unavailable")
       if (attempt.expiresAt <= Date.now()) return { status: "expired" }
+      if (attempt.failed) return { status: "failed" }
       if (!attempt.connectionId) return { status: "pending" }
       return connections().some(
         (account) => account.id === attempt.connectionId

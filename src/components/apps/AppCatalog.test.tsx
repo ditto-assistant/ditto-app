@@ -25,6 +25,8 @@ vi.mock("@/hooks/useNativeApps", () => ({
     connect: vi.fn(),
     busyApp: () => "",
     checkApp: () => "",
+    isChecking: () => false,
+    isConnecting: () => false,
   }),
   useRefreshNativeApps: () => vi.fn(),
   completeNativeAppCallback: vi.fn(),

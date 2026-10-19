@@ -4,6 +4,7 @@ import ConnectionAccountIdentity, {
   maskEmail,
 } from "./ConnectionAccountIdentity"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
+import { nativeAppConnectAccess } from "@/api/nativeApps"
 import {
   completeNativeAppCallback,
   useConnectNativeApp,
@@ -347,7 +348,12 @@ export const AppCatalog: Component<{
           app.enabled && app.providers.some((provider) => provider.canConnect)
             ? () => {
                 const provider = app.providers.find((item) => item.canConnect)
-                if (provider) void ownedConnect.connect(app.id, provider.id)
+                if (provider)
+                  void ownedConnect.connect(
+                    app.id,
+                    provider.id,
+                    nativeAppConnectAccess(provider)
+                  )
               }
             : undefined,
       }

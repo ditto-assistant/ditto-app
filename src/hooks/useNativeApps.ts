@@ -4,6 +4,7 @@ import {
   connectNativeApp,
   getNativeAppConnectAttempt,
   listNativeApps,
+  type NativeAppAuthorization,
 } from "@/api/nativeApps"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -48,6 +49,7 @@ export function useConnectNativeApp() {
   type Attempt = {
     appId: string
     providerId: string
+    authorization: NativeAppAuthorization
     user: NonNullable<ReturnType<typeof user>>
     popup: Window
     id?: string
@@ -103,6 +105,25 @@ export function useConnectNativeApp() {
     attempt === candidate &&
     candidate.generation === generation &&
     user()?.uid === candidate.user.uid
+  const matches = (
+    appId: string,
+    providerId: string,
+    authorization: NativeAppAuthorization = {}
+  ) =>
+    attempt?.appId === appId &&
+    attempt.providerId === providerId &&
+    attempt.authorization.connectionId === authorization.connectionId &&
+    attempt.authorization.access === authorization.access
+  const isChecking = (
+    appId: string,
+    providerId: string,
+    authorization: NativeAppAuthorization = {}
+  ) => checkApp() === appId && matches(appId, providerId, authorization)
+  const isConnecting = (
+    appId: string,
+    providerId: string,
+    authorization: NativeAppAuthorization = {}
+  ) => busyApp() === appId && matches(appId, providerId, authorization)
   const check = async (candidate: Attempt) => {
     if (!current(candidate) || !candidate.id || candidate.request) return
     const generation = candidate.generation
@@ -123,6 +144,13 @@ export function useConnectNativeApp() {
         forget()
         refresh()
         closePopup(candidate.popup)
+        if (
+          candidate.authorization.connectionId &&
+          receipt.connectionId !== candidate.authorization.connectionId
+        )
+          toast.error(
+            t(msg("Authorization did not match this account. Try again."))
+          )
       } else if (receipt.status === "failed" || receipt.status === "expired") {
         forget()
         toast.error(
@@ -241,14 +269,17 @@ export function useConnectNativeApp() {
     window.removeEventListener("message", onMessage)
   })
 
-  const connect = async (appId: string, providerId: string) => {
+  const connect = async (
+    appId: string,
+    providerId: string,
+    authorization: NativeAppAuthorization = {}
+  ) => {
     const signedInUser = user()
     if (busyApp() || !signedInUser) return
     if (
       attempt?.id &&
       current(attempt) &&
-      attempt.appId === appId &&
-      attempt.providerId === providerId
+      matches(appId, providerId, authorization)
     ) {
       // Resume the SAME receipt after a timeout, without opening another grant.
       // A same-owner reauthentication may supply a fresh Firebase user session.
@@ -273,6 +304,12 @@ export function useConnectNativeApp() {
     const candidate: Attempt = {
       appId,
       providerId,
+      // Copy only allowlisted intent; a later caller mutation cannot retarget
+      // an in-flight grant or make Check connection resume another account.
+      authorization: {
+        connectionId: authorization.connectionId,
+        access: authorization.access,
+      },
       user: signedInUser,
       popup,
       generation: 0,
@@ -291,6 +328,7 @@ export function useConnectNativeApp() {
     }, 30_000)
     try {
       const result = await connectNativeApp(appId, providerId, {
+        ...candidate.authorization,
         user: signedInUser,
         signal: request.signal,
       })
@@ -308,7 +346,7 @@ export function useConnectNativeApp() {
       toast.error(getErrorMessage(error))
     }
   }
-  return { connect, busyApp, checkApp }
+  return { connect, busyApp, checkApp, isChecking, isConnecting }
 }
 
 // The callback only wakes the opener; authenticated server status remains the

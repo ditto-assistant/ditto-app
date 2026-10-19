@@ -96,6 +96,92 @@ describe("native app OAuth completion", () => {
     await Promise.resolve()
   }
 
+  it("resumes only the exact paused account and access intent without another grant", async () => {
+    vi.useFakeTimers()
+    const hook = mount()
+    const intent = { connectionId: "account-a", access: "read_write" as const }
+    await hook.connect("teamsnap", "teamsnap-native", intent)
+    expect(mocks.connect.mock.calls[0][2]).toMatchObject(intent)
+    intent.connectionId = "mutated-caller-value"
+    await vi.advanceTimersByTimeAsync(120000)
+    const original = {
+      connectionId: "account-a",
+      access: "read_write" as const,
+    }
+    expect(hook.isChecking("teamsnap", "teamsnap-native", original)).toBe(true)
+    expect(
+      hook.isChecking("teamsnap", "teamsnap-native", {
+        connectionId: "account-b",
+        access: "read_write",
+      })
+    ).toBe(false)
+    expect(
+      hook.isChecking("teamsnap", "teamsnap-native", {
+        connectionId: "account-a",
+        access: "read",
+      })
+    ).toBe(false)
+    await hook.connect("teamsnap", "teamsnap-native", original)
+    expect(mocks.connect).toHaveBeenCalledTimes(1)
+    expect(hook.isConnecting("teamsnap", "teamsnap-native", original)).toBe(
+      true
+    )
+  })
+
+  it("does not resume account A when another account explicitly starts an editing grant", async () => {
+    vi.useFakeTimers()
+    const hook = mount()
+    await hook.connect("teamsnap", "teamsnap-native", {
+      connectionId: "account-a",
+      access: "read_write",
+    })
+    await vi.advanceTimersByTimeAsync(120000)
+    const before = mocks.status.mock.calls.length
+    await hook.connect("teamsnap", "teamsnap-native", {
+      connectionId: "account-b",
+      access: "read_write",
+    })
+    expect(mocks.status).toHaveBeenCalledTimes(before)
+    expect(mocks.connect).toHaveBeenCalledTimes(1)
+    expect(hook.busyApp()).toBe("")
+    popup.closed = true
+    mocks.connect.mockResolvedValue({
+      authorizationUrl: "https://provider.example/authorize",
+      attemptId: "attempt-b",
+    })
+    await hook.connect("teamsnap", "teamsnap-native", {
+      connectionId: "account-b",
+      access: "read_write",
+    })
+    expect(mocks.connect.mock.calls[1][2]).toMatchObject({
+      connectionId: "account-b",
+      access: "read_write",
+    })
+    expect(mocks.status.mock.calls.at(-1)?.[2]).toBe("attempt-b")
+  })
+
+  it("rejects a connected receipt for another target account without claiming an upgrade", async () => {
+    mocks.status.mockResolvedValue({
+      status: "connected",
+      connectionId: "other-account",
+    })
+    const hook = mount()
+    await hook.connect("teamsnap", "teamsnap-native", {
+      connectionId: "account-a",
+      access: "read_write",
+    })
+    expect(hook.busyApp()).toBe("")
+    expect(mocks.toast).toHaveBeenCalledWith(
+      "Authorization did not match this account. Try again."
+    )
+    expect(
+      hook.isChecking("teamsnap", "teamsnap-native", {
+        connectionId: "account-a",
+        access: "read_write",
+      })
+    ).toBe(false)
+  })
+
   it("finishes without an opener message while the provider window remains open, only after its authenticated receipt", async () => {
     vi.useFakeTimers()
     const invalidate = vi.spyOn(client, "invalidateQueries"),
