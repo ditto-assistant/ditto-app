@@ -345,8 +345,38 @@
   font-variant-numeric: tabular-nums;
 }
 .v2-studio-image-adjustments input {
-  width: 105px;
-  accent-color: var(--v2-action);
+  width: 116px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.v2-studio-image-adjustments input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--v2-muted);
+}
+.v2-studio-image-adjustments input::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--v2-muted);
+}
+.v2-studio-image-adjustments input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid var(--v2-ink);
+  background: var(--v2-surface);
+  box-shadow: none;
+}
+.v2-studio-image-adjustments input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--v2-ink);
+  background: var(--v2-surface);
+  box-shadow: none;
 }
 .v2-studio-image-manual-actions {
   margin-left: auto;
@@ -633,6 +663,37 @@
     order: 2;
   }
 
+  .v2-studio-image-sidebar:has(.v2-studio-image-manual-tools),
+  .v2-studio-image-sidebar:has(.v2-studio-image-adjustments) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .v2-studio-image-manual-tools,
+  .v2-studio-image-adjustments,
+  .v2-studio-image-manual-actions {
+    grid-column: 1;
+  }
+
+  .v2-studio-image-manual-actions {
+    margin-left: 0;
+  }
+
+  .v2-studio-image-adjustments {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .v2-studio-image-adjustments label {
+    display: grid;
+    gap: 2px;
+  }
+
+  .v2-studio-image-adjustments input {
+    width: min(100%, 180px);
+  }
+
   .v2-studio-image-stage {
     order: 1;
     height: min(60dvh, 540px);
@@ -677,6 +738,20 @@
 }
 
 @media (max-width: 620px) {
+  .v2-studio-image-adjustments {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .v2-studio-image-adjustments label {
+    grid-template-columns: 110px minmax(0, 1fr);
+    align-items: center;
+    min-height: 36px;
+  }
+
+  .v2-studio-image-adjustments input {
+    width: 100%;
+  }
+
   .v2-studio-image-sidebar {
     grid-template-columns: minmax(0, 1fr);
     padding: 6px 8px;
