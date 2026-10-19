@@ -82,6 +82,8 @@ export const nativeAppRoutes: SimulatorRoute[] = [
         return failure(404, "App unavailable")
       const attemptId = crypto.randomUUID()
       attempts.set(attemptId, { expiresAt: Date.now() + 600_000 })
+      // Retain a brief expired response even when polling has already stopped.
+      window.setTimeout(() => attempts.delete(attemptId), 660_000)
       window.setTimeout(
         () => {
           let id = "synthetic-new"

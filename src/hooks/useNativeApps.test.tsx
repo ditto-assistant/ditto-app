@@ -3,12 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useConnectNativeApp } from "./useNativeApps"
+import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   status: vi.fn(),
   list: vi.fn(),
   user: () => ({ uid: "owner" }),
   toast: vi.fn(),
+  notify: vi.fn(),
 }))
 vi.mock("@/api/nativeApps", () => ({
   connectNativeApp: mocks.connect,
@@ -22,6 +24,7 @@ vi.mock("@/lib/apiBase", () => ({
   getAPIBaseURL: () => "https://api.example.com",
 }))
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toast } }))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 
 describe("native app OAuth completion", () => {
   let client: QueryClient
@@ -47,6 +50,7 @@ describe("native app OAuth completion", () => {
     mocks.status.mockReset().mockResolvedValue({ status: "pending" })
     mocks.list.mockReset()
     mocks.toast.mockReset()
+    mocks.notify.mockReset()
     mocks.user = () => ({ uid: "owner" })
   })
   afterEach(() => {
@@ -221,6 +225,44 @@ describe("native app OAuth completion", () => {
     expect(popup.close).toHaveBeenCalledTimes(1)
   })
 
+  it("offers accurate Check connection recovery after the provider window closed before timeout", async () => {
+    vi.useFakeTimers()
+    const hook = mount()
+    await hook.connect("teamsnap", "teamsnap-native")
+    popup.closed = true
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(hook.busyApp()).toBe("")
+    expect(hook.checkApp()).toBe("teamsnap")
+    expect(mocks.toast).toHaveBeenCalledWith(
+      "The connection window is closed. Choose Check connection to see whether authorization finished."
+    )
+    mocks.status.mockResolvedValue({
+      status: "connected",
+      connectionId: "account",
+    })
+    await hook.connect("teamsnap", "teamsnap-native")
+    expect(mocks.connect).toHaveBeenCalledTimes(1)
+    expect(hook.checkApp()).toBe("")
+  })
+
+  it("retains a validated generic callback after the receipt-less wait timed out", async () => {
+    vi.useFakeTimers()
+    mocks.connect.mockResolvedValue({
+      authorizationUrl: "https://provider.example/authorize",
+    })
+    const hook = mount(),
+      invalidate = vi.spyOn(client, "invalidateQueries")
+    await hook.connect("legacy", "native-legacy")
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(hook.busyApp()).toBe("")
+    expect(invalidate).toHaveBeenCalledTimes(4)
+    signal("https://attacker.example", popup as unknown as Window, "legacy")
+    expect(invalidate).toHaveBeenCalledTimes(4)
+    signal("https://api.example.com", popup as unknown as Window, "legacy")
+    expect(invalidate).toHaveBeenCalledTimes(8)
+    expect(mocks.status).not.toHaveBeenCalled()
+  })
+
   it("ignores and aborts a receipt returning after the user changes", async () => {
     const [user, setUser] = createSignal({ uid: "owner" })
     mocks.user = user
@@ -302,6 +344,104 @@ describe("native app OAuth completion", () => {
       expect(mocks.toast).toHaveBeenCalled()
     }
   )
+
+  it.each([
+    new AuthRequiredError(),
+    new DittoHTTPError(401, "private diagnostics", { referenceId: "auth-ref" }),
+  ])(
+    "pauses auth failures with the canonical sign-in action and keeps only the owned attempt",
+    async (error) => {
+      vi.useFakeTimers()
+      mocks.status.mockRejectedValueOnce(error)
+      const hook = mount(),
+        invalidate = vi.spyOn(client, "invalidateQueries")
+      await hook.connect("teamsnap", "teamsnap-native")
+      expect(hook.busyApp()).toBe("")
+      expect(hook.checkApp()).toBe("teamsnap")
+      expect(mocks.notify).toHaveBeenCalledWith(error, expect.any(Function), {
+        operation: "Could not check the connection",
+        where: "Apps › authorization",
+      })
+      expect(mocks.toast).not.toHaveBeenCalled()
+      expect(popup.close).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(120000)
+      expect(mocks.status).toHaveBeenCalledTimes(1)
+      expect(invalidate).not.toHaveBeenCalled()
+      mocks.status.mockResolvedValue({
+        status: "connected",
+        connectionId: "account",
+      })
+      await hook.connect("teamsnap", "teamsnap-native")
+      expect(mocks.connect).toHaveBeenCalledTimes(1)
+      expect(hook.checkApp()).toBe("")
+    }
+  )
+
+  it("expires a missing receipt and allows a fresh explicit Connect without polling it forever", async () => {
+    vi.useFakeTimers()
+    mocks.status.mockRejectedValueOnce(
+      new DittoHTTPError(404, "private receipt lookup details")
+    )
+    const hook = mount(),
+      invalidate = vi.spyOn(client, "invalidateQueries")
+    await hook.connect("teamsnap", "teamsnap-native")
+    expect(hook.busyApp()).toBe("")
+    expect(hook.checkApp()).toBe("")
+    expect(popup.close).toHaveBeenCalledTimes(1)
+    expect(mocks.toast).toHaveBeenCalledWith(
+      "This connection check expired. Review your connected accounts or connect again."
+    )
+    expect(invalidate).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(mocks.status).toHaveBeenCalledTimes(1)
+    expect(mocks.connect).toHaveBeenCalledTimes(1)
+    mocks.connect.mockResolvedValue({
+      authorizationUrl: "https://provider.example/fresh",
+      attemptId: "fresh-attempt",
+    })
+    await hook.connect("teamsnap", "teamsnap-native")
+    expect(mocks.connect).toHaveBeenCalledTimes(2)
+    expect(mocks.status).toHaveBeenLastCalledWith(
+      "teamsnap",
+      "teamsnap-native",
+      "fresh-attempt",
+      expect.any(Object)
+    )
+    expect(hook.busyApp()).toBe("teamsnap")
+  })
+
+  it("uses the fresh same-owner Firebase session when resuming after sign-in", async () => {
+    const [user, setUser] = createSignal({ uid: "owner", session: "old" })
+    mocks.user = user
+    mocks.status.mockRejectedValueOnce(new AuthRequiredError())
+    const hook = mount()
+    await hook.connect("teamsnap", "teamsnap-native")
+    expect(hook.checkApp()).toBe("teamsnap")
+    const freshUser = { uid: "owner", session: "fresh" }
+    setUser(freshUser)
+    await hook.connect("teamsnap", "teamsnap-native")
+    expect(mocks.status.mock.lastCall![3].user).toBe(freshUser)
+    expect(mocks.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it("ignores a late auth failure after switching owners", async () => {
+    const [user, setUser] = createSignal({ uid: "owner" })
+    mocks.user = user
+    let reject!: (error: unknown) => void
+    mocks.status.mockReturnValue(
+      new Promise((_resolve, fail) => {
+        reject = fail
+      })
+    )
+    const hook = mount()
+    await hook.connect("teamsnap", "teamsnap-native")
+    setUser({ uid: "other" })
+    await waitFor(() => expect(hook.busyApp()).toBe(""))
+    reject(new AuthRequiredError())
+    await Promise.resolve()
+    expect(mocks.notify).not.toHaveBeenCalled()
+    expect(hook.checkApp()).toBe("")
+  })
 
   it("retries transport failures without creating a second OAuth grant", async () => {
     vi.useFakeTimers()

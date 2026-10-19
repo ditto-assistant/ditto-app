@@ -8,7 +8,8 @@ import {
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { toast } from "@/lib/toast"
-import { getErrorMessage } from "@/types/errors"
+import { getErrorMessage, hasErrorStatus } from "@/types/errors"
+import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
@@ -138,7 +139,30 @@ export function useConnectNativeApp() {
               )
         )
       }
-    } catch {
+    } catch (error) {
+      if (!current(candidate, generation)) return
+      if (hasErrorStatus(error, 404)) {
+        // A pruned/missing receipt cannot ever complete this check. Re-read
+        // accounts without claiming the grant failed or creating another grant.
+        forget()
+        popup = null
+        closePopup(candidate.popup)
+        refresh()
+        toast.error(
+          t(
+            msg(
+              "This connection check expired. Review your connected accounts or connect again."
+            )
+          )
+        )
+      } else if (hasErrorStatus(error, 401)) {
+        stop()
+        setCheckApp(candidate.appId)
+        notifyError(error, t, {
+          operation: t(msg("Could not check the connection")),
+          where: "Apps › authorization",
+        })
+      }
       // Transient errors are not a failed grant. Keep the bounded status check
       // alive without repeatedly invalidating unrelated query-backed surfaces.
     } finally {
@@ -164,14 +188,22 @@ export function useConnectNativeApp() {
       if (candidate.id) {
         setCheckApp(candidate.appId)
         toast.error(
-          t(
-            msg(
-              "Still waiting for authorization. Finish in the connection window, then choose Check connection."
-            )
-          )
+          candidate.popup.closed
+            ? t(
+                msg(
+                  "The connection window is closed. Choose Check connection to see whether authorization finished."
+                )
+              )
+            : t(
+                msg(
+                  "Still waiting for authorization. Finish in the connection window, then choose Check connection."
+                )
+              )
         )
       } else {
-        forget()
+        // Preserve the candidate for a validated late callback. stop() has
+        // already bounded the timers; only in-flight requests use an older
+        // generation, while onMessage validates this live candidate and owner.
         refresh()
       }
     }, 120_000)
@@ -219,6 +251,8 @@ export function useConnectNativeApp() {
       attempt.providerId === providerId
     ) {
       // Resume the SAME receipt after a timeout, without opening another grant.
+      // A same-owner reauthentication may supply a fresh Firebase user session.
+      attempt.user = signedInUser
       focusPopup(attempt.popup)
       start(attempt)
       return

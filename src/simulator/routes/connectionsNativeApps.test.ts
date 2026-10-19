@@ -62,5 +62,7 @@ describe("native connection simulator fixture", () => {
     expect(receipt(attemptB.attemptId)).toEqual({ status: "failed" })
     await vi.advanceTimersByTimeAsync(600_000)
     expect(receipt(attemptA.attemptId)).toEqual({ status: "expired" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(receipt(attemptA.attemptId)).toMatchObject({ status: 404 })
   })
 })
