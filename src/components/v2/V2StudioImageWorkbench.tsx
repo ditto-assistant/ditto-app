@@ -131,6 +131,11 @@ export default function V2StudioImageWorkbench(
   const [tool, setTool] = createSignal<"create" | "edit" | "crop" | "adjust">(
     "create"
   )
+  const [toolTouched, setToolTouched] = createSignal(false)
+  const chooseTool = (next: "create" | "edit" | "crop" | "adjust") => {
+    setToolTouched(true)
+    setTool(next)
+  }
   const [viewMode, setViewMode] = createSignal<"fit" | "fill">("fit")
   const [viewPosition, setViewPosition] = createSignal({ x: 50, y: 50 })
   let panStart: {
@@ -270,6 +275,7 @@ export default function V2StudioImageWorkbench(
   ) => {
     if (currentObjectURL) URL.revokeObjectURL(currentObjectURL)
     currentObjectURL = value ? URL.createObjectURL(value.blob) : ""
+    setImageReady(false)
     setLoaded(
       value
         ? {
@@ -280,7 +286,6 @@ export default function V2StudioImageWorkbench(
           }
         : null
     )
-    setImageReady(false)
   }
 
   const readImage = async (
@@ -316,6 +321,7 @@ export default function V2StudioImageWorkbench(
       batch(() => {
         setProject(first?.manifest ?? null)
         setLocalRevision(first?.localRevision ?? 0)
+        setToolTouched(false)
         setTool(first ? "edit" : "create")
         setSourceTab("projects")
         setSourcesOpen(false)
@@ -324,6 +330,11 @@ export default function V2StudioImageWorkbench(
       })
     })
   )
+
+  createEffect(() => {
+    if (planLocked() && project() && tool() === "edit" && !toolTouched())
+      setTool("adjust")
+  })
 
   createEffect(
     on(selectedKey, (key) => {
@@ -416,6 +427,7 @@ export default function V2StudioImageWorkbench(
         if (!next || !saveProject(next, current, 0)) return
       }
       directory.noteOpenedArtifact(artifact)
+      setToolTouched(false)
       setTool("edit")
       setSourcesOpen(false)
       setNotice("Library image opened in Studio.")
@@ -729,6 +741,7 @@ export default function V2StudioImageWorkbench(
                       onClick={() => {
                         setProject(draft.manifest)
                         setLocalRevision(draft.localRevision)
+                        setToolTouched(false)
                         setTool("edit")
                         setSourcesOpen(false)
                         setNotice("")
@@ -988,7 +1001,7 @@ export default function V2StudioImageWorkbench(
           <button
             type="button"
             aria-pressed={tool() === "create"}
-            onClick={() => setTool("create")}
+            onClick={() => chooseTool("create")}
           >
             Generate
           </button>
@@ -996,7 +1009,7 @@ export default function V2StudioImageWorkbench(
             type="button"
             aria-pressed={tool() === "edit"}
             disabled={!project()}
-            onClick={() => setTool("edit")}
+            onClick={() => chooseTool("edit")}
           >
             AI edit
           </button>
@@ -1004,7 +1017,7 @@ export default function V2StudioImageWorkbench(
             type="button"
             aria-pressed={tool() === "crop"}
             disabled={!project()}
-            onClick={() => setTool("crop")}
+            onClick={() => chooseTool("crop")}
           >
             Crop
           </button>
@@ -1012,7 +1025,7 @@ export default function V2StudioImageWorkbench(
             type="button"
             aria-pressed={tool() === "adjust"}
             disabled={!project()}
-            onClick={() => setTool("adjust")}
+            onClick={() => chooseTool("adjust")}
           >
             Adjust
           </button>

@@ -401,9 +401,15 @@ describe("Image Studio in the real app", () => {
     render(() => <V2StudioImageWorkbench />)
 
     expect(
+      screen
+        .getByRole("button", { name: "Adjust" })
+        .getAttribute("aria-pressed")
+    ).toBe("true")
+    expect(screen.getByRole("slider", { name: "Brightness" })).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    expect(
       screen.getByText(/plan doesn't include AI image generation or editing/)
     ).toBeTruthy()
-    await fireEvent.click(screen.getByRole("button", { name: "Generate" }))
     expect(screen.queryByRole("button", { name: "Create image" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Prompt" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "AI edit" }))
@@ -439,8 +445,12 @@ describe("Image Studio in the real app", () => {
     mocks.planTier = 0
     seedProject()
     render(() => <V2StudioImageWorkbench />)
-    await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     await fireEvent.click(screen.getByRole("button", { name: "Crop" }))
+    await waitFor(() =>
+      expect(
+        document.querySelector(".v2-studio-image-preview canvas")
+      ).not.toBeNull()
+    )
     await fireEvent.click(screen.getByRole("button", { name: "Rotate right" }))
     await fireEvent.click(screen.getByRole("button", { name: "Save version" }))
     await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
