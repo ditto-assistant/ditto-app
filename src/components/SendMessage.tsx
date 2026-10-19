@@ -237,9 +237,9 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import {
-  mergeAppMentionOptions,
   mentionAllowedByPolicy,
   mentionToolPolicy,
+  mergeAppMentionOptions,
 } from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
