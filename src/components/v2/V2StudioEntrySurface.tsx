@@ -1,4 +1,11 @@
-import { createMemo, createSignal, For, onMount, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import { toast } from "@/lib/toast"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
@@ -29,9 +36,19 @@ export default function V2StudioEntrySurface() {
     "images"
   )
   const [headerHost, setHeaderHost] = createSignal<HTMLElement | null>(null)
-  onMount(() =>
-    setHeaderHost(document.getElementById("v2-studio-header-controls"))
-  )
+  onMount(() => {
+    const findHeader = () => {
+      const host = document.getElementById("v2-studio-header-controls")
+      if (host) {
+        setHeaderHost(host)
+        observer.disconnect()
+      }
+    }
+    const observer = new MutationObserver(findHeader)
+    observer.observe(document.body, { childList: true, subtree: true })
+    findHeader()
+    onCleanup(() => observer.disconnect())
+  })
   const scope = (): StudioDocumentScope | null => {
     const uid = user()?.uid
     return uid && graph().ready ? { uid, graphKgID: graph().kgID } : null

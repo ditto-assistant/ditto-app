@@ -279,7 +279,25 @@
 .v2-studio-image-crop-outline {
   position: absolute;
   border: 1px solid white;
-  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 40%);
+  background-image:
+    linear-gradient(
+      to right,
+      transparent 33.2%,
+      rgb(255 255 255 / 65%) 33.3%,
+      transparent 33.4%,
+      transparent 66.5%,
+      rgb(255 255 255 / 65%) 66.6%,
+      transparent 66.7%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 33.2%,
+      rgb(255 255 255 / 65%) 33.3%,
+      transparent 33.4%,
+      transparent 66.5%,
+      rgb(255 255 255 / 65%) 66.6%,
+      transparent 66.7%
+    );
   pointer-events: none;
 }
 
