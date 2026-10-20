@@ -1038,6 +1038,23 @@ describe("replies", () => {
 })
 
 describe("message actions", () => {
+  it.each(["groupme", "GroupMe", " GROUPME "])(
+    "does not offer unimplemented %s actions",
+    (provider) => {
+      expect(
+        connectorMessageActions(
+          message({ messageId: "owned", isFromSelf: true, text: "Synthetic" }),
+          provider
+        )
+      ).toEqual({
+        canReply: false,
+        canReact: false,
+        canEdit: false,
+        canDelete: false,
+        canDeleteForEveryone: false,
+      })
+    }
+  )
   it("offers only what the platform will actually allow", () => {
     const mine = connectorMessageActions(
       message({ messageId: "500", isFromSelf: true, text: "mine" })

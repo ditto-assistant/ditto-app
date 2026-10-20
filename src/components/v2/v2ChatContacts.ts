@@ -189,6 +189,7 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   slack: "Slack",
   telegram: "Telegram",
   whatsapp: "WhatsApp",
+  groupme: "GroupMe",
 }
 
 /**

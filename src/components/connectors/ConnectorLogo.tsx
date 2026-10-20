@@ -47,6 +47,10 @@ const MCP_BRAND_SVGS: Record<string, string> = {
   openai: openaiSvg,
 }
 
+const BRAND_IMAGES: Record<string, string> = {
+  groupme: "/assets/integrations/groupme.png",
+}
+
 function resolveBrandSvg(
   key: string | undefined,
   mcpClient = false
@@ -125,6 +129,13 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   const label = (): string =>
     local["aria-label"] ?? `${local.provider ?? local.logoKey ?? "app"} logo`
   const glyphSize = (): number => local.size ?? 24
+  const image = (): string | undefined => {
+    for (const value of [local.logoKey, local.provider]) {
+      const key = value?.trim().toLowerCase()
+      if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
+    }
+    return undefined
+  }
 
   // `named` is false when an ancestor already carries the image role and its
   // label — the avatar wrapper below. Nesting a second named image inside the
@@ -133,11 +144,24 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
     <Show
       when={svg()}
       fallback={
-        <MessageCircle
-          size={glyphSize()}
-          class="text-muted-foreground"
-          aria-hidden="true"
-        />
+        <Show
+          when={image()}
+          fallback={
+            <MessageCircle
+              size={glyphSize()}
+              class="text-muted-foreground"
+              aria-hidden="true"
+            />
+          }
+        >
+          <img
+            src={image()}
+            width={glyphSize()}
+            height={glyphSize()}
+            alt={named ? label() : ""}
+            aria-hidden={named ? undefined : "true"}
+          />
+        </Show>
       }
     >
       {(content) => (

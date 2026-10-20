@@ -43,6 +43,7 @@ vi.mock("./SettingsAppShell", () => ({
       {props.children}
     </section>
   ),
+  SettingsAppStatusPill: () => <span>History connection status</span>,
   SettingsAppSection: (props: {
     children: JSX.Element
     title: JSX.Element
@@ -104,6 +105,159 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
 })
+
+describe("GroupMe shared account connection", () => {
+  it.each([false, true])(
+    "explains memory import and selects listed accounts, multiple=%s",
+    async (multiSelect) => {
+      const onConnect = vi.fn().mockResolvedValue({
+        kind: "challenge",
+        challenge: {
+          kind: "select",
+          field: "nativeConnectionID",
+          prompt:
+            "Choose the GroupMe account whose group messages you want to import into your Ditto memories.",
+          state: "opaque-state",
+          options: [
+            { id: "native-account", label: "Synthetic GroupMe account" },
+            { id: "second-account", label: "Second synthetic account" },
+          ],
+          multiSelect,
+        },
+      })
+      renderDialog(
+        () => ({
+          id: "groupme",
+          name: "GroupMe",
+          logoKey: "groupme",
+          description: "",
+          bot: null,
+          botInstalls: 0,
+          connected: false,
+          needsAttention: false,
+          comingSoon: false,
+          connector: {
+            id: "groupme",
+            name: "GroupMe",
+            authKind: "account",
+            logoKey: "groupme",
+            enabled: true,
+            comingSoon: false,
+            officialApi: true,
+            description: "",
+            setupSummary:
+              "Connecting imports group messages into Ditto memories. Sending uses your existing account permission.",
+            setupUrl: "",
+          },
+        }),
+        vi.fn(),
+        onConnect
+      )
+      expect(
+        screen.getByText(/Connecting imports group messages/)
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("textbox")).toBeNull()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect", exact: true })
+      )
+      await waitFor(() =>
+        expect(onConnect).toHaveBeenCalledWith("groupme", { start: "1" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByText("Synthetic GroupMe account")
+        ).toBeInTheDocument()
+      )
+      const select = screen.getByRole(
+        multiSelect ? "listbox" : "combobox"
+      ) as HTMLSelectElement
+      if (multiSelect) {
+        for (const option of Array.from(select.options)) option.selected = true
+        fireEvent.change(select)
+        expect(
+          Array.from(select.selectedOptions, (option) => option.value)
+        ).toEqual(["native-account", "second-account"])
+      } else {
+        fireEvent.change(select, { target: { value: "native-account" } })
+      }
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect", exact: true })
+      )
+      await waitFor(() =>
+        expect(onConnect).toHaveBeenLastCalledWith("groupme", {
+          nativeConnectionID: multiSelect
+            ? "native-account,second-account"
+            : "native-account",
+          _state: "opaque-state",
+        })
+      )
+    }
+  )
+})
+
+it.each([
+  { options: undefined, multiSelect: false },
+  { options: [], multiSelect: false },
+  {
+    options: [{ id: "second,account", label: "Unrepresentable choice" }],
+    multiSelect: false,
+  },
+  {
+    options: [{ id: "second,account", label: "Unrepresentable choice" }],
+    multiSelect: true,
+  },
+])(
+  "retries an empty account choice challenge without accepting arbitrary input: %s",
+  async ({ options, multiSelect }) => {
+    const onConnect = vi.fn().mockResolvedValue({
+      kind: "challenge",
+      challenge: {
+        kind: "select",
+        field: "nativeConnectionID",
+        prompt: "Choose account",
+        options,
+        multiSelect,
+        state: "opaque-state",
+      },
+    })
+    renderDialog(
+      () => ({
+        ...makeApp(makeConnection({ provider: "groupme" })),
+        connection: undefined,
+        connected: false,
+        connector: {
+          id: "groupme",
+          name: "GroupMe",
+          authKind: "account",
+          logoKey: "groupme",
+          enabled: true,
+          comingSoon: false,
+          officialApi: true,
+          description: "",
+          setupSummary: "",
+          setupUrl: "",
+        },
+      }),
+      vi.fn(),
+      onConnect
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Try connecting again"
+      )
+    )
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2))
+    expect(onConnect).toHaveBeenLastCalledWith("groupme", { start: "1" })
+  }
+)
 
 describe("ChatAppDialog connection diagnostics", () => {
   it.each([

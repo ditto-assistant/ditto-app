@@ -2045,6 +2045,26 @@ const simulatorConnectorCatalog = [
   },
 ]
 
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorConnectorCatalog.push({
+    id: "groupme",
+    name: "GroupMe",
+    authKind: "account",
+    logoKey: "groupme",
+    description:
+      "Read your GroupMe groups in Ditto and sync their messages into your memories.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary:
+      "Connect a personal GroupMe account in Apps first, then choose it here. Connecting imports group messages into Ditto memories. Sending uses that account's write permission. Direct messages, replies and file uploads are not supported.",
+    setupUrl: "https://dev.groupme.com/",
+  })
+}
+
 type SimulatorConnection = {
   id: string
   provider: string
@@ -2232,6 +2252,66 @@ const handleSimulatorRequest = (
       status: override.status,
       body: override.body,
       delayMs: override.delayMs,
+    }
+  }
+
+  // Opt-in GroupMe fixture owns its account-management requests as well as
+  // chat sends. It never opens OAuth or falls through to a real provider.
+  if (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("groupmeQA") &&
+    (path === "/api/v5/connected-apps" ||
+      path.startsWith("/api/v5/connected-apps/groupme/"))
+  ) {
+    if (method === "GET" && path === "/api/v5/connected-apps")
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          apps: [
+            {
+              id: "groupme",
+              name: "GroupMe",
+              description:
+                "Synthetic personal account shared with chat and memory import.",
+              version: "1",
+              source: "ditto",
+              enabled: true,
+              iconUrl: new URL(
+                "/assets/integrations/groupme.png",
+                window.location.href
+              ).href,
+              categories: ["Communication"],
+              connectionStatus: "connected",
+              statusUnavailable: false,
+              providers: [
+                {
+                  id: "groupme-native",
+                  authModel: "user_oauth",
+                  canConnect: false,
+                },
+              ],
+              capabilities: [],
+              connections: [
+                {
+                  id: "groupme-native-synthetic",
+                  provider: "groupme-native",
+                  status: "connected",
+                  label: "Synthetic personal GroupMe account",
+                  isDefault: true,
+                  access: "read_write",
+                },
+              ],
+            },
+          ],
+        },
+      }
+    return {
+      handled: true,
+      status: 400,
+      body: {
+        message: "This synthetic fixture does not change provider accounts.",
+      },
     }
   }
 
@@ -3584,6 +3664,39 @@ const handleSimulatorRequest = (
       (entry) => entry.id === provider
     )
     const creds = (options.body ?? {}) as Record<string, string>
+    if (provider === "groupme" && catalogEntry?.authKind === "account") {
+      if (!creds.nativeConnectionID) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            challenge: {
+              field: "nativeConnectionID",
+              kind: "select",
+              prompt:
+                "Choose the GroupMe account whose group messages you want to import into your Ditto memories.",
+              state: "groupme-synthetic-state",
+              options: [
+                {
+                  id: "groupme-native-synthetic",
+                  label: "Synthetic personal GroupMe account",
+                },
+              ],
+              multiSelect: false,
+            },
+          },
+        }
+      }
+      if (
+        creds.nativeConnectionID !== "groupme-native-synthetic" ||
+        creds._state !== "groupme-synthetic-state"
+      )
+        return {
+          handled: true,
+          status: 403,
+          body: { error: "Choose your existing GroupMe account." },
+        }
+    }
     // Telegram's two-round login: phone first, then the code challenge.
     if (catalogEntry?.authKind === "phone" && !creds._state) {
       return {

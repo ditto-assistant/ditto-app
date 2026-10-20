@@ -366,6 +366,102 @@ describe("AppCatalog", () => {
     expect(manage).toHaveBeenCalledOnce()
     expect(mocks.nativeConnect).not.toHaveBeenCalled()
   })
+  it("keeps GroupMe OAuth account management in its single chat app entry", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) GroupMe/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
+  it("keeps a connected GroupMe OAuth account visible before history import", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    app.connectionStatus = "connected"
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: false,
+            status: "available",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    expect(
+      await screen.findByRole("button", { name: /(?:Open|Manage) GroupMe/ })
+    ).toBeVisible()
+    expect(screen.queryByText("GroupMe agent accounts")).toBeNull()
+  })
+  it.each([
+    ["connecting", true, "Connecting"],
+    ["connected", false, "Connected"],
+  ] as const)(
+    "shows GroupMe account status %s with enabled=%s",
+    async (connectionStatus, enabled, label) => {
+      const app = classic()
+      Object.assign(app, {
+        id: "groupme",
+        name: "GroupMe",
+        connectionStatus,
+        enabled,
+      })
+      mocks.ownedApps = () => [app]
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "groupme",
+              name: "GroupMe",
+              description: "Personal account and chat",
+              categories: ["Communication"],
+              connected: false,
+              status: "available",
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      ))
+      await fireEvent.click(screen.getByRole("button", { name: /^Browse$/ }))
+      const manage = await screen.findByRole("button", {
+        name: /(?:Open|Manage) GroupMe/,
+      })
+      const row = manage.closest<HTMLElement>(".v2-settings-row")!
+      await waitFor(() => expect(within(row).getByText(label)).toBeVisible())
+      expect(within(row).queryByText("Needs attention")).toBeNull()
+    }
+  )
   it("retains native management for mixed-provider apps beside the existing chat row", async () => {
     const app = classic()
     app.id = "telegram"

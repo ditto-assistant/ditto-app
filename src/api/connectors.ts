@@ -20,7 +20,7 @@ import { Result } from "@/types/common"
 // Degrade the one connector instead of the page; `unknown` has no form branch,
 // so it renders read-only and existing switches stay exhaustive.
 export const ConnectorAuthKindSchema = z
-  .enum(["token", "phone", "oauth", "qr", "cookies", "unknown"])
+  .enum(["token", "phone", "oauth", "qr", "cookies", "account", "unknown"])
   .catch("unknown")
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
