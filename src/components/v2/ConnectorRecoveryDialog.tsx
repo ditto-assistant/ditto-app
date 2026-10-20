@@ -80,10 +80,15 @@ function RecoveryContent(props: RecoveryProps) {
           app={app()}
           paidPlanRequired={chat.requiresPaidPlan?.()}
           billingChecking={
-            chat.billingReady?.() === false && !chat.billingError?.()
+            chat.billingChecking?.() ||
+            (chat.billingReady?.() === false && !chat.billingError?.())
           }
           billingError={chat.billingError?.()}
           onRetryBilling={() => void chat.retryBilling?.()}
+          onViewPlans={() => {
+            props.onClose()
+            chat.openPlans()
+          }}
           onRefresh={chat.refreshConnections}
           onOpenChange={(open) => {
             if (!open) props.onClose()

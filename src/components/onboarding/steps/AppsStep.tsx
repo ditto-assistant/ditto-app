@@ -442,7 +442,8 @@ export default function AppsStep(props: {
         app={openChatApp()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
         billingChecking={
-          chat.billingReady?.() === false && !chat.billingError?.()
+          chat.billingChecking?.() ||
+          (chat.billingReady?.() === false && !chat.billingError?.())
         }
         billingError={chat.billingError?.()}
         onRetryBilling={() => void chat.retryBilling?.()}

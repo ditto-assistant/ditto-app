@@ -546,10 +546,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         app={openChatApp()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
         billingChecking={
-          chat.billingReady?.() === false && !chat.billingError?.()
+          chat.billingChecking?.() ||
+          (chat.billingReady?.() === false && !chat.billingError?.())
         }
         billingError={chat.billingError?.()}
         onRetryBilling={() => void chat.retryBilling?.()}
+        onViewPlans={() => {
+          setOpenAppId(null)
+          chat.openPlans()
+        }}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)

@@ -103,9 +103,109 @@ const renderDialog = (
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it("keeps plan navigation guidance when onboarding has no plans callback", () => {
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(/After setup, choose a plan in Settings › Plans & usage/)
+    ).toBeVisible()
+  })
+  it("offers plans and a fresh entitlement check without connecting automatically", () => {
+    const [restricted, setRestricted] = createSignal(true)
+    const plans = vi.fn()
+    const retry = vi.fn()
+    const connect = vi.fn()
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired={restricted()}
+        onRetryBilling={retry}
+        onViewPlans={plans}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={connect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(retry).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    expect(plans).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Refresh plan access" }))
+    expect(retry).toHaveBeenCalledTimes(2)
+    setRestricted(false)
+    expect(screen.queryByRole("button", { name: "View plans" })).toBeNull()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(connect).not.toHaveBeenCalled()
+  })
+  it.each(["paid", "closed", "timeout"])(
+    "bounds automatic entitlement checks and stops when %s",
+    async (stop) => {
+      vi.useFakeTimers()
+      const [app, setApp] = createSignal<ChatApp | null>(
+        makeApp(makeConnection())
+      )
+      const [restricted, setRestricted] = createSignal(true)
+      const retry = vi.fn()
+      render(() => (
+        <ChatAppDialog
+          app={app()}
+          paidPlanRequired={restricted()}
+          onRetryBilling={retry}
+          onRefresh={vi.fn()}
+          onOpenChange={vi.fn()}
+          onConnect={vi.fn()}
+          onDisconnect={vi.fn()}
+        />
+      ))
+      expect(retry).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(retry).toHaveBeenCalledTimes(2)
+      if (stop === "paid") setRestricted(false)
+      if (stop === "closed") setApp(null)
+      if (stop === "timeout") await vi.advanceTimersByTimeAsync(60_000)
+      const count = retry.mock.calls.length
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(retry).toHaveBeenCalledTimes(count)
+    }
+  )
+  it("does not poll plan access while the app is in the background", async () => {
+    vi.useFakeTimers()
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    const retry = vi.fn()
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired
+        onRetryBilling={retry}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(retry).not.toHaveBeenCalled()
+    visibility.mockReturnValue("visible")
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
   it("explains unavailable billing for an uninstalled paid bot", () => {
     render(() => (
       <ChatAppDialog

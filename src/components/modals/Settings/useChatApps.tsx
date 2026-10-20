@@ -16,6 +16,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
+import { useAuth } from "@/hooks/useAuth"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -46,7 +47,12 @@ export function useChatApps(
 ) {
   const t = useT()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const resourceBilling = useResourceBilling()
+  const openPlans = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
   const requiresPaidPlan = () =>
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -242,11 +248,17 @@ export function useChatApps(
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ): Promise<ConnectStep> => {
+    const actorID = user()?.uid
     let billingSnapshot = resourceBilling.snapshot()
-    if (!billingSnapshot) {
+    // A cached denial can predate a just-settled subscription. Recheck the
+    // server before refusing; a billing-return URL never grants access.
+    if (
+      !billingSnapshot ||
+      flexiblePlanRestricts(billingSnapshot, "paidChatConnections")
+    ) {
       const result = await resourceBilling.query.refetch()
-      if (signal?.aborted) return { kind: "error" }
-      if (!result.data) {
+      if (signal?.aborted || user()?.uid !== actorID) return { kind: "error" }
+      if (result.isError || !result.data) {
         toast.error(t(msg("Unable to load billing status. Try again.")))
         return { kind: "error" }
       }
@@ -257,8 +269,7 @@ export function useChatApps(
     if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
       toast.error(t(msg("Chat connections require a paid plan")))
       if (options.openBillingOnPaidPlanRequired) {
-        setSettingsSurfaceTab("usage")
-        requestSettings()
+        openPlans()
       }
       return { kind: "error" }
     }
@@ -355,9 +366,13 @@ export function useChatApps(
     handleConnect,
     handleDisconnect,
     requiresPaidPlan,
+    openPlans,
+    billingChecking: () =>
+      !!resourceBilling.query.isFetching && requiresPaidPlan(),
     billingReady: () => resourceBilling.snapshot() !== undefined,
     billingError: () =>
-      !resourceBilling.snapshot() && resourceBilling.query.isError,
+      resourceBilling.query.isError &&
+      (!resourceBilling.snapshot() || requiresPaidPlan()),
     retryBilling: () => resourceBilling.query.refetch(),
   }
 }

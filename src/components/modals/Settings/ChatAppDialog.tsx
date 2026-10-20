@@ -166,6 +166,7 @@ export const ChatAppDialog: Component<{
   billingChecking?: boolean
   billingError?: boolean
   onRetryBilling?: () => void
+  onViewPlans?: () => void
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -178,6 +179,37 @@ export const ChatAppDialog: Component<{
   const billingAvailable = () =>
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
+
+  // Recheck only while a blocked chat dialog is open. A webhook may settle
+  // shortly after the browser returns; stop after one minute or on close.
+  createEffect(
+    on(
+      () => props.app?.id,
+      (id) => {
+        if (!id || !props.onRetryBilling) return
+        const refresh = () => {
+          if (
+            props.paidPlanRequired &&
+            !props.billingChecking &&
+            !props.billingError &&
+            document.visibilityState !== "hidden"
+          ) {
+            props.onRetryBilling?.()
+          }
+        }
+        refresh()
+        const interval = window.setInterval(refresh, 5_000)
+        const stop = window.setTimeout(
+          () => window.clearInterval(interval),
+          60_000
+        )
+        onCleanup(() => {
+          window.clearInterval(interval)
+          window.clearTimeout(stop)
+        })
+      }
+    )
+  )
 
   createEffect(
     on(openConnectionID, (connectionID) => {
@@ -235,12 +267,46 @@ export const ChatAppDialog: Component<{
               !props.billingError
             }
           >
-            <p role="status" class="p-3 text-sm">
-              <T>
-                Chat connections require a paid plan. Compare plans in Settings
-                › Usage to connect this app.
-              </T>
-            </p>
+            <div role="status" class="space-y-3 p-3 text-sm">
+              <p>
+                <T>
+                  Chat connections require a paid plan. Other app connections
+                  are available on Free.
+                </T>
+              </p>
+              <Show when={!props.onViewPlans}>
+                <p>
+                  <T>
+                    After setup, choose a plan in Settings › Plans &amp; usage.
+                  </T>
+                </p>
+              </Show>
+              <div class="flex flex-wrap gap-2">
+                <Show when={props.onViewPlans}>
+                  <Button
+                    class="min-h-11"
+                    onClick={() => props.onViewPlans?.()}
+                  >
+                    <T>View plans</T>
+                  </Button>
+                </Show>
+                <Show when={props.onRetryBilling}>
+                  <Button
+                    variant="outline"
+                    class="min-h-11"
+                    onClick={() => props.onRetryBilling?.()}
+                  >
+                    <T>Refresh plan access</T>
+                  </Button>
+                </Show>
+              </div>
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Already subscribed? Your access updates after payment is
+                  confirmed.
+                </T>
+              </p>
+            </div>
           </Show>
           <SettingsAppSection
             title={<T>Chat history</T>}
@@ -293,10 +359,7 @@ export const ChatAppDialog: Component<{
                       </Show>
                     }
                   >
-                    <T>
-                      Using the Ditto bot in this app requires a paid plan.
-                      Compare plans in Settings › Usage.
-                    </T>
+                    <T>Using the Ditto bot in this app requires a paid plan.</T>
                   </Show>
                 </p>
               }

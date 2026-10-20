@@ -16,6 +16,10 @@ export function useResourceBilling(
     enabled: !!user()?.uid,
     retry: false,
     staleTime: 15_000,
+    // Stripe may finish in another browser/PWA window. Billing authority must
+    // refresh on return even if the pre-checkout Free snapshot is still fresh.
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
   const [snapshot, setSnapshot] = createSignal<BillingResources>()
   let identity = ""
