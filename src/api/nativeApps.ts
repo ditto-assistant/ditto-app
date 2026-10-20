@@ -74,10 +74,11 @@ export type NativeAppAuthorization = {
 }
 /** Older adapters keep their existing connect behavior and request no new scope. */
 export const nativeAppConnectAccess = (
-  provider: NativeApp["providers"][number]
+  provider: NativeApp["providers"][number],
+  writeAccess = true
 ): NativeAppAuthorization =>
   provider.supportedAccess?.includes("read_write")
-    ? { access: "read_write" }
+    ? { access: writeAccess ? "read_write" : "read" }
     : {}
 export const NativeAppConnectAttemptSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("connected"), connectionId: z.string().min(1) }),

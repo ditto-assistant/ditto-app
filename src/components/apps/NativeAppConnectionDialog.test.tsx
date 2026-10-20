@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   uid: "owner",
   checking: "",
+  activity: (() => "") as () => string,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
@@ -26,8 +27,8 @@ vi.mock("@/hooks/useNativeApps", () => ({
   useRefreshNativeApps: () => vi.fn(),
   useConnectNativeApp: () => ({
     connect: mocks.connect,
-    busyApp: () => "",
-    checkApp: () => "",
+    busyApp: () => (mocks.activity() === "busy" ? "teamsnap" : ""),
+    checkApp: () => (mocks.activity() === "paused" ? "teamsnap" : ""),
     isChecking: (
       _app: string,
       _provider: string,
@@ -85,6 +86,7 @@ beforeEach(() => {
   mocks.confirm.mockReset().mockResolvedValue(true)
   mocks.uid = "owner"
   mocks.checking = ""
+  mocks.activity = () => ""
 })
 afterEach(cleanup)
 
@@ -219,6 +221,99 @@ describe("native app editing access", () => {
         "teamsnap-native",
         support ? { access: "read_write" } : {}
       )
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole("checkbox", { name: /Write access/ }) !== null
+      ).toBe(support)
     }
   )
+  it("keeps an unchecked choice through metadata refetch, denied OAuth and explicit retry", async () => {
+    const app = fixture()
+    app.connections = []
+    const setApp = mount(app)
+    const checkbox = screen.getByRole("checkbox", {
+      name: /Write access/,
+    }) as HTMLInputElement
+    expect(checkbox.checked).toBe(true)
+    await fireEvent.click(checkbox)
+    expect(checkbox.checked).toBe(false)
+    mocks.connect.mockResolvedValue(false)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Connect TeamSnap Classic" })
+    )
+    setApp({ ...app, providers: app.providers.map((p) => ({ ...p })) })
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("checkbox", {
+            name: /Write access/,
+          }) as HTMLInputElement
+        ).checked
+      ).toBe(false)
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Connect TeamSnap Classic" })
+    )
+    expect(mocks.connect.mock.calls).toEqual([
+      ["teamsnap", "teamsnap-native", { access: "read" }],
+      ["teamsnap", "teamsnap-native", { access: "read" }],
+    ])
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+  it.each(["busy", "paused"] as const)(
+    "locks the displayed permission during %s authorization",
+    async (phase) => {
+      const app = fixture()
+      app.connections = []
+      const [activity, setActivity] = createSignal("")
+      mocks.activity = activity
+      mount(app)
+      await fireEvent.click(
+        screen.getByRole("checkbox", { name: /Write access/ })
+      )
+      setActivity(phase)
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("checkbox", {
+              name: /Write access/,
+            }) as HTMLInputElement
+          ).disabled
+        ).toBe(true)
+      )
+      await fireEvent.change(
+        screen.getByRole("checkbox", { name: /Write access/ }),
+        { target: { checked: true } }
+      )
+      if (phase === "paused") {
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Connect TeamSnap Classic" })
+        )
+        expect(mocks.connect).toHaveBeenCalledWith(
+          "teamsnap",
+          "teamsnap-native",
+          { access: "read" }
+        )
+      }
+    }
+  )
+  it("does not inherit another owner's read-only choice", async () => {
+    const app = fixture()
+    app.connections = []
+    const setApp = mount(app)
+    await fireEvent.click(
+      screen.getByRole("checkbox", { name: /Write access/ })
+    )
+    mocks.uid = "another-owner"
+    setApp({ ...app, providers: app.providers.map((p) => ({ ...p })) })
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("checkbox", {
+            name: /Write access/,
+          }) as HTMLInputElement
+        ).checked
+      ).toBe(true)
+    )
+  })
 })

@@ -125,7 +125,7 @@ export const nativeAppRoutes: SimulatorRoute[] = [
           const attempt = attempts.get(attemptId)
           if (!attempt) return
           if (
-            mode() === "write-denied" ||
+            ["write-denied", "write-initial-denied"].includes(mode()) ||
             (target && !connections().some((account) => account.id === target))
           ) {
             attempt.failed = true
@@ -159,11 +159,13 @@ export const nativeAppRoutes: SimulatorRoute[] = [
             },
           ]
         },
-        ["waiting", "write-waiting"].includes(mode()) ? 180_000 : 800
+        ["waiting", "write-waiting", "write-initial-waiting"].includes(mode())
+          ? 180_000
+          : 800
       )
       return {
         attemptId,
-        authorizationUrl: `${window.location.origin}/settings/apps?native_connection=complete&native_app=teamsnap`,
+        authorizationUrl: `${window.location.origin}/settings/apps?native_connection=complete&native_app=teamsnap&native_access=${access}`,
       }
     }
   ),

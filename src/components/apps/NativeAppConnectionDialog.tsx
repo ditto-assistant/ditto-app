@@ -38,6 +38,18 @@ export default function NativeAppConnectionDialog(props: {
   const connect = useConnectNativeApp()
   const refresh = useRefreshNativeApps()
   const [pending, setPending] = createSignal("")
+  // Keep a deliberate read-only choice through refetches, denial and retry.
+  // Owner/app/provider keys prevent a choice leaking to another account context.
+  const [writeChoices, setWriteChoices] = createSignal<Record<string, boolean>>(
+    {}
+  )
+  const choiceKey = (providerId: string) =>
+    JSON.stringify([user()?.uid, props.app?.id, providerId])
+  const writeAccess = (providerId: string) =>
+    writeChoices()[choiceKey(providerId)] ?? true
+  const initialIntent = (provider: NativeApp["providers"][number]) =>
+    nativeAppConnectAccess(provider, writeAccess(provider.id))
+
   createEffect(
     on(
       () => user()?.uid,
@@ -325,69 +337,107 @@ export default function NativeAppConnectionDialog(props: {
                 )}
               >
                 {(provider) => (
-                  <Button
-                    class="min-h-11 w-full"
-                    disabled={!!pending() || !!connect.busyApp()}
-                    onClick={() =>
-                      void connect.connect(
-                        app().id,
-                        provider.id,
-                        nativeAppConnectAccess(provider)
-                      )
-                    }
-                  >
+                  <div class="space-y-3">
                     <Show
-                      when={
-                        !connect.isConnecting(
+                      when={provider.supportedAccess?.includes("read_write")}
+                    >
+                      <label class="flex min-h-11 cursor-pointer items-start gap-3 py-2 has-[:disabled]:cursor-default has-[:disabled]:opacity-60">
+                        <input
+                          type="checkbox"
+                          class="mt-1 h-4 w-4 shrink-0 accent-primary"
+                          checked={writeAccess(provider.id)}
+                          disabled={
+                            !!pending() ||
+                            !!connect.busyApp() ||
+                            !!connect.checkApp()
+                          }
+                          onChange={(event) => {
+                            if (
+                              pending() ||
+                              connect.busyApp() ||
+                              connect.checkApp()
+                            )
+                              return
+                            setWriteChoices((choices) => ({
+                              ...choices,
+                              [choiceKey(provider.id)]:
+                                event.currentTarget.checked,
+                            }))
+                          }}
+                        />
+                        <span class="min-w-0">
+                          <span class="block text-sm font-medium">
+                            <T>Write access</T>
+                          </span>
+                          <span class="mt-1 block text-xs leading-5 text-muted-foreground">
+                            <Show
+                              when={app().id === "teamsnap"}
+                              fallback={
+                                <T>
+                                  Allow Ditto to make changes. Uncheck for
+                                  read-only access.
+                                </T>
+                              }
+                            >
+                              <T>
+                                Allow event and location changes and Classic
+                                discussion posts. Uncheck for read-only access.
+                              </T>
+                            </Show>{" "}
+                            <T>
+                              Your Ditto tool approval settings still apply.
+                            </T>
+                          </span>
+                        </span>
+                      </label>
+                    </Show>
+                    <Button
+                      class="min-h-11 w-full"
+                      disabled={!!pending() || !!connect.busyApp()}
+                      onClick={() =>
+                        void connect.connect(
                           app().id,
                           provider.id,
-                          nativeAppConnectAccess(provider)
+                          initialIntent(provider)
                         )
                       }
-                      fallback={<T>Waiting for authorization…</T>}
                     >
                       <Show
-                        when={connect.isChecking(
-                          app().id,
-                          provider.id,
-                          nativeAppConnectAccess(provider)
-                        )}
-                        fallback={
-                          <Show
-                            when={app().connections.length > 0}
-                            fallback={
-                              <T>
-                                Connect <Var>{app().name}</Var>
-                              </T>
-                            }
-                          >
-                            <T>Connect another account</T>
-                          </Show>
+                        when={
+                          !connect.isConnecting(
+                            app().id,
+                            provider.id,
+                            initialIntent(provider)
+                          )
                         }
+                        fallback={<T>Waiting for authorization…</T>}
                       >
-                        <T>Check connection</T>
+                        <Show
+                          when={connect.isChecking(
+                            app().id,
+                            provider.id,
+                            initialIntent(provider)
+                          )}
+                          fallback={
+                            <Show
+                              when={app().connections.length > 0}
+                              fallback={
+                                <T>
+                                  Connect <Var>{app().name}</Var>
+                                </T>
+                              }
+                            >
+                              <T>Connect another account</T>
+                            </Show>
+                          }
+                        >
+                          <T>Check connection</T>
+                        </Show>
                       </Show>
-                    </Show>
-                  </Button>
+                    </Button>
+                  </div>
                 )}
               </For>
-              <Show
-                when={
-                  app().enabled &&
-                  app().providers.some(
-                    (provider) =>
-                      provider.canConnect &&
-                      provider.supportedAccess?.includes("read_write")
-                  )
-                }
-              >
-                <p class="text-xs leading-5 text-muted-foreground">
-                  <T>
-                    New connections request read and write access. You'll review
-                    the permissions before authorizing.
-                  </T>
-                </p>
-              </Show>
               <p class="text-xs leading-5 text-muted-foreground">
                 <T>
                   Ditto uses your selected account by default. Disconnecting

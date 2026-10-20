@@ -25,7 +25,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
     refetch: vi.fn(),
   }),
   useConnectNativeApp: () => ({
-    connect: vi.fn(),
+    connect: (...args: unknown[]) => mocks.nativeConnect(...args),
     busyApp: () => "",
     checkApp: () => "",
     isChecking: () => false,
@@ -37,6 +37,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
 
 const mocks = vi.hoisted(() => ({
   ownedApps: (() => []) as () => NativeApp[],
+  nativeConnect: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
   updateAlias: vi.fn(),
@@ -358,6 +359,40 @@ describe("AppCatalog", () => {
     expect(screen.getByText("TeamSnap ONE")).toBeTruthy()
     await fireEvent.click(screen.getByRole("button", { name: "Connected" }))
     expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+  })
+  it("opens initial permissions before the single OAuth authorization", async () => {
+    const app = classic()
+    app.providers[0].supportedAccess = ["read", "read_write"]
+    mocks.ownedApps = () => [app]
+    mocks.nativeConnect.mockReset()
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    const row = (
+      await screen.findByRole("button", { name: "Open TeamSnap Classic" })
+    ).closest(".v2-settings-row") as HTMLElement
+    await fireEvent.click(
+      within(row).getByRole("button", { name: /^Connect$/ })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "TeamSnap Classic",
+    })
+    expect(
+      (
+        within(dialog).getByRole("checkbox", {
+          name: /Write access/,
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true)
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Connect TeamSnap Classic" })
+    )
+    expect(mocks.nativeConnect).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).toHaveBeenCalledWith(
+      "teamsnap",
+      "teamsnap-native",
+      { access: "read_write" }
+    )
   })
   it("withdraws ONE discovery when the current user's Classic rollout is withdrawn", async () => {
     const [apps, setApps] = createSignal([classic()])

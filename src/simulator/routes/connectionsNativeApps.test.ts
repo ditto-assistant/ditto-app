@@ -69,6 +69,27 @@ describe("native connection simulator fixture", () => {
       expect(get().connections[1].access).toBe("read")
     }
   )
+  it.each(["read", "read_write"])(
+    "initial single grant records exactly the requested %s access",
+    async (access) => {
+      vi.useFakeTimers()
+      window.history.replaceState(null, "", "/?nativeState=write-available")
+      const get = () =>
+        (invoke("/api/v5/connected-apps") as { apps: NativeApp[] }).apps[0]
+      expect(get().connections).toHaveLength(0)
+      invoke(
+        "/api/v5/connected-apps/:app/providers/:provider/connect",
+        { app: "teamsnap", provider: "teamsnap-native" },
+        { access }
+      )
+      await vi.advanceTimersByTimeAsync(800)
+      expect(get().connections).toHaveLength(1)
+      expect(get().connections[0]).toMatchObject({
+        access,
+        canEnableEditing: access === "read",
+      })
+    }
+  )
   it("keeps repeated connections unique and targets default/delete to one account", async () => {
     vi.useFakeTimers()
     window.history.replaceState(null, "", "/?nativeState=available")
