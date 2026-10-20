@@ -1,28 +1,35 @@
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FeedbackReport, FeedbackReportSpec } from "@/api/feedbackReports"
 import {
   useCreateFeedbackReport,
+  useFeedbackReport,
+  useFeedbackReportByToolCall,
   useFeedbackReports,
   useFeedbackSummary,
-  useFeedbackReportByToolCall,
 } from "./useFeedbackReports"
 
 const mocks = vi.hoisted(() => ({
   uid: "u1" as string | undefined,
-  listFeedbackReports: vi.fn(),
-  getFeedbackSummary: vi.fn(),
   createFeedbackReport: vi.fn(),
   getFeedbackReportByToolCall: vi.fn(),
+  getFeedbackReport: vi.fn(),
+  listFeedbackReports: vi.fn(),
+  getFeedbackSummary: vi.fn(),
 }))
 
 vi.mock("@/api/feedbackReports", () => ({
-  listFeedbackReports: mocks.listFeedbackReports,
-  getFeedbackSummary: mocks.getFeedbackSummary,
   createFeedbackReport: mocks.createFeedbackReport,
   getFeedbackReportByToolCall: mocks.getFeedbackReportByToolCall,
+  getFeedbackReport: mocks.getFeedbackReport,
+  listFeedbackReports: mocks.listFeedbackReports,
+  getFeedbackSummary: mocks.getFeedbackSummary,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
@@ -66,7 +73,11 @@ describe("feedback report query cache", () => {
     mocks.getFeedbackReportByToolCall.mockReset()
   })
 
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    focusManager.setFocused(undefined)
+  })
 
   it("keeps real feedback queries pending and disabled while auth is unresolved", async () => {
     mocks.uid = undefined
@@ -138,5 +149,74 @@ describe("feedback report query cache", () => {
 
     await waitFor(() => expect(query.data).toEqual(report))
     expect(mocks.getFeedbackReportByToolCall).toHaveBeenCalledOnce()
+  })
+
+  it("refreshes mounted list, detail and counts, pauses while hidden, and refreshes on return", async () => {
+    vi.useFakeTimers()
+    focusManager.setFocused(true)
+    let current = report
+    mocks.listFeedbackReports.mockImplementation(async () => [current])
+    mocks.getFeedbackReport.mockImplementation(async () => current)
+    mocks.getFeedbackSummary.mockImplementation(async () => ({
+      total: 1,
+      counts: { [current.status]: 1 },
+    }))
+    let list!: ReturnType<typeof useFeedbackReports>
+    let detail!: ReturnType<typeof useFeedbackReport>
+    let summary!: ReturnType<typeof useFeedbackSummary>
+    const Harness = () => {
+      list = useFeedbackReports()
+      detail = useFeedbackReport(() => "r1")
+      summary = useFeedbackSummary()
+      return (
+        <span>
+          {list.isSuccess ? list.data?.[0]?.status : ""}/
+          {detail.isSuccess ? detail.data?.status : ""}/
+          {summary.isSuccess ? (summary.data?.counts.resolved ?? 0) : 0}
+        </span>
+      )
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(view.container.textContent).toBe("new/new/0")
+    current = { ...report, status: "resolved" }
+    await vi.advanceTimersByTimeAsync(60_010)
+    expect(view.container.textContent).toBe("resolved/resolved/1")
+    focusManager.setFocused(false)
+    const before = mocks.getFeedbackReport.mock.calls.length
+    current = { ...report, status: "in_progress" }
+    await vi.advanceTimersByTimeAsync(120_010)
+    expect(mocks.getFeedbackReport.mock.calls.length).toBe(before)
+    focusManager.setFocused(true)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(view.container.textContent).toBe("in_progress/in_progress/0")
+  })
+
+  it("does not poll draft details while the user edits", async () => {
+    vi.useFakeTimers()
+    focusManager.setFocused(true)
+    mocks.getFeedbackReport.mockReset()
+    mocks.getFeedbackReport.mockResolvedValue({ ...report, status: "draft" })
+    const Harness = () => {
+      const draft = useFeedbackReport(() => "r1")
+      return <span>{draft.isSuccess ? draft.data?.status : ""}</span>
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(view.container.textContent).toBe("draft")
+    const before = mocks.getFeedbackReport.mock.calls.length
+    await vi.advanceTimersByTimeAsync(120_010)
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(mocks.getFeedbackReport.mock.calls.length).toBe(before)
   })
 })

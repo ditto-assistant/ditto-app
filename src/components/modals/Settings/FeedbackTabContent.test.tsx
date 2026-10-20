@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   uid: "feedback-user",
   queuePrefill: vi.fn(),
   reports: {
+    dataUpdatedAt: 1,
     isSuccess: true,
     isPending: false,
     isError: false,
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
   summary: {
+    dataUpdatedAt: 1,
     isSuccess: true,
     counts: { new: 2, resolved: 2, closed: 1, draft: 1 },
     data: { counts: { new: 2, resolved: 2, closed: 1, draft: 1 }, total: 6 },
@@ -85,7 +87,8 @@ describe("FeedbackTabContent empty state", () => {
     mocks.setActiveThreadId.mockClear()
     mocks.queuePrefill.mockClear()
     mocks.reports = {
-      isSuccess: true,
+      dataUpdatedAt: 1,
+    isSuccess: true,
       isPending: false,
       isError: false,
       data: [],
@@ -93,7 +96,8 @@ describe("FeedbackTabContent empty state", () => {
       refetch: vi.fn(),
     }
     mocks.summary = {
-      isSuccess: true,
+      dataUpdatedAt: 1,
+    isSuccess: true,
       counts: { new: 2, resolved: 2, closed: 1, draft: 1 },
       data: { counts: { new: 2, resolved: 2, closed: 1, draft: 1 }, total: 6 },
     }
@@ -256,7 +260,12 @@ describe("FeedbackTabContent empty state", () => {
       configurable: true,
       get: reports,
     })
+    Object.defineProperty(mocks.reports, "dataUpdatedAt", {
+      configurable: true,
+      get: () => reports().length + 1,
+    })
     render(() => <FeedbackTabContent />)
+    expect(screen.getByText("Example")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
     setReports([])
     await waitFor(() =>

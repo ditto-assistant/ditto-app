@@ -44,6 +44,10 @@ const messagesKey = (uid: string | undefined, id: string) => [
 ]
 const summaryKey = (uid: string | undefined) => ["feedback-summary", uid ?? ""]
 
+// Only mounted feedback views observe these queries. Pause polling in a hidden
+// browser tab; draft details stay stable while the user edits them.
+const FEEDBACK_REFRESH_MS = 60_000
+
 function useInvalidateFeedback() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
@@ -127,6 +131,10 @@ export function useFeedbackReport(
       queryFn: () => getFeedbackReport(uid as string, reportId as string),
       enabled: !!uid && !!reportId && (enabled ? enabled() : true),
       staleTime: 5_000,
+      refetchInterval: (query) =>
+        query.state.data?.status === "draft" ? false : FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: (query) => query.state.data?.status !== "draft",
       retry: false,
     }
   })
@@ -143,6 +151,9 @@ export function useFeedbackReports(status?: () => string | undefined) {
       queryFn: () => listFeedbackReports(uid as string, filter),
       enabled: !!uid,
       staleTime: 15_000,
+      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
     }
   })
 }
@@ -156,6 +167,9 @@ export function useFeedbackSummary() {
       queryFn: () => getFeedbackSummary(uid as string),
       enabled: !!uid,
       staleTime: 15_000,
+      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
     }
   })
 }

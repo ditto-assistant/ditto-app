@@ -1,5 +1,12 @@
 import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
   type FeedbackReport,
@@ -83,15 +90,19 @@ const FeedbackTabContent: Component = () => {
   const selected = useFeedbackReport(selectedId)
 
   const visible = createMemo(() =>
-    reports.isSuccess ? filterReports(reports.data ?? [], filter()) : []
+    reports.dataUpdatedAt > 0
+      ? filterReports(untrack(() => reports.data) ?? [], filter())
+      : []
   )
-  const counts = () => (summary.isSuccess ? summary.data.counts : {})
+  const counts = () =>
+    summary.dataUpdatedAt > 0 ? (untrack(() => summary.data)?.counts ?? {}) : {}
   const openCount = () =>
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
-  const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
+  const selectedReport = () =>
+    selected.dataUpdatedAt > 0 ? untrack(() => selected.data) : undefined
   const startReportInChat = () => {
     if (!user()?.uid) return
     runAfterSurfaceLeave(() => {
@@ -128,7 +139,7 @@ const FeedbackTabContent: Component = () => {
           </T>
         }
       />
-      <Show when={summary.isSuccess}>
+      <Show when={summary.dataUpdatedAt > 0}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
             <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
@@ -200,7 +211,7 @@ const FeedbackTabContent: Component = () => {
           </Show>
         </div>
       </Show>
-      <Show when={reports.isSuccess && visible().length > 0}>
+      <Show when={visible().length > 0}>
         <ul class="divide-y rounded-lg border bg-card">
           <For each={visible()}>
             {(r) => (
