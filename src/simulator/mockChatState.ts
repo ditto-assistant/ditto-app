@@ -2221,6 +2221,42 @@ export const simulatorConnectorThreadMessages = new Map<
 ])
 
 // ---------------------------------------------------------------------------
+// GroupMe passthrough fixture is opt-in and never contacts a provider.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorSessions.push({
+    id: "external:groupme-synthetic-1",
+    type: "external",
+    title: "Synthetic GroupMe group",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "groupme",
+      provider: "groupme",
+      logoKey: "groupme",
+      connector: "GroupMe",
+      chat: "Synthetic GroupMe group",
+      threadId: "personal:g1",
+      threadKind: "group",
+    },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  })
+  simulatorConnectorThreadMessages.set("external:groupme-synthetic-1", [
+    {
+      id: "groupme-row-1",
+      messageId: "groupme-message-1",
+      senderId: "synthetic-peer",
+      senderName: "Synthetic teammate",
+      text: "Synthetic availability context from GroupMe",
+      sentAt: new Date().toISOString(),
+      isFromSelf: false,
+    },
+  ])
+}
+
 // Private "silent Ditto" exchanges on connector sessions
 // ---------------------------------------------------------------------------
 // Connector threads are ordinary sessions, so private Ditto turns are plain

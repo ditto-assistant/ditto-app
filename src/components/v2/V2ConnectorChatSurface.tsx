@@ -863,6 +863,7 @@ function groupConnectorAttachments(
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
+  provider?: () => string | undefined
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
   /** Resolves true once the text is on the clipboard (a toast reports either way). */
@@ -967,7 +968,9 @@ const MessageActions: Component<{
   restoreContextFocus: () => void
 }> = (props) => {
   const t = useT()
-  const allowed = createMemo(() => connectorMessageActions(props.message))
+  const allowed = createMemo(() =>
+    connectorMessageActions(props.message, props.actions.provider?.())
+  )
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
   const [reactionSearch, setReactionSearch] = createSignal("")
@@ -1610,7 +1613,10 @@ const PlatformMessageRow: Component<{
 
   /** Whether this message can be acted on at all (an in-flight send cannot). */
   const rowIsActionable = (): boolean => {
-    const allowed = connectorMessageActions(item().message)
+    const allowed = connectorMessageActions(
+      item().message,
+      props.actions.provider?.()
+    )
     return allowed.canReply || allowed.canReact || allowed.canDelete
   }
 
@@ -1675,7 +1681,9 @@ const PlatformMessageRow: Component<{
    */
   const quickReact = (): void => {
     const message = item().message
-    if (!connectorMessageActions(message).canReact) {
+    if (
+      !connectorMessageActions(message, props.actions.provider?.()).canReact
+    ) {
       noteGesture(`quick-react refused canReact=false id=${message.messageId}`)
       return
     }
@@ -1891,7 +1899,11 @@ const PlatformMessageRow: Component<{
    * text fields, and a row the user is selecting text in.
    */
   const swipeTargetsRow = (target: EventTarget | null): boolean => {
-    if (!connectorMessageActions(item().message).canReply) return false
+    if (
+      !connectorMessageActions(item().message, props.actions.provider?.())
+        .canReply
+    )
+      return false
     if (!(target instanceof Element)) return false
     if (
       target.closest(
@@ -3321,6 +3333,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       toast.error(composer().hint)
       return
     }
+    if (props.session.metadata?.provider === "groupme") {
+      toast.error(t(msg("GroupMe currently supports text messages only.")))
+      return
+    }
     const named = incoming.map((file) => {
       const name = connectorPastedFileName(file)
       // A clipboard image has no meaningful filename; rename the File itself so
@@ -3346,6 +3362,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
     if (!composer().enabled) return composer().hint
+    if (props.session.metadata?.provider === "groupme")
+      return t(msg("GroupMe currently supports text messages only."))
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
 
@@ -3410,6 +3428,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
 
   const messageActions: MessageRowActions = {
+    provider: () => props.session.metadata?.provider,
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
     onCopy: copyMessage,
@@ -4061,6 +4080,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   ref={setFieldRef}
                   class="v2-connector-composer-field"
                   rows="1"
+                  maxLength={
+                    props.session.metadata?.provider === "groupme"
+                      ? 1000
+                      : undefined
+                  }
                   placeholder={connectorComposerPlaceholder(chatLabel())}
                   aria-label={connectorComposerPlaceholder(chatLabel())}
                   value={draft()}
@@ -4087,7 +4111,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     setMentionHighlight(0)
                     // The roster is only worth fetching once the user reaches for
                     // a mention; before that this thread costs nothing extra.
-                    if (!mentionsRequested() && next.includes("@")) {
+                    if (
+                      !mentionsRequested() &&
+                      next.includes("@") &&
+                      props.session.metadata?.provider !== "groupme"
+                    ) {
                       setMentionsRequested(true)
                     }
                     autoGrow(event.currentTarget)

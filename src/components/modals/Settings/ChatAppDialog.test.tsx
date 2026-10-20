@@ -105,6 +105,76 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe("GroupMe shared account connection", () => {
+  it("explains memory import and chooses an existing personal account without requesting a token", async () => {
+    const onConnect = vi.fn().mockResolvedValue({
+      kind: "challenge",
+      challenge: {
+        kind: "select",
+        field: "nativeConnectionID",
+        prompt:
+          "Choose the GroupMe account whose group messages you want to import into your Ditto memories.",
+        state: "opaque-state",
+        options: [{ id: "native-account", label: "Synthetic GroupMe account" }],
+        multiSelect: false,
+      },
+    })
+    renderDialog(
+      () => ({
+        id: "groupme",
+        name: "GroupMe",
+        logoKey: "groupme",
+        description: "",
+        bot: null,
+        botInstalls: 0,
+        connected: false,
+        needsAttention: false,
+        comingSoon: false,
+        connector: {
+          id: "groupme",
+          name: "GroupMe",
+          authKind: "account",
+          logoKey: "groupme",
+          enabled: true,
+          comingSoon: false,
+          officialApi: true,
+          description: "",
+          setupSummary:
+            "Connecting imports group messages into Ditto memories. Sending uses your existing account permission.",
+          setupUrl: "",
+        },
+      }),
+      vi.fn(),
+      onConnect
+    )
+    expect(
+      screen.getByText(/Connecting imports group messages/)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("textbox")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    await waitFor(() =>
+      expect(onConnect).toHaveBeenCalledWith("groupme", { start: "1" })
+    )
+    await waitFor(() =>
+      expect(screen.getByText("Synthetic GroupMe account")).toBeInTheDocument()
+    )
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "native-account" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    await waitFor(() =>
+      expect(onConnect).toHaveBeenLastCalledWith("groupme", {
+        nativeConnectionID: "native-account",
+        _state: "opaque-state",
+      })
+    )
+  })
+})
+
 describe("ChatAppDialog connection diagnostics", () => {
   it.each([
     ["telegram", "Telegram"],

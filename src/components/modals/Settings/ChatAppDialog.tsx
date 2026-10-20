@@ -14,6 +14,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   type JSX,
   Match,
   on,
@@ -265,72 +266,74 @@ export const ChatAppDialog: Component<{
             </Show>
           </SettingsAppSection>
 
-          <SettingsAppSection
-            title={<>/ditto in {app().name}</>}
-            description={
-              <T>
-                Talk to Ditto from inside the app. It answers from your
-                memories, and only when you address it.
-              </T>
-            }
-          >
-            <Show
-              when={
-                billingAvailable() ||
-                app().bot === null ||
-                app().botInstalls > 0
-              }
-              fallback={
-                <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  <Show
-                    when={!props.billingChecking && !props.billingError}
-                    fallback={
-                      <Show
-                        when={props.billingError}
-                        fallback={<T>Checking plan access…</T>}
-                      >
-                        <T>Could not check plan access. Please try again.</T>
-                      </Show>
-                    }
-                  >
-                    <T>
-                      Using the Ditto bot in this app requires a paid plan.
-                      Compare plans in Settings › Usage.
-                    </T>
-                  </Show>
-                </p>
+          <Show when={app().id !== "groupme"}>
+            <SettingsAppSection
+              title={<>/ditto in {app().name}</>}
+              description={
+                <T>
+                  Talk to Ditto from inside the app. It answers from your
+                  memories, and only when you address it.
+                </T>
               }
             >
-              <Switch
+              <Show
+                when={
+                  billingAvailable() ||
+                  app().bot === null ||
+                  app().botInstalls > 0
+                }
                 fallback={
-                  <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                    <MessageSquareDashed
-                      class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <T>Ditto doesn't have a bot for this app yet.</T>
+                  <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                    <Show
+                      when={!props.billingChecking && !props.billingError}
+                      fallback={
+                        <Show
+                          when={props.billingError}
+                          fallback={<T>Checking plan access…</T>}
+                        >
+                          <T>Could not check plan access. Please try again.</T>
+                        </Show>
+                      }
+                    >
+                      <T>
+                        Using the Ditto bot in this app requires a paid plan.
+                        Compare plans in Settings › Usage.
+                      </T>
+                    </Show>
                   </p>
                 }
               >
-                <Match when={app().bot === "slack"}>
-                  <SlackBotPanel
-                    paidPlanRequired={props.paidPlanRequired}
-                    billingChecking={
-                      props.billingChecking || props.billingError
-                    }
-                  />
-                </Match>
-                <Match when={app().bot === "discord"}>
-                  <DiscordBotPanel
-                    paidPlanRequired={props.paidPlanRequired}
-                    billingChecking={
-                      props.billingChecking || props.billingError
-                    }
-                  />
-                </Match>
-              </Switch>
-            </Show>
-          </SettingsAppSection>
+                <Switch
+                  fallback={
+                    <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                      <MessageSquareDashed
+                        class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <T>Ditto doesn't have a bot for this app yet.</T>
+                    </p>
+                  }
+                >
+                  <Match when={app().bot === "slack"}>
+                    <SlackBotPanel
+                      paidPlanRequired={props.paidPlanRequired}
+                      billingChecking={
+                        props.billingChecking || props.billingError
+                      }
+                    />
+                  </Match>
+                  <Match when={app().bot === "discord"}>
+                    <DiscordBotPanel
+                      paidPlanRequired={props.paidPlanRequired}
+                      billingChecking={
+                        props.billingChecking || props.billingError
+                      }
+                    />
+                  </Match>
+                </Switch>
+              </Show>
+            </SettingsAppSection>
+          </Show>
         </SettingsAppDialog>
       )}
     </Show>
@@ -756,6 +759,8 @@ const ConnectForm: Component<{
       case "oauth":
         // No fields: the provider's authorize page collects everything.
         return true
+      case "account":
+        return true
       case "qr":
         // The first round asks the backend to open a linked-device session.
         return true
@@ -777,6 +782,8 @@ const ConnectForm: Component<{
         // the same URI must be registered in the provider's app config.
         return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
       case "qr":
+        return { start: "1" }
+      case "account":
         return { start: "1" }
       case "cookies":
         return { cookies: cookies().trim() }
@@ -831,15 +838,37 @@ const ConnectForm: Component<{
         <Match when={manualChallenge()}>
           {(ch) => (
             <Field label={ch().prompt}>
-              <Input
-                value={answer()}
-                onInput={(e) => setAnswer(e.currentTarget.value)}
-                type={ch().kind === "password" ? "password" : "text"}
-                inputmode={ch().kind === "code" ? "numeric" : undefined}
-                autocomplete="one-time-code"
-                autofocus
-                disabled={submitting()}
-              />
+              <Show
+                when={ch().kind === "select" && !ch().multiSelect}
+                fallback={
+                  <Input
+                    value={answer()}
+                    onInput={(e) => setAnswer(e.currentTarget.value)}
+                    type={ch().kind === "password" ? "password" : "text"}
+                    inputmode={ch().kind === "code" ? "numeric" : undefined}
+                    autocomplete="one-time-code"
+                    autofocus
+                    disabled={submitting()}
+                  />
+                }
+              >
+                <select
+                  value={answer()}
+                  onChange={(event) => setAnswer(event.currentTarget.value)}
+                  disabled={submitting()}
+                  autofocus
+                  class="min-h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground"
+                >
+                  <option value="" disabled>
+                    Choose an account
+                  </option>
+                  <For each={ch().options}>
+                    {(option) => (
+                      <option value={option.id}>{option.label}</option>
+                    )}
+                  </For>
+                </select>
+              </Show>
             </Field>
           )}
         </Match>
@@ -943,6 +972,12 @@ const ConnectForm: Component<{
         <Match when={!challenge() && props.connector.authKind === "oauth"}>
           <p class="text-xs text-muted-foreground">
             <T>You'll authorize read-only access, then land back here.</T>
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "account"}>
+          <p class="text-xs text-muted-foreground">
+            {props.connector.setupSummary}
           </p>
         </Match>
 

@@ -19,3 +19,9 @@ The app uses the master icon to identify TeamSnap Classic and the unavailable
 TeamSnap ONE discovery entry. Explicit adjacent version names distinguish the
 products; no ONE-specific artwork, provider partnership or API compatibility is
 implied. This source identity does not alter Ditto's typography or palette.
+
+## GroupMe
+
+GroupMe's unchanged developer-site favicon identifies the native chat surface.
+Source: https://dev.groupme.com/favicon.ico (retrieved 2026-10-20); ICO includes
+48, 32 and 16 pixel variants. No provider endorsement is implied.
