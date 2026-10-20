@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Synthetic OAuth receipts only: no provider grants, production or API writes.
 import { chromium } from "playwright"
+import { expect } from "playwright/test"
 import assert from "node:assert/strict"
 
 const browser = await chromium.launch()
@@ -97,6 +98,13 @@ try {
   const { page, dialog } = await open("write-initial-denied")
   const choice = dialog.getByRole("checkbox", { name: /Write access/ })
   await choice.uncheck()
+  // An enabled background checkbox must not satisfy recovery of this drawer.
+  await page.evaluate(() => {
+    const decoy = document.createElement("input")
+    decoy.type = "checkbox"
+    decoy.id = "unrelated-settings-checkbox"
+    document.body.prepend(decoy)
+  })
   const deniedScopes: string[] = []
   for (let attempt = 0; attempt < 2; attempt++) {
     const popupPromise = page.waitForEvent("popup")
@@ -107,16 +115,13 @@ try {
     await popup.waitForURL(/native_access=/)
     deniedScopes.push(new URL(popup.url()).searchParams.get("native_access")!)
     await choice.waitFor({ state: "visible" })
-    await page.waitForFunction(
-      () => {
-        const checkbox = document.querySelector<HTMLInputElement>(
-          'input[type="checkbox"]'
-        )
-        return checkbox && !checkbox.disabled
-      },
-      {},
-      { timeout: 15000 }
+    assert.equal(
+      await page.locator("#unrelated-settings-checkbox").isEnabled(),
+      true
     )
+    assert.equal(await choice.isDisabled(), true)
+    await expect(choice).toBeEnabled({ timeout: 15000 })
+    assert.equal(await choice.isEnabled(), true)
     assert.equal(await choice.isChecked(), false)
     await popup.close()
   }
