@@ -8,7 +8,10 @@ import { SettingsAppDialog } from "@/components/modals/Settings/SettingsAppShell
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 
 /** One GroupMe connection for chats and agent tools, with sync as a setting. */
-export default function GroupMeAccountDialog(props: { onClose: () => void }) {
+export default function GroupMeAccountDialog(props: {
+  onClose: () => void
+  historyActive?: boolean
+}) {
   const query = useNativeApps()
   const data = useRetainedQueryData(query)
   const app = () => data()?.apps.find((entry) => entry.id === "groupme")
@@ -69,13 +72,23 @@ export default function GroupMeAccountDialog(props: { onClose: () => void }) {
         >
           <section class="border-t border-border pt-4">
             <label class="flex items-start gap-3 text-sm">
-              <input type="checkbox" disabled class="mt-1" />
+              <input
+                type="checkbox"
+                checked={props.historyActive ?? false}
+                disabled
+                class="mt-1"
+              />
               <span>
                 <span class="block font-medium">
                   <T>Sync group messages to memory</T>
                 </span>
                 <span class="mt-1 block text-xs text-muted-foreground">
-                  <T>History sync is currently unavailable.</T>
+                  <Show
+                    when={props.historyActive}
+                    fallback={<T>History sync is currently unavailable.</T>}
+                  >
+                    <T>Your group messages sync automatically.</T>
+                  </Show>
                 </span>
               </span>
             </label>
