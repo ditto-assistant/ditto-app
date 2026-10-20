@@ -38,6 +38,52 @@ interface UnifiedSearchResult {
   clear: () => void
 }
 
+type SearchSnapshot = Pick<
+  UnifiedSearchState,
+  "subjects" | "memories" | "externalMemories" | "pairDetails" | "error"
+>
+
+interface RecentSearch {
+  snapshot: SearchSnapshot
+  savedAt: number
+}
+
+const RECENT_SEARCH_LIMIT = 8
+const RECENT_SEARCH_TTL = 30_000
+
+function createRecentSearches() {
+  const entries = new Map<string, RecentSearch>()
+  const keyFor = (userId: string, term: string) =>
+    JSON.stringify([userId, term.trim()])
+
+  return {
+    read(userId: string, term: string): SearchSnapshot | undefined {
+      const key = keyFor(userId, term)
+      const entry = entries.get(key)
+      if (!entry) return undefined
+      if (Date.now() - entry.savedAt >= RECENT_SEARCH_TTL) {
+        entries.delete(key)
+        return undefined
+      }
+
+      // Move a reused entry to the end without extending its freshness window.
+      entries.delete(key)
+      entries.set(key, entry)
+      return entry.snapshot
+    },
+    write(userId: string, term: string, snapshot: SearchSnapshot) {
+      const key = keyFor(userId, term)
+      entries.delete(key)
+      entries.set(key, { snapshot, savedAt: Date.now() })
+      while (entries.size > RECENT_SEARCH_LIMIT) {
+        const oldest = entries.keys().next().value
+        if (oldest === undefined) break
+        entries.delete(oldest)
+      }
+    },
+  }
+}
+
 /**
  * Hook that performs unified search across both subjects and memories.
  *
@@ -52,6 +98,7 @@ interface UnifiedSearchResult {
  */
 export function useUnifiedMemorySearch(): UnifiedSearchResult {
   const { user } = useAuth()
+  const recentSearches = createRecentSearches()
 
   const [state, setState] = createStore<UnifiedSearchState>({
     isSearching: false,
@@ -73,7 +120,8 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   let searchSeq = 0
 
   const search = async (term: string) => {
-    if (!user()?.uid || !term.trim()) return
+    const userId = user()?.uid
+    if (!userId || !term.trim()) return
 
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
@@ -88,6 +136,12 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
         pairDetails: {},
         error: "Workspace is unavailable",
       })
+      return
+    }
+
+    const recent = recentSearches.read(userId, term)
+    if (recent) {
+      setState({ ...recent, isSearching: false, searchTerm: term })
       return
     }
 
@@ -204,15 +258,15 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       // discard these results so the latest invocation's state wins.
       if (seq !== searchSeq) return
 
-      setState({
-        isSearching: false,
-        searchTerm: term,
+      const snapshot: SearchSnapshot = {
         subjects,
         memories: mergedMemories,
         externalMemories,
         pairDetails,
         error: hasError ? "Search failed. Please try again." : null,
-      })
+      }
+      if (!hasError) recentSearches.write(userId, term, snapshot)
+      setState({ ...snapshot, isSearching: false, searchTerm: term })
     } catch (error) {
       console.error("Unified search error:", error)
       // Don't clobber the latest invocation's state with a stale error.
