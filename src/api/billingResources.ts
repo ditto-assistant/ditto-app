@@ -3,6 +3,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const BillingFeaturesSchema = z.object({
   review: z.boolean(),
+  parallelReviews: z.boolean().optional(),
   customDomains: z.boolean(),
   remoteControl: z.boolean(),
   manualModels: z.boolean().optional(),
