@@ -100,8 +100,16 @@ const draftMocks = vi.hoisted(() => ({
 }))
 
 vi.mock("./ConnectorRecoveryDialog", () => ({
-  default: (props: { provider: string; onClose: () => void }) => (
-    <div role="dialog" aria-label={`Manage ${props.provider}`}>
+  default: (props: {
+    provider: string
+    providerLabel?: string
+    onClose: () => void
+  }) => (
+    <div
+      role="dialog"
+      aria-label={`Manage ${props.provider}`}
+      data-provider-label={props.providerLabel}
+    >
       <button onClick={props.onClose}>Close recovery</button>
     </div>
   ),
@@ -3451,7 +3459,7 @@ describe("GroupMe restored draft restrictions", () => {
       }
       render(() => <V2ConnectorChatSurface session={open} />)
       await waitFor(() => expect(field().value).toHaveLength(1001))
-      expect(field().maxLength).toBe(1000)
+      expect(field().maxLength).toBe(-1)
       submitViaEnter()
       expect(mocks.threadSend).not.toHaveBeenCalled()
       expect(field().value).toHaveLength(1001)
@@ -3462,5 +3470,56 @@ describe("GroupMe restored draft restrictions", () => {
         expect.anything()
       )
     }
+  )
+})
+
+it("accepts 1000 GroupMe emoji and retains a draft over 1000 code points", () => {
+  mocks.connection.provider = "groupme"
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: {
+          provider: "groupme",
+          connector: "",
+          chat: "Synthetic GroupMe group",
+        },
+      })}
+    />
+  ))
+  expect(field().maxLength).toBe(-1)
+  type("🙂".repeat(1000))
+  submitViaEnter()
+  expect(mocks.threadSend).toHaveBeenCalledWith(
+    "🙂".repeat(1000),
+    expect.anything()
+  )
+  type("🙂".repeat(1001))
+  submitViaEnter()
+  expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+  expect(field().value).toBe("🙂".repeat(1001))
+})
+
+it("labels GroupMe transcripts and recovery when connector metadata is empty", async () => {
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: {
+          provider: "groupme",
+          connector: "",
+          chat: "Synthetic GroupMe group",
+        },
+      })}
+    />
+  ))
+  expect(
+    screen.getByRole("log", {
+      name: "GroupMe conversation in Synthetic GroupMe group",
+    })
+  ).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Manage connection" }))
+  await waitFor(() =>
+    expect(screen.getByRole("dialog").getAttribute("data-provider-label")).toBe(
+      "GroupMe"
+    )
   )
 })

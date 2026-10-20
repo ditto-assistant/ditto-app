@@ -119,7 +119,7 @@ describe("GroupMe shared account connection", () => {
           state: "opaque-state",
           options: [
             { id: "native-account", label: "Synthetic GroupMe account" },
-            { id: "second,account", label: "Second synthetic account" },
+            { id: "second-account", label: "Second synthetic account" },
           ],
           multiSelect,
         },
@@ -175,7 +175,7 @@ describe("GroupMe shared account connection", () => {
         fireEvent.change(select)
         expect(
           Array.from(select.selectedOptions, (option) => option.value)
-        ).toEqual(["native-account", "second,account"])
+        ).toEqual(["native-account", "second-account"])
       } else {
         fireEvent.change(select, { target: { value: "native-account" } })
       }
@@ -185,7 +185,7 @@ describe("GroupMe shared account connection", () => {
       await waitFor(() =>
         expect(onConnect).toHaveBeenLastCalledWith("groupme", {
           nativeConnectionID: multiSelect
-            ? "native-account,second,account"
+            ? "native-account,second-account"
             : "native-account",
           _state: "opaque-state",
         })
@@ -194,9 +194,16 @@ describe("GroupMe shared account connection", () => {
   )
 })
 
-it.each([{ options: undefined }, { options: [] }])(
+it.each([
+  { options: undefined, multiSelect: false },
+  { options: [], multiSelect: false },
+  {
+    options: [{ id: "second,account", label: "Unrepresentable choice" }],
+    multiSelect: true,
+  },
+])(
   "retries an empty account choice challenge without accepting arbitrary input: %s",
-  async ({ options }) => {
+  async ({ options, multiSelect }) => {
     const onConnect = vi.fn().mockResolvedValue({
       kind: "challenge",
       challenge: {
@@ -204,6 +211,7 @@ it.each([{ options: undefined }, { options: [] }])(
         field: "nativeConnectionID",
         prompt: "Choose account",
         options,
+        multiSelect,
         state: "opaque-state",
       },
     })

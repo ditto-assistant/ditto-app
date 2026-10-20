@@ -686,7 +686,12 @@ const ConnectForm: Component<{
       // An "oauth" challenge is a redirect, not an input: the parent stashes
       // the encrypted state and navigates, so this form just stays disabled.
       if (step.challenge.kind === "oauth") return
-      if (step.challenge.kind === "select" && !step.challenge.options?.length) {
+      if (
+        step.challenge.kind === "select" &&
+        (!step.challenge.options?.length ||
+          (step.challenge.multiSelect &&
+            step.challenge.options.some((option) => option.id.includes(","))))
+      ) {
         setChallenge(null)
         setChoicesUnavailable(true)
         return
@@ -854,7 +859,7 @@ const ConnectForm: Component<{
     <form class="space-y-3" onSubmit={submit}>
       <Show when={choicesUnavailable()}>
         <p role="alert" class="text-sm text-muted-foreground">
-          <T>Account choices could not be loaded. Try connecting again.</T>
+          <T>Choices could not be loaded. Try connecting again.</T>
         </p>
       </Show>
       <Switch>

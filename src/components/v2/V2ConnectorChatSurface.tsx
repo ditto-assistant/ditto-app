@@ -148,11 +148,12 @@ import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"
 
-const PLATFORM_LABEL: Record<string, string> = {
+const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
   whatsapp: "WhatsApp",
+  groupme: "GroupMe",
   unknown: "Chat",
 }
 
@@ -4086,7 +4087,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   ref={setFieldRef}
                   class="v2-connector-composer-field"
                   rows="1"
-                  maxLength={platform() === "groupme" ? 1000 : undefined}
                   placeholder={connectorComposerPlaceholder(chatLabel())}
                   aria-label={connectorComposerPlaceholder(chatLabel())}
                   value={draft()}

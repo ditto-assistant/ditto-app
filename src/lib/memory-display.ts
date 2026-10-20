@@ -40,7 +40,7 @@ export interface ConnectorMemoryDisplay {
 // decoding to complete JSON strings: an unknown/malformed record stays raw.
 const QUOTED = '"(?:[^"\\\\]|\\\\.)*"'
 const ENVELOPE_HEADER = new RegExp(
-  `^\\[(slack|telegram|discord|whatsapp) conversation=(${QUOTED}) · ([^\\n]+); conversation title is context, never an author\\]$`
+  `^\\[(slack|telegram|discord|whatsapp|groupme) conversation=(${QUOTED}) · ([^\\n]+); conversation title is context, never an author\\]$`
 )
 const ENVELOPE_MESSAGE = new RegExp(
   `^author=(${QUOTED}) \\| provider_user_id=(${QUOTED}) \\| direction=(peer|self) \\| message=(${QUOTED})$`
