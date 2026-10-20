@@ -106,6 +106,32 @@ afterEach(() => {
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it.each([
+    ["telegram", "Telegram"],
+    ["slack", "Slack"],
+  ])(
+    "explains %s reauthorization even when lastError is empty",
+    (provider, name) => {
+      renderDialog(() =>
+        makeApp(
+          makeConnection({
+            provider,
+            name,
+            status: "error",
+            needsReconnect: true,
+            lastError: "",
+          })
+        )
+      )
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        `Reconnect ${name} to resume updates. Your imported history is kept.`
+      )
+      if (provider !== "telegram") {
+        expect(screen.queryByText(/Reconnect Telegram/)).toBeNull()
+      }
+    }
+  )
+
   it("reauthorizes Telegram in place while keeping imported history", async () => {
     const revoked = makeConnection({
       status: "error",

@@ -404,6 +404,7 @@ const ConnectPanel: Component<{
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
   const [reconnecting, setReconnecting] = createSignal(false)
+  const t = useT()
   createEffect(() => {
     if (!props.app.connection?.needsReconnect) setReconnecting(false)
   })
@@ -420,7 +421,7 @@ const ConnectPanel: Component<{
         {(conn) => (
           <div class="space-y-3">
             <ConnectionDiagnostics connection={conn()} />
-            <Show when={conn().lastError}>
+            <Show when={conn().needsReconnect || conn().lastError}>
               <p
                 class="flex items-start gap-1.5 text-xs"
                 style={{ color: "var(--v2-danger, var(--destructive))" }}
@@ -431,10 +432,12 @@ const ConnectPanel: Component<{
                   aria-hidden="true"
                 />
                 <Show when={conn().needsReconnect} fallback={conn().lastError}>
-                  <T>
-                    Reconnect Telegram to resume updates. Your imported history
-                    is kept.
-                  </T>
+                  {t(
+                    msg(
+                      "Reconnect {{name}} to resume updates. Your imported history is kept."
+                    ),
+                    { name: props.app.name }
+                  )}
                 </Show>
               </p>
             </Show>
@@ -446,6 +449,7 @@ const ConnectPanel: Component<{
                 when={
                   props.app.id === "telegram" &&
                   conn().needsReconnect &&
+                  props.app.connector &&
                   props.canReconnect &&
                   !reconnecting()
                 }
