@@ -379,6 +379,11 @@ describe("Image Studio in the real app", () => {
     expect(mocks.noteOpenedArtifact).toHaveBeenCalledWith(first)
     expect(screen.getByRole("heading", { name: "Blue bird" })).toBeTruthy()
     expect(screen.queryByText("Library image opened in Studio.")).toBeNull()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Assets" })
+      )
+    )
   })
 
   it("discards a generated result after the account changes during the request", async () => {

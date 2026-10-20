@@ -517,7 +517,7 @@ export default function V2StudioImageWorkbench(
       directory.noteOpenedArtifact(artifact)
       setToolTouched(false)
       setTool("edit")
-      setSourcesOpen(false)
+      closeSources(true)
       setNotice("")
     } catch {
       if (sameScope(current))
@@ -635,7 +635,7 @@ export default function V2StudioImageWorkbench(
       updatedAt: Math.max(existing.updatedAt, Date.now()),
     }
     if (saveProject(next, current, localRevision())) {
-      setSourcesOpen(false)
+      closeSources(true)
       setNotice(`Version ${index + 1} selected.`)
     }
   }
@@ -820,7 +820,7 @@ export default function V2StudioImageWorkbench(
                             setLocalRevision(choice.draft.localRevision)
                             setToolTouched(false)
                             setTool("edit")
-                            setSourcesOpen(false)
+                            closeSources(true)
                             setNotice("")
                           }}
                         >
