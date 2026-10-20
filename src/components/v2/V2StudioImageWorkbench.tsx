@@ -848,7 +848,11 @@ export default function V2StudioImageWorkbench(
             </Show>
           </section>
         </Show>
-        <Show when={(project()?.outputs.length ?? 0) > 1}>
+        <Show
+          when={
+            sourceTab() === "projects" && (project()?.outputs.length ?? 0) > 1
+          }
+        >
           <div class="v2-studio-image-version-panel">
             <div class="v2-studio-image-panel-title">
               <h3>Versions</h3>

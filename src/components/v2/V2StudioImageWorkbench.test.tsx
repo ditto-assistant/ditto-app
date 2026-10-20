@@ -287,6 +287,10 @@ describe("Image Studio in the real app", () => {
         .getByRole("button", { name: "Version 2" })
         .getAttribute("aria-pressed")
     ).toBe("true")
+    await fireEvent.click(screen.getByRole("button", { name: "Library" }))
+    expect(screen.queryByRole("heading", { name: "Versions" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Projects" }))
+    expect(screen.getByRole("button", { name: "Version 2" })).toBeTruthy()
     await fireEvent.click(
       screen.getByRole("button", { name: "Show in Library" })
     )
