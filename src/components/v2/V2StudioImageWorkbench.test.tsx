@@ -187,10 +187,11 @@ describe("Image Studio in the real app", () => {
     expect(stage.classList.contains("is-filled")).toBe(false)
   })
 
-  it("shows saved image previews in projects and Library without a redundant single version", async () => {
+  it("lists each image once alongside Library-only images", async () => {
     seedProject()
     mocks.images = [
       { ...first, previewURL: "https://example.com/blue-bird.png" },
+      { ...edited, previewURL: "https://example.com/edited.png" },
     ]
     render(() => <V2StudioImageWorkbench />)
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
@@ -198,26 +199,28 @@ describe("Image Studio in the real app", () => {
 
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
     expect(screen.queryByRole("heading", { name: "Versions" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Projects" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Library" })).toBeNull()
     await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: /Blue bird/ })
+          .getByRole("button", { name: "Blue bird" })
           .querySelector("img")
           ?.getAttribute("src")
       ).toBe("blob:studio-image")
     )
+    expect(
+      screen
+        .getByRole("button", { name: "Blue bird in flight" })
+        .querySelector("img")
+        ?.getAttribute("src")
+    ).toBe("https://example.com/edited.png")
 
     await fireEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
 
-    await fireEvent.click(screen.getByRole("button", { name: "Library" }))
-    expect(
-      screen
-        .getByRole("button", { name: /Blue bird/ })
-        .querySelector("img")
-        ?.getAttribute("src")
-    ).toBe("https://example.com/blue-bird.png")
+    expect(screen.getAllByRole("button", { name: "Blue bird" })).toHaveLength(1)
   })
 
   it("accepts a presented canonical image only after reading its Library bytes", async () => {
@@ -287,9 +290,7 @@ describe("Image Studio in the real app", () => {
         .getByRole("button", { name: "Version 2" })
         .getAttribute("aria-pressed")
     ).toBe("true")
-    await fireEvent.click(screen.getByRole("button", { name: "Library" }))
-    expect(screen.queryByRole("heading", { name: "Versions" })).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Projects" }))
+    expect(screen.getByRole("heading", { name: "Versions" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Version 2" })).toBeTruthy()
     await fireEvent.click(
       screen.getByRole("button", { name: "Show in Library" })
@@ -358,7 +359,6 @@ describe("Image Studio in the real app", () => {
     mocks.images = [first]
     render(() => <V2StudioImageWorkbench />)
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
-    await fireEvent.click(screen.getByRole("button", { name: "Library" }))
     await fireEvent.click(screen.getByText("Blue bird").closest("button")!)
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")

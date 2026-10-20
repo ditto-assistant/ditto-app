@@ -129,6 +129,35 @@ export default function V2StudioImageWorkbench(
           .filter((artifact) => isImageArtifact(artifact))
       : []
   )
+  const assetChoices = createMemo(() => {
+    const projects = recent()
+    const seenImages = new Set(
+      projects.flatMap((draft) => draft.manifest.outputs.map(refKey))
+    )
+    return [
+      ...projects.map((draft) => ({
+        kind: "project" as const,
+        draft,
+        updatedAt: draft.manifest.updatedAt,
+      })),
+      ...imageChoices()
+        .filter((artifact) => {
+          const key = refKey({
+            agentId: artifact.agentId,
+            artifactId: artifact.id,
+            revision: artifact.revision,
+          })
+          if (seenImages.has(key)) return false
+          seenImages.add(key)
+          return true
+        })
+        .map((artifact) => ({
+          kind: "image" as const,
+          artifact,
+          updatedAt: Date.parse(artifact.updatedAt || artifact.createdAt) || 0,
+        })),
+    ].sort((a, b) => b.updatedAt - a.updatedAt)
+  })
   const [project, setProject] = createSignal<CreativeProjectManifestV1 | null>(
     null
   )
@@ -229,9 +258,6 @@ export default function V2StudioImageWorkbench(
     setRecipe(stack[stack.length - 1])
     setRedoStack(stack.slice(0, -1))
   }
-  const [sourceTab, setSourceTab] = createSignal<"projects" | "library">(
-    "projects"
-  )
   const [sourcesOpen, setSourcesOpen] = createSignal(false)
   const selected = createMemo(() => project()?.selectedOutput ?? null)
   const selectedVersion = createMemo(() => {
@@ -336,7 +362,6 @@ export default function V2StudioImageWorkbench(
         setLocalRevision(first?.localRevision ?? 0)
         setToolTouched(false)
         setTool(first ? "edit" : "create")
-        setSourceTab("projects")
         setSourcesOpen(false)
         setNotice("")
         setConflicted(false)
@@ -693,7 +718,6 @@ export default function V2StudioImageWorkbench(
       class="v2-studio-image"
       classList={{
         "has-project": !!project(),
-        "sources-open": sourcesOpen(),
       }}
       aria-label="Image Studio"
     >
@@ -708,52 +732,32 @@ export default function V2StudioImageWorkbench(
             Close
           </button>
         </div>
-        <div class="v2-studio-image-source-switch" aria-label="Image sources">
-          <button
-            type="button"
-            aria-pressed={sourceTab() === "projects"}
-            onClick={() => setSourceTab("projects")}
+        <section class="v2-studio-image-asset-list" aria-label="Images">
+          <Show
+            when={assetChoices().length > 0}
+            fallback={
+              <p class="v2-studio-image-no-picks">
+                {inMain() && libraryImages.isPending
+                  ? "Loading images…"
+                  : "No images yet."}
+              </p>
+            }
           >
-            Projects
-          </button>
-          <Show when={inMain()}>
-            <button
-              type="button"
-              aria-pressed={sourceTab() === "library"}
-              onClick={() => setSourceTab("library")}
-            >
-              Library
-            </button>
-          </Show>
-        </div>
-        <Show when={sourceTab() === "projects"}>
-          <section
-            class="v2-studio-image-projects"
-            aria-labelledby="studio-projects-title"
-          >
-            <h2 id="studio-projects-title" class="v2-studio-image-sr-only">
-              Recent projects
-            </h2>
-            <Show
-              when={recent().length > 0}
-              fallback={
-                <p class="v2-studio-image-no-picks">No image projects yet.</p>
-              }
-            >
-              <div class="v2-studio-image-picks">
-                <For each={recent()}>
-                  {(draft) => (
+            <div class="v2-studio-image-picks">
+              <For each={assetChoices()}>
+                {(choice) =>
+                  choice.kind === "project" ? (
                     <button
                       type="button"
                       aria-current={
-                        project()?.projectId === draft.manifest.projectId
+                        project()?.projectId === choice.draft.manifest.projectId
                           ? "true"
                           : undefined
                       }
                       disabled={!!work()}
                       onClick={() => {
-                        setProject(draft.manifest)
-                        setLocalRevision(draft.localRevision)
+                        setProject(choice.draft.manifest)
+                        setLocalRevision(choice.draft.localRevision)
                         setToolTouched(false)
                         setTool("edit")
                         setSourcesOpen(false)
@@ -765,49 +769,33 @@ export default function V2StudioImageWorkbench(
                         aria-hidden="true"
                       >
                         <Show
-                          when={imageThumbnail(draft.manifest.selectedOutput)}
+                          when={imageThumbnail(
+                            choice.draft.manifest.selectedOutput
+                          )}
                           fallback={<ImageIcon size={17} strokeWidth={1.7} />}
                         >
                           {(url) => <img src={url()} alt="" loading="lazy" />}
                         </Show>
                       </span>
                       <span class="v2-studio-image-pick-copy">
-                        <strong>{draft.manifest.title}</strong>
-                        <small>
-                          {draft.manifest.outputs.length} saved version
-                          {draft.manifest.outputs.length === 1 ? "" : "s"}
-                        </small>
+                        <strong>{choice.draft.manifest.title}</strong>
+                        <Show when={choice.draft.manifest.outputs.length > 1}>
+                          <small>
+                            {choice.draft.manifest.outputs.length} versions
+                          </small>
+                        </Show>
                       </span>
                       <ChevronRight size={16} aria-hidden="true" />
                     </button>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </section>
-        </Show>
-        <Show when={inMain() && sourceTab() === "library"}>
-          <section
-            class="v2-studio-image-projects"
-            aria-labelledby="studio-library-title"
-          >
-            <h2 id="studio-library-title" class="v2-studio-image-sr-only">
-              Library images
-            </h2>
-            <Show
-              when={imageChoices().length > 0}
-              fallback={
-                <p class="v2-studio-image-no-picks">No Library images yet.</p>
-              }
-            >
-              <div class="v2-studio-image-picks">
-                <For each={imageChoices()}>
-                  {(artifact) => (
+                  ) : (
                     <button
                       type="button"
                       disabled={!!work()}
                       onClick={() =>
-                        void useImage(artifact.id, artifact.agentId)
+                        void useImage(
+                          choice.artifact.id,
+                          choice.artifact.agentId
+                        )
                       }
                     >
                       <span
@@ -816,9 +804,9 @@ export default function V2StudioImageWorkbench(
                       >
                         <Show
                           when={safeBrowserURL(
-                            artifact.previewURL ||
-                              artifact.fileURL ||
-                              artifact.downloadURL
+                            choice.artifact.previewURL ||
+                              choice.artifact.fileURL ||
+                              choice.artifact.downloadURL
                           )}
                           fallback={<ImageIcon size={17} strokeWidth={1.7} />}
                         >
@@ -826,33 +814,31 @@ export default function V2StudioImageWorkbench(
                         </Show>
                       </span>
                       <span class="v2-studio-image-pick-copy">
-                        <strong>{artifact.title || artifact.path}</strong>
+                        <strong>
+                          {choice.artifact.title || choice.artifact.path}
+                        </strong>
                       </span>
                       <ChevronRight size={16} aria-hidden="true" />
                     </button>
-                  )}
-                </For>
-              </div>
-            </Show>
-            <Show when={libraryImages.hasNextPage}>
-              <button
-                type="button"
-                class="v2-studio-image-more"
-                disabled={libraryImages.isFetchingNextPage || !!work()}
-                onClick={() => void libraryImages.fetchNextPage()}
-              >
-                {libraryImages.isFetchingNextPage
-                  ? "Loading images…"
-                  : "Show more images"}
-              </button>
-            </Show>
-          </section>
-        </Show>
-        <Show
-          when={
-            sourceTab() === "projects" && (project()?.outputs.length ?? 0) > 1
-          }
-        >
+                  )
+                }
+              </For>
+            </div>
+          </Show>
+          <Show when={libraryImages.hasNextPage}>
+            <button
+              type="button"
+              class="v2-studio-image-more"
+              disabled={libraryImages.isFetchingNextPage || !!work()}
+              onClick={() => void libraryImages.fetchNextPage()}
+            >
+              {libraryImages.isFetchingNextPage
+                ? "Loading images…"
+                : "Show more images"}
+            </button>
+          </Show>
+        </section>
+        <Show when={(project()?.outputs.length ?? 0) > 1}>
           <div class="v2-studio-image-version-panel">
             <div class="v2-studio-image-panel-title">
               <h3>Versions</h3>
