@@ -749,8 +749,21 @@ function upsertV2NotificationImpl(entry: V2Notification): void {
     enqueueV2NotificationPeek(entry.id)
 }
 
-export function removeV2Notification(id: string): void {
-  untrack(() => removeV2NotificationImpl(id))
+export function removeV2Notification(
+  id: string,
+  options?: { resetReadState?: boolean }
+): void {
+  untrack(() => {
+    removeV2NotificationImpl(id)
+    if (options?.resetReadState && seenIds().has(id)) {
+      setSeenIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+      persistSeen()
+    }
+  })
 }
 
 function removeV2NotificationImpl(id: string): void {

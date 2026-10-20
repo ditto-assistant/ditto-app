@@ -4,6 +4,7 @@ import { type Connection, listConnections } from "@/api/connectors"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useGitHubStatus } from "@/hooks/useGitHub"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import {
   removeV2Notification,
@@ -29,13 +30,9 @@ import {
  * ingesting that app's history and the user finds out by noticing memories are
  * missing, which is precisely the class of thing the inbox exists for.
  *
- * WHY THIS IS CLIENT-SIDE, given notify()'s warning that server-observable
- * events belong in the durable inbox: there is no backend producer for
- * connector errors. Nothing in pkg/services/chatconnect touches the
- * notifications service; the status is only ever READ by this client. So this
- * is not duplicating a server event — it is surfacing state that has no other
- * route to the user. A durable `connector_needs_attention` kind emitted at the
- * transition would be the better home, and needs a backend change to exist.
+ * Connection state is durable. A connector.connection.updated frame wakes
+ * this query immediately; subscription/replay recovery and polling also read
+ * it, so an offline client sees the same prompt when it returns.
  */
 
 /** `local:` keeps these clear of the `srv:` ids a durable refresh replaces. */
@@ -101,17 +98,18 @@ export function githubNeedsAttention(
  * render-time read on an always-mounted path would.
  */
 export function useConnectorAttention() {
+  const t = useT()
   const enabled = useFeature(FLAG_CHAT_CONNECTORS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: ["connector-attention", authUser()?.uid ?? ""],
-    queryFn: async () => {
+    queryFn: async ({ queryKey }) => {
       const result = await listConnections()
       // Never reject: a failed poll must not retry-storm behind the bell. Keep
       // failure distinct from a successful empty list, though — a network
       // error is not evidence that every previously broken connector recovered.
-      return result.err ? null : result.ok
+      return result.err ? null : { uid: queryKey[1], connections: result.ok }
     },
     enabled: enabled() && !!authUser()?.uid,
     staleTime: 60_000,
@@ -122,38 +120,82 @@ export function useConnectorAttention() {
   // Track what we raised so recovery can clear it. A resolved problem should
   // disappear on its own rather than needing to be dismissed.
   let raised = new Set<string>()
+  let raisedScope = ""
+  let resetAttentionReadState = true
 
   createEffect(() => {
-    if (!enabled()) {
+    const uid = authUser()?.uid ?? ""
+    if (raisedScope !== uid) {
+      for (const provider of raised)
+        removeV2Notification(notificationID(provider))
+      raised = new Set()
+      raisedScope = uid
+      resetAttentionReadState = true
+    }
+    if (!enabled() || !uid) {
       for (const provider of raised)
         removeV2Notification(notificationID(provider))
       raised = new Set()
       return
     }
-    if (!query.isSuccess || query.data === null) return
-    const attention = connectionsNeedingAttention(query.data)
+    if (!query.isSuccess || query.data === null || query.data.uid !== uid)
+      return
+    const attention = connectionsNeedingAttention(query.data.connections)
     const { clear } = reconcileAttention(
       raised,
       attention.map((c) => c.provider)
     )
 
     // Recovery clears the row without the user dismissing it.
-    for (const provider of clear) removeV2Notification(notificationID(provider))
+    for (const provider of clear)
+      removeV2Notification(notificationID(provider), { resetReadState: true })
 
     for (const connection of attention) {
+      // Reset after this account's state loads: the shell may have restored
+      // its persisted seen set while changing notification scopes.
+      if (resetAttentionReadState)
+        removeV2Notification(notificationID(connection.provider), {
+          resetReadState: true,
+        })
       // Keyed by provider, so a re-check updates in place instead of stacking
       // a row every poll.
       upsertV2Notification({
         id: notificationID(connection.provider),
         kind: "mcp",
-        title: `${connectionLabel(connection)} needs attention`,
-        body: "Ditto stopped syncing this app. Reconnect it to resume.",
+        title: connection.needsReconnect
+          ? t(msg("Reconnect {{name}}"), {
+              name:
+                connection.provider === "telegram"
+                  ? "Telegram"
+                  : connectionLabel(connection),
+            })
+          : t(msg("{{name}} needs attention"), {
+              name: connectionLabel(connection),
+            }),
+        body: connection.needsReconnect
+          ? t(
+              msg(
+                "Reconnect {{name}} to resume updates. Your imported history is kept."
+              ),
+              {
+                name:
+                  connection.provider === "telegram"
+                    ? "Telegram"
+                    : connectionLabel(connection),
+              }
+            )
+          : t(
+              msg(
+                "Ditto stopped syncing this app. Open Apps to check its connection."
+              )
+            ),
         href: "/settings/apps",
         severity: "warning",
         timestamp: Date.now(),
       })
     }
     raised = new Set(attention.map((c) => c.provider))
+    resetAttentionReadState = false
   })
 
   // GitHub, whose attention state is reauthorizationRequired rather than a
@@ -161,10 +203,21 @@ export function useConnectorAttention() {
   // app, and gating it there is what made the first version miss it.
   const github = useGitHubStatus()
   let githubRaised = false
+  let githubScope = ""
+  let resetGitHubReadState = true
   createEffect(() => {
-    if (!github.isSuccess) return
+    const uid = authUser()?.uid ?? ""
+    if (githubScope !== uid) {
+      removeV2Notification(GITHUB_ID)
+      githubRaised = false
+      githubScope = uid
+      resetGitHubReadState = true
+    }
+    if (!uid || !github.isSuccess || github.isPlaceholderData) return
     const needsAuth = githubNeedsAttention(github.data)
     if (needsAuth) {
+      if (resetGitHubReadState)
+        removeV2Notification(GITHUB_ID, { resetReadState: true })
       upsertV2Notification({
         id: GITHUB_ID,
         kind: "mcp",
@@ -175,11 +228,13 @@ export function useConnectorAttention() {
         timestamp: Date.now(),
       })
       githubRaised = true
+      resetGitHubReadState = false
       return
     }
-    if (githubRaised) {
-      removeV2Notification(GITHUB_ID)
+    if (githubRaised || resetGitHubReadState) {
+      removeV2Notification(GITHUB_ID, { resetReadState: true })
       githubRaised = false
+      resetGitHubReadState = false
     }
   })
 

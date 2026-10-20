@@ -605,7 +605,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // on every surface at once.
   useNotificationInbox()
   // Broken chat-app connections surface in the same inbox. Client-derived
-  // rather than durable because no backend producer emits connector errors —
+  // from durable connection state, refreshed by connection events —
   // see useConnectorAttention. Mounted here for the same reason as the inbox:
   // it must run whether or not Settings is open, and it never reads .data
   // during render.

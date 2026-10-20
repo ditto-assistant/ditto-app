@@ -309,6 +309,7 @@ export function useChatApps(
     announceConnectionBonus(result.ok.connectionBonus, name, t)
     void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     void refetchConnections()
+    void queryClient.invalidateQueries({ queryKey: ["connector-attention"] })
     // The catalog carries the bonus offer; a first connection uses it up.
     if (result.ok.connectionBonus > 0) void refetchConnectors()
     return { kind: "done" }
@@ -340,6 +341,9 @@ export function useChatApps(
           }
           toast.success(t(msg("Disconnected {{name}}."), { name: label }))
           void refetchConnections()
+          void queryClient.invalidateQueries({
+            queryKey: ["connector-attention"],
+          })
         })()
       },
     })
