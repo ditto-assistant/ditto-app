@@ -364,7 +364,9 @@ export const AppCatalog: Component<{
           app.enabled && app.providers.some((provider) => provider.canConnect)
             ? () => {
                 const provider = app.providers.find((item) => item.canConnect)
-                if (provider)
+                if (provider?.supportedAccess?.includes("read_write")) {
+                  setOwnedAppId(app.id)
+                } else if (provider)
                   void ownedConnect.connect(
                     app.id,
                     provider.id,

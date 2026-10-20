@@ -35,6 +35,13 @@ describe("native app connection API", () => {
         supportedAccess: ["read", "read_write"],
       })
     ).toEqual({ access: "read_write" })
+    expect(
+      nativeAppConnectAccess(
+        { ...provider, supportedAccess: ["read", "read_write"] },
+        false
+      )
+    ).toEqual({ access: "read" })
+    expect(nativeAppConnectAccess(provider, false)).toEqual({})
     state.response = { authorizationUrl: "https://provider.example/authorize" }
     const user = { uid: "owner" } as import("firebase/auth").User
     await connectNativeApp("owned", "native", {
