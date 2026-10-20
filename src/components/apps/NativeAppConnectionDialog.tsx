@@ -32,6 +32,7 @@ export default function NativeAppConnectionDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onRetry: () => void
+  onManageChat?: (appId: string) => void
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -41,6 +42,17 @@ export default function NativeAppConnectionDialog(props: {
   const sharedChat = () =>
     props.app?.providers.some(
       (provider) => provider.authModel === "chat_connection"
+    ) ?? false
+  const sharedChatOnly = () =>
+    !!props.app?.providers.length &&
+    props.app.providers.every(
+      (provider) => provider.authModel === "chat_connection"
+    )
+  const sharedChatConnection = (connection: NativeAppConnection) =>
+    props.app?.providers.some(
+      (provider) =>
+        provider.id === connection.provider &&
+        provider.authModel === "chat_connection"
     ) ?? false
   const [pending, setPending] = createSignal("")
   // Keep a deliberate read-only choice through refetches, denial and retry.
@@ -190,7 +202,7 @@ export default function NativeAppConnectionDialog(props: {
               <Show when={!app().enabled}>
                 <p class="text-sm text-muted-foreground" role="status">
                   <Show
-                    when={sharedChat()}
+                    when={sharedChatOnly()}
                     fallback={
                       <T>
                         This integration is paused. You can still disconnect
@@ -269,7 +281,7 @@ export default function NativeAppConnectionDialog(props: {
                           }
                         />
                       </div>
-                      <Show when={!sharedChat()}>
+                      <Show when={!sharedChatConnection(connection)}>
                         <div class="mt-3 flex flex-wrap justify-end gap-2">
                           <Show
                             when={
@@ -342,7 +354,7 @@ export default function NativeAppConnectionDialog(props: {
               </div>
               <Show
                 when={
-                  !sharedChat() &&
+                  !sharedChatOnly() &&
                   !app().connections.length &&
                   !app().statusUnavailable
                 }
@@ -365,8 +377,10 @@ export default function NativeAppConnectionDialog(props: {
                   class="min-h-11 w-full"
                   variant="outline"
                   onClick={() => {
+                    const appId = app().id
                     props.onOpenChange(false)
-                    requestConnections("apps")
+                    if (props.onManageChat) props.onManageChat(appId)
+                    else requestConnections("apps")
                   }}
                 >
                   <T>Manage chat connection</T>

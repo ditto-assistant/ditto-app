@@ -305,6 +305,7 @@ const AppStatus: Component<{
 
 export const AppCatalog: Component<{
   nativeApps?: NativeCatalogApp[]
+  onManageChatApp?: (appId: string) => void
   onComposioGoogleConnected?: () => void
   embedded?: boolean
   connectionDirectory?: boolean
@@ -350,7 +351,7 @@ export const AppCatalog: Component<{
     ...(ownedAppsData()?.apps ?? [])
       .filter(
         (app) =>
-          !app.providers.some(
+          !app.providers.every(
             (provider) => provider.authModel === "chat_connection"
           ) ||
           !(props.nativeApps ?? []).some((existing) => existing.slug === app.id)
@@ -1647,6 +1648,7 @@ export const AppCatalog: Component<{
         open={!!ownedAppId()}
         onOpenChange={(open) => !open && setOwnedAppId("")}
         onRetry={() => void ownedAppsQuery.refetch()}
+        onManageChat={props.onManageChatApp}
       />
     </section>
   )

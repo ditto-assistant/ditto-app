@@ -367,3 +367,25 @@ describe("existing chat connection management", () => {
     expect(mocks.connect).not.toHaveBeenCalled()
   })
 })
+
+it("keeps independent provider actions available in a mixed chat app", async () => {
+  const app = fixture()
+  app.providers.push({
+    id: "shared-chat",
+    authModel: "chat_connection",
+    canConnect: false,
+  })
+  app.connections.push({
+    id: "shared",
+    provider: "shared-chat",
+    label: "Existing chat",
+    status: "connected",
+    isDefault: true,
+  })
+  mount(app)
+  expect(screen.getAllByRole("button", { name: "Disconnect" })).toHaveLength(1)
+  expect(screen.getByRole("button", { name: "Enable editing" })).toBeTruthy()
+  expect(
+    screen.getByRole("button", { name: "Manage chat connection" })
+  ).toBeTruthy()
+})
