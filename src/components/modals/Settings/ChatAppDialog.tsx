@@ -639,6 +639,8 @@ const ConnectForm: Component<{
   // Active interactive challenge (code / 2FA password) plus its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
   const [answer, setAnswer] = createSignal("")
+  const [selectedAnswers, setSelectedAnswers] = createSignal<string[]>([])
+  const [choicesUnavailable, setChoicesUnavailable] = createSignal(false)
 
   let pollTimer: number | undefined
   let pollAbort: AbortController | undefined
@@ -684,8 +686,15 @@ const ConnectForm: Component<{
       // An "oauth" challenge is a redirect, not an input: the parent stashes
       // the encrypted state and navigates, so this form just stays disabled.
       if (step.challenge.kind === "oauth") return
+      if (step.challenge.kind === "select" && !step.challenge.options?.length) {
+        setChallenge(null)
+        setChoicesUnavailable(true)
+        return
+      }
+      setChoicesUnavailable(false)
       setChallenge(step.challenge)
       setAnswer("")
+      setSelectedAnswers([])
       setDeviceFailed(false)
       setDeviceNeedsRestart(false)
       if (step.challenge.kind === "qr" || step.challenge.kind === "emoji") {
@@ -752,7 +761,10 @@ const ConnectForm: Component<{
   })
 
   const canSubmit = (): boolean => {
-    if (manualChallenge()) return answer().trim() !== ""
+    const challenge = manualChallenge()
+    if (challenge?.kind === "select" && challenge.multiSelect)
+      return selectedAnswers().length > 0
+    if (challenge) return answer().trim() !== ""
     switch (props.connector.authKind) {
       case "phone":
         return isLikelyE164(phone())
@@ -773,7 +785,14 @@ const ConnectForm: Component<{
 
   const buildCreds = (): ConnectorCredentials | null => {
     const ch = manualChallenge()
-    if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
+    if (ch)
+      return {
+        [ch.field]:
+          ch.kind === "select" && ch.multiSelect
+            ? selectedAnswers().join(",")
+            : answer().trim(),
+        _state: ch.state,
+      }
     switch (props.connector.authKind) {
       case "phone":
         return { phone: phone() }
@@ -833,6 +852,11 @@ const ConnectForm: Component<{
 
   return (
     <form class="space-y-3" onSubmit={submit}>
+      <Show when={choicesUnavailable()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          <T>Account choices could not be loaded. Try connecting again.</T>
+        </p>
+      </Show>
       <Switch>
         {/* An interactive challenge overrides the initial fields. */}
         <Match when={manualChallenge()}>
@@ -854,15 +878,17 @@ const ConnectForm: Component<{
               >
                 <select
                   multiple={ch().multiSelect}
-                  value={ch().multiSelect ? answer().split(",") : answer()}
-                  onChange={(event) =>
-                    setAnswer(
-                      Array.from(
-                        event.currentTarget.selectedOptions,
-                        (option) => option.value
-                      ).join(",")
-                    )
-                  }
+                  value={ch().multiSelect ? undefined : answer()}
+                  onChange={(event) => {
+                    if (ch().multiSelect)
+                      setSelectedAnswers(
+                        Array.from(
+                          event.currentTarget.selectedOptions,
+                          (option) => option.value
+                        )
+                      )
+                    else setAnswer(event.currentTarget.value)
+                  }}
                   disabled={submitting()}
                   autofocus
                   class="min-h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground"
@@ -874,7 +900,16 @@ const ConnectForm: Component<{
                   </Show>
                   <For each={ch().options}>
                     {(option) => (
-                      <option value={option.id}>{option.label}</option>
+                      <option
+                        value={option.id}
+                        selected={
+                          ch().multiSelect
+                            ? selectedAnswers().includes(option.id)
+                            : undefined
+                        }
+                      >
+                        {option.label}
+                      </option>
                     )}
                   </For>
                 </select>

@@ -2251,7 +2251,7 @@ if (
       senderId: "synthetic-peer",
       senderName: "Synthetic teammate",
       text: "Synthetic availability context from GroupMe",
-      sentAt: new Date().toISOString(),
+      sentAt: simulatorTimestamp,
       isFromSelf: false,
     },
   ])

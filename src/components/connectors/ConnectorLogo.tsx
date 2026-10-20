@@ -130,8 +130,11 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
     local["aria-label"] ?? `${local.provider ?? local.logoKey ?? "app"} logo`
   const glyphSize = (): number => local.size ?? 24
   const image = (): string | undefined => {
-    const key = (local.logoKey ?? local.provider ?? "").toLowerCase()
-    return Object.hasOwn(BRAND_IMAGES, key) ? BRAND_IMAGES[key] : undefined
+    for (const value of [local.logoKey, local.provider]) {
+      const key = value?.trim().toLowerCase()
+      if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
+    }
+    return undefined
   }
 
   // `named` is false when an ancestor already carries the image role and its

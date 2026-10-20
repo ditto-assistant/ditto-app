@@ -119,7 +119,7 @@ describe("GroupMe shared account connection", () => {
           state: "opaque-state",
           options: [
             { id: "native-account", label: "Synthetic GroupMe account" },
-            { id: "second-account", label: "Second synthetic account" },
+            { id: "second,account", label: "Second synthetic account" },
           ],
           multiSelect,
         },
@@ -173,6 +173,9 @@ describe("GroupMe shared account connection", () => {
       if (multiSelect) {
         for (const option of Array.from(select.options)) option.selected = true
         fireEvent.change(select)
+        expect(
+          Array.from(select.selectedOptions, (option) => option.value)
+        ).toEqual(["native-account", "second,account"])
       } else {
         fireEvent.change(select, { target: { value: "native-account" } })
       }
@@ -182,7 +185,7 @@ describe("GroupMe shared account connection", () => {
       await waitFor(() =>
         expect(onConnect).toHaveBeenLastCalledWith("groupme", {
           nativeConnectionID: multiSelect
-            ? "native-account,second-account"
+            ? "native-account,second,account"
             : "native-account",
           _state: "opaque-state",
         })
@@ -190,6 +193,58 @@ describe("GroupMe shared account connection", () => {
     }
   )
 })
+
+it.each([{ options: undefined }, { options: [] }])(
+  "retries an empty account choice challenge without accepting arbitrary input: %s",
+  async ({ options }) => {
+    const onConnect = vi.fn().mockResolvedValue({
+      kind: "challenge",
+      challenge: {
+        kind: "select",
+        field: "nativeConnectionID",
+        prompt: "Choose account",
+        options,
+        state: "opaque-state",
+      },
+    })
+    renderDialog(
+      () => ({
+        ...makeApp(makeConnection({ provider: "groupme" })),
+        connection: undefined,
+        connected: false,
+        connector: {
+          id: "groupme",
+          name: "GroupMe",
+          authKind: "account",
+          logoKey: "groupme",
+          enabled: true,
+          comingSoon: false,
+          officialApi: true,
+          description: "",
+          setupSummary: "",
+          setupUrl: "",
+        },
+      }),
+      vi.fn(),
+      onConnect
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Try connecting again"
+      )
+    )
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2))
+    expect(onConnect).toHaveBeenLastCalledWith("groupme", { start: "1" })
+  }
+)
 
 describe("ChatAppDialog connection diagnostics", () => {
   it.each([
