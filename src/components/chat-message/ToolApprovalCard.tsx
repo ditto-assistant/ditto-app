@@ -170,6 +170,22 @@ export const ToolApprovalCard: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLSpanElement
 
+  let decisionGeneration = 0
+  createEffect(
+    on(
+      () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
+      () => {
+        decisionGeneration += 1
+        setDeciding(null)
+        setDecisionError("")
+        setDecidedHere(false)
+      }
+    )
+  )
+  onCleanup(() => {
+    decisionGeneration += 1
+  })
+
   // A card left open past the TTL must stop offering Approve even if nothing
   // refetches it; the server refuses a lapsed row either way.
   const [now, setNow] = createSignal(Date.now())
@@ -251,14 +267,22 @@ export const ToolApprovalCard: Component<{
 
   const decide = async (decision: "approve" | "reject") => {
     if (deciding() || state() !== "pending") return
-    setDecisionError("")
-    setDeciding(decision)
     const id = approvalId()
     const uid = auth.user()?.uid
+    if (!uid) return
+    const generation = decisionGeneration
+    setDecisionError("")
+    setDeciding(decision)
     const response = await (decision === "approve"
       ? approveToolApproval(id)
       : rejectToolApproval(id))
-    if (!response.err && uid && auth.user()?.uid === uid) {
+    if (
+      generation !== decisionGeneration ||
+      approvalId() !== id ||
+      auth.user()?.uid !== uid
+    )
+      return
+    if (!response.err) {
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
@@ -276,8 +300,9 @@ export const ToolApprovalCard: Component<{
     }
     // Every card showing this id, here or in another thread, re-reads the row.
     await queryClient
-      .invalidateQueries({ queryKey: toolApprovalQueryKey(id) })
+      .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
       .catch(() => {})
+    if (generation !== decisionGeneration) return
     setDecidedHere(true)
     setDeciding(null)
   }

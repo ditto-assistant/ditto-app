@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { For, Suspense } from "solid-js"
+import { createSignal, For, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { DittoHTTPError } from "@/types/errors"
@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   approve: vi.fn(),
   reject: vi.fn(),
+  user: () => ({ uid: "user-1" }) as { uid: string } | undefined,
 }))
 
 // The card reads the row through useDittoQuery (fetchDittoAPIOrThrow) and
@@ -40,7 +41,7 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
 })
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => api.user() }),
 }))
 
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
@@ -120,6 +121,7 @@ describe("parseToolApprovalProposal", () => {
 
 describe("ToolApprovalCard", () => {
   beforeEach(() => {
+    api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(row("pending"))
   })
 
@@ -367,5 +369,33 @@ describe("ToolApprovalCard", () => {
     ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     expect(screen.queryByText("suspense fallback")).toBeNull()
+  })
+
+  it("discards a late decision after switching accounts", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | undefined>({
+      uid: "user-1",
+    })
+    api.user = user
+    api.get.mockResolvedValue(row("pending"))
+    let settle!: (value: { ok: ToolApproval }) => void
+    api.approve.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve
+        })
+    )
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled()
+    )
+    setUser({ uid: "user-2" })
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    settle({ ok: row("applied") })
+    await Promise.resolve()
+    expect(screen.queryByText("Approved and done")).not.toBeInTheDocument()
+    expect(approveButtons()[0]).toBeEnabled()
+    expect(api.approve).toHaveBeenCalledTimes(1)
   })
 })
