@@ -366,6 +366,39 @@ describe("AppCatalog", () => {
     expect(manage).toHaveBeenCalledOnce()
     expect(mocks.nativeConnect).not.toHaveBeenCalled()
   })
+  it("retains native management for mixed-provider apps beside the existing chat row", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram agent accounts"
+    app.providers.push({
+      id: "shared-chat",
+      authModel: "chat_connection",
+      canConnect: false,
+    })
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    expect(
+      await screen.findByRole("button", {
+        name: "Open Telegram agent accounts",
+      })
+    ).toBeTruthy()
+  })
   it("distinguishes Classic from a noninteractive ONE notice only in Browse/search", async () => {
     mocks.ownedApps = () => [classic()]
     render(() => <AppCatalog connectionDirectory />)

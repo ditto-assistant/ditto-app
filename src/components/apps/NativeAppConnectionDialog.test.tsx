@@ -389,3 +389,24 @@ it("keeps independent provider actions available in a mixed chat app", async () 
     screen.getByRole("button", { name: "Manage chat connection" })
   ).toBeTruthy()
 })
+
+it("hands the exact app to Chat management after closing its native dialog", async () => {
+  const initial = fixture()
+  initial.id = "telegram"
+  initial.providers[0].authModel = "chat_connection"
+  const [app, setApp] = createSignal<NativeApp | undefined>(initial)
+  const manage = vi.fn()
+  render(() => (
+    <NativeAppConnectionDialog
+      app={app()}
+      open
+      onRetry={() => {}}
+      onOpenChange={() => setApp(undefined)}
+      onManageChat={manage}
+    />
+  ))
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Manage chat connection" })
+  )
+  expect(manage).toHaveBeenCalledWith("telegram")
+})
