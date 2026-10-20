@@ -6,6 +6,7 @@ import {
   settingsNavTitleForTab,
   type SettingsSection,
   visibleNavigationSpaceItems,
+  visiblePersonalSettingsItems,
   visibleSettingsNavItems,
 } from "./settingsNav"
 
@@ -471,6 +472,25 @@ describe("settingsNavItems", () => {
 })
 
 describe("primary space navigation", () => {
+  it("offers a gated chat connection shortcut to the canonical Apps page", () => {
+    const enabled = visiblePersonalSettingsItems(
+      featureOn({ chat_connectors: true })
+    )
+    const shortcut = enabled.find((item) => item.id === "apps")
+    expect(shortcut).toMatchObject({
+      id: "apps",
+      label: "Chat connections",
+      section: "Connections",
+    })
+    expect(enabled.filter((item) => item.id === "apps")).toHaveLength(1)
+    expect(
+      visiblePersonalSettingsItems(featureOn({})).some(
+        (item) => item.id === "apps"
+      )
+    ).toBe(false)
+    expect(settingsNavTitleForTab("apps")).toBe("Apps & services")
+  })
+
   it("keeps AI and Connections out of personal Settings", () => {
     const ids = visibleNavigationSpaceItems("settings", () => true).map(
       (item) => item.id

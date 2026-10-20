@@ -24,6 +24,7 @@ import {
   type SettingsSection,
   settingsSectionLabel,
   visibleNavigationSpaceItems,
+  visiblePersonalSettingsItems,
 } from "@/components/modals/Settings/settingsNav"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
@@ -131,7 +132,9 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const space = () => props.space ?? "settings"
   const title = () => navigationSpaceTitle(space())
   const visibleItems = createMemo(() =>
-    visibleNavigationSpaceItems(space(), featureOn)
+    space() === "settings"
+      ? visiblePersonalSettingsItems(featureOn)
+      : visibleNavigationSpaceItems(space(), featureOn)
   )
   const activeSection = createMemo<SettingsSection>(() => {
     const active = visibleItems().find(

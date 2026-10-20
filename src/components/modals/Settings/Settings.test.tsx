@@ -356,8 +356,8 @@ describe("SettingsSurfaceContent", () => {
     await press(screen.getByRole("button", { name: "Settings section" }))
     const selector = within(await screen.findByRole("menu"))
     expect(
-      selector.queryByRole("menuitemradio", { name: "Apps & services" })
-    ).toBeNull()
+      selector.getByRole("menuitemradio", { name: "Chat connections" })
+    ).toBeVisible()
     expect(
       selector.queryByRole("menuitemradio", { name: "Companies" })
     ).toBeNull()
@@ -367,6 +367,15 @@ describe("SettingsSurfaceContent", () => {
     expect(
       selector.queryByRole("menuitemradio", { name: "Notifications" })
     ).toBeNull()
+  })
+
+  it("opens the canonical connections destination from mobile Settings", async () => {
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+    await press(screen.getByRole("button", { name: "Settings section" }))
+    await press(
+      await screen.findByRole("menuitemradio", { name: "Chat connections" })
+    )
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("apps")
   })
 
   it("keeps the mobile selector focused and mounted while a cold section loads", async () => {

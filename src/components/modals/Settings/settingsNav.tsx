@@ -491,6 +491,22 @@ export const visibleNavigationSpaceItems = (
   })
 }
 
+/** A Settings shortcut to the single Apps & services page in Connections. */
+export const visiblePersonalSettingsItems = (
+  featureOn: (flag: string) => boolean
+): SettingsNavItem[] => {
+  const settings = visibleNavigationSpaceItems("settings", featureOn)
+  const apps = visibleNavigationSpaceItems("connections", featureOn).find(
+    (item) => item.id === "apps"
+  )
+  return apps
+    ? [
+        ...settings,
+        { ...apps, label: msg("Chat connections"), section: "Connections" },
+      ]
+    : settings
+}
+
 /**
  * Display label for a nav section heading. The `SettingsSection` union values
  * double as ids, so the heading needs its own msg()-marked string rather than

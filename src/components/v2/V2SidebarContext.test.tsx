@@ -404,7 +404,7 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByText("Avery Lee")).not.toBeInTheDocument()
   })
 
-  it("keeps account and preferences in Settings, with no AI or connection pages", async () => {
+  it("keeps Settings grouped and exposes one chat connections shortcut", async () => {
     mocks.surface = "settings"
     render(() => <V2SidebarContext onNavigate={mocks.onNavigate} />)
     expect(
@@ -412,13 +412,18 @@ describe("V2SidebarContext", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Agents & AI" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Connections" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Connections" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Private storage" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Preferences" }))
     await fireEvent.click(screen.getByRole("button", { name: "Appearance" }))
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
+    await fireEvent.click(screen.getByRole("button", { name: "Connections" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Chat connections" })
+    )
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("apps")
   })
 
   it.each(["ai", "connections"])(
@@ -513,7 +518,7 @@ describe("V2SidebarContext", () => {
     expect(mocks.surface).toBe("new-chat")
   })
 
-  it("renders only personal Settings groups with safe controlled ids", () => {
+  it("renders Settings groups with safe controlled ids", () => {
     const { container } = render(() => <V2SettingsSidebarContext />)
     const triggers = Array.from(
       container.querySelectorAll<HTMLButtonElement>(
@@ -525,6 +530,7 @@ describe("V2SidebarContext", () => {
     ).toEqual([
       "Account",
       "Preferences",
+      "Connections",
       "Data & Privacy",
       "Advanced",
       "Support",

@@ -27,6 +27,7 @@ import {
   type SettingsNavItem,
   settingsNavTitleForTab,
   visibleNavigationSpaceItems,
+  visiblePersonalSettingsItems,
 } from "@/components/modals/Settings/settingsNav"
 import { createV2ListMotion } from "./v2ListMotion"
 import "./V2StudioSettings.css"
@@ -45,10 +46,10 @@ export function useStudioSettingsItems(space: Accessor<NavigationSpace>) {
           uid,
         ])?.features
       : undefined
-    return visibleNavigationSpaceItems(
-      space(),
-      (flag) => flags?.[flag] === true
-    )
+    const featureOn = (flag: string) => flags?.[flag] === true
+    return space() === "settings"
+      ? visiblePersonalSettingsItems(featureOn)
+      : visibleNavigationSpaceItems(space(), featureOn)
   })
 }
 

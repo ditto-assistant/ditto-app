@@ -79,6 +79,7 @@ import {
 } from "./MobileSettingsSections"
 import {
   visibleNavigationSpaceItems,
+  visiblePersonalSettingsItems,
   visibleSettingsNavItems,
 } from "./settingsNav"
 import {
@@ -368,7 +369,9 @@ export function SettingsSurfaceContent(props: {
   const spaceTitle = () => t(navigationSpaceTitle(space()))
   const allVisibleItems = createMemo(() => visibleSettingsNavItems(featureOn))
   const visibleNavItems = createMemo(() =>
-    visibleNavigationSpaceItems(space(), featureOn)
+    space() === "settings"
+      ? visiblePersonalSettingsItems(featureOn)
+      : visibleNavigationSpaceItems(space(), featureOn)
   )
   // Agents & AI and Connections share the sidebar's Customize entry, so the
   // compact mobile picker offers both halves (grouped by their section).

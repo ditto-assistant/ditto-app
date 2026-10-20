@@ -24,7 +24,7 @@ import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
-  visibleNavigationSpaceItems,
+  visiblePersonalSettingsItems,
 } from "./settingsNav"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import "./V2SettingsMobileCraft.css"
@@ -309,10 +309,7 @@ export default function MobileSettingsSections() {
           uid,
         ])?.features
       : undefined
-    return visibleNavigationSpaceItems(
-      "settings",
-      (flag) => flags?.[flag] === true
-    )
+    return visiblePersonalSettingsItems((flag) => flags?.[flag] === true)
   })
   return (
     <Show when={!isDesktop()}>
