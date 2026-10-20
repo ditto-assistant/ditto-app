@@ -1440,6 +1440,7 @@ function V2StudioRecentChats(props: {
               {(logoKey) => (
                 <ConnectorLogo
                   logoKey={logoKey()}
+                  logoUri={props.contact().logoUri}
                   size={props.topLevel ? 16 : 18}
                   decorative
                   mcpClient

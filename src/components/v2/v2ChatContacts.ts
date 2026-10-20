@@ -83,6 +83,7 @@ export interface V2ChatContact {
    */
   routerId?: string
   logoKey?: string
+  logoUri?: string
   resourceAgentId?: string
   virtualMain?: boolean
   status: string
@@ -504,8 +505,10 @@ export function buildV2ChatContacts(
     contacts.push({
       id: `agent:${folder.agentId}`,
       kind: "agent",
-      name: folder.label,
+      name:
+        agent?.kind === "mcp" ? (harness?.name ?? folder.label) : folder.label,
       logoKey: harness?.logoKey,
+      logoUri: harness?.logoUri,
       subtitle: countLabel(
         Math.max(
           chatAgents?.find((agent) => agent.id === folder.agentId)

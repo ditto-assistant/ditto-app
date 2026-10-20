@@ -1,3 +1,4 @@
+import MCPClientReorgPreview from "./MCPClientReorgPreview"
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, For, Show, Suspense } from "solid-js"
 import {
@@ -186,6 +187,7 @@ function CleanupReview() {
       title={<T>MCP thread cleanup</T>}
       bodyClass="space-y-4 p-4"
     >
+      <MCPClientReorgPreview />
       <p class="text-sm text-muted-foreground">
         <T>
           Review suggestions to organize saved memories, combine related

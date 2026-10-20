@@ -13,9 +13,11 @@ const MCP_HARNESSES: Readonly<
   antigravity: { name: "Antigravity", logoKey: "antigravity" },
 }
 
+type MCPIdentity = { name: string; logoKey: string; logoUri?: string }
+
 export function mcpHarnessIdentity(
   metadata: Record<string, unknown> | undefined
-) {
+): MCPIdentity | undefined {
   const value = metadata?.mcpHarness
   if (!value || typeof value !== "object") return undefined
   const identity = value as Record<string, unknown>
@@ -25,6 +27,21 @@ export function mcpHarnessIdentity(
     !identity.evidence
   )
     return undefined
+  if (
+    identity.evidence === "oauth_profile" &&
+    typeof identity.name === "string" &&
+    identity.name.trim()
+  ) {
+    return {
+      name: identity.name,
+      logoKey:
+        typeof identity.logoKey === "string" && identity.logoKey
+          ? identity.logoKey
+          : "mcp",
+      logoUri:
+        typeof identity.logoUri === "string" ? identity.logoUri : undefined,
+    }
+  }
   return Object.hasOwn(MCP_HARNESSES, identity.id)
     ? MCP_HARNESSES[identity.id]
     : undefined
