@@ -203,10 +203,21 @@ export function useConnectorAttention() {
   // app, and gating it there is what made the first version miss it.
   const github = useGitHubStatus()
   let githubRaised = false
+  let githubScope = ""
+  let resetGitHubReadState = true
   createEffect(() => {
-    if (!github.isSuccess) return
+    const uid = authUser()?.uid ?? ""
+    if (githubScope !== uid) {
+      removeV2Notification(GITHUB_ID)
+      githubRaised = false
+      githubScope = uid
+      resetGitHubReadState = true
+    }
+    if (!uid || !github.isSuccess || github.isPlaceholderData) return
     const needsAuth = githubNeedsAttention(github.data)
     if (needsAuth) {
+      if (resetGitHubReadState)
+        removeV2Notification(GITHUB_ID, { resetReadState: true })
       upsertV2Notification({
         id: GITHUB_ID,
         kind: "mcp",
@@ -217,11 +228,13 @@ export function useConnectorAttention() {
         timestamp: Date.now(),
       })
       githubRaised = true
+      resetGitHubReadState = false
       return
     }
-    if (githubRaised) {
-      removeV2Notification(GITHUB_ID)
+    if (githubRaised || resetGitHubReadState) {
+      removeV2Notification(GITHUB_ID, { resetReadState: true })
       githubRaised = false
+      resetGitHubReadState = false
     }
   })
 

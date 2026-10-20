@@ -21,6 +21,11 @@ import { useConnectorAttention } from "./useConnectorAttention"
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   user: () => ({ uid: "owner" }) as { uid: string } | undefined,
+  github: () => ({
+    isSuccess: false,
+    isPlaceholderData: false,
+    data: { reauthorizationRequired: false },
+  }),
 }))
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
@@ -31,7 +36,17 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
 vi.mock("@/hooks/useGitHub", () => ({
-  useGitHubStatus: () => ({ isSuccess: false }),
+  useGitHubStatus: () => ({
+    get isSuccess() {
+      return mocks.github().isSuccess
+    },
+    get isPlaceholderData() {
+      return mocks.github().isPlaceholderData
+    },
+    get data() {
+      return mocks.github().data
+    },
+  }),
 }))
 vi.mock("@/i18n", () => ({
   msg: (message: string) => message,
@@ -57,6 +72,11 @@ const broken = {
 
 beforeEach(() => {
   mocks.user = () => ({ uid: "owner" })
+  mocks.github = () => ({
+    isSuccess: false,
+    isPlaceholderData: false,
+    data: { reauthorizationRequired: false },
+  })
   localStorage.clear()
 })
 
@@ -94,6 +114,31 @@ function refreshFromSocket() {
 }
 
 describe("Telegram reconnect notification", () => {
+  it("keeps GitHub attention unread when switching back to a previously seen account", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | undefined>({
+      uid: "owner",
+    })
+    mocks.user = user
+    mocks.github = () => ({
+      isSuccess: true,
+      isPlaceholderData: false,
+      data: { reauthorizationRequired: true },
+    })
+    mocks.list.mockResolvedValue({ ok: [] })
+    mount()
+    await waitFor(() =>
+      expect(v2Notifications()[0]?.title).toBe("GitHub needs attention")
+    )
+    markV2NotificationSeen(v2Notifications()[0].id)
+    setUser({ uid: "other-owner" })
+    await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
+    markV2NotificationSeen(v2Notifications()[0].id)
+    setUser({ uid: "owner" })
+    await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
+    setUser(undefined)
+    await waitFor(() => expect(v2Notifications()).toHaveLength(0))
+  })
+
   it("re-raises broken connections unread after switching accounts, including returning to a seen account", async () => {
     const [user, setUser] = createSignal<{ uid: string } | undefined>({
       uid: "owner",
