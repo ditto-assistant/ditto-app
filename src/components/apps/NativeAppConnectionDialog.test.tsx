@@ -297,6 +297,34 @@ describe("native app editing access", () => {
       }
     }
   )
+  it("allows another app's read-only choice while the first app has a paused attempt", async () => {
+    const [activity] = createSignal("paused")
+    mocks.activity = activity
+    const app = fixture()
+    app.connections = []
+    const setApp = mount(app)
+    expect(
+      (
+        screen.getByRole("checkbox", {
+          name: /Write access/,
+        }) as HTMLInputElement
+      ).disabled
+    ).toBe(true)
+    setApp({ ...app, id: "other-app", name: "Other app" })
+    const choice = (await screen.findByRole("checkbox", {
+      name: /Write access/,
+    })) as HTMLInputElement
+    await waitFor(() => expect(choice.disabled).toBe(false))
+    await fireEvent.click(choice)
+    expect(choice.checked).toBe(false)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Connect Other app" })
+    )
+    expect(mocks.connect).toHaveBeenCalledWith("other-app", "teamsnap-native", {
+      access: "read",
+    })
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
   it("does not inherit another owner's read-only choice", async () => {
     const app = fixture()
     app.connections = []

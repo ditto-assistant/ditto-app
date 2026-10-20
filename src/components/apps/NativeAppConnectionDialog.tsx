@@ -349,13 +349,13 @@ export default function NativeAppConnectionDialog(props: {
                           disabled={
                             !!pending() ||
                             !!connect.busyApp() ||
-                            !!connect.checkApp()
+                            connect.checkApp() === app().id
                           }
                           onChange={(event) => {
                             if (
                               pending() ||
                               connect.busyApp() ||
-                              connect.checkApp()
+                              connect.checkApp() === app().id
                             )
                               return
                             setWriteChoices((choices) => ({
