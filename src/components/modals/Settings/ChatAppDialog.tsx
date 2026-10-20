@@ -355,8 +355,8 @@ export const ChatAppDialog: Component<{
       <Show when={props.app?.id === "groupme"}>
         <GroupMeAccountDialog
           historyActive={
-            !!props.app?.connection &&
-            props.app.connection.status !== "disconnected"
+            props.app?.connection?.status === "active" &&
+            !props.app.connection.needsReconnect
           }
           onClose={() => {
             props.onRefresh()
