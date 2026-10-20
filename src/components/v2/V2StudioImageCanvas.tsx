@@ -13,6 +13,7 @@ export default function V2StudioImageCanvas(props: {
   title: string
   onCrop: (crop: ImageCrop, complete: boolean) => void
   onReady: (ready: boolean) => void
+  onDimensions?: (width: number, height: number) => void
 }) {
   const canvasRef = { current: null as HTMLCanvasElement | null }
   let bitmap: ImageBitmap | null = null
@@ -54,6 +55,7 @@ export default function V2StudioImageCanvas(props: {
             return
           }
           bitmap = next
+          props.onDimensions?.(next.width, next.height)
           setReady(true)
           props.onReady(true)
         } catch {

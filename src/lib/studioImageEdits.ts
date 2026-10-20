@@ -22,6 +22,63 @@ export const initialImageEdit: ImageEditRecipe = {
 export const imageEditChanged = (recipe: ImageEditRecipe) =>
   JSON.stringify(recipe) !== JSON.stringify(initialImageEdit)
 
+export type CropAspect =
+  | "free"
+  | "original"
+  | "square"
+  | "portrait"
+  | "landscape"
+
+export function cropForAspect(
+  aspect: CropAspect,
+  width: number,
+  height: number,
+  rotation: ImageEditRecipe["rotation"]
+): ImageCrop {
+  if (aspect === "free" || aspect === "original" || width <= 0 || height <= 0)
+    return initialImageEdit.crop
+  const sideways = rotation === 90 || rotation === 270
+  const imageAspect = sideways ? height / width : width / height
+  const target =
+    aspect === "square" ? 1 : aspect === "portrait" ? 4 / 5 : 16 / 9
+  const cropWidth = Math.min(1, target / imageAspect)
+  const cropHeight = Math.min(1, imageAspect / target)
+  return {
+    x: (1 - cropWidth) / 2,
+    y: (1 - cropHeight) / 2,
+    width: cropWidth,
+    height: cropHeight,
+  }
+}
+
+export function isImageEditRecipe(value: unknown): value is ImageEditRecipe {
+  if (!value || typeof value !== "object") return false
+  const recipe = value as Partial<ImageEditRecipe>
+  const crop = recipe.crop
+  return (
+    [0, 90, 180, 270].includes(recipe.rotation ?? -1) &&
+    typeof recipe.flipX === "boolean" &&
+    typeof recipe.flipY === "boolean" &&
+    [recipe.brightness, recipe.contrast, recipe.saturation].every(
+      (number) =>
+        typeof number === "number" &&
+        Number.isFinite(number) &&
+        number >= 0 &&
+        number <= 200
+    ) &&
+    !!crop &&
+    [crop.x, crop.y, crop.width, crop.height].every(
+      (number) => typeof number === "number" && Number.isFinite(number)
+    ) &&
+    crop.x >= 0 &&
+    crop.y >= 0 &&
+    crop.width > 0 &&
+    crop.height > 0 &&
+    crop.x + crop.width <= 1.000001 &&
+    crop.y + crop.height <= 1.000001
+  )
+}
+
 export function drawImageEdit(
   image: ImageBitmap,
   recipe: ImageEditRecipe,

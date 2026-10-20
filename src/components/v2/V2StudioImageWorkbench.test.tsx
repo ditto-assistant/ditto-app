@@ -12,6 +12,7 @@ import {
   writeCreativeProjectDraft,
 } from "@/lib/creativeProjectManifest"
 import { imageProjectForArtifact } from "@/lib/studioImageProjects"
+import { readStudioImageEditDraft } from "@/lib/studioImageEditDraft"
 import { recordV2RecentFile } from "@/lib/v2RecentFiles"
 
 const mocks = vi.hoisted(() => ({
@@ -37,8 +38,14 @@ vi.mock("@/lib/studioImageEdits", async (importOriginal) => ({
   exportImageEdit: mocks.exportEdit,
 }))
 vi.mock("@/components/v2/V2StudioImageCanvas", () => ({
-  default: (props: { onReady: (ready: boolean) => void }) => {
-    onMount(() => props.onReady(true))
+  default: (props: {
+    onReady: (ready: boolean) => void
+    onDimensions?: (width: number, height: number) => void
+  }) => {
+    onMount(() => {
+      props.onDimensions?.(1600, 900)
+      props.onReady(true)
+    })
     return <canvas aria-label="Edited preview" />
   },
 }))
@@ -266,7 +273,7 @@ describe("Image Studio in the real app", () => {
         download: true,
       })
     )
-    expect(download).toHaveBeenCalledOnce()
+    await waitFor(() => expect(download).toHaveBeenCalledOnce())
     download.mockRestore()
     expect(mocks.noteOpenedArtifact).toHaveBeenCalledWith(first)
   })
@@ -469,6 +476,12 @@ describe("Image Studio in the real app", () => {
       ).not.toBeNull()
     )
     await fireEvent.click(screen.getByRole("button", { name: "Rotate right" }))
+    expect(
+      readStudioImageEditDraft({
+        ...draftScope,
+        source: "main:image-1:1",
+      })?.rotation
+    ).toBe(90)
     await fireEvent.click(screen.getByRole("button", { name: "Save version" }))
     await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
     expect(mocks.createArtifact.mock.calls[0][0]).toMatchObject({
@@ -486,6 +499,111 @@ describe("Image Studio in the real app", () => {
         draft: { manifest: { selectedOutput: { artifactId: "manual-2" } } },
       })
     )
+    expect(
+      readStudioImageEditDraft({
+        ...draftScope,
+        source: "main:image-1:1",
+      })
+    ).toBeNull()
     expect(mocks.prompt).not.toHaveBeenCalled()
+  })
+
+  it("keeps pending edits visible across tools and reload, with a saved-image comparison", async () => {
+    seedProject()
+    render(() => <V2StudioImageWorkbench />)
+    await screen.findByRole("img", { name: "Blue bird" })
+    await fireEvent.click(screen.getByRole("button", { name: "Crop" }))
+    await waitFor(() =>
+      expect(
+        document.querySelector(".v2-studio-image-preview canvas")
+      ).toBeTruthy()
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Rotate right" }))
+    expect(screen.getByText("Unsaved edits")).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "AI edit" }))
+    await waitFor(() =>
+      expect(
+        document.querySelector(".v2-studio-image-preview canvas")
+      ).toBeTruthy()
+    )
+    expect(
+      screen
+        .getByRole("button", { name: "Make new version" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Compare" }))
+    expect(screen.getByRole("button", { name: /Before/ })).toBeTruthy()
+    expect(document.querySelector(".v2-studio-image-preview img")).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: /Before/ }))
+    await waitFor(() =>
+      expect(
+        document.querySelector(".v2-studio-image-preview canvas")
+      ).toBeTruthy()
+    )
+
+    cleanup()
+    render(() => <V2StudioImageWorkbench />)
+    await waitFor(() => expect(screen.getByText("Unsaved edits")).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        document.querySelector(".v2-studio-image-preview canvas")
+      ).toBeTruthy()
+    )
+  })
+
+  it("filters the unified Assets drawer without adding another source tab", async () => {
+    seedProject()
+    mocks.images = [first, edited]
+    render(() => <V2StudioImageWorkbench />)
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Find image" }),
+      {
+        target: { value: "flight" },
+      }
+    )
+    expect(screen.queryByRole("button", { name: "Blue bird" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Blue bird in flight" })
+    ).toBeTruthy()
+  })
+
+  it("exports the visible crop as an edited copy without changing the Library version", async () => {
+    seedProject()
+    render(() => <V2StudioImageWorkbench />)
+    await screen.findByRole("img", { name: "Blue bird" })
+    await fireEvent.click(screen.getByRole("button", { name: "Crop" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Crop aspect ratio" })
+      ).toBeTruthy()
+    )
+    await fireEvent.change(
+      screen.getByRole("combobox", { name: "Crop aspect ratio" }),
+      {
+        target: { value: "square" },
+      }
+    )
+    expect(
+      readStudioImageEditDraft({
+        ...draftScope,
+        source: "main:image-1:1",
+      })?.crop
+    ).toMatchObject({ x: 0.21875, width: 0.5625 })
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {})
+    await fireEvent.click(screen.getByRole("button", { name: "Download" }))
+    await waitFor(() => expect(download).toHaveBeenCalledOnce())
+    expect(mocks.exportEdit).toHaveBeenCalledOnce()
+    expect(mocks.content).not.toHaveBeenCalledWith("main", first.id, {
+      kg: "",
+      download: true,
+    })
+    expect(readCreativeProjectDraft(draftScope)).toMatchObject({
+      status: "ready",
+      draft: { manifest: { outputs: [{ artifactId: first.id }] } },
+    })
+    download.mockRestore()
   })
 })
