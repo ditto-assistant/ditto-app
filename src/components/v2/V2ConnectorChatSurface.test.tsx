@@ -2158,10 +2158,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
     await Promise.resolve()
     const menu = screen.getByTestId("message-menu")
-    const more = [...menu.querySelectorAll("button")].find(
-      (button) => button.textContent === "More"
-    )!
-    fireEvent.click(more)
+    fireEvent.click(menu.querySelector('[aria-label="Choose reaction"]')!)
     await Promise.resolve()
     const search = screen.getByTestId("reaction-search") as HTMLInputElement
     expect(document.activeElement).toBe(search)
@@ -3002,6 +2999,19 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(menu.style.position).toBe("fixed")
     expect(menu.style.left).toBe("120px")
     expect(menu.style.top).toBe("140px")
+  })
+
+  it("opens the same reaction and reply tools from the explicit touch button", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    fireEvent.click(screen.getByTestId("touch-message-actions"))
+    const menu = await screen.findByTestId("message-menu")
+    expect(menu.querySelector('[aria-label="Choose reaction"]')).toBeTruthy()
+    expect(menu.textContent).toContain("Reply")
+    fireEvent.click(menu.querySelector('[aria-label="Choose reaction"]')!)
+    expect(screen.getByTestId("reaction-picker")).toBeTruthy()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
   it("sends the quick reaction on a double tap, and opens no menu", async () => {

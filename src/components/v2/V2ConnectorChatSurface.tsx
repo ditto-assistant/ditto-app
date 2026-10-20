@@ -1065,7 +1065,8 @@ const MessageActions: Component<{
       if (
         menu?.contains(event.target as Node) ||
         picker?.contains(event.target as Node) ||
-        moreButton?.contains(event.target as Node)
+        moreButton?.contains(event.target as Node) ||
+        (event.target as Element)?.closest?.(".v2-connector-touch-actions")
       )
         return
       close()
@@ -1419,7 +1420,7 @@ const MessageActions: Component<{
                     type="button"
                     role="menuitem"
                     class="v2-connector-menu-reactions-more"
-                    aria-label={t(msg("More reactions"))}
+                    aria-label={t(msg("Choose reaction"))}
                     onClick={() => {
                       setMenuOpen(false)
                       props.onCloseContext()
@@ -1428,7 +1429,8 @@ const MessageActions: Component<{
                       queueMicrotask(() => searchInput?.focus())
                     }}
                   >
-                    {t(msg("More"))}
+                    <SmilePlus size={17} aria-hidden="true" />
+                    {t(msg("React"))}
                   </button>
                 </div>
               </Show>
@@ -2215,6 +2217,27 @@ const PlatformMessageRow: Component<{
           >
             {connectorTimeLabel(item().sentAt)}
           </time>
+        </Show>
+        <Show when={rowIsActionable()}>
+          <button
+            type="button"
+            class="v2-connector-touch-actions"
+            aria-label={t(msg("Message actions"))}
+            aria-expanded={!!contextPoint()}
+            data-testid="touch-message-actions"
+            onClick={(event) => {
+              event.stopPropagation()
+              taps.abort("touch-actions-button")
+              if (contextPoint()) {
+                closeContext()
+                return
+              }
+              const rect = event.currentTarget.getBoundingClientRect()
+              openContextAt({ x: rect.left, y: rect.bottom })
+            }}
+          >
+            <EllipsisVertical size={18} aria-hidden="true" />
+          </button>
         </Show>
         {/* Inside the bubble column so the bar opens directly below the
             message (and its attachments), aligned with its bubble. */}

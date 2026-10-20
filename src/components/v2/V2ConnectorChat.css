@@ -1817,10 +1817,47 @@ button.v2-connector-attachment-state {
 /* "More" is a word among emoji: give it the type treatment of the action list
    so it does not read as a reaction. */
 .v2-connector-menu-reactions-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 13px !important;
   font-weight: 600;
   padding-inline: 10px !important;
   color: var(--muted-foreground);
+}
+
+/* Give a finger an explicit action target without adding a row under every
+   message. The menu also opens by tapping the bubble itself. */
+.v2-connector-touch-actions {
+  display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .v2-connector-touch-actions {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 2px);
+    transform: translateY(-50%);
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--muted-foreground);
+  }
+
+  .connector-message.is-own .v2-connector-touch-actions {
+    left: auto;
+    right: calc(100% + 2px);
+  }
+}
+
+.v2-connector-touch-actions:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /* Action rows: comfortable targets, with the separator Telegram uses between

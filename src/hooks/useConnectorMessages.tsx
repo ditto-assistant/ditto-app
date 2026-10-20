@@ -723,6 +723,9 @@ export function useConnectorMessages(
     },
     reactionOptions: () => {
       void sessionID()
+      // Keep consumers reactive when the allow-list arrives after the menu's
+      // first render. Reading query.data here would suspend the chat shell.
+      void reactionOptionsQuery.dataUpdatedAt
       return (
         untrackedQueryData(reactionOptionsQuery) ?? {
           reactions: [],
