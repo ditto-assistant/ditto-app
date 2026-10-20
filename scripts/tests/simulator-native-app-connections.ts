@@ -24,7 +24,7 @@ async function open(mode: string) {
 let p = await open("available")
 await p.getByRole("button", { name: "Browse", exact: true }).click()
 const app = p.locator(".v2-settings-row").filter({
-  has: p.getByRole("button", { name: "Open TeamSnap", exact: true }),
+  has: p.getByRole("button", { name: "Open TeamSnap Classic", exact: true }),
 })
 await app.waitFor({ timeout: 60000 })
 const externalWindow = p.waitForEvent("popup")
@@ -34,7 +34,9 @@ await authorization.waitForLoadState("domcontentloaded")
 assert.equal(await authorization.evaluate(() => window.opener), null)
 await authorization.waitForEvent("close", { timeout: 15000 })
 await p.getByRole("button", { name: "Connected", exact: true }).click()
-await p.getByRole("button", { name: "Open TeamSnap", exact: true }).click()
+await p
+  .getByRole("button", { name: "Open TeamSnap Classic", exact: true })
+  .click()
 await p
   .getByRole("dialog")
   .getByText("Connected pilot account", { exact: true })
@@ -48,7 +50,9 @@ await p
   .getByRole("button", { name: /^Needs attention/ })
   .first()
   .click()
-await p.getByRole("button", { name: "Manage TeamSnap", exact: true }).click()
+await p
+  .getByRole("button", { name: "Manage TeamSnap Classic", exact: true })
+  .click()
 let d = p.getByRole("dialog")
 await d
   .getByText(
@@ -68,7 +72,7 @@ assert.equal(
 await d.getByText("Pilot account", { exact: true }).waitFor()
 await d.getByRole("button", { name: "Disconnect", exact: true }).first().click()
 await p
-  .getByRole("dialog", { name: "Disconnect TeamSnap?" })
+  .getByRole("dialog", { name: "Disconnect TeamSnap Classic?" })
   .getByRole("button", { name: "Disconnect", exact: true })
   .click()
 await d
@@ -90,9 +94,13 @@ await p.close()
 p = await open("waiting")
 await p.clock.install()
 await p.getByRole("button", { name: "Browse", exact: true }).click()
-await p.getByRole("button", { name: "Open TeamSnap", exact: true }).click()
+await p
+  .getByRole("button", { name: "Open TeamSnap Classic", exact: true })
+  .click()
 d = p.getByRole("dialog")
-await d.getByRole("button", { name: "Connect TeamSnap", exact: true }).click()
+await d
+  .getByRole("button", { name: "Connect TeamSnap Classic", exact: true })
+  .click()
 await p.clock.runFor(120_000)
 await d.getByRole("button", { name: "Check connection", exact: true }).waitFor()
 assert.equal(

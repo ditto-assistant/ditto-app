@@ -91,6 +91,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import AppIcon from "./AppIcon"
+import { nativeAppIconURL, TEAMSNAP_ICON_URL } from "./nativeAppBranding"
 import {
   SettingsAppRow,
   type SettingsAppStatus,
@@ -137,7 +138,7 @@ export type NativeCatalogApp = {
   /** Bundle issues are counted by their individual catalog services. */
   attentionCountedInCatalog?: boolean
   icon?: JSX.Element
-  onManage: () => void
+  onManage?: () => void
   onConnect?: () => void
   connecting?: boolean
   checkConnection?: boolean
@@ -329,6 +330,21 @@ export const AppCatalog: Component<{
   const [ownedAppId, setOwnedAppId] = createSignal("")
   onMount(completeNativeAppCallback)
   const nativeAppCache = new Map<string, NativeCatalogApp>()
+  const teamSnapOneNotice: NativeCatalogApp = {
+    slug: "teamsnap-one",
+    name: "TeamSnap ONE",
+    get description() {
+      return t(
+        msg(
+          "Not available in Ditto yet. Support for TeamSnap ONE is being confirmed."
+        )
+      )
+    },
+    categories: ["Sports"],
+    icon: <AppIcon url={TEAMSNAP_ICON_URL} alt="" />,
+    connected: false,
+    status: "coming-soon",
+  }
   const allNativeApps = createMemo<NativeCatalogApp[]>(() => [
     ...(props.nativeApps ?? []),
     ...(ownedAppsData()?.apps ?? []).map((app) => {
@@ -337,7 +353,7 @@ export const AppCatalog: Component<{
         name: app.name,
         description: app.description,
         categories: app.categories,
-        icon: <AppIcon url={app.iconUrl} alt="" />,
+        icon: <AppIcon url={nativeAppIconURL(app)} alt="" />,
         manageOnly: !app.enabled,
         connected: app.enabled && app.connectionStatus === "connected",
         status: settingsAppStatus(app.connectionStatus),
@@ -367,6 +383,13 @@ export const AppCatalog: Component<{
       nativeAppCache.set(key, stable)
       return stable
     }),
+    // Discovery metadata only. ONE has no adapter, account, tools, entitlement
+    // or action, and follows the same current-user rollout as Classic.
+    ...((ownedAppsData()?.apps ?? []).some(
+      (app) => app.id === "teamsnap" && app.enabled
+    )
+      ? [teamSnapOneNotice]
+      : []),
   ])
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
@@ -702,6 +725,9 @@ export const AppCatalog: Component<{
   const nativeApps = createMemo(() => {
     const normalizedQuery = query().toLocaleLowerCase()
     return allNativeApps().filter((app) => {
+      // A discovery-only entry must not count as connected, an issue, or an
+      // available connector when a status filter is active.
+      if (app.status === "coming-soon" && status()) return false
       if (
         normalizedQuery &&
         !`${app.name} ${app.description}`
@@ -1653,15 +1679,22 @@ const NativeCatalogAppRow: Component<{
           )}
         >
           <Show
-            when={props.app.slug !== "github"}
+            when={props.app.icon || props.app.slug !== "github"}
             fallback={<Github class="h-5 w-5" aria-hidden="true" />}
           >
-            <ConnectorLogo
-              logoKey={props.app.logoKey}
-              provider={props.app.slug}
-              size={22}
-              aria-label={`${props.app.name} logo`}
-            />
+            <Show
+              when={props.app.icon}
+              fallback={
+                <ConnectorLogo
+                  logoKey={props.app.logoKey}
+                  provider={props.app.slug}
+                  size={22}
+                  aria-label={`${props.app.name} logo`}
+                />
+              }
+            >
+              {props.app.icon}
+            </Show>
           </Show>
         </div>
         <div class="min-w-0 flex-1">
@@ -1669,7 +1702,17 @@ const NativeCatalogAppRow: Component<{
             <h3 class="truncate text-sm font-semibold text-foreground">
               {props.app.name}
             </h3>
-            <AppStatus status={status()} compact={props.view === "cards"} />
+            <Show
+              when={props.app.status === "coming-soon"}
+              fallback={
+                <AppStatus status={status()} compact={props.view === "cards"} />
+              }
+            >
+              <SettingsAppStatusPill
+                status="coming-soon"
+                compact={props.view === "cards"}
+              />
+            </Show>
           </div>
           <p
             class={cn(
@@ -1683,41 +1726,43 @@ const NativeCatalogAppRow: Component<{
           </p>
         </div>
       </div>
-      <div
-        class={cn(
-          "flex items-center justify-end",
-          props.view === "cards" && "mt-auto pt-2"
-        )}
-      >
-        <Button
-          variant={props.view === "cards" ? "secondary" : "ghost"}
-          size="sm"
+      <Show when={props.app.onConnect || props.app.onManage}>
+        <div
           class={cn(
-            "text-foreground",
-            props.view === "list"
-              ? "min-h-11 min-w-24"
-              : "h-8 min-w-20 rounded-full px-3 text-xs shadow-none"
+            "flex items-center justify-end",
+            props.view === "cards" && "mt-auto pt-2"
           )}
-          onClick={
-            !props.app.connected && props.app.onConnect
-              ? props.app.onConnect
-              : props.app.onManage
-          }
-          disabled={props.app.connecting}
         >
-          {props.app.connecting ? (
-            <T>Connecting</T>
-          ) : !props.app.connected && props.app.onConnect ? (
-            props.app.checkConnection ? (
-              <T>Check connection</T>
+          <Button
+            variant={props.view === "cards" ? "secondary" : "ghost"}
+            size="sm"
+            class={cn(
+              "text-foreground",
+              props.view === "list"
+                ? "min-h-11 min-w-24"
+                : "h-8 min-w-20 rounded-full px-3 text-xs shadow-none"
+            )}
+            onClick={
+              !props.app.connected && props.app.onConnect
+                ? props.app.onConnect
+                : props.app.onManage
+            }
+            disabled={props.app.connecting}
+          >
+            {props.app.connecting ? (
+              <T>Connecting</T>
+            ) : !props.app.connected && props.app.onConnect ? (
+              props.app.checkConnection ? (
+                <T>Check connection</T>
+              ) : (
+                <T>Connect</T>
+              )
             ) : (
-              <T>Connect</T>
-            )
-          ) : (
-            <T>Manage</T>
-          )}
-        </Button>
-      </div>
+              <T>Manage</T>
+            )}
+          </Button>
+        </div>
+      </Show>
     </article>
   )
 }

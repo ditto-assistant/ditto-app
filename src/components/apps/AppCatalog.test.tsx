@@ -11,10 +11,13 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
+import type { NativeApp } from "@/api/nativeApps"
 
 vi.mock("@/hooks/useNativeApps", () => ({
   useNativeApps: () => ({
-    data: { apps: [] },
+    get data() {
+      return { apps: mocks.ownedApps() }
+    },
     isSuccess: true,
     isPlaceholderData: false,
     isPending: false,
@@ -33,6 +36,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
 }))
 
 const mocks = vi.hoisted(() => ({
+  ownedApps: (() => []) as () => NativeApp[],
   connect: vi.fn(),
   disconnect: vi.fn(),
   updateAlias: vi.fn(),
@@ -275,6 +279,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 describe("AppCatalog", () => {
   beforeEach(() => {
+    mocks.ownedApps = () => []
     window.history.replaceState({}, "", "/settings/apps")
     localStorage.clear()
     mocks.connect.mockReset()
@@ -303,6 +308,89 @@ describe("AppCatalog", () => {
   })
 
   afterEach(cleanup)
+
+  const classic = (): NativeApp => ({
+    id: "teamsnap",
+    name: "TeamSnap Classic",
+    description:
+      "The original TeamSnap app for schedules, rosters and discussions.",
+    version: "1",
+    source: "ditto",
+    enabled: true,
+    iconUrl: "",
+    categories: ["Sports"],
+    connectionStatus: "available",
+    statusUnavailable: false,
+    providers: [
+      { id: "teamsnap-native", authModel: "user_oauth", canConnect: true },
+    ],
+    connections: [],
+    capabilities: [],
+  })
+  it("distinguishes Classic from a noninteractive ONE notice only in Browse/search", async () => {
+    mocks.ownedApps = () => [classic()]
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await screen.findByText("TeamSnap Classic")
+    const one = await screen.findByText("TeamSnap ONE")
+    const row = one.closest(".v2-settings-row") as HTMLElement
+    expect(row).toBeTruthy()
+    expect(within(row).getByText("Coming soon")).toBeTruthy()
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(within(row).queryByRole("link")).toBeNull()
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/teamsnap-icon.png"
+    )
+    expect(
+      screen.getByRole("button", { name: "Open TeamSnap Classic" })
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).toBeNull()
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "TeamSnap ONE" } }
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("TeamSnap Classic")).toBeNull()
+    )
+    expect(screen.getByText("TeamSnap ONE")).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+  })
+  it("withdraws ONE discovery when the current user's Classic rollout is withdrawn", async () => {
+    const [apps, setApps] = createSignal([classic()])
+    mocks.ownedApps = apps
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await screen.findByText("TeamSnap ONE")
+    setApps([])
+    await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
+  })
+  it("renders ONE without a fake Manage or Connect action in the general catalog", async () => {
+    mocks.ownedApps = () => [classic()]
+    render(() => <AppCatalog />)
+    const one = await screen.findByText("TeamSnap ONE")
+    const row = one.closest("article") as HTMLElement
+    expect(within(row).getByText("Coming soon")).toBeTruthy()
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/teamsnap-icon.png"
+    )
+    const trigger = screen.getByRole("button", { name: "Connection status" })
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(trigger)
+    const available = await screen.findByRole("menuitemradio", {
+      name: "Available",
+    })
+    fireEvent.pointerDown(available, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(available, { button: 0, pointerType: "mouse" })
+    fireEvent.click(available)
+    await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
+    expect(screen.getByText("TeamSnap Classic")).toBeTruthy()
+  })
 
   it("labels paused native cleanup as Manage instead of reconnecting", async () => {
     const manage = vi.fn()

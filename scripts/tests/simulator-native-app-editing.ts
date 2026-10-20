@@ -27,7 +27,9 @@ async function open(mode: string, clock = false) {
     .click()
   await page
     .getByRole("button", {
-      name: mode.includes("paused") ? "Manage TeamSnap" : "Open TeamSnap",
+      name: mode.includes("paused")
+        ? "Manage TeamSnap Classic"
+        : "Open TeamSnap Classic",
       exact: true,
     })
     .click()

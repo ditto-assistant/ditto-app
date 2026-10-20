@@ -38,7 +38,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
 }))
 const fixture = (): NativeApp => ({
   id: "teamsnap",
-  name: "TeamSnap",
+  name: "TeamSnap Classic",
   description: "TeamSnap Classic",
   version: "1",
   source: "ditto",
@@ -212,7 +212,7 @@ describe("native app editing access", () => {
       if (!support) delete app.providers[0].supportedAccess
       mount(app)
       await fireEvent.click(
-        screen.getByRole("button", { name: "Connect TeamSnap" })
+        screen.getByRole("button", { name: "Connect TeamSnap Classic" })
       )
       expect(mocks.connect).toHaveBeenCalledWith(
         "teamsnap",

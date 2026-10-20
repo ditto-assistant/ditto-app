@@ -51,7 +51,7 @@ const connections = () =>
 
 const fixture = (): NativeApp => ({
   id: "teamsnap",
-  name: "TeamSnap",
+  name: "TeamSnap Classic",
   description:
     "Read your TeamSnap Classic schedules, rosters and team discussions.",
   source: "ditto",

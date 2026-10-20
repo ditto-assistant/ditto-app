@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog"
 import { SettingsAppStatusPill } from "@/components/modals/Settings/SettingsAppShell"
 import AppIcon from "./AppIcon"
+import { nativeAppIconURL } from "./nativeAppBranding"
 
 export default function NativeAppConnectionDialog(props: {
   app?: NativeApp
@@ -164,7 +165,7 @@ export default function NativeAppConnectionDialog(props: {
             <>
               <DialogHeader>
                 <div class="mb-2 h-10 w-10">
-                  <AppIcon url={app().iconUrl} alt="" />
+                  <AppIcon url={nativeAppIconURL(app())} alt="" />
                 </div>
                 <DialogTitle>{app().name}</DialogTitle>
                 <DialogDescription>{app().description}</DialogDescription>
