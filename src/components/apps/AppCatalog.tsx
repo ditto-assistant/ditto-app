@@ -347,44 +347,52 @@ export const AppCatalog: Component<{
   }
   const allNativeApps = createMemo<NativeCatalogApp[]>(() => [
     ...(props.nativeApps ?? []),
-    ...(ownedAppsData()?.apps ?? []).map((app) => {
-      const next: NativeCatalogApp = {
-        slug: app.id,
-        name: app.name,
-        description: app.description,
-        categories: app.categories,
-        icon: <AppIcon url={nativeAppIconURL(app)} alt="" />,
-        manageOnly: !app.enabled,
-        connected: app.enabled && app.connectionStatus === "connected",
-        status: settingsAppStatus(app.connectionStatus),
-        connecting: ownedConnect.busyApp() === app.id,
-        checkConnection: ownedConnect.checkApp() === app.id,
-        onManage: () => setOwnedAppId(app.id),
-        onConnect:
-          app.enabled && app.providers.some((provider) => provider.canConnect)
-            ? () => {
-                const provider = app.providers.find((item) => item.canConnect)
-                if (provider?.supportedAccess?.includes("read_write")) {
-                  setOwnedAppId(app.id)
-                } else if (provider)
-                  void ownedConnect.connect(
-                    app.id,
-                    provider.id,
-                    nativeAppConnectAccess(provider)
-                  )
-              }
-            : undefined,
-      }
-      const key = `${authUser()?.uid ?? ""}:${app.id}`
-      const cached = nativeAppCache.get(key)
-      if (cached) {
-        untrack(() => modifyMutable(cached, reconcile(next)))
-        return cached
-      }
-      const stable = createMutable(next)
-      nativeAppCache.set(key, stable)
-      return stable
-    }),
+    ...(ownedAppsData()?.apps ?? [])
+      .filter(
+        (app) =>
+          !app.providers.some(
+            (provider) => provider.authModel === "chat_connection"
+          ) ||
+          !(props.nativeApps ?? []).some((existing) => existing.slug === app.id)
+      )
+      .map((app) => {
+        const next: NativeCatalogApp = {
+          slug: app.id,
+          name: app.name,
+          description: app.description,
+          categories: app.categories,
+          icon: <AppIcon url={nativeAppIconURL(app)} alt="" />,
+          manageOnly: !app.enabled,
+          connected: app.enabled && app.connectionStatus === "connected",
+          status: settingsAppStatus(app.connectionStatus),
+          connecting: ownedConnect.busyApp() === app.id,
+          checkConnection: ownedConnect.checkApp() === app.id,
+          onManage: () => setOwnedAppId(app.id),
+          onConnect:
+            app.enabled && app.providers.some((provider) => provider.canConnect)
+              ? () => {
+                  const provider = app.providers.find((item) => item.canConnect)
+                  if (provider?.supportedAccess?.includes("read_write")) {
+                    setOwnedAppId(app.id)
+                  } else if (provider)
+                    void ownedConnect.connect(
+                      app.id,
+                      provider.id,
+                      nativeAppConnectAccess(provider)
+                    )
+                }
+              : undefined,
+        }
+        const key = `${authUser()?.uid ?? ""}:${app.id}`
+        const cached = nativeAppCache.get(key)
+        if (cached) {
+          untrack(() => modifyMutable(cached, reconcile(next)))
+          return cached
+        }
+        const stable = createMutable(next)
+        nativeAppCache.set(key, stable)
+        return stable
+      }),
     // Discovery metadata only. ONE has no adapter, account, tools, entitlement
     // or action, and follows the same current-user rollout as Classic.
     ...((ownedAppsData()?.apps ?? []).some(
