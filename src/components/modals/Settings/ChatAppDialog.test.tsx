@@ -43,6 +43,7 @@ vi.mock("./SettingsAppShell", () => ({
       {props.children}
     </section>
   ),
+  SettingsAppStatusPill: () => <span>History connection status</span>,
   SettingsAppSection: (props: {
     children: JSX.Element
     title: JSX.Element

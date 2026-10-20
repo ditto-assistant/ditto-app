@@ -42,6 +42,7 @@ import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
   SettingsAppDialog,
   SettingsAppSection,
+  SettingsAppStatusPill,
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
@@ -218,6 +219,7 @@ export const ChatAppDialog: Component<{
             name={app().name}
             description={app().description}
             status={chatAppStatus(app())}
+            showStatus={app().id !== "groupme"}
           >
             <Show when={props.billingChecking}>
               <p role="status" class="p-3 text-sm">
@@ -280,7 +282,14 @@ export const ChatAppDialog: Component<{
               </SettingsAppSection>
             </Show>
             <SettingsAppSection
-              title={<T>Chat history</T>}
+              title={
+                <span class="flex items-center gap-2">
+                  <T>Chat history</T>
+                  <Show when={app().id === "groupme"}>
+                    <SettingsAppStatusPill status={chatAppStatus(app())} />
+                  </Show>
+                </span>
+              }
               description={
                 <T>
                   Bring this app's history into Ditto's memory. Updates happen
