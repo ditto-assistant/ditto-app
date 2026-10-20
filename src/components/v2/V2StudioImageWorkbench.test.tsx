@@ -366,6 +366,7 @@ describe("Image Studio in the real app", () => {
     expect(mocks.read).toHaveBeenCalledWith("main", first.id, "")
     expect(mocks.noteOpenedArtifact).toHaveBeenCalledWith(first)
     expect(screen.getByRole("heading", { name: "Blue bird" })).toBeTruthy()
+    expect(screen.queryByText("Library image opened in Studio.")).toBeNull()
   })
 
   it("discards a generated result after the account changes during the request", async () => {
@@ -407,12 +408,11 @@ describe("Image Studio in the real app", () => {
     ).toBe("true")
     expect(screen.getByRole("slider", { name: "Brightness" })).toBeTruthy()
     await fireEvent.click(screen.getByRole("button", { name: "Generate" }))
-    expect(
-      screen.getByText(/plan doesn't include AI image generation or editing/)
-    ).toBeTruthy()
+    expect(screen.getByText("AI generation isn't in your plan.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Create image" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Prompt" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "AI edit" }))
+    expect(screen.getByText("AI editing isn't in your plan.")).toBeTruthy()
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
     expect(
       screen.queryByRole("button", { name: "Make new version" })

@@ -9,7 +9,12 @@ import {
   Show,
 } from "solid-js"
 import { Portal } from "solid-js/web"
-import { ChevronRight, Image as ImageIcon } from "lucide-solid"
+import {
+  ChevronRight,
+  Download as DownloadIcon,
+  Image as ImageIcon,
+  LibraryBig,
+} from "lucide-solid"
 import {
   type AgentArtifact,
   AgentArtifactSchema,
@@ -430,7 +435,7 @@ export default function V2StudioImageWorkbench(
       setToolTouched(false)
       setTool("edit")
       setSourcesOpen(false)
-      setNotice("Library image opened in Studio.")
+      setNotice("")
     } catch {
       if (sameScope(current))
         setNotice("This Library image could not be opened.")
@@ -1258,7 +1263,11 @@ export default function V2StudioImageWorkbench(
         </Show>
         <Show when={planLocked() && (tool() === "create" || tool() === "edit")}>
           <div role="status" class="v2-studio-image-plan-gate">
-            <p>Your plan doesn't include AI image generation or editing.</p>
+            <p>
+              {tool() === "edit"
+                ? "AI editing isn't in your plan."
+                : "AI generation isn't in your plan."}
+            </p>
             <button
               type="button"
               class="v2-studio-image-primary"
@@ -1305,16 +1314,24 @@ export default function V2StudioImageWorkbench(
           <div class="v2-studio-image-actions">
             <button
               type="button"
+              aria-label={work() === "export" ? "Downloading…" : "Download"}
+              title="Download image"
               disabled={
                 loaded()?.key !== selectedKey() || !imageReady() || !!work()
               }
               onClick={() => void exportImage()}
             >
-              {work() === "export" ? "Downloading…" : "Download"}
+              <span class="v2-studio-image-label-desktop">
+                {work() === "export" ? "Downloading…" : "Download"}
+              </span>
+              <span class="v2-studio-image-label-mobile" aria-hidden="true">
+                <DownloadIcon size={18} strokeWidth={1.8} />
+              </span>
             </button>
             <button
               type="button"
               aria-label="Show in Library"
+              title="Show in Library"
               onClick={() => {
                 const ref = selected()
                 if (ref) directory.openArtifactById(ref.artifactId, ref.agentId)
@@ -1322,7 +1339,7 @@ export default function V2StudioImageWorkbench(
             >
               <span class="v2-studio-image-label-desktop">Show in Library</span>
               <span class="v2-studio-image-label-mobile" aria-hidden="true">
-                Library
+                <LibraryBig size={18} strokeWidth={1.8} />
               </span>
             </button>
           </div>
