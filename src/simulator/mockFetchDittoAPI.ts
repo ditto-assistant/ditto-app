@@ -5564,6 +5564,37 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path.split("?")[0] === "/api/v2/oauth/connection-requirements") {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const fixture =
+      new URLSearchParams(window.location.search).get(
+        "requiredConnectionStatus"
+      ) ?? "connected"
+    const requirements = [
+      ...new Set(
+        (query.get("scope") ?? "").split(/\s+/).flatMap((scope) => {
+          const match = /^connection:([a-z0-9_-]+):read$/.exec(scope)
+          return match ? [match[1]] : []
+        })
+      ),
+    ].map((app) => ({
+      app,
+      name: app === "github" ? "GitHub" : app === "linear" ? "Linear" : app,
+      status: app === "github" ? fixture : "connected",
+      connectUrl: `${window.location.origin}/settings/apps?connect=${encodeURIComponent(app)}`,
+    }))
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        sub: SIMULATOR_USER_ID,
+        checkedAt: new Date().toISOString(),
+        ready: requirements.every((r) => r.status === "connected"),
+        requirements,
+      },
+    }
+  }
+
   // The fixture app is public: anyone may sign in, nobody skips consent. Any
   // other client (a connector, a metadata-URL client) is not an app at all.
   if (path.split("?")[0] === "/api/v2/oauth/consent-context") {

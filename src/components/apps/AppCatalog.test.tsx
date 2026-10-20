@@ -2355,6 +2355,30 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("opens the native GitHub panel from a prerequisite without starting OAuth", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=github")
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "__github",
+            name: "GitHub",
+            description: "Repositories",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "available",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    await waitFor(() => expect(manage).toHaveBeenCalledOnce())
+    expect(window.location.search).toBe("")
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
   it("opens a ?connect= app by slug before the search results show it", async () => {
     // Between the debounced search changing and its fetch starting, the
     // results still describe the previous search. The panel must not depend
