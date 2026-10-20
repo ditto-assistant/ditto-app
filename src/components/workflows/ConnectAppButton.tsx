@@ -1,6 +1,7 @@
 import { Component, createEffect, createSignal, on, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
+import { nativeAppConnectAccess } from "@/api/nativeApps"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
 import { Button } from "@/components/ui/button"
 import { Loader2, Plug } from "@/components/v2/V2AppIcons"
@@ -166,7 +167,11 @@ export const ConnectAppButton: Component<{
           )
           setBusy(false)
           if (app && provider) {
-            await native.connect(app.id, provider.id)
+            await native.connect(
+              app.id,
+              provider.id,
+              nativeAppConnectAccess(provider)
+            )
           } else
             toast.error(t(msg("This app is not available for your account.")))
           return

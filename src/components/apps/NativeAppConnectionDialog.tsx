@@ -1,6 +1,10 @@
 import { createEffect, createSignal, For, on, Show } from "solid-js"
 import type { NativeApp, NativeAppConnection } from "@/api/nativeApps"
-import { disconnectNativeApp, setNativeAppDefault } from "@/api/nativeApps"
+import {
+  disconnectNativeApp,
+  nativeAppConnectAccess,
+  setNativeAppDefault,
+} from "@/api/nativeApps"
 import {
   useConnectNativeApp,
   useRefreshNativeApps,
@@ -20,6 +24,7 @@ import {
 } from "@/components/ui/dialog"
 import { SettingsAppStatusPill } from "@/components/modals/Settings/SettingsAppShell"
 import AppIcon from "./AppIcon"
+import { nativeAppIconURL } from "./nativeAppBranding"
 
 export default function NativeAppConnectionDialog(props: {
   app?: NativeApp
@@ -100,6 +105,58 @@ export default function NativeAppConnectionDialog(props: {
     }
   }
 
+  const editingIntent = (connection: NativeAppConnection) => ({
+    connectionId: connection.id,
+    access: "read_write" as const,
+  })
+  const enableEditing = async (connection: NativeAppConnection) => {
+    const app = props.app,
+      uid = user()?.uid
+    if (!app || !uid) return
+    const intent = editingIntent(connection)
+    if (!connect.isChecking(app.id, connection.provider, intent)) {
+      const confirmed = await requestConfirmation({
+        title: t(msg("Enable editing for {{account}}?"), {
+          account: connection.alias || connection.label || app.name,
+        }),
+        content:
+          app.id === "teamsnap"
+            ? t(
+                msg(
+                  "Allow Ditto to create and edit events and locations, and create Classic discussion topics and posts. TeamSnap will ask you to approve read and write access. Your team permissions still apply."
+                )
+              )
+            : t(
+                msg(
+                  "Allow Ditto to make changes using this account. You'll review the additional permissions before authorizing."
+                )
+              ),
+        confirmLabel: t(msg("Enable editing")),
+        drawerPriority: true,
+      })
+      if (!confirmed) return
+    }
+    // Recheck the current owner and server eligibility after the confirmation.
+    const current = props.app,
+      account = current?.connections.find((row) => row.id === connection.id)
+    if (
+      user()?.uid !== uid ||
+      current?.id !== app.id ||
+      !current.enabled ||
+      account?.status !== "connected" ||
+      account.access !== "read" ||
+      !account.canEnableEditing ||
+      !current.providers.some(
+        (provider) =>
+          provider.id === connection.provider &&
+          provider.canConnect &&
+          provider.supportedAccess?.includes("read_write")
+      )
+    )
+      return
+    await connect.connect(app.id, connection.provider, intent)
+  }
+
   return (
     <Dialog open={props.open && !!props.app} onOpenChange={props.onOpenChange}>
       <DialogContent class="max-w-lg">
@@ -108,7 +165,7 @@ export default function NativeAppConnectionDialog(props: {
             <>
               <DialogHeader>
                 <div class="mb-2 h-10 w-10">
-                  <AppIcon url={app().iconUrl} alt="" />
+                  <AppIcon url={nativeAppIconURL(app())} alt="" />
                 </div>
                 <DialogTitle>{app().name}</DialogTitle>
                 <DialogDescription>{app().description}</DialogDescription>
@@ -165,6 +222,15 @@ export default function NativeAppConnectionDialog(props: {
                               <T>Default account</T>
                             </p>
                           </Show>
+                          <Show when={connection.access}>
+                            <p class="mt-1 text-xs text-muted-foreground">
+                              {connection.access === "read_write" ? (
+                                <T>Read and write access</T>
+                              ) : (
+                                <T>Read only</T>
+                              )}
+                            </p>
+                          </Show>
                         </div>
                         <SettingsAppStatusPill
                           status={
@@ -177,6 +243,43 @@ export default function NativeAppConnectionDialog(props: {
                         />
                       </div>
                       <div class="mt-3 flex flex-wrap justify-end gap-2">
+                        <Show
+                          when={
+                            app().enabled &&
+                            connection.status === "connected" &&
+                            connection.access === "read" &&
+                            connection.canEnableEditing &&
+                            app().providers.some(
+                              (provider) =>
+                                provider.id === connection.provider &&
+                                provider.canConnect &&
+                                provider.supportedAccess?.includes("read_write")
+                            )
+                          }
+                        >
+                          <Button
+                            variant="outline"
+                            class="min-h-11"
+                            disabled={!!pending() || !!connect.busyApp()}
+                            onClick={() => void enableEditing(connection)}
+                          >
+                            {connect.isConnecting(
+                              app().id,
+                              connection.provider,
+                              editingIntent(connection)
+                            ) ? (
+                              <T>Waiting for authorization…</T>
+                            ) : connect.isChecking(
+                                app().id,
+                                connection.provider,
+                                editingIntent(connection)
+                              ) ? (
+                              <T>Check connection</T>
+                            ) : (
+                              <T>Enable editing</T>
+                            )}
+                          </Button>
+                        </Show>
                         <Show
                           when={
                             app().enabled &&
@@ -217,20 +320,38 @@ export default function NativeAppConnectionDialog(props: {
                 </p>
               </Show>
               <For
-                each={app().providers.filter((provider) => provider.canConnect)}
+                each={app().providers.filter(
+                  (provider) => app().enabled && provider.canConnect
+                )}
               >
                 {(provider) => (
                   <Button
                     class="min-h-11 w-full"
                     disabled={!!pending() || !!connect.busyApp()}
-                    onClick={() => void connect.connect(app().id, provider.id)}
+                    onClick={() =>
+                      void connect.connect(
+                        app().id,
+                        provider.id,
+                        nativeAppConnectAccess(provider)
+                      )
+                    }
                   >
                     <Show
-                      when={!connect.busyApp()}
+                      when={
+                        !connect.isConnecting(
+                          app().id,
+                          provider.id,
+                          nativeAppConnectAccess(provider)
+                        )
+                      }
                       fallback={<T>Waiting for authorization…</T>}
                     >
                       <Show
-                        when={connect.checkApp() === app().id}
+                        when={connect.isChecking(
+                          app().id,
+                          provider.id,
+                          nativeAppConnectAccess(provider)
+                        )}
                         fallback={
                           <Show
                             when={app().connections.length > 0}
@@ -250,6 +371,23 @@ export default function NativeAppConnectionDialog(props: {
                   </Button>
                 )}
               </For>
+              <Show
+                when={
+                  app().enabled &&
+                  app().providers.some(
+                    (provider) =>
+                      provider.canConnect &&
+                      provider.supportedAccess?.includes("read_write")
+                  )
+                }
+              >
+                <p class="text-xs leading-5 text-muted-foreground">
+                  <T>
+                    New connections request read and write access. You'll review
+                    the permissions before authorizing.
+                  </T>
+                </p>
+              </Show>
               <p class="text-xs leading-5 text-muted-foreground">
                 <T>
                   Ditto uses your selected account by default. Disconnecting

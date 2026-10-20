@@ -184,6 +184,7 @@ const CONSENT_SCOPE_LABELS: Record<string, string> = {
     "Spend your Ditto credits (up to a daily limit you set)"
   ),
   "apps:read": msg("Read data from apps you connect to Ditto"),
+  "apps:write": msg("Create and change data in apps you connect to Ditto"),
   "memory:read": msg("Read your memories"),
   "mcp:read": msg("Read your memories"),
   "memory:write": msg("Save and edit memories"),
@@ -292,6 +293,7 @@ export function consentScopes(scope?: string): string[] {
     "memory:delete",
     "memory:publish",
     "apps:read",
+    "apps:write",
     "offline_access",
   ]
   const requested = new Set((scope ?? "").split(/\s+/).filter(Boolean))

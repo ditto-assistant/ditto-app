@@ -3,6 +3,8 @@ import {
   connectNativeApp,
   disconnectNativeApp,
   getNativeAppConnectAttempt,
+  nativeAppConnectAccess,
+  NativeAppConnectionSchema,
   setNativeAppDefault,
 } from "./nativeApps"
 const state = vi.hoisted(() => ({ response: {} as unknown, fetch: vi.fn() }))
@@ -21,6 +23,53 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("native app connection API", () => {
+  it("requests editing only when the selected provider advertises it", async () => {
+    const provider = { id: "native", authModel: "user_oauth", canConnect: true }
+    expect(nativeAppConnectAccess(provider)).toEqual({})
+    expect(
+      nativeAppConnectAccess({ ...provider, supportedAccess: ["read"] })
+    ).toEqual({})
+    expect(
+      nativeAppConnectAccess({
+        ...provider,
+        supportedAccess: ["read", "read_write"],
+      })
+    ).toEqual({ access: "read_write" })
+    state.response = { authorizationUrl: "https://provider.example/authorize" }
+    const user = { uid: "owner" } as import("firebase/auth").User
+    await connectNativeApp("owned", "native", {
+      user,
+      connectionId: "account-a",
+      access: "read_write",
+    })
+    expect(state.fetch.mock.calls[0][2].body).toEqual({
+      connectionId: "account-a",
+      access: "read_write",
+    })
+    expect(state.fetch.mock.calls[0][2].user).toBe(user)
+    await connectNativeApp("owned", "native")
+    expect(state.fetch.mock.calls[1][2].body).toEqual({})
+  })
+  it("never infers editing permission from an old connected account", () => {
+    const old = {
+      id: "account",
+      provider: "native",
+      status: "connected",
+      label: "Pilot",
+      isDefault: true,
+    }
+    expect(NativeAppConnectionSchema.parse(old).access).toBeUndefined()
+    expect(
+      NativeAppConnectionSchema.parse({
+        ...old,
+        access: "read",
+        canEnableEditing: true,
+      }).access
+    ).toBe("read")
+    expect(
+      NativeAppConnectionSchema.safeParse({ ...old, access: "admin" }).success
+    ).toBe(false)
+  })
   it("keeps OAuth browser binding in the cookie flow and rejects active content redirects", async () => {
     state.response = { authorizationUrl: "https://provider.example/authorize" }
     await connectNativeApp("owned app", "native/provider")

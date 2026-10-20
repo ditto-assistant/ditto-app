@@ -11,6 +11,7 @@
     "memory:delete",
     "memory:publish",
     "apps:read",
+    "apps:write",
     "offline_access",
     "credits:spend"
   ],
@@ -26,6 +27,7 @@
     "memory:delete",
     "memory:publish",
     "apps:read",
+    "apps:write",
     "offline_access",
     "credits:spend",
     "operator",
