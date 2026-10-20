@@ -10,6 +10,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useGraphKeyThreads, useSetGraphKeyThreads } from "@/hooks/useAppStore"
 import { msg, Plural, T, useT } from "@/i18n"
+import {
+  type GraphKeyThreadDraft,
+  hasThreadGrantChanges,
+  savedThreadDraft,
+  threadGrantUpdate,
+} from "./graphKeyThreadDraft"
 
 // GraphKeyThreadEditor edits a dedicated-graph key's READ/WRITE thread allow-lists
 // (the source the agent passes to save_memory maps to a thread). Threads are
@@ -36,43 +42,41 @@ const GraphKeyThreadEditor: Component<{
   const [readText, setReadText] = createSignal("")
   const [writeText, setWriteText] = createSignal("")
   const [seeded, setSeeded] = createSignal(false)
+  const [saved, setSaved] = createSignal<GraphKeyThreadDraft>()
   createEffect(() => {
-    if (seeded()) return
+    const scope = `${props.appId}:${props.keyId}`
     if (!threads.isSuccess) return
     const rows = threads.data?.threads ?? []
-    setReadText(
-      rows
-        .filter((t) => t.canRead)
-        .map((t) => t.label || t.threadId)
-        .join(", ")
-    )
-    setWriteText(
-      rows
-        .filter((t) => t.canWrite)
-        .map((t) => t.label || t.threadId)
-        .join(", ")
-    )
+    const draft = savedThreadDraft(scope, rows)
+    setSaved(draft)
+    setReadText(draft.read.join(", "))
+    setWriteText(draft.write.join(", "))
     setSeeded(true)
   })
 
-  const parse = (raw: string): string[] =>
-    raw
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+  const dirty = createMemo(() =>
+    hasThreadGrantChanges(saved(), readText(), writeText())
+  )
+
+  const resetDraft = () => {
+    const baseline = saved()
+    if (!baseline) return
+    setReadText(baseline.read.join(", "))
+    setWriteText(baseline.write.join(", "))
+  }
 
   const save = () => {
     // Defense in depth: never submit before the saved grants have been seeded
     // into the inputs. The mutation is replace-all, and an unseeded submit
     // sends read: [] / write: [], which the backend treats as "allow every
     // thread" — silently wiping the key's existing restrictions.
-    if (!seeded()) return
+    const baseline = saved()
+    if (!seeded() || !baseline) return
     setThreads.mutate(
       {
         appId: props.appId,
         keyId: props.keyId,
-        read: parse(readText()),
-        write: parse(writeText()),
+        ...threadGrantUpdate(baseline, readText(), writeText()),
       },
       { onSuccess: () => props.onSaved?.() }
     )
@@ -137,14 +141,29 @@ const GraphKeyThreadEditor: Component<{
             </Show>
           </Show>
         </p>
-        <div class="flex justify-end">
-          <Button
-            size="sm"
-            disabled={setThreads.isPending || !seeded()}
-            onClick={save}
-          >
-            <T>Save</T>
-          </Button>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] text-muted-foreground" aria-live="polite">
+            <Show when={dirty()}>
+              <T>Unsaved changes</T>
+            </Show>
+          </span>
+          <div class="flex gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!dirty() || setThreads.isPending}
+              onClick={resetDraft}
+            >
+              <T>Reset</T>
+            </Button>
+            <Button
+              size="sm"
+              disabled={setThreads.isPending || !seeded() || !dirty()}
+              onClick={save}
+            >
+              <T>Save</T>
+            </Button>
+          </div>
         </div>
       </div>
     </Show>
