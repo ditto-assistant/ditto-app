@@ -22,6 +22,8 @@ implied. This source identity does not alter Ditto's typography or palette.
 
 ## GroupMe
 
-GroupMe's unchanged developer-site favicon identifies the native chat surface.
-Source: https://dev.groupme.com/favicon.ico (retrieved 2026-10-20); ICO includes
-48, 32 and 16 pixel variants. No provider endorsement is implied.
+GroupMe's current consumer-app icon is included unchanged, rather than redrawn.
+Source: https://web.groupme.com/icons/icon-256.png (retrieved 2026-10-20),
+linked as the official web app's apple-touch-icon. The original 256 × 256 RGBA
+PNG has SHA-256 `8bd064e3e9b2563c1cf35ef8a09f0f041a152f84126eab20d60f0819c470ee13`.
+No provider endorsement is implied.

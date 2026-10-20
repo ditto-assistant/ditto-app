@@ -82,7 +82,7 @@ it.each(["", " ", "unknown-brand"])(
       ConnectorLogo({ logoKey, provider: "groupme" })
     )
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "/assets/integrations/groupme.ico"
+      "/assets/integrations/groupme.png"
     )
   }
 )
