@@ -347,7 +347,28 @@ export const AppCatalog: Component<{
     status: "coming-soon",
   }
   const allNativeApps = createMemo<NativeCatalogApp[]>(() => [
-    ...(props.nativeApps ?? []),
+    ...(props.nativeApps ?? []).map((entry) => {
+      if (entry.slug !== "groupme") return entry
+      const account = ownedAppsData()?.apps.find((app) => app.id === "groupme")
+      if (!account) return entry
+      const connected =
+        entry.connected ||
+        (account.enabled && account.connectionStatus === "connected")
+      const attention =
+        entry.status === "attention" ||
+        !account.enabled ||
+        account.statusUnavailable ||
+        account.connectionStatus === "needs_attention"
+      return {
+        ...entry,
+        connected,
+        status: attention
+          ? ("attention" as const)
+          : connected
+            ? ("connected" as const)
+            : entry.status,
+      }
+    }),
     ...(ownedAppsData()?.apps ?? [])
       .filter(
         (app) =>
