@@ -230,14 +230,21 @@ export default function NativeAppConnectionDialog(props: {
                       fallback={<T>Waiting for authorization…</T>}
                     >
                       <Show
-                        when={app().connections.length > 0}
+                        when={connect.checkApp() === app().id}
                         fallback={
-                          <T>
-                            Connect <Var>{app().name}</Var>
-                          </T>
+                          <Show
+                            when={app().connections.length > 0}
+                            fallback={
+                              <T>
+                                Connect <Var>{app().name}</Var>
+                              </T>
+                            }
+                          >
+                            <T>Connect another account</T>
+                          </Show>
                         }
                       >
-                        <T>Connect another account</T>
+                        <T>Check connection</T>
                       </Show>
                     </Show>
                   </Button>

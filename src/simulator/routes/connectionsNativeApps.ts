@@ -4,6 +4,7 @@ import { failure, route, type SimulatorRoute } from "./router"
 // Explicit fixture opt-in for native-app UI review. This never contacts a
 // provider or proves OAuth. Production uses only authenticated backend state.
 let accounts: NativeApp["connections"] | undefined
+const attempts = new Map<string, { expiresAt: number; connectionId?: string }>()
 const mode = () =>
   typeof window === "undefined"
     ? ""
@@ -79,24 +80,54 @@ export const nativeAppRoutes: SimulatorRoute[] = [
     ({ params }) => {
       if (params.app !== "teamsnap" || mode() === "paused")
         return failure(404, "App unavailable")
-      window.setTimeout(() => {
-        let id = "synthetic-new"
-        while (connections().some((account) => account.id === id)) id += "-next"
-        accounts = [
-          ...connections(),
-          {
-            id,
-            provider: "teamsnap-native",
-            label: "Connected pilot account",
-            status: "connected",
-            identity: { email: "new@example.com" },
-            isDefault: connections().length === 0,
-          },
-        ]
-      }, 800)
+      const attemptId = crypto.randomUUID()
+      attempts.set(attemptId, { expiresAt: Date.now() + 600_000 })
+      // Retain a brief expired response even when polling has already stopped.
+      window.setTimeout(() => attempts.delete(attemptId), 660_000)
+      window.setTimeout(
+        () => {
+          let id = "synthetic-new"
+          while (connections().some((account) => account.id === id))
+            id += "-next"
+          attempts.get(attemptId)!.connectionId = id
+          accounts = [
+            ...connections(),
+            {
+              id,
+              provider: "teamsnap-native",
+              label: "Connected pilot account",
+              status: "connected",
+              identity: { email: "new@example.com" },
+              isDefault: connections().length === 0,
+            },
+          ]
+        },
+        mode() === "waiting" ? 180_000 : 800
+      )
       return {
+        attemptId,
         authorizationUrl: `${window.location.origin}/settings/apps?native_connection=complete&native_app=teamsnap`,
       }
+    }
+  ),
+  route(
+    "GET",
+    "/api/v5/connected-apps/:app/providers/:provider/connect-attempts/:attempt",
+    ({ params }) => {
+      const attempt = attempts.get(params.attempt)
+      if (
+        params.app !== "teamsnap" ||
+        params.provider !== "teamsnap-native" ||
+        !attempt
+      )
+        return failure(404, "Connection attempt unavailable")
+      if (attempt.expiresAt <= Date.now()) return { status: "expired" }
+      if (!attempt.connectionId) return { status: "pending" }
+      return connections().some(
+        (account) => account.id === attempt.connectionId
+      )
+        ? { status: "connected", connectionId: attempt.connectionId }
+        : { status: "failed" }
     }
   ),
   route(

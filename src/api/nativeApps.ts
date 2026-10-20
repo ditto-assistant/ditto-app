@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import type { FetchDittoAPIOptions } from "@/lib/fetchDittoAPI"
 
 export const NativeAppConnectionSchema = z.object({
   id: z.string().min(1),
@@ -59,7 +60,28 @@ const connectionBase = (app: string, connection: NativeAppConnection) =>
 
 export const listNativeApps = () =>
   fetchDittoAPIOrThrow("/api/v5/connected-apps", NativeAppsSchema)
-export const connectNativeApp = (app: string, provider: string) =>
+type ConnectRequestOptions = Pick<FetchDittoAPIOptions, "user" | "signal">
+export const NativeAppConnectAttemptSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("connected"), connectionId: z.string().min(1) }),
+  z.object({ status: z.enum(["pending", "failed", "expired"]) }),
+])
+export const getNativeAppConnectAttempt = (
+  app: string,
+  provider: string,
+  attempt: string,
+  options: ConnectRequestOptions = {}
+) =>
+  fetchDittoAPIOrThrow(
+    `${appBase(app, provider)}/connect-attempts/${encodeURIComponent(attempt)}`,
+    NativeAppConnectAttemptSchema,
+    { ...options, cache: "no-store" }
+  )
+
+export const connectNativeApp = (
+  app: string,
+  provider: string,
+  options: ConnectRequestOptions = {}
+) =>
   fetchDittoAPIOrThrow(
     `${appBase(app, provider)}/connect`,
     z.object({
@@ -79,8 +101,9 @@ export const connectNativeApp = (app: string, provider: string) =>
           )
         }),
       connectionId: z.string().optional(),
+      attemptId: z.string().min(1).optional(),
     }),
-    { method: "POST", body: {}, credentials: "include" }
+    { ...options, method: "POST", body: {}, credentials: "include" }
   )
 export const disconnectNativeApp = (
   app: string,
