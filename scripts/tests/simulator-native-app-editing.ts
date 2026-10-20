@@ -47,9 +47,7 @@ try {
   let confirmation = page.getByRole("dialog", {
     name: "Enable editing for Pilot account?",
   })
-  await confirmation
-    .getByText(/create events, create and edit locations/)
-    .waitFor()
+  await confirmation.getByText(/create and edit events and locations/).waitFor()
   await confirmation
     .getByRole("button", { name: "Enable editing", exact: true })
     .click()
