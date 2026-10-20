@@ -252,7 +252,7 @@ export const ToolApprovalCard: Component<{
   }
 
   const whatsAppApproved = () =>
-    isWhatsAppSend() && (state() === "approving" || state() === "applied")
+    isWhatsAppSend() && (row()?.status === "applying" || state() === "applied")
 
   const decisionErrorText = (error: unknown): string => {
     switch (getErrorStatus(error)) {

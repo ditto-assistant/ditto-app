@@ -144,13 +144,6 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     disposeView?.()
     disposeView = undefined
     clearFeedbackReviewRequests()
-    for (const id of ["review-whatsapp-send", "review-whatsapp-uncertain"]) {
-      const path = `/api/v5/tool-approvals/${id}`
-      clearSimulatorOverride(new RegExp(`${path}$`))
-      clearSimulatorOverride(new RegExp(`${path}(?:\\?|$)`))
-      clearSimulatorOverride(`${path}/approve`)
-      clearSimulatorOverride(`${path}/reject`)
-    }
     clearSimulatorOverride(approvalPath)
     clearSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)

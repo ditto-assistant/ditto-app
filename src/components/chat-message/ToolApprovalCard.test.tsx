@@ -398,4 +398,35 @@ describe("ToolApprovalCard", () => {
     expect(approveButtons()[0]).toBeEnabled()
     expect(api.approve).toHaveBeenCalledTimes(1)
   })
+  it("does not claim WhatsApp approval while an unconfirmed request can still fail", async () => {
+    api.get.mockResolvedValue(
+      row("pending", { toolName: "whatsapp_send_message" })
+    )
+    let settle!: (value: { err: DittoHTTPError }) => void
+    api.approve.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve
+        })
+    )
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /Sending WhatsApp message/ })
+      ).toBeDisabled()
+    )
+    expect(
+      screen.queryByText("Approved", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Approved for this message.")
+    ).not.toBeInTheDocument()
+    settle({ err: httpError(503) })
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(
+      screen.queryByText("Approved", { exact: true })
+    ).not.toBeInTheDocument()
+  })
 })
