@@ -1431,24 +1431,26 @@ const MessageActions: Component<{
                   role="group"
                   aria-label={t(msg("Add a reaction"))}
                 >
-                  <For each={quickReactionChoices()}>
-                    {(choice) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), {
-                          emoji: choice.emoji,
-                        })}
-                        onClick={() => {
-                          close()
-                          triggerGestureHaptic("reaction-added")
-                          props.actions.onReact(props.message, choice.emoji)
-                        }}
-                      >
-                        {choice.emoji}
-                      </button>
-                    )}
-                  </For>
+                  <div class="v2-connector-menu-reactions-quick">
+                    <For each={quickReactionChoices()}>
+                      {(choice) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          aria-label={t(msg("React with {{emoji}}"), {
+                            emoji: choice.emoji,
+                          })}
+                          onClick={() => {
+                            close()
+                            triggerGestureHaptic("reaction-added")
+                            props.actions.onReact(props.message, choice.emoji)
+                          }}
+                        >
+                          {choice.emoji}
+                        </button>
+                      )}
+                    </For>
+                  </div>
                   <button
                     type="button"
                     role="menuitem"

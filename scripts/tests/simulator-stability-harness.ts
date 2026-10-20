@@ -5011,7 +5011,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  * Connected-chat phone layout, asserted as geometry rather than as CSS text.
  *
  * On touch the react / reply / more bar must take NO room beside a bubble (the
- * tap menu carries those actions). A channel time joins its author at run start;
+ * hold menu carries those actions). A channel time joins its author at run start;
  * a DM time follows the run, neither overlapping its content. Every count is
  * reported and required, so renamed selectors cannot pass with no coverage.
  */
@@ -5060,14 +5060,28 @@ async function assertV2ConnectorTouchLayout(page: Page) {
         failures.push(`${id}: no bubble column`)
         continue
       }
-      // With the bar gone the column is the last thing in the row, so an own
-      // message must reach the row's right edge.
+      // With the bar gone the column reaches the row's content edge. Own
+      // messages with an avatar keep space for it; continuations keep the
+      // matching inset so their bubbles still align.
       const columnRect = column.getBoundingClientRect()
       if (row.classList.contains("is-own")) {
         own += 1
-        if (rowRect.right - columnRect.right > 1.5) {
+        const inlineEndInset =
+          Number.parseFloat(getComputedStyle(row).paddingInlineEnd) || 0
+        const avatar = row.querySelector(".connector-avatar")
+        const avatarRect = avatar?.getBoundingClientRect()
+        const avatarSpace =
+          avatar &&
+          avatarRect &&
+          rendered(avatar) &&
+          avatarRect.left >= columnRect.right
+            ? avatarRect.width + 8
+            : 0
+        const extraSpace =
+          rowRect.right - columnRect.right - inlineEndInset - avatarSpace
+        if (extraSpace > 1.5) {
           failures.push(
-            `${id}: own bubble stops ${rowRect.right - columnRect.right}px short of the row edge`
+            `${id}: own bubble leaves ${extraSpace}px beyond its avatar/inset`
           )
         }
       } else {
@@ -5165,14 +5179,22 @@ async function assertV2ConnectorTouchLayout(page: Page) {
  *
  * The browser-level failures this is built to catch:
  *
- * 1. a double tap that leaves the first tap's menu on screen,
+ * 1. a single tap that opens the hold-only menu, or a double tap that leaves it on screen,
  * 2. a double tap that sends TWO reaction requests (one pill either way, so
  *    the DOM cannot tell you — the request count can),
- * 3. a tap gesture that fights scrolling,
+ * 3. a hold gesture that fights scrolling,
  * 4. reaction layout changes retargeting a compatibility click to an image.
  */
 async function runV2ConnectorTouchGestures(page: Page) {
-  await openSimulatorConnectorThread(page)
+  // This scenario measures message gestures, so open the fixture through the
+  // simulator control instead of depending on mobile directory navigation.
+  await page.evaluate(
+    (id) => window.__dittoSimulator!.openThread(id),
+    "external:telegram-sim-1"
+  )
+  await page
+    .locator("[data-testid=v2-connector-composer] textarea")
+    .waitFor({ state: "visible", timeout: 10_000 })
   await assertV2ConnectorTouchLayout(page)
 
   const viewport = page.viewportSize()
@@ -5350,11 +5372,32 @@ async function runV2ConnectorTouchGestures(page: Page) {
             .__connectorGestureLog ?? []
       )
 
-    // --- 1. ONE tap opens the menu -----------------------------------------
+    // --- 1. A tap reads; a hold opens the focused selection -----------------
     if (await page.locator(".media-viewer-container").count()) {
       throw new Error("gesture scenario started with an existing media viewer")
     }
     await bubble.tap()
+    await page.waitForTimeout(350)
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("a plain tap opened the hold-only message menu")
+    }
+    const holdBox = await bubble.boundingBox()
+    if (!holdBox) throw new Error("the hold target bubble has no box")
+    const heldPoint = {
+      x: holdBox.x + holdBox.width / 2,
+      y: holdBox.y + holdBox.height / 2,
+    }
+    const heldTouch = await page.context().newCDPSession(page)
+    await heldTouch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [heldPoint],
+    })
+    await page.waitForTimeout(520)
+    await heldTouch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    })
+    await heldTouch.detach()
     await menu.waitFor({ state: "visible", timeout: 5_000 })
 
     // It must be reachable and on-screen: a menu clamped to the layout
@@ -5368,13 +5411,13 @@ async function runV2ConnectorTouchGestures(page: Page) {
       menuBox.y + menuBox.height > viewport.height + 0.5
     ) {
       throw new Error(
-        `the tapped menu is outside the ${viewport.width}x${viewport.height} viewport: ${JSON.stringify(menuBox)}`
+        `the held menu is outside the ${viewport.width}x${viewport.height} viewport: ${JSON.stringify(menuBox)}`
       )
     }
     // Telegram's order: reactions above the actions.
     const reactionBar = menu.locator(".v2-connector-menu-reactions")
     if (!(await reactionBar.isVisible())) {
-      throw new Error("the tapped menu has no reaction bar")
+      throw new Error("the held menu has no reaction bar")
     }
     // The emoji options themselves, NOT merely "a button": the bar also holds
     // the "More" button, so counting any button passes even when the chat
@@ -5396,17 +5439,10 @@ async function runV2ConnectorTouchGestures(page: Page) {
       "menu reaction"
     )
 
-    // Dismissed by a tap outside, the way every sheet on a phone is. The
-    // composer is the safe outside target — the top edge of a phone viewport
-    // belongs to the shell header, and tapping it would navigate.
-    phase = "dismiss menu via composer"
-    const composerBox = await page
-      .locator("[data-testid=v2-connector-composer] textarea")
-      .boundingBox()
-    if (!composerBox || menuBox.y + menuBox.height > composerBox.y) {
-      throw new Error("the message menu covers the composer dismissal target")
-    }
-    await page.locator("[data-testid=v2-connector-composer] textarea").tap()
+    // The focused selection intentionally covers the composer. A tap on the
+    // dimmed backdrop dismisses it without activating the underlying shell.
+    phase = "dismiss menu via backdrop"
+    await menu.tap({ position: { x: 4, y: 4 } })
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
     // --- 2. TWO taps react, exactly once, with no menu ---------------------
@@ -5454,8 +5490,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       throw new Error(
         `no reaction pill after a double tap: reactionsServed=${served}` +
           ` (0 means it never reached the simulator, 2 means it double-sent)` +
-          `, menuOpen=${menuOpened} (true means the double tap was split into` +
-          ` two single taps), wantedRow=${messageID}` +
+          `, menuOpen=${menuOpened}, wantedRow=${messageID}` +
           `, landedOn=${JSON.stringify(probe.targets)}` +
           `, pointerups=${JSON.stringify(probe.ups)}` +
           `, scrolls=${JSON.stringify(probe.scrolls)}`
@@ -5468,7 +5503,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
     }
 
-    // Past the window in which a spurious first-tap menu would appear.
+    // Past the window in which a spurious delayed menu could appear.
     await page.waitForTimeout(600)
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("a double tap left the first tap's menu on screen")
@@ -5504,79 +5539,53 @@ async function runV2ConnectorTouchGestures(page: Page) {
       throw new Error("removing a reaction clicked through into a media viewer")
     }
 
-    // --- 4. A scroll inside the pending window RE-ANCHORS, it does not eat
-    // the gesture ------------------------------------------------------------
-    // The menu is deferred, and `scrollToBottom()` runs on every inbound
-    // message while the reader is pinned — the normal state of an active chat.
-    // Cancelling there made the primary gesture silently do nothing, so the
-    // menu now follows its row instead. Asserting the scroll DELTA is what
-    // makes this step falsifiable: a synthetic `scroll` event on a container
-    // that never moved would pass against any implementation.
+    // --- 4. A vertical finger drag scrolls without opening the hold menu ---
     const scroller = page.locator(".v2-connector-chat-scroll")
-    phase = "tap then scroll"
+    phase = "drag to scroll"
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
     const rowTopBefore = (await row.boundingBox())?.y ?? 0
-    // THIS tap's own anchor. The step-1 menu is a different tap at a different
-    // position, and using its box as the baseline measured nothing but the
-    // distance between two unrelated anchors.
-    const tapBox = await bubble.boundingBox()
-    if (!tapBox) throw new Error("the bubble has no box before the scroll tap")
-    const tapAnchorY = tapBox.y + tapBox.height / 2
-    await bubble.tap()
-    await scroller.evaluate((el) => {
-      el.scrollTop = Math.max(0, el.scrollTop - 240)
+    const scrollBox = await bubble.boundingBox()
+    if (!scrollBox)
+      throw new Error("the bubble has no box before the scroll drag")
+    const scrollPoint = {
+      x: scrollBox.x + scrollBox.width / 2,
+      y: scrollBox.y + scrollBox.height / 2,
+    }
+    const scrollTouch = await page.context().newCDPSession(page)
+    await scrollTouch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [scrollPoint],
     })
+    for (let step = 1; step <= 8; step += 1) {
+      await scrollTouch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: scrollPoint.x, y: scrollPoint.y + (90 * step) / 8 }],
+      })
+      await page.waitForTimeout(16)
+    }
+    await scrollTouch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    })
+    await scrollTouch.detach()
+    await page.waitForTimeout(520)
     const scrollAfter = await scroller.evaluate((el) => el.scrollTop)
     if (scrollBefore === scrollAfter) {
       throw new Error(
         `the transcript did not actually scroll (${scrollBefore} -> ${scrollAfter}),` +
-          " so this step proves nothing about the pending-tap guard"
+          " so this step proves nothing about touch scroll cancellation"
       )
     }
-    await menu.waitFor({ state: "visible", timeout: 5_000 })
     const rowTopAfter = (await row.boundingBox())?.y ?? 0
-    const menuAfterScroll = await menu.boundingBox()
-    if (!menuAfterScroll) throw new Error("re-anchored menu has no box")
     const rowShift = rowTopAfter - rowTopBefore
     if (Math.abs(rowShift) < 1) {
       throw new Error(
-        `the row did not move (${rowShift}px), so re-anchoring is untested here`
+        `the row did not move (${rowShift}px), so touch scrolling is untested here`
       )
     }
-    // The menu follows its row: it opens at this tap's anchor, shifted by
-    // however far the row travelled while the menu was still pending — and
-    // then CLAMPED to the visible transcript, keeping the composer reachable. Without
-    // the clamp this throws against working code whenever the shifted anchor
-    // would put the menu off the bottom of a 390x844 screen.
-    const MENU_EDGE_GAP = 8
-    const historyBox = await scroller.boundingBox()
-    if (!historyBox) throw new Error("the transcript has no visible bounds")
-    const minTop = Math.max(MENU_EDGE_GAP, historyBox.y + MENU_EDGE_GAP)
-    const maxTop = Math.max(
-      minTop,
-      Math.min(viewport.height, historyBox.y + historyBox.height) -
-        MENU_EDGE_GAP -
-        menuAfterScroll.height
-    )
-    const expectedMenuY = Math.max(
-      minTop,
-      Math.min(tapAnchorY + rowShift, maxTop)
-    )
-    const menuDrift = Math.abs(menuAfterScroll.y - expectedMenuY)
-    if (menuDrift > 24) {
-      throw new Error(
-        `the menu did not follow its row: drifted ${Math.round(menuDrift)}px.` +
-          ` tapAnchorY=${Math.round(tapAnchorY)}` +
-          ` rowTop ${Math.round(rowTopBefore)}->${Math.round(rowTopAfter)}` +
-          ` (shift ${Math.round(rowShift)})` +
-          ` expectedMenuY=${Math.round(expectedMenuY)} (clamped at ${Math.round(maxTop)})` +
-          ` actualMenuY=${Math.round(menuAfterScroll.y)}` +
-          ` — an actual near tapAnchorY means the re-anchor never applied,` +
-          ` an actual near expectedMenuY with large drift means this baseline` +
-          ` is still wrong`
-      )
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("scrolling a message opened the hold-only menu")
     }
-    await page.keyboard.press("Escape")
     const finalProbe = await readProbe()
 
     // --- swipe left to reply.
@@ -5677,7 +5686,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (!swipeContextText.includes("Replying to")) {
       throw new Error(`swipe reply context = ${swipeContextText}`)
     }
-    // The swipe must not ALSO have opened the tap menu, and the row must come
+    // The swipe must not ALSO have opened the hold menu, and the row must come
     // home: a stranded transform breaks every fixed-position child after it.
     await page.waitForTimeout(450)
     if (await menu.isVisible().catch(() => false)) {
@@ -5704,8 +5713,8 @@ async function runV2ConnectorTouchGestures(page: Page) {
       menuActionTarget: actionTarget,
       menuReactionTarget: reactionTarget,
       menuBox,
-      scrolledWhileTapping: scrollBefore !== scrollAfter,
-      menuReanchorDriftPx: Math.round(menuDrift),
+      scrolledWithFinger: scrollBefore !== scrollAfter,
+      scrollDeltaPx: Math.round(scrollAfter - scrollBefore),
       // Every tap landed on the row it aimed at, and the gaps between them
       // stayed inside the double-tap window: the two things that make the
       // assertions above mean what they say.
@@ -8573,7 +8582,7 @@ async function main() {
     },
     {
       /**
-       * Tap for the menu, double tap for the quick reaction — Telegram's own
+       * Hold for the menu, double tap for the quick reaction — Telegram's
        * mobile grammar, on a real touch viewport. Kept separate from
        * message-parity because that scenario drives the desktop page with a
        * mouse, and the gesture layer is touch-only by design.

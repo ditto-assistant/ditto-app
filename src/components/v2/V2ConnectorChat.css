@@ -1874,11 +1874,18 @@ button.v2-connector-attachment-state {
   padding: 2px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 70%, transparent);
+  min-width: 0;
+}
+
+.v2-connector-menu-reactions-quick {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.v2-connector-menu-reactions::-webkit-scrollbar {
+.v2-connector-menu-reactions-quick::-webkit-scrollbar {
   display: none;
 }
 
@@ -1900,12 +1907,8 @@ button.v2-connector-attachment-state {
   background: var(--card);
 }
 
-/* "More" is a word among emoji: give it the type treatment of the action list
-   so it does not read as a reaction. */
+/* Keep the full React picker anchored beside the scrolling quick choices. */
 .v2-connector-menu-reactions-more {
-  position: sticky;
-  inset-inline-end: 0;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 5px;

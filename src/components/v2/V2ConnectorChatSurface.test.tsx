@@ -3044,10 +3044,17 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(screen.queryByTestId("message-menu")).toBeNull()
     await new Promise((resolve) => setTimeout(resolve, 500))
     const menu = await screen.findByTestId("message-menu")
-    expect(menu.querySelector('[aria-label="Choose reaction"]')).toBeTruthy()
+    const quickReactions = menu.querySelector(
+      ".v2-connector-menu-reactions-quick"
+    )
+    const fullPicker = menu.querySelector('[aria-label="Choose reaction"]')
+    expect(
+      quickReactions?.querySelector('button[role="menuitem"]')
+    ).toBeTruthy()
+    expect(fullPicker?.parentElement).toBe(quickReactions?.parentElement)
     expect(menu.textContent).toContain("Reply")
     pointer(row, "pointerup", { x: 120, y: 140 })
-    fireEvent.click(menu.querySelector('[aria-label="Choose reaction"]')!)
+    fireEvent.click(fullPicker!)
     expect(screen.getByTestId("reaction-picker")).toBeTruthy()
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
