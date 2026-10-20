@@ -352,11 +352,9 @@ export const AppCatalog: Component<{
       const account = ownedAppsData()?.apps.find((app) => app.id === "groupme")
       if (!account) return entry
       const connected =
-        entry.connected ||
-        (account.enabled && account.connectionStatus === "connected")
+        entry.connected || account.connectionStatus === "connected"
       const attention =
         entry.status === "attention" ||
-        !account.enabled ||
         account.statusUnavailable ||
         account.connectionStatus === "needs_attention"
       return {
@@ -366,7 +364,9 @@ export const AppCatalog: Component<{
           ? ("attention" as const)
           : connected
             ? ("connected" as const)
-            : entry.status,
+            : account.connectionStatus === "connecting"
+              ? ("pending" as const)
+              : entry.status,
       }
     }),
     ...(ownedAppsData()?.apps ?? [])
