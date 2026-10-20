@@ -11,6 +11,7 @@ import {
 } from "@/hooks/useNativeApps"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { requestConnections } from "@/hooks/useHomeScreen"
 import { getErrorMessage } from "@/types/errors"
 import { toast } from "@/lib/toast"
 import { msg, T, useT, Var } from "@/i18n"
@@ -31,12 +32,28 @@ export default function NativeAppConnectionDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onRetry: () => void
+  onManageChat?: (appId: string) => void
 }) {
   const t = useT()
   const { user } = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
   const connect = useConnectNativeApp()
   const refresh = useRefreshNativeApps()
+  const sharedChat = () =>
+    props.app?.providers.some(
+      (provider) => provider.authModel === "chat_connection"
+    ) ?? false
+  const sharedChatOnly = () =>
+    !!props.app?.providers.length &&
+    props.app.providers.every(
+      (provider) => provider.authModel === "chat_connection"
+    )
+  const sharedChatConnection = (connection: NativeAppConnection) =>
+    props.app?.providers.some(
+      (provider) =>
+        provider.id === connection.provider &&
+        provider.authModel === "chat_connection"
+    ) ?? false
   const [pending, setPending] = createSignal("")
   // Keep a deliberate read-only choice through refetches, denial and retry.
   // Owner/app/provider keys prevent a choice leaking to another account context.
@@ -184,10 +201,20 @@ export default function NativeAppConnectionDialog(props: {
               </DialogHeader>
               <Show when={!app().enabled}>
                 <p class="text-sm text-muted-foreground" role="status">
-                  <T>
-                    This integration is paused. You can still disconnect your
-                    accounts.
-                  </T>
+                  <Show
+                    when={sharedChatOnly()}
+                    fallback={
+                      <T>
+                        This integration is paused. You can still disconnect
+                        your accounts.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Agent access is paused. Your chat connection is managed
+                      separately.
+                    </T>
+                  </Show>
                 </p>
               </Show>
               <Show when={app().statusUnavailable}>
@@ -254,75 +281,83 @@ export default function NativeAppConnectionDialog(props: {
                           }
                         />
                       </div>
-                      <div class="mt-3 flex flex-wrap justify-end gap-2">
-                        <Show
-                          when={
-                            app().enabled &&
-                            connection.status === "connected" &&
-                            connection.access === "read" &&
-                            connection.canEnableEditing &&
-                            app().providers.some(
-                              (provider) =>
-                                provider.id === connection.provider &&
-                                provider.canConnect &&
-                                provider.supportedAccess?.includes("read_write")
-                            )
-                          }
-                        >
-                          <Button
-                            variant="outline"
-                            class="min-h-11"
-                            disabled={!!pending() || !!connect.busyApp()}
-                            onClick={() => void enableEditing(connection)}
+                      <Show when={!sharedChatConnection(connection)}>
+                        <div class="mt-3 flex flex-wrap justify-end gap-2">
+                          <Show
+                            when={
+                              app().enabled &&
+                              connection.status === "connected" &&
+                              connection.access === "read" &&
+                              connection.canEnableEditing &&
+                              app().providers.some(
+                                (provider) =>
+                                  provider.id === connection.provider &&
+                                  provider.canConnect &&
+                                  provider.supportedAccess?.includes(
+                                    "read_write"
+                                  )
+                              )
+                            }
                           >
-                            {connect.isConnecting(
-                              app().id,
-                              connection.provider,
-                              editingIntent(connection)
-                            ) ? (
-                              <T>Waiting for authorization…</T>
-                            ) : connect.isChecking(
+                            <Button
+                              variant="outline"
+                              class="min-h-11"
+                              disabled={!!pending() || !!connect.busyApp()}
+                              onClick={() => void enableEditing(connection)}
+                            >
+                              {connect.isConnecting(
                                 app().id,
                                 connection.provider,
                                 editingIntent(connection)
                               ) ? (
-                              <T>Check connection</T>
-                            ) : (
-                              <T>Enable editing</T>
-                            )}
-                          </Button>
-                        </Show>
-                        <Show
-                          when={
-                            app().enabled &&
-                            connection.status === "connected" &&
-                            !connection.isDefault
-                          }
-                        >
-                          <Button
-                            variant="outline"
-                            class="min-h-11"
-                            disabled={!!pending() || !!connect.busyApp()}
-                            onClick={() => void mutate(connection, false)}
+                                <T>Waiting for authorization…</T>
+                              ) : connect.isChecking(
+                                  app().id,
+                                  connection.provider,
+                                  editingIntent(connection)
+                                ) ? (
+                                <T>Check connection</T>
+                              ) : (
+                                <T>Enable editing</T>
+                              )}
+                            </Button>
+                          </Show>
+                          <Show
+                            when={
+                              app().enabled &&
+                              connection.status === "connected" &&
+                              !connection.isDefault
+                            }
                           >
-                            <T>Use by default</T>
+                            <Button
+                              variant="outline"
+                              class="min-h-11"
+                              disabled={!!pending() || !!connect.busyApp()}
+                              onClick={() => void mutate(connection, false)}
+                            >
+                              <T>Use by default</T>
+                            </Button>
+                          </Show>
+                          <Button
+                            variant="ghost"
+                            class="min-h-11 text-destructive"
+                            disabled={!!pending() || !!connect.busyApp()}
+                            onClick={() => void mutate(connection, true)}
+                          >
+                            <T>Disconnect</T>
                           </Button>
-                        </Show>
-                        <Button
-                          variant="ghost"
-                          class="min-h-11 text-destructive"
-                          disabled={!!pending() || !!connect.busyApp()}
-                          onClick={() => void mutate(connection, true)}
-                        >
-                          <T>Disconnect</T>
-                        </Button>
-                      </div>
+                        </div>
+                      </Show>
                     </section>
                   )}
                 </For>
               </div>
               <Show
-                when={!app().connections.length && !app().statusUnavailable}
+                when={
+                  !sharedChatOnly() &&
+                  !app().connections.length &&
+                  !app().statusUnavailable
+                }
               >
                 <p class="text-sm text-muted-foreground">
                   <T>
@@ -331,9 +366,32 @@ export default function NativeAppConnectionDialog(props: {
                   </T>
                 </p>
               </Show>
+              <Show when={sharedChat()}>
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    This uses your existing chat connection. Manage sign-in and
+                    disconnection in Chat apps.
+                  </T>
+                </p>
+                <Button
+                  class="min-h-11 w-full"
+                  variant="outline"
+                  onClick={() => {
+                    const appId = app().id
+                    props.onOpenChange(false)
+                    if (props.onManageChat) props.onManageChat(appId)
+                    else requestConnections("apps")
+                  }}
+                >
+                  <T>Manage chat connection</T>
+                </Button>
+              </Show>
               <For
                 each={app().providers.filter(
-                  (provider) => app().enabled && provider.canConnect
+                  (provider) =>
+                    app().enabled &&
+                    provider.canConnect &&
+                    provider.authModel !== "chat_connection"
                 )}
               >
                 {(provider) => (

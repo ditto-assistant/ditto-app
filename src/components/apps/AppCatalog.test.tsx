@@ -328,6 +328,77 @@ describe("AppCatalog", () => {
     connections: [],
     capabilities: [],
   })
+  it("reuses the existing chat row and management action for an agent connector", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram"
+    app.connectionStatus = "connected"
+    app.providers = [
+      {
+        id: "telegram-personal",
+        authModel: "chat_connection",
+        canConnect: false,
+      },
+    ]
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing personal chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) Telegram/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
+  it("retains native management for mixed-provider apps beside the existing chat row", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram agent accounts"
+    app.providers.push({
+      id: "shared-chat",
+      authModel: "chat_connection",
+      canConnect: false,
+    })
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    expect(
+      await screen.findByRole("button", {
+        name: "Open Telegram agent accounts",
+      })
+    ).toBeTruthy()
+  })
   it("distinguishes Classic from a noninteractive ONE notice only in Browse/search", async () => {
     mocks.ownedApps = () => [classic()]
     render(() => <AppCatalog connectionDirectory />)

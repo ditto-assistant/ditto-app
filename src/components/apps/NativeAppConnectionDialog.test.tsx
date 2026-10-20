@@ -13,9 +13,13 @@ import type { NativeApp } from "@/api/nativeApps"
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   confirm: vi.fn(),
+  manageChat: vi.fn(),
   uid: "owner",
   checking: "",
   activity: (() => "") as () => string,
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestConnections: mocks.manageChat,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
@@ -344,4 +348,65 @@ describe("native app editing access", () => {
       ).toBe(true)
     )
   })
+})
+
+describe("existing chat connection management", () => {
+  it("shows a management link without auth or unlink controls even when metadata advertises connect", async () => {
+    const app = fixture()
+    app.providers[0].authModel = "chat_connection"
+    mount(app)
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Connect another account" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Enable editing" })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Manage chat connection" })
+    )
+    expect(mocks.manageChat).toHaveBeenCalledWith("apps")
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+})
+
+it("keeps independent provider actions available in a mixed chat app", async () => {
+  const app = fixture()
+  app.providers.push({
+    id: "shared-chat",
+    authModel: "chat_connection",
+    canConnect: false,
+  })
+  app.connections.push({
+    id: "shared",
+    provider: "shared-chat",
+    label: "Existing chat",
+    status: "connected",
+    isDefault: true,
+  })
+  mount(app)
+  expect(screen.getAllByRole("button", { name: "Disconnect" })).toHaveLength(1)
+  expect(screen.getByRole("button", { name: "Enable editing" })).toBeTruthy()
+  expect(
+    screen.getByRole("button", { name: "Manage chat connection" })
+  ).toBeTruthy()
+})
+
+it("hands the exact app to Chat management after closing its native dialog", async () => {
+  const initial = fixture()
+  initial.id = "telegram"
+  initial.providers[0].authModel = "chat_connection"
+  const [app, setApp] = createSignal<NativeApp | undefined>(initial)
+  const manage = vi.fn()
+  render(() => (
+    <NativeAppConnectionDialog
+      app={app()}
+      open
+      onRetry={() => {}}
+      onOpenChange={() => setApp(undefined)}
+      onManageChat={manage}
+    />
+  ))
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Manage chat connection" })
+  )
+  expect(manage).toHaveBeenCalledWith("telegram")
 })
