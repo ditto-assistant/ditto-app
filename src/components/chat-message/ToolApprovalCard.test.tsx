@@ -175,6 +175,79 @@ describe("ToolApprovalCard", () => {
     )
   })
 
+  it("settles a confirmed decision before a slow background refresh", async () => {
+    let finishRefresh: ((value: ToolApproval) => void) | undefined
+    api.get.mockResolvedValueOnce(row("pending")).mockImplementation(
+      () =>
+        new Promise<ToolApproval>((resolve) => {
+          finishRefresh = resolve
+        })
+    )
+    api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    try {
+      await waitFor(
+        () => expect(screen.getByText("Approved and done")).toBeInTheDocument(),
+        { timeout: 300 }
+      )
+      expect(api.approve).toHaveBeenCalledTimes(1)
+    } finally {
+      finishRefresh?.(row("applied"))
+    }
+  })
+
+  it("shows the actual WhatsApp message and confirmed send receipt", async () => {
+    const args = { text: "Synthetic WhatsApp reply" }
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "whatsapp_send_message",
+        toolTitle: "Send personal WhatsApp message",
+        arguments: args,
+      })
+    )
+    api.approve.mockResolvedValue({
+      ok: row("applied", {
+        toolName: "whatsapp_send_message",
+        toolTitle: "Send personal WhatsApp message",
+        arguments: args,
+        result: { status: "succeeded", is_from_self: true },
+      }),
+    })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Synthetic WhatsApp reply")).toBeInTheDocument()
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(screen.getByText("WhatsApp message sent")).toBeInTheDocument()
+    )
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    undefined,
+    { status: "uncertain", is_from_self: false },
+    { status: "succeeded", is_from_self: false },
+  ])(
+    "does not turn an unconfirmed WhatsApp result into a sent receipt: %j",
+    async (result) => {
+      api.get.mockResolvedValue(
+        row("applied", { toolName: "whatsapp_send_message", result })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "Delivery not confirmed. Check the conversation before sending again."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(screen.queryByText("WhatsApp message sent")).toBeNull()
+      expect(api.approve).not.toHaveBeenCalled()
+    }
+  )
+
   it("rejects without running anything", async () => {
     api.reject.mockResolvedValue({ ok: row("rejected"), err: undefined })
     api.get

@@ -295,7 +295,12 @@ export function connectorEventInvalidations(
   if (!selfUid) return []
   const ownTopic = userTopic(selfUid)
   if (event.type === "connector.connection.updated") {
-    return event.topic === ownTopic ? [["connector-attention", selfUid]] : []
+    return event.topic === ownTopic
+      ? [
+          ["connector-attention", selfUid],
+          ["notifications", "inbox", selfUid],
+        ]
+      : []
   }
   const isConnectorMessageUpdate = event.type === "connector.messages.updated"
   const isConnectorThreadUpdate = event.type === "connector.threads.updated"

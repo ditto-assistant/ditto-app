@@ -2,6 +2,18 @@
  * These are named presentation scenarios, not a claim about every payload. */
 const cases = [
   [
+    "whatsapp-approval",
+    "WhatsApp reply approval",
+    "permissions",
+    "Synthetic send; slow background refresh after a confirmed response.",
+  ],
+  [
+    "whatsapp-uncertain",
+    "WhatsApp delivery uncertain",
+    "permissions",
+    "Synthetic uncertain receipt; never claims delivery or resends.",
+  ],
+  [
     "dialog-feedback-flag",
     "Report response",
     "general",

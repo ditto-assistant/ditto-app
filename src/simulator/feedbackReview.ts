@@ -8,6 +8,10 @@ import {
   onCleanup,
 } from "solid-js"
 import { render } from "solid-js/web"
+import {
+  prepareWhatsAppApprovalReview,
+  WhatsAppApprovalReview,
+} from "./WhatsAppApprovalReview"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
@@ -140,6 +144,13 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     disposeView?.()
     disposeView = undefined
     clearFeedbackReviewRequests()
+    for (const id of ["review-whatsapp-send", "review-whatsapp-uncertain"]) {
+      const path = `/api/v5/tool-approvals/${id}`
+      clearSimulatorOverride(new RegExp(`${path}$`))
+      clearSimulatorOverride(new RegExp(`${path}(?:\\?|$)`))
+      clearSimulatorOverride(`${path}/approve`)
+      clearSimulatorOverride(`${path}/reject`)
+    }
     clearSimulatorOverride(approvalPath)
     clearSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
@@ -300,6 +311,12 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
       actions.push(value)
     }
     switch (name) {
+      case "whatsapp-approval":
+      case "whatsapp-uncertain": {
+        const id = prepareWhatsAppApprovalReview(name === "whatsapp-uncertain")
+        mountView(() => createComponent(WhatsAppApprovalReview, { id }))
+        break
+      }
       case "dialog-feedback-flag":
       case "dialog-personality-info":
       case "dialog-ai-consent-error": {

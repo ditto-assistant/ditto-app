@@ -1,7 +1,7 @@
 import { createEffect, onCleanup } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import { type Connection, listConnections } from "@/api/connectors"
-import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_CHAT_CONNECTORS, FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useGitHubStatus } from "@/hooks/useGitHub"
 import { msg, useT } from "@/i18n"
@@ -100,6 +100,7 @@ export function githubNeedsAttention(
 export function useConnectorAttention() {
   const t = useT()
   const enabled = useFeature(FLAG_CHAT_CONNECTORS)
+  const durableInbox = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
@@ -140,7 +141,18 @@ export function useConnectorAttention() {
     }
     if (!query.isSuccess || query.data === null || query.data.uid !== uid)
       return
-    const attention = connectionsNeedingAttention(query.data.connections)
+    // A revoked WhatsApp session has a durable, preference-gated server alert.
+    // Keep the local fallback only while the durable inbox rollout is off.
+    const attention = connectionsNeedingAttention(
+      query.data.connections
+    ).filter(
+      (connection) =>
+        !(
+          durableInbox() &&
+          connection.provider === "whatsapp" &&
+          connection.needsReconnect
+        )
+    )
     const { clear } = reconcileAttention(
       raised,
       attention.map((c) => c.provider)
@@ -165,9 +177,11 @@ export function useConnectorAttention() {
         title: connection.needsReconnect
           ? t(msg("Reconnect {{name}}"), {
               name:
-                connection.provider === "telegram"
-                  ? "Telegram"
-                  : connectionLabel(connection),
+                connection.provider === "whatsapp"
+                  ? "WhatsApp"
+                  : connection.provider === "telegram"
+                    ? "Telegram"
+                    : connectionLabel(connection),
             })
           : t(msg("{{name}} needs attention"), {
               name: connectionLabel(connection),
@@ -179,9 +193,11 @@ export function useConnectorAttention() {
               ),
               {
                 name:
-                  connection.provider === "telegram"
-                    ? "Telegram"
-                    : connectionLabel(connection),
+                  connection.provider === "whatsapp"
+                    ? "WhatsApp"
+                    : connection.provider === "telegram"
+                      ? "Telegram"
+                      : connectionLabel(connection),
               }
             )
           : t(
