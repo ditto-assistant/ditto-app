@@ -3012,6 +3012,28 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     )
   })
 
+  it("keeps the touch selection when iOS cancels the pointer before contextmenu", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(hover: none) and (pointer: coarse)",
+    }))
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    pointer(row, "pointerdown", { x: 120, y: 140 })
+    pointer(row, "pointercancel", { x: 120, y: 140 })
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+
+    const menu = await screen.findByTestId("message-menu")
+    expect(menu).toHaveClass("is-touch-context")
+    expect(
+      screen.getByTestId("selected-message-preview").textContent
+    ).toContain("who owns the status page?")
+  })
+
   it("opens reactions and reply by touching and holding the message", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)

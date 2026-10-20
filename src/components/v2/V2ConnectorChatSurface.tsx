@@ -1713,7 +1713,15 @@ const PlatformMessageRow: Component<{
     event.preventDefault()
     event.stopPropagation()
     const rect = row!.getBoundingClientRect()
-    if (activePointerId !== null && event instanceof MouseEvent) {
+    // iOS Safari may cancel the pointer before firing its synthetic
+    // `contextmenu` for a long press. The pointer id is then gone, but this is
+    // still a touch interaction and must use the focused selection surface.
+    const touchContext =
+      event instanceof MouseEvent &&
+      (activePointerId !== null ||
+        window.matchMedia?.("(hover: none) and (pointer: coarse)").matches ===
+          true)
+    if (touchContext) {
       holdOpened = true
       swallowClicksNear = { x: event.clientX, y: event.clientY }
       armClickShield()
@@ -1722,7 +1730,7 @@ const PlatformMessageRow: Component<{
       event instanceof MouseEvent && (event.clientX || event.clientY)
         ? { x: event.clientX, y: event.clientY }
         : { x: rect.left + 16, y: rect.top + 24 },
-      activePointerId !== null
+      touchContext
     )
   }
 
