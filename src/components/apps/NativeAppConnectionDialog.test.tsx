@@ -110,7 +110,7 @@ describe("native app editing access", () => {
       title: "Enable editing for Pilot account?",
     })
     expect(mocks.confirm.mock.calls[0][0].content).toContain(
-      "create and edit events and locations"
+      "create events, create and edit locations"
     )
     expect(screen.getByText("Read only")).toBeTruthy()
     expect(screen.getByText("Default account")).toBeTruthy()

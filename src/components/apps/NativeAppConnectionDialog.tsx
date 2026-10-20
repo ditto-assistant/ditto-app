@@ -135,7 +135,7 @@ export default function NativeAppConnectionDialog(props: {
           app.id === "teamsnap"
             ? t(
                 msg(
-                  "Allow Ditto to create and edit events and locations, and create Classic discussion topics and posts. TeamSnap will ask you to approve read and write access. Your team permissions still apply."
+                  "Allow Ditto to create events, create and edit locations, and create Classic discussion topics and posts. Editing existing events is not available yet. TeamSnap will ask you to approve read and write access. Your team permissions still apply."
                 )
               )
             : t(
@@ -380,8 +380,10 @@ export default function NativeAppConnectionDialog(props: {
                               }
                             >
                               <T>
-                                Allow event and location changes and Classic
-                                discussion posts. Uncheck for read-only access.
+                                Create events, create and edit locations, and
+                                create Classic discussion topics and posts.
+                                Editing existing events is not available yet.
+                                Uncheck for read-only access.
                               </T>
                             </Show>{" "}
                             <T>
