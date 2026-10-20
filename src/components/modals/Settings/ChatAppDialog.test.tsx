@@ -199,6 +199,10 @@ it.each([
   { options: [], multiSelect: false },
   {
     options: [{ id: "second,account", label: "Unrepresentable choice" }],
+    multiSelect: false,
+  },
+  {
+    options: [{ id: "second,account", label: "Unrepresentable choice" }],
     multiSelect: true,
   },
 ])(

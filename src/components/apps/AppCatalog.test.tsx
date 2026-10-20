@@ -366,6 +366,36 @@ describe("AppCatalog", () => {
     expect(manage).toHaveBeenCalledOnce()
     expect(mocks.nativeConnect).not.toHaveBeenCalled()
   })
+  it("keeps GroupMe OAuth account management in its single chat app entry", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) GroupMe/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
   it("retains native management for mixed-provider apps beside the existing chat row", async () => {
     const app = classic()
     app.id = "telegram"

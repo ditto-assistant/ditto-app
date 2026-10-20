@@ -351,9 +351,10 @@ export const AppCatalog: Component<{
     ...(ownedAppsData()?.apps ?? [])
       .filter(
         (app) =>
-          !app.providers.every(
-            (provider) => provider.authModel === "chat_connection"
-          ) ||
+          (app.id !== "groupme" &&
+            !app.providers.every(
+              (provider) => provider.authModel === "chat_connection"
+            )) ||
           !(props.nativeApps ?? []).some((existing) => existing.slug === app.id)
       )
       .map((app) => {

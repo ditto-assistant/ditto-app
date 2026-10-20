@@ -2255,6 +2255,65 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Opt-in GroupMe fixture owns its account-management requests as well as
+  // chat sends. It never opens OAuth or falls through to a real provider.
+  if (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("groupmeQA") &&
+    path.startsWith("/api/v5/connected-apps")
+  ) {
+    if (method === "GET" && path === "/api/v5/connected-apps")
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          apps: [
+            {
+              id: "groupme",
+              name: "GroupMe",
+              description:
+                "Synthetic personal account shared with chat and memory import.",
+              version: "1",
+              source: "ditto",
+              enabled: true,
+              iconUrl: new URL(
+                "/assets/integrations/groupme.png",
+                window.location.href
+              ).href,
+              categories: ["Communication"],
+              connectionStatus: "connected",
+              statusUnavailable: false,
+              providers: [
+                {
+                  id: "groupme-native",
+                  authModel: "user_oauth",
+                  canConnect: false,
+                },
+              ],
+              capabilities: [],
+              connections: [
+                {
+                  id: "groupme-native-synthetic",
+                  provider: "groupme-native",
+                  status: "connected",
+                  label: "Synthetic personal GroupMe account",
+                  isDefault: true,
+                  access: "read_write",
+                },
+              ],
+            },
+          ],
+        },
+      }
+    return {
+      handled: true,
+      status: 400,
+      body: {
+        message: "This synthetic fixture does not change provider accounts.",
+      },
+    }
+  }
+
   if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
     return { handled: true, status: 200, body: simulatorOnboardingTemplate }
   }

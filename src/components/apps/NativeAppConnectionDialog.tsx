@@ -40,9 +40,11 @@ export default function NativeAppConnectionDialog(props: {
   const connect = useConnectNativeApp()
   const refresh = useRefreshNativeApps()
   const sharedChat = () =>
-    props.app?.providers.some(
+    props.app?.id === "groupme" ||
+    (props.app?.providers.some(
       (provider) => provider.authModel === "chat_connection"
-    ) ?? false
+    ) ??
+      false)
   const sharedChatOnly = () =>
     !!props.app?.providers.length &&
     props.app.providers.every(
@@ -368,10 +370,20 @@ export default function NativeAppConnectionDialog(props: {
               </Show>
               <Show when={sharedChat()}>
                 <p class="text-sm text-muted-foreground">
-                  <T>
-                    This uses your existing chat connection. Manage sign-in and
-                    disconnection in Chat apps.
-                  </T>
+                  <Show
+                    when={app().id === "groupme"}
+                    fallback={
+                      <T>
+                        This uses your existing chat connection. Manage sign-in
+                        and disconnection in Chat apps.
+                      </T>
+                    }
+                  >
+                    <T>
+                      This personal account is shared with GroupMe chat and
+                      memory import. Choose it in Chat history after connecting.
+                    </T>
+                  </Show>
                 </p>
                 <Button
                   class="min-h-11 w-full"

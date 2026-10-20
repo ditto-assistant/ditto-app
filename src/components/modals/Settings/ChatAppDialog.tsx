@@ -29,6 +29,7 @@ import type {
   Connector,
   ConnectorCredentials,
 } from "@/api/connectors"
+import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -176,6 +177,13 @@ export const ChatAppDialog: Component<{
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
+  const [managingGroupMe, setManagingGroupMe] = createSignal(false)
+  createEffect(
+    on(
+      () => props.app?.id,
+      () => setManagingGroupMe(false)
+    )
+  )
   const billingAvailable = () =>
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
@@ -193,150 +201,189 @@ export const ChatAppDialog: Component<{
   )
 
   return (
-    <Show when={props.app}>
-      {(app) => (
-        <SettingsAppDialog
-          open={!!props.app}
-          onOpenChange={props.onOpenChange}
-          icon={
-            <ConnectorLogo
-              avatar
-              logoKey={app().logoKey}
-              provider={app().id}
-              size={22}
-            />
-          }
-          name={app().name}
-          description={app().description}
-          status={chatAppStatus(app())}
-        >
-          <Show when={props.billingChecking}>
-            <p role="status" class="p-3 text-sm">
-              <T>Checking plan access…</T>
-            </p>
-          </Show>
-          <Show when={props.billingError}>
-            <div role="alert" class="p-3 text-sm">
-              <p>
-                <T>Could not check plan access. Please try again.</T>
-              </p>
-              <Button
-                variant="outline"
-                class="mt-2"
-                onClick={() => props.onRetryBilling?.()}
-              >
-                <T>Retry plan access</T>
-              </Button>
-            </div>
-          </Show>
-          <Show
-            when={
-              props.paidPlanRequired &&
-              !props.billingChecking &&
-              !props.billingError
-            }
-          >
-            <p role="status" class="p-3 text-sm">
-              <T>
-                Chat connections require a paid plan. Compare plans in Settings
-                › Usage to connect this app.
-              </T>
-            </p>
-          </Show>
-          <SettingsAppSection
-            title={<T>Chat history</T>}
-            description={
-              <T>
-                Bring this app's history into Ditto's memory. Updates happen
-                automatically while the connection is active.
-              </T>
-            }
-          >
-            <Show when={billingAvailable() && !app().connection}>
-              <ConnectionBonusOffer app={app()} />
-            </Show>
-            <Show when={billingAvailable() || app().connection}>
-              <ConnectPanel
-                app={app()}
-                canReconnect={billingAvailable()}
-                onCancel={() => props.onOpenChange(false)}
-                onConnect={props.onConnect}
-                onDisconnect={props.onDisconnect}
+    <>
+      <Show when={props.app}>
+        {(app) => (
+          <SettingsAppDialog
+            open={!!props.app && !managingGroupMe()}
+            onOpenChange={props.onOpenChange}
+            icon={
+              <ConnectorLogo
+                avatar
+                logoKey={app().logoKey}
+                provider={app().id}
+                size={22}
               />
+            }
+            name={app().name}
+            description={app().description}
+            status={chatAppStatus(app())}
+          >
+            <Show when={props.billingChecking}>
+              <p role="status" class="p-3 text-sm">
+                <T>Checking plan access…</T>
+              </p>
             </Show>
-          </SettingsAppSection>
-
-          <Show when={app().id !== "groupme"}>
+            <Show when={props.billingError}>
+              <div role="alert" class="p-3 text-sm">
+                <p>
+                  <T>Could not check plan access. Please try again.</T>
+                </p>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => props.onRetryBilling?.()}
+                >
+                  <T>Retry plan access</T>
+                </Button>
+              </div>
+            </Show>
+            <Show
+              when={
+                props.paidPlanRequired &&
+                !props.billingChecking &&
+                !props.billingError
+              }
+            >
+              <p role="status" class="p-3 text-sm">
+                <T>
+                  Chat connections require a paid plan. Compare plans in
+                  Settings › Usage to connect this app.
+                </T>
+              </p>
+            </Show>
+            <Show when={app().id === "groupme"}>
+              <SettingsAppSection
+                title={<T>Personal account</T>}
+                description={
+                  <T>
+                    Use the same GroupMe account for chat, memories, and agent
+                    tools.
+                  </T>
+                }
+              >
+                <Button
+                  variant="outline"
+                  onClick={() => setManagingGroupMe(true)}
+                >
+                  <T>Manage GroupMe account</T>
+                </Button>
+                <p class="mt-2 text-xs text-muted-foreground">
+                  <T>
+                    Sign in through GroupMe, then choose that account for chat
+                    history below.
+                  </T>
+                </p>
+                <p class="mt-2 text-xs text-muted-foreground">
+                  powered by GroupMe®
+                </p>
+              </SettingsAppSection>
+            </Show>
             <SettingsAppSection
-              title={<>/ditto in {app().name}</>}
+              title={<T>Chat history</T>}
               description={
                 <T>
-                  Talk to Ditto from inside the app. It answers from your
-                  memories, and only when you address it.
+                  Bring this app's history into Ditto's memory. Updates happen
+                  automatically while the connection is active.
                 </T>
               }
             >
-              <Show
-                when={
-                  billingAvailable() ||
-                  app().bot === null ||
-                  app().botInstalls > 0
-                }
-                fallback={
-                  <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                    <Show
-                      when={!props.billingChecking && !props.billingError}
-                      fallback={
-                        <Show
-                          when={props.billingError}
-                          fallback={<T>Checking plan access…</T>}
-                        >
-                          <T>Could not check plan access. Please try again.</T>
-                        </Show>
-                      }
-                    >
-                      <T>
-                        Using the Ditto bot in this app requires a paid plan.
-                        Compare plans in Settings › Usage.
-                      </T>
-                    </Show>
-                  </p>
+              <Show when={billingAvailable() && !app().connection}>
+                <ConnectionBonusOffer app={app()} />
+              </Show>
+              <Show when={billingAvailable() || app().connection}>
+                <ConnectPanel
+                  app={app()}
+                  canReconnect={billingAvailable()}
+                  onCancel={() => props.onOpenChange(false)}
+                  onConnect={props.onConnect}
+                  onDisconnect={props.onDisconnect}
+                />
+              </Show>
+            </SettingsAppSection>
+
+            <Show when={app().id !== "groupme"}>
+              <SettingsAppSection
+                title={<>/ditto in {app().name}</>}
+                description={
+                  <T>
+                    Talk to Ditto from inside the app. It answers from your
+                    memories, and only when you address it.
+                  </T>
                 }
               >
-                <Switch
+                <Show
+                  when={
+                    billingAvailable() ||
+                    app().bot === null ||
+                    app().botInstalls > 0
+                  }
                   fallback={
-                    <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                      <MessageSquareDashed
-                        class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <T>Ditto doesn't have a bot for this app yet.</T>
+                    <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                      <Show
+                        when={!props.billingChecking && !props.billingError}
+                        fallback={
+                          <Show
+                            when={props.billingError}
+                            fallback={<T>Checking plan access…</T>}
+                          >
+                            <T>
+                              Could not check plan access. Please try again.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>
+                          Using the Ditto bot in this app requires a paid plan.
+                          Compare plans in Settings › Usage.
+                        </T>
+                      </Show>
                     </p>
                   }
                 >
-                  <Match when={app().bot === "slack"}>
-                    <SlackBotPanel
-                      paidPlanRequired={props.paidPlanRequired}
-                      billingChecking={
-                        props.billingChecking || props.billingError
-                      }
-                    />
-                  </Match>
-                  <Match when={app().bot === "discord"}>
-                    <DiscordBotPanel
-                      paidPlanRequired={props.paidPlanRequired}
-                      billingChecking={
-                        props.billingChecking || props.billingError
-                      }
-                    />
-                  </Match>
-                </Switch>
-              </Show>
-            </SettingsAppSection>
-          </Show>
-        </SettingsAppDialog>
-      )}
-    </Show>
+                  <Switch
+                    fallback={
+                      <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                        <MessageSquareDashed
+                          class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <T>Ditto doesn't have a bot for this app yet.</T>
+                      </p>
+                    }
+                  >
+                    <Match when={app().bot === "slack"}>
+                      <SlackBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                    <Match when={app().bot === "discord"}>
+                      <DiscordBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                  </Switch>
+                </Show>
+              </SettingsAppSection>
+            </Show>
+          </SettingsAppDialog>
+        )}
+      </Show>
+      <Show when={props.app?.id === "groupme" && managingGroupMe()}>
+        <GroupMeAccountDialog
+          onClose={() => {
+            setManagingGroupMe(false)
+            props.onRefresh()
+          }}
+        />
+      </Show>
+    </>
   )
 }
 
@@ -689,8 +736,7 @@ const ConnectForm: Component<{
       if (
         step.challenge.kind === "select" &&
         (!step.challenge.options?.length ||
-          (step.challenge.multiSelect &&
-            step.challenge.options.some((option) => option.id.includes(","))))
+          step.challenge.options.some((option) => option.id.includes(",")))
       ) {
         setChallenge(null)
         setChoicesUnavailable(true)
