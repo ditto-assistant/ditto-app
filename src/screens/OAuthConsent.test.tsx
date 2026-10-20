@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   features: {} as Record<string, boolean>,
   setUid: (_uid: string) => {},
   authorize: vi.fn(),
+  requirements: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
     appID: string
@@ -155,6 +156,8 @@ vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   approveAccountLink: (...args: unknown[]) => mocks.approveLink(...args),
+  getConnectionRequirements: (...args: unknown[]) =>
+    mocks.requirements(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () =>
     (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
@@ -178,6 +181,83 @@ const consentAgents = {
     { id: "archived", name: "Archived", status: "archived", kind: "chat" },
   ],
 }
+
+describe("OAuth connector prerequisites", () => {
+  beforeEach(() => {
+    mocks.contextGate = null
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    mocks.params.scope = "openid connection:github:read connection:linear:read"
+    mocks.params.client_id = "example-app"
+    mocks.profile = null
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      err: new Error("Stop before redirect"),
+    })
+    mocks.requirements.mockReset()
+  })
+  afterEach(cleanup)
+  it("requires a fresh recheck after connecting and preserves both named permissions", async () => {
+    const result = {
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: false,
+      requirements: [
+        {
+          app: "github",
+          name: "GitHub",
+          status: "missing",
+          connectUrl: "https://app.heyditto.ai/settings/apps?connect=github",
+        },
+        { app: "linear", name: "Linear", status: "connected" },
+      ],
+    }
+    mocks.requirements.mockResolvedValue(result)
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByRole("link", { name: "Connect GitHub" })
+    ).toHaveAttribute("target", "_blank")
+    const proceed = screen.getByRole("button", { name: "Continue" })
+    expect(proceed).toBeDisabled()
+    expect(
+      screen.getByText(
+        "Check your GitHub connection and public account identity"
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Check your Linear connection and public account identity"
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connect to")).not.toBeInTheDocument()
+    mocks.requirements.mockResolvedValue({
+      ...result,
+      ready: true,
+      requirements: result.requirements.map((r) => ({
+        ...r,
+        status: "connected",
+      })),
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Check connections" }))
+    await waitFor(() => expect(proceed).toBeEnabled())
+    fireEvent.click(proceed)
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+  })
+  it("keeps Continue disabled when connection status cannot be verified", async () => {
+    mocks.requirements.mockRejectedValue(new Error("temporary outage"))
+    render(withQuery(() => <OAuthConsent />))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Try again before continuing"
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+})
 
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {

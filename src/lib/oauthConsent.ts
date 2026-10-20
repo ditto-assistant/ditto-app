@@ -67,6 +67,7 @@ export function skipsConsent(
     context.member &&
     !context.external &&
     !consentScopes(scope).includes("partner:guide") &&
+    !consentScopes(scope).some((value) => value.startsWith("connection:")) &&
     !consentScopes(scope).some((value) => value.startsWith("partner:crm:")) &&
     !usesAgentConnection(scope) &&
     !requestsSpending(scope)
@@ -205,6 +206,10 @@ const CONSENT_SCOPE_LABELS: Record<string, string> = {
  * must never show the bare id in its place (see `consentScopeLine`).
  */
 export function consentScopeLabel(scope: string): string | null {
+  if (/^connection:[a-z0-9][a-z0-9_-]{0,79}:read$/.test(scope))
+    return msg(
+      "Check a required app connection and its public account identity"
+    )
   return Object.hasOwn(CONSENT_SCOPE_LABELS, scope)
     ? CONSENT_SCOPE_LABELS[scope]
     : null
@@ -253,13 +258,16 @@ export function grantedConsentScopes(
 ): string[] {
   const requested = consentScopes(scope)
   const kept = bareClient
-    ? requested.filter((s) => !NOT_FOR_BARE_CLIENTS.includes(s))
+    ? requested.filter(
+        (s) => !NOT_FOR_BARE_CLIENTS.includes(s) && !s.startsWith("connection:")
+      )
     : requested
   const granted = (
     kept.some((s) => s !== "offline_access") ? kept : requested
   ).filter((s) => !(OPT_IN_SCOPES as readonly string[]).includes(s))
   const labels = new Set<string>()
   return granted.filter((s) => {
+    if (s.startsWith("connection:")) return true
     const label = consentScopeLabel(s)
     if (label === null) return true
     if (labels.has(label)) return false
@@ -331,6 +339,7 @@ export function usesAgentConnection(scope?: string): boolean {
     scopes.length === 0 ||
     scopes.some(
       (value) =>
+        !/^connection:[a-z0-9][a-z0-9_-]{0,79}:read$/.test(value) &&
         ![
           "openid",
           "profile",
