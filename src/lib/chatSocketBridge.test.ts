@@ -766,10 +766,20 @@ describe("connectorEventInvalidations", () => {
         event({ type: "sync.required", topic: userTopic(SELF) }),
         SELF
       )
-    ).toEqual([["connector-messages", SELF], ["sessions"], readStatesKey])
+    ).toEqual([
+      ["connector-messages", SELF],
+      ["sessions"],
+      ["connector-attention", SELF],
+      readStatesKey,
+    ])
     expect(
       connectorEventInvalidations(event({ type: "sync.required" }), SELF)
-    ).toEqual([["connector-messages", SELF], ["sessions"], readStatesKey])
+    ).toEqual([
+      ["connector-messages", SELF],
+      ["sessions"],
+      ["connector-attention", SELF],
+      readStatesKey,
+    ])
   })
 
   it("rehydrates connector history after the own-user subscription is ready", () => {
@@ -778,7 +788,12 @@ describe("connectorEventInvalidations", () => {
         event({ type: "subscribed", topic: userTopic(SELF) }),
         SELF
       )
-    ).toEqual([["connector-messages", SELF], ["sessions"], readStatesKey])
+    ).toEqual([
+      ["connector-messages", SELF],
+      ["sessions"],
+      ["connector-attention", SELF],
+      readStatesKey,
+    ])
     expect(
       connectorEventInvalidations(
         event({ type: "subscribed", topic: userTopic("other") }),
