@@ -962,8 +962,10 @@ const ReactionPills: Component<{
  */
 const MessageActions: Component<{
   message: ConnectorMessage
+  platform: ConnectorPlatform
   actions: MessageRowActions
-  contextPoint?: { x: number; y: number }
+  contextPoint?: { x: number; y: number; touch?: boolean }
+  sourceRow: () => HTMLDivElement | undefined
   onCloseContext: () => void
   restoreContextFocus: () => void
 }> = (props) => {
@@ -975,6 +977,7 @@ const MessageActions: Component<{
   const [menuOpen, setMenuOpen] = createSignal(false)
 
   let menu: HTMLDivElement | undefined = undefined
+  let selectedMessage: HTMLDivElement | undefined = undefined
   let picker: HTMLDivElement | undefined = undefined
   let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
@@ -1042,6 +1045,23 @@ const MessageActions: Component<{
     let placedAt: { x: number; y: number } | undefined
     queueMicrotask(() => {
       const element = menu
+      if (requestedPoint?.touch && element?.isConnected) {
+        const source = props.sourceRow()
+        const bubble =
+          source?.querySelector<HTMLElement>(".connector-bubble") ??
+          source?.querySelector<HTMLElement>(".connector-bubble-column")
+        if (selectedMessage && bubble) {
+          selectedMessage.replaceChildren(bubble.cloneNode(true))
+          selectedMessage.style.setProperty(
+            "--selected-message-width",
+            `${Math.ceil(bubble.getBoundingClientRect().width)}px`
+          )
+        }
+        // A touch still owns focus until its finger lifts. Moving focus to an
+        // action now makes the release blur that action and immediately close
+        // the menu on real phones. Keyboard context menus focus below.
+        return
+      }
       const anchor = moreButton?.getBoundingClientRect()
       const point =
         requestedPoint ??
@@ -1339,17 +1359,29 @@ const MessageActions: Component<{
           <Portal mount={getInteractiveOverlayRoot()}>
             <div
               class="v2-connector-message-menu"
+              classList={{ "is-touch-context": !!props.contextPoint?.touch }}
               role="menu"
               aria-label={t(msg("More actions"))}
               data-testid="message-menu"
               ref={(element) => {
                 menu = element
               }}
-              style={{
-                position: "fixed",
-                bottom: "auto",
-                right: "auto",
-                "z-index": 50,
+              style={
+                props.contextPoint?.touch
+                  ? { "z-index": 50 }
+                  : {
+                      position: "fixed",
+                      bottom: "auto",
+                      right: "auto",
+                      "z-index": 50,
+                    }
+              }
+              onPointerDown={(event) => {
+                if (
+                  props.contextPoint?.touch &&
+                  event.target === event.currentTarget
+                )
+                  close()
               }}
               onFocusOut={(event) => {
                 if (moreButton?.contains(event.relatedTarget as Node)) return
@@ -1433,6 +1465,23 @@ const MessageActions: Component<{
                     <SmilePlus size={17} aria-hidden="true" />
                     {t(msg("React"))}
                   </button>
+                </div>
+              </Show>
+              <Show when={props.contextPoint?.touch}>
+                <div
+                  class="v2-connector-touch-selection connector-transcript"
+                  data-platform={props.platform}
+                  aria-hidden="true"
+                  inert
+                  data-testid="selected-message-preview"
+                >
+                  <div
+                    class="connector-message"
+                    classList={{ "is-own": props.message.isFromSelf }}
+                    ref={(element) => {
+                      selectedMessage = element
+                    }}
+                  />
                 </div>
               </Show>
               <Show when={props.contextPoint && allowed().canReply}>
@@ -1541,6 +1590,7 @@ const PlatformMessageRow: Component<{
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
+    touch?: boolean
   }>()
   /**
    * Stable identity, because the cross-row arbiter compares against it. An
@@ -1636,7 +1686,10 @@ const PlatformMessageRow: Component<{
     return true
   }
 
-  const openContextAt = (point: { x: number; y: number }): void => {
+  const openContextAt = (
+    point: { x: number; y: number },
+    touch = false
+  ): void => {
     if (!rowIsActionable()) return
     // One menu at a time across the transcript: a menu still open on another
     // row is acting on a message the reader has moved past, and both would
@@ -1646,7 +1699,7 @@ const PlatformMessageRow: Component<{
     }
     activeMenuDismiss = closeContext
     noteGesture("menu-open")
-    setContextPoint(point)
+    setContextPoint({ ...point, touch })
     triggerGestureHaptic("menu-open")
   }
 
@@ -1668,7 +1721,8 @@ const PlatformMessageRow: Component<{
     openContextAt(
       event instanceof MouseEvent && (event.clientX || event.clientY)
         ? { x: event.clientX, y: event.clientY }
-        : { x: rect.left + 16, y: rect.top + 24 }
+        : { x: rect.left + 16, y: rect.top + 24 },
+      activePointerId !== null
     )
   }
 
@@ -1714,11 +1768,9 @@ const PlatformMessageRow: Component<{
       allowed,
     })
     if (!emoji) {
-      // The allow-list is empty while the reaction-options query is pending,
-      // and after it errors. Returning here gave the user NOTHING — no
-      // reaction, no menu, no message — because the first tap's deferred menu
-      // was already cancelled by the second tap. Open the menu instead: it
-      // surfaces the unavailable state honestly.
+      // The allow-list can be empty while the query is pending or after it
+      // errors. Open the touch tools rather than silently ignoring the double
+      // tap; the menu reports that reactions are unavailable.
       noteGesture(`quick-react refused no-emoji allowed=${allowed.length}`)
       // The shield armed above STAYS armed. This branch opens a menu at the
       // tap point — under the finger — and the touch's own compatibility
@@ -1727,7 +1779,7 @@ const PlatformMessageRow: Component<{
       // unshielded click, and it is reachable on every thread open because
       // reaction options are empty while the query is pending.
       const fallback = swallowClicksNear ?? rowAnchorPoint()
-      if (fallback) openContextAt(fallback)
+      if (fallback) openContextAt(fallback, true)
       return
     }
     noteGesture(`quick-react add ${emoji}`)
@@ -1770,19 +1822,9 @@ const PlatformMessageRow: Component<{
   const recognizer = createConnectorTapRecognizer({
     onMenu: (point) => {
       releasePendingClaim()
-      // Re-anchor rather than cancel. The menu is deferred by the double-tap
-      // window, and in that gap the transcript can move — `scrollToBottom()`
-      // runs on every inbound message while the reader is pinned, which is the
-      // normal state of an active chat. Cancelling there made the primary
-      // gesture do nothing at all, with no feedback and nothing to retry
-      // against; following the row keeps the menu on the message the finger
-      // actually touched.
-      const nowTop = row?.getBoundingClientRect().top
-      const shift =
-        typeof nowTop === "number" && pendingAnchorTop !== null
-          ? nowTop - pendingAnchorTop
-          : 0
-      openContextAt({ x: point.x, y: point.y + shift })
+      // A tap reads a message; Google Messages opens tools on a hold.
+      // Keep the recognizer's double-tap path, but let a single tap settle.
+      noteGesture(`single-tap x=${Math.round(point.x)}`)
     },
     onQuickReaction: () => {
       releasePendingClaim()
@@ -1790,16 +1832,7 @@ const PlatformMessageRow: Component<{
     },
   })
 
-  /** The row's position when the tap landed, for the re-anchor above. */
-  let pendingAnchorTop: number | null = null
-
   const releasePendingClaim = (): void => {
-    // Deliberately does NOT clear `pendingAnchorTop`: `onMenu` releases the
-    // claim first and reads the anchor immediately after, so clearing it here
-    // nulled the value one line before it was read and the re-anchor silently
-    // became a no-op — measured as a menu opening at exactly the stale tap
-    // point while its row had moved 240px. The anchor is rewritten every time
-    // a tap arms, and is only ever read for the tap it belongs to.
     if (activePendingTapAbort === abortTaps) activePendingTapAbort = null
   }
 
@@ -1837,7 +1870,6 @@ const PlatformMessageRow: Component<{
           activePendingTapAbort()
         }
         activePendingTapAbort = abortTaps
-        pendingAnchorTop = row?.getBoundingClientRect().top ?? null
       } else {
         releasePendingClaim()
       }
@@ -2086,7 +2118,7 @@ const PlatformMessageRow: Component<{
           swipe.abort()
           swallowClicksNear = { x: point.x, y: point.y }
           armClickShield()
-          openContextAt({ x: point.x, y: point.y })
+          openContextAt({ x: point.x, y: point.y }, true)
         }, 450)
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
@@ -2269,8 +2301,10 @@ const PlatformMessageRow: Component<{
             message (and its attachments), aligned with its bubble. */}
         <MessageActions
           message={item().message}
+          platform={props.platform}
           actions={props.actions}
           contextPoint={contextPoint()}
+          sourceRow={() => row}
           onCloseContext={closeContext}
           restoreContextFocus={() => row?.focus()}
         />

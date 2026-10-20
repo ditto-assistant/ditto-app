@@ -2934,7 +2934,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
 /**
  * Telegram's touch grammar on a message bubble.
  *
- * tap → the action menu, double tap → the quick reaction, and neither may
+ * hold → the action menu, double tap → the quick reaction, and neither may
  * interfere with the other, with scrolling, or with the things inside a bubble
  * that own their own tap. The ordering rules themselves are proven without a
  * DOM in connectorMessageGestures.test.ts; these are the wiring: that the
@@ -2977,6 +2977,13 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     pointer(target, "pointerup", { x, y, pointerType })
   }
 
+  const hold = async (target: Element, x = 120, y = 140) => {
+    pointer(target, "pointerdown", { x, y })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    pointer(target, "pointerup", { x, y })
+    return screen.findByTestId("message-menu")
+  }
+
   const rowFor = (messageId: string) =>
     document.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`)!
 
@@ -2984,21 +2991,25 @@ describe("V2ConnectorChatSurface touch gestures", () => {
   const afterDoubleTapWindow = () =>
     new Promise((resolve) => setTimeout(resolve, 340))
 
-  it("opens the message menu on a tap of the bubble", async () => {
+  it("leaves a single tap alone; only a hold opens the message tools", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = rowFor("500")
 
     tap(row, 120, 140)
-    // Deliberately not yet: a menu that opened on the first tap would sit
-    // under the second tap of a double tap.
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    await afterDoubleTapWindow()
     expect(screen.queryByTestId("message-menu")).toBeNull()
 
-    await afterDoubleTapWindow()
-    const menu = await screen.findByTestId("message-menu")
-    expect(menu.style.position).toBe("fixed")
-    expect(menu.style.left).toBe("120px")
-    expect(menu.style.top).toBe("140px")
+    const menu = await hold(row)
+    expect(menu).toHaveClass("is-touch-context")
+    expect(menu.style.left).toBe("")
+    expect(menu.style.top).toBe("")
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("selected-message-preview").textContent
+      ).toContain("who owns the status page?")
+    )
   })
 
   it("opens reactions and reply by touching and holding the message", async () => {
@@ -3117,15 +3128,13 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(screen.getByTestId("message-menu")).toBeTruthy()
   })
 
-  it("offers Copy in the menu a tap opened", async () => {
+  it("offers Copy below the selected message in the hold menu", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
-    tap(rowFor("500"), 120, 140)
-    await afterDoubleTapWindow()
-
-    const menu = await screen.findByTestId("message-menu")
-    // Telegram's order: the reaction bar first, then the actions.
+    const menu = await hold(rowFor("500"))
+    // Google Messages' order: reactions, selected message, actions.
     expect(menu.querySelector(".v2-connector-menu-reactions")).toBeTruthy()
+    expect(menu.querySelector(".v2-connector-touch-selection")).toBeTruthy()
     expect(menu.querySelector("[data-testid=action-copy]")).toBeTruthy()
     const buttons = [...menu.querySelectorAll("button")]
     const firstAction = buttons.findIndex(
@@ -3137,26 +3146,14 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(firstAction).toBe(reactionCount)
   })
 
-  /**
-   * The menu is deferred by the double-tap window, and the transcript moves
-   * inside that gap on every inbound message while the reader is pinned —
-   * `scrollToBottom()` assigns `scrollTop`, which is the normal state of an
-   * active chat. Cancelling the tap there made the primary gesture silently do
-   * nothing, with no feedback and nothing to retry against, so the menu now
-   * FOLLOWS its row instead of being abandoned.
-   *
-   * The scroll event is dispatched on the scroll CONTAINER and does not
-   * bubble, which is the realistic shape.
-   */
-  it("keeps a pending menu when the transcript scrolls", async () => {
+  it("keeps the held message menu when the transcript scrolls", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
 
-    tap(rowFor("500"), 120, 140)
+    await hold(rowFor("500"))
     const scroller = document.querySelector(".v2-connector-chat-scroll")!
     scroller.dispatchEvent(new Event("scroll"))
 
-    await afterDoubleTapWindow()
     expect(screen.getByTestId("message-menu")).toBeTruthy()
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
@@ -3173,8 +3170,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = rowFor("500")
 
-    tap(row, 120, 140)
-    await afterDoubleTapWindow()
+    await hold(row)
     expect(screen.getByTestId("message-menu")).toBeTruthy()
 
     tap(row, 120, 140)
@@ -3210,8 +3206,8 @@ describe("V2ConnectorChatSurface touch gestures", () => {
 
     expect(mocks.threadReact).not.toHaveBeenCalled()
     await afterDoubleTapWindow()
-    // The first finger is still a legitimate single tap.
-    expect(screen.getByTestId("message-menu")).toBeTruthy()
+    // The first finger is still a legitimate single tap, with no menu.
+    expect(screen.queryByTestId("message-menu")).toBeNull()
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
 
@@ -3447,8 +3443,9 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
 
-    tap(rowFor("500"), 120, 140)
-    await afterDoubleTapWindow()
+    const row = rowFor("500")
+    row.focus()
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
     await screen.findByTestId("message-menu")
 
     const focused = document.activeElement as HTMLElement | null
