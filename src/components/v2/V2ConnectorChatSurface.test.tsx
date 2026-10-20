@@ -3001,16 +3001,32 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(menu.style.top).toBe("140px")
   })
 
-  it("opens the same reaction and reply tools from the explicit touch button", async () => {
+  it("opens reactions and reply by touching and holding the message", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    expect(screen.queryByTestId("touch-message-actions")).toBeNull()
 
-    fireEvent.click(screen.getByTestId("touch-message-actions"))
+    pointer(row, "pointerdown", { x: 120, y: 140 })
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 500))
     const menu = await screen.findByTestId("message-menu")
     expect(menu.querySelector('[aria-label="Choose reaction"]')).toBeTruthy()
     expect(menu.textContent).toContain("Reply")
+    pointer(row, "pointerup", { x: 120, y: 140 })
     fireEvent.click(menu.querySelector('[aria-label="Choose reaction"]')!)
     expect(screen.getByTestId("reaction-picker")).toBeTruthy()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("does not open a hold menu when the finger scrolls", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    pointer(row, "pointerdown", { x: 120, y: 300 })
+    pointer(row, "pointermove", { x: 122, y: 210 })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    pointer(row, "pointerup", { x: 122, y: 210 })
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 

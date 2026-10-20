@@ -129,6 +129,7 @@ import {
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
+  CONNECTOR_TAP_SLOP_PX,
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
   type ConnectorTapPoint,
@@ -1556,6 +1557,9 @@ const PlatformMessageRow: Component<{
   const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
   let quickReactedTimer: number | undefined
+  let holdTimer: number | undefined
+  let holdStart: { x: number; y: number } | null = null
+  let holdOpened = false
   /** Latest touch release, including the second tap of a quick reaction. */
   let swallowClicksNear: { x: number; y: number } | null = null
   let clearClickShield: (() => void) | undefined
@@ -1651,10 +1655,16 @@ const PlatformMessageRow: Component<{
     // A long press that the browser turned into `contextmenu` has already
     // decided; the deferred tap must not open a second menu behind it.
     taps.abort()
+    cancelHold()
     if (!gestureTargetsBubble(event.target)) return
     event.preventDefault()
     event.stopPropagation()
     const rect = row!.getBoundingClientRect()
+    if (activePointerId !== null && event instanceof MouseEvent) {
+      holdOpened = true
+      swallowClicksNear = { x: event.clientX, y: event.clientY }
+      armClickShield()
+    }
     openContextAt(
       event instanceof MouseEvent && (event.clientX || event.clientY)
         ? { x: event.clientX, y: event.clientY }
@@ -1949,6 +1959,12 @@ const PlatformMessageRow: Component<{
   const isTouchGesture = (event: PointerEvent): boolean =>
     event.pointerType === "touch" || event.pointerType === "pen"
 
+  const cancelHold = (): void => {
+    window.clearTimeout(holdTimer)
+    holdTimer = undefined
+    holdStart = null
+  }
+
   /**
    * The event's own timestamp drives the double-tap window, so the decision
    * uses when the FINGER landed rather than when the main thread got round to
@@ -1962,6 +1978,7 @@ const PlatformMessageRow: Component<{
 
   onCleanup(() => {
     taps.abort()
+    cancelHold()
     swipe.abort()
     window.clearTimeout(swipeSettleTimer)
     clearSwipeClickGuard?.()
@@ -2032,6 +2049,7 @@ const PlatformMessageRow: Component<{
         // the machine takes down/down/up/up from a two-finger touch and fires
         // the quick reaction on the second release.
         if (activePointerId !== null && event.pointerId !== activePointerId) {
+          cancelHold()
           return
         }
         // A tap while this row's menu is open must DISMISS it. The same
@@ -2053,8 +2071,23 @@ const PlatformMessageRow: Component<{
         }
         activePointerId = event.pointerId
         swipeCaptured = false
+        holdOpened = false
         if (canSwipe) swipe.down(gesturePoint(event))
         if (!tapTracked) return
+        const point = gesturePoint(event)
+        const pointerId = event.pointerId
+        holdStart = { x: point.x, y: point.y }
+        holdTimer = window.setTimeout(() => {
+          holdTimer = undefined
+          if (!holdStart || activePointerId !== pointerId) return
+          holdOpened = true
+          holdStart = null
+          taps.abort("hold-menu")
+          swipe.abort()
+          swallowClicksNear = { x: point.x, y: point.y }
+          armClickShield()
+          openContextAt({ x: point.x, y: point.y })
+        }, 450)
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
       }}
@@ -2065,11 +2098,18 @@ const PlatformMessageRow: Component<{
         if (activePointerId === null || event.pointerId !== activePointerId) {
           return
         }
+        if (
+          holdStart &&
+          Math.hypot(event.clientX - holdStart.x, event.clientY - holdStart.y) >
+            CONNECTOR_TAP_SLOP_PX
+        )
+          cancelHold()
         if (tapTracked) taps.move(gesturePoint(event))
         if (!swipe.move(gesturePoint(event)) || swipeCaptured) return
         // The swipe owns this touch now: keep receiving it even when the
         // finger leaves the row, and make sure no tap is still waiting.
         swipeCaptured = true
+        cancelHold()
         noteGesture("swipe-locked")
         taps.abort("swipe")
         try {
@@ -2088,6 +2128,11 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        cancelHold()
+        if (holdOpened) {
+          holdOpened = false
+          return
+        }
         if (swipe.isSwiping()) {
           swipe.up()
           armSwipeClickGuard()
@@ -2107,6 +2152,8 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        cancelHold()
+        holdOpened = false
         swipe.abort()
         taps.abort("pointercancel")
       }}
@@ -2217,27 +2264,6 @@ const PlatformMessageRow: Component<{
           >
             {connectorTimeLabel(item().sentAt)}
           </time>
-        </Show>
-        <Show when={rowIsActionable()}>
-          <button
-            type="button"
-            class="v2-connector-touch-actions"
-            aria-label={t(msg("Message actions"))}
-            aria-expanded={!!contextPoint()}
-            data-testid="touch-message-actions"
-            onClick={(event) => {
-              event.stopPropagation()
-              taps.abort("touch-actions-button")
-              if (contextPoint()) {
-                closeContext()
-                return
-              }
-              const rect = event.currentTarget.getBoundingClientRect()
-              openContextAt({ x: rect.left, y: rect.bottom })
-            }}
-          >
-            <EllipsisVertical size={18} aria-hidden="true" />
-          </button>
         </Show>
         {/* Inside the bubble column so the bar opens directly below the
             message (and its attachments), aligned with its bubble. */}

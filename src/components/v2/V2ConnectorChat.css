@@ -866,7 +866,7 @@ button.v2-connector-attachment-state {
   outline-offset: 1px;
 }
 
-/* Touch has no hover, and it does not need the bar either: tapping a bubble
+/* Touch has no hover, and it does not need the bar either: holding a bubble
    opens the menu that carries the same react / reply / edit / delete actions
    (see "touch gestures" below). A permanently visible bar beside every bubble
    is what Telegram never does — it cost each row ~90px of bubble width and
@@ -1749,10 +1749,8 @@ button.v2-connector-attachment-state {
 }
 
 /* ============================================================ touch gestures
-   Telegram's mobile message grammar: tap a bubble for its menu, double tap to
-   send the quick reaction. The menu below is modelled on Telegram iOS —
-   reaction bar floating above a rounded action list — and sized for thumbs
-   rather than cursors. */
+   Touch-and-hold exposes reactions above the actions, as in Google Messages.
+   The existing tap and swipe shortcuts remain available. */
 
 /* Read by connectorMenuViewport() to keep a floating menu clear of the notch
    and the home indicator. Declared here rather than inline so the value is one
@@ -1777,9 +1775,7 @@ button.v2-connector-attachment-state {
     0 2px 8px rgb(0 0 0 / 0.12);
 }
 
-/* The reaction bar Telegram floats above the action list. Its own rounded
-   container, scrollable when a chat allows more reactions than fit, so a long
-   allowed set never widens the menu past the screen. */
+/* Keep the full-picker entry visible while the allowed quick reactions scroll. */
 .v2-connector-menu-reactions {
   display: flex;
   align-items: center;
@@ -1817,6 +1813,9 @@ button.v2-connector-attachment-state {
 /* "More" is a word among emoji: give it the type treatment of the action list
    so it does not read as a reaction. */
 .v2-connector-menu-reactions-more {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1824,40 +1823,7 @@ button.v2-connector-attachment-state {
   font-weight: 600;
   padding-inline: 10px !important;
   color: var(--muted-foreground);
-}
-
-/* Give a finger an explicit action target without adding a row under every
-   message. The menu also opens by tapping the bubble itself. */
-.v2-connector-touch-actions {
-  display: none;
-}
-
-@media (hover: none), (pointer: coarse) {
-  .v2-connector-touch-actions {
-    position: absolute;
-    top: 50%;
-    left: calc(100% + 2px);
-    transform: translateY(-50%);
-    z-index: 2;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: 12px;
-    background: var(--card);
-    color: var(--muted-foreground);
-  }
-
-  .connector-message.is-own .v2-connector-touch-actions {
-    left: auto;
-    right: calc(100% + 2px);
-  }
-}
-
-.v2-connector-touch-actions:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  background: var(--muted) !important;
 }
 
 /* Action rows: comfortable targets, with the separator Telegram uses between
@@ -1963,11 +1929,8 @@ button.v2-connector-attachment-state {
   }
 }
 
-/* Double-tap-to-zoom is the browser's gesture, and on a message row it fights
-   double-tap-to-react: it also keeps the legacy ~300ms click delay alive,
-   which widens the window in which a synthesized click can land on a reaction
-   pill that was not there when the finger went down. `manipulation` keeps
-   panning and pinch-zoom, and does not affect text selection. */
+/* Keep vertical reading and pinch zoom available while the row recognizes
+   touch-and-hold actions and the existing swipe-to-reply gesture. */
 .connector-message {
   /* `manipulation` minus pan-x: a sideways drag is swipe-to-reply, and a
      browser that is allowed to pan horizontally may claim the touch
@@ -1977,6 +1940,13 @@ button.v2-connector-attachment-state {
      tell the two apart — the case this is for is a real phone, iOS Safari
      above all. */
   touch-action: pan-y pinch-zoom;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .connector-message .connector-bubble {
+    /* iOS otherwise opens its native text callout over the app's actions. */
+    -webkit-touch-callout: none;
+  }
 }
 
 /* ------------------------------------------------------------ swipe to reply
