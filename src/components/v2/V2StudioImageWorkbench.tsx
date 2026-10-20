@@ -41,6 +41,8 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useUser } from "@/hooks/useUser"
+import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
+import { toggleV2NotificationsPopover } from "@/components/v2/v2Notifications"
 import {
   type CreativeProjectManifestV1,
   readCreativeProjectDraft,
@@ -259,6 +261,54 @@ export default function V2StudioImageWorkbench(
     setRedoStack(stack.slice(0, -1))
   }
   const [sourcesOpen, setSourcesOpen] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let sourcesPanel: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let assetsTrigger: HTMLButtonElement | undefined
+  const closeSources = (restoreFocus = false) => {
+    setSourcesOpen(false)
+    if (restoreFocus)
+      queueMicrotask(() => assetsTrigger?.focus({ preventScroll: true }))
+  }
+  createEffect(() => {
+    if (props.active === false) closeSources()
+  })
+  createEffect(() => {
+    if (!sourcesOpen()) return
+    queueMicrotask(() => sourcesPanel?.focus({ preventScroll: true }))
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return
+      event.preventDefault()
+      closeSources(true)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (
+        target instanceof Node &&
+        (sourcesPanel?.contains(target) || assetsTrigger?.contains(target))
+      )
+        return
+      closeSources()
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target
+      if (
+        target instanceof Node &&
+        (sourcesPanel?.contains(target) || assetsTrigger?.contains(target))
+      )
+        return
+      closeSources()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    document.addEventListener("pointerdown", onPointerDown)
+    document.addEventListener("focusin", onFocusIn)
+    onCleanup(() => {
+      document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("pointerdown", onPointerDown)
+      document.removeEventListener("focusin", onFocusIn)
+    })
+  })
   const selected = createMemo(() => project()?.selectedOutput ?? null)
   const selectedVersion = createMemo(() => {
     const current = project()
@@ -721,162 +771,187 @@ export default function V2StudioImageWorkbench(
       }}
       aria-label="Image Studio"
     >
-      <div
-        id="studio-image-sources"
-        class="v2-studio-image-source-grid"
-        hidden={!sourcesOpen()}
-      >
-        <div class="v2-studio-image-sources-heading">
-          <h2>Assets</h2>
-          <button type="button" onClick={() => setSourcesOpen(false)}>
-            Close
-          </button>
-        </div>
-        <section class="v2-studio-image-asset-list" aria-label="Images">
-          <Show
-            when={assetChoices().length > 0}
-            fallback={
-              <p class="v2-studio-image-no-picks">
-                {inMain() && libraryImages.isPending
-                  ? "Loading images…"
-                  : "No images yet."}
-              </p>
-            }
+      <Show when={sourcesOpen()}>
+        <Portal mount={getTopDrawerPortalRoot()}>
+          <div
+            ref={sourcesPanel}
+            id="studio-image-sources"
+            class="v2-studio-image-source-grid v2-top-drawer-history"
+            role="dialog"
+            aria-label="Assets"
+            tabindex="-1"
           >
-            <div class="v2-studio-image-picks">
-              <For each={assetChoices()}>
-                {(choice) =>
-                  choice.kind === "project" ? (
-                    <button
-                      type="button"
-                      aria-current={
-                        project()?.projectId === choice.draft.manifest.projectId
-                          ? "true"
-                          : undefined
-                      }
-                      disabled={!!work()}
-                      onClick={() => {
-                        setProject(choice.draft.manifest)
-                        setLocalRevision(choice.draft.localRevision)
-                        setToolTouched(false)
-                        setTool("edit")
-                        setSourcesOpen(false)
-                        setNotice("")
-                      }}
-                    >
-                      <span
-                        class="v2-studio-image-pick-icon"
-                        aria-hidden="true"
-                      >
-                        <Show
-                          when={imageThumbnail(
-                            choice.draft.manifest.selectedOutput
-                          )}
-                          fallback={<ImageIcon size={17} strokeWidth={1.7} />}
-                        >
-                          {(url) => <img src={url()} alt="" loading="lazy" />}
-                        </Show>
-                      </span>
-                      <span class="v2-studio-image-pick-copy">
-                        <strong>{choice.draft.manifest.title}</strong>
-                        <Show when={choice.draft.manifest.outputs.length > 1}>
-                          <small>
-                            {choice.draft.manifest.outputs.length} versions
-                          </small>
-                        </Show>
-                      </span>
-                      <ChevronRight size={16} aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!!work()}
-                      onClick={() =>
-                        void useImage(
-                          choice.artifact.id,
-                          choice.artifact.agentId
-                        )
-                      }
-                    >
-                      <span
-                        class="v2-studio-image-pick-icon"
-                        aria-hidden="true"
-                      >
-                        <Show
-                          when={safeBrowserURL(
-                            choice.artifact.previewURL ||
-                              choice.artifact.fileURL ||
-                              choice.artifact.downloadURL
-                          )}
-                          fallback={<ImageIcon size={17} strokeWidth={1.7} />}
-                        >
-                          {(url) => <img src={url()} alt="" loading="lazy" />}
-                        </Show>
-                      </span>
-                      <span class="v2-studio-image-pick-copy">
-                        <strong>
-                          {choice.artifact.title || choice.artifact.path}
-                        </strong>
-                      </span>
-                      <ChevronRight size={16} aria-hidden="true" />
-                    </button>
-                  )
+            <div class="v2-studio-image-sources-heading">
+              <h2>Assets</h2>
+              <button
+                type="button"
+                aria-label="Close assets"
+                onClick={() => closeSources(true)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <section class="v2-studio-image-asset-list" aria-label="Images">
+              <Show
+                when={assetChoices().length > 0}
+                fallback={
+                  <p class="v2-studio-image-no-picks">
+                    {inMain() && libraryImages.isPending
+                      ? "Loading images…"
+                      : "No images yet."}
+                  </p>
                 }
-              </For>
-            </div>
-          </Show>
-          <Show when={libraryImages.hasNextPage}>
-            <button
-              type="button"
-              class="v2-studio-image-more"
-              disabled={libraryImages.isFetchingNextPage || !!work()}
-              onClick={() => void libraryImages.fetchNextPage()}
-            >
-              {libraryImages.isFetchingNextPage
-                ? "Loading images…"
-                : "Show more images"}
-            </button>
-          </Show>
-        </section>
-        <Show when={(project()?.outputs.length ?? 0) > 1}>
-          <div class="v2-studio-image-version-panel">
-            <div class="v2-studio-image-panel-title">
-              <h3>Versions</h3>
-              <span>{project()?.outputs.length} saved</span>
-            </div>
-            <div class="v2-studio-image-versions" aria-label="Image versions">
-              <For each={project()?.outputs || []}>
-                {(output, index) => (
-                  <button
-                    class="v2-studio-image-version"
-                    type="button"
-                    aria-pressed={
-                      selected()?.agentId === output.agentId &&
-                      selected()?.artifactId === output.artifactId &&
-                      selected()?.revision === output.revision
+              >
+                <div class="v2-studio-image-picks">
+                  <For each={assetChoices()}>
+                    {(choice) =>
+                      choice.kind === "project" ? (
+                        <button
+                          type="button"
+                          aria-current={
+                            project()?.projectId ===
+                            choice.draft.manifest.projectId
+                              ? "true"
+                              : undefined
+                          }
+                          disabled={!!work()}
+                          onClick={() => {
+                            setProject(choice.draft.manifest)
+                            setLocalRevision(choice.draft.localRevision)
+                            setToolTouched(false)
+                            setTool("edit")
+                            setSourcesOpen(false)
+                            setNotice("")
+                          }}
+                        >
+                          <span
+                            class="v2-studio-image-pick-icon"
+                            aria-hidden="true"
+                          >
+                            <Show
+                              when={imageThumbnail(
+                                choice.draft.manifest.selectedOutput
+                              )}
+                              fallback={
+                                <ImageIcon size={17} strokeWidth={1.7} />
+                              }
+                            >
+                              {(url) => (
+                                <img src={url()} alt="" loading="lazy" />
+                              )}
+                            </Show>
+                          </span>
+                          <span class="v2-studio-image-pick-copy">
+                            <strong>{choice.draft.manifest.title}</strong>
+                            <Show
+                              when={choice.draft.manifest.outputs.length > 1}
+                            >
+                              <small>
+                                {choice.draft.manifest.outputs.length} versions
+                              </small>
+                            </Show>
+                          </span>
+                          <ChevronRight size={16} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!!work()}
+                          onClick={() =>
+                            void useImage(
+                              choice.artifact.id,
+                              choice.artifact.agentId
+                            )
+                          }
+                        >
+                          <span
+                            class="v2-studio-image-pick-icon"
+                            aria-hidden="true"
+                          >
+                            <Show
+                              when={safeBrowserURL(
+                                choice.artifact.previewURL ||
+                                  choice.artifact.fileURL ||
+                                  choice.artifact.downloadURL
+                              )}
+                              fallback={
+                                <ImageIcon size={17} strokeWidth={1.7} />
+                              }
+                            >
+                              {(url) => (
+                                <img src={url()} alt="" loading="lazy" />
+                              )}
+                            </Show>
+                          </span>
+                          <span class="v2-studio-image-pick-copy">
+                            <strong>
+                              {choice.artifact.title || choice.artifact.path}
+                            </strong>
+                          </span>
+                          <ChevronRight size={16} aria-hidden="true" />
+                        </button>
+                      )
                     }
-                    disabled={!!work()}
-                    onClick={() => selectVersion(index())}
-                  >
-                    <span
-                      class="v2-studio-image-version-thumb"
-                      aria-hidden="true"
-                    >
-                      <Show
-                        when={imageThumbnail(output)}
-                        fallback={<ImageIcon size={20} strokeWidth={1.5} />}
+                  </For>
+                </div>
+              </Show>
+              <Show when={libraryImages.hasNextPage}>
+                <button
+                  type="button"
+                  class="v2-studio-image-more"
+                  disabled={libraryImages.isFetchingNextPage || !!work()}
+                  onClick={() => void libraryImages.fetchNextPage()}
+                >
+                  {libraryImages.isFetchingNextPage
+                    ? "Loading images…"
+                    : "Show more images"}
+                </button>
+              </Show>
+            </section>
+            <Show when={(project()?.outputs.length ?? 0) > 1}>
+              <div class="v2-studio-image-version-panel">
+                <div class="v2-studio-image-panel-title">
+                  <h3>Versions</h3>
+                  <span>{project()?.outputs.length} saved</span>
+                </div>
+                <div
+                  class="v2-studio-image-versions"
+                  aria-label="Image versions"
+                >
+                  <For each={project()?.outputs || []}>
+                    {(output, index) => (
+                      <button
+                        class="v2-studio-image-version"
+                        type="button"
+                        aria-pressed={
+                          selected()?.agentId === output.agentId &&
+                          selected()?.artifactId === output.artifactId &&
+                          selected()?.revision === output.revision
+                        }
+                        disabled={!!work()}
+                        onClick={() => selectVersion(index())}
                       >
-                        {(url) => <img src={url()} alt="" loading="lazy" />}
-                      </Show>
-                    </span>
-                    <span>Version {index() + 1}</span>
-                  </button>
-                )}
-              </For>
-            </div>
+                        <span
+                          class="v2-studio-image-version-thumb"
+                          aria-hidden="true"
+                        >
+                          <Show
+                            when={imageThumbnail(output)}
+                            fallback={<ImageIcon size={20} strokeWidth={1.5} />}
+                          >
+                            {(url) => <img src={url()} alt="" loading="lazy" />}
+                          </Show>
+                        </span>
+                        <span>Version {index() + 1}</span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
           </div>
-        </Show>
-      </div>
+        </Portal>
+      </Show>
 
       <section
         class="v2-studio-image-stage"
@@ -1323,11 +1398,19 @@ export default function V2StudioImageWorkbench(
     return (
       <div class="v2-studio-image-stage-footer">
         <button
+          ref={assetsTrigger}
           type="button"
           class="v2-studio-image-assets-trigger"
           aria-expanded={sourcesOpen()}
+          aria-haspopup="dialog"
           aria-controls="studio-image-sources"
-          onClick={() => setSourcesOpen((open) => !open)}
+          onClick={() => {
+            if (sourcesOpen()) closeSources()
+            else {
+              toggleV2NotificationsPopover(false)
+              setSourcesOpen(true)
+            }
+          }}
         >
           Assets
         </button>

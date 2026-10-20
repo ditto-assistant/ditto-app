@@ -196,6 +196,11 @@ describe("Image Studio in the real app", () => {
     render(() => <V2StudioImageWorkbench />)
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
+    expect(
+      screen
+        .getByRole("dialog", { name: "Assets" })
+        .closest("#v2-top-drawer-root")
+    ).not.toBeNull()
 
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
     expect(screen.queryByRole("heading", { name: "Versions" })).toBeNull()
@@ -216,11 +221,18 @@ describe("Image Studio in the real app", () => {
         ?.getAttribute("src")
     ).toBe("https://example.com/edited.png")
 
-    await fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Close assets" }))
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
 
     expect(screen.getAllByRole("button", { name: "Blue bird" })).toHaveLength(1)
+    await fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Assets" })).toBeNull()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Assets" })
+      )
+    )
   })
 
   it("accepts a presented canonical image only after reading its Library bytes", async () => {

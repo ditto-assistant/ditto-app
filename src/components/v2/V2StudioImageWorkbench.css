@@ -471,8 +471,8 @@
 
 .v2-studio-image-version-panel {
   flex: 0 0 auto;
-  margin-top: 16px;
-  padding: 12px 0 0;
+  margin-top: 4px;
+  padding: 10px 0 0;
   border-top: 1px solid var(--v2-line);
 }
 
@@ -528,26 +528,30 @@
   object-fit: cover;
 }
 
-.v2-studio-image-source-grid {
+#v2-top-drawer-root .v2-studio-image-source-grid.v2-top-drawer-history {
   display: flex;
   flex-direction: column;
-  position: absolute;
-  z-index: 3;
-  top: 8px;
-  left: 8px;
-  width: min(300px, calc(100% - 16px));
-  max-height: calc(100% - 16px);
-  min-height: 0;
-  padding: 8px;
-  border: 1px solid var(--v2-line);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--v2-surface);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 24%);
+  gap: 8px;
+  padding: 8px 14px 14px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
-.v2-studio-image-source-grid[hidden] {
-  display: none;
+.v2-studio-image-source-grid button {
+  color: var(--v2-ink);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.v2-studio-image-source-grid button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.v2-studio-image-source-grid button:focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: 2px;
 }
 
 .v2-studio-image-sources-heading {
@@ -560,26 +564,31 @@
 
 .v2-studio-image-sources-heading h2 {
   margin: 0;
-  font-size: 0.84rem;
+  font-size: 0.9rem;
 }
 
 .v2-studio-image-sources-heading button {
-  min-height: 36px;
-  padding: 0 4px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
   border: 0;
   color: var(--v2-muted);
-  font-size: 0.75rem;
 }
 
 .v2-studio-image-asset-list,
 .v2-studio-image-picks {
   min-height: 0;
-  overflow: auto;
 }
 
 .v2-studio-image-asset-list {
-  flex: 0 1 auto;
-  max-height: min(360px, 50dvh);
+  flex: 0 0 auto;
+}
+
+.v2-studio-image-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 2px 18px;
 }
 
 .v2-studio-image-picks button {
@@ -587,8 +596,8 @@
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 58px;
-  padding: 5px 2px;
+  min-height: 62px;
+  padding: 7px 2px;
   border: 0;
   border-bottom: 1px solid var(--v2-line);
   text-align: left;
@@ -634,8 +643,14 @@
   margin: 12px 0;
 }
 
-.v2-studio-image .v2-studio-image-more {
+#v2-top-drawer-root .v2-studio-image-more {
+  align-self: flex-start;
   margin-top: 10px;
+  padding: 5px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .v2-studio-image-notice {
