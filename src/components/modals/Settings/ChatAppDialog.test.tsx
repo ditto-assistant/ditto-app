@@ -106,6 +106,81 @@ afterEach(() => {
 })
 
 describe("ChatAppDialog connection diagnostics", () => {
+  it("reauthorizes Telegram in place while keeping imported history", async () => {
+    const revoked = makeConnection({
+      status: "error",
+      needsReconnect: true,
+      lastError: "provider-internal-sentinel",
+    })
+    const [app, setApp] = createSignal<ChatApp | null>({
+      ...makeApp(revoked),
+      connector: {
+        id: "telegram",
+        name: "Telegram",
+        authKind: "phone",
+        logoKey: "telegram",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: true,
+        setupSummary: "",
+        setupUrl: "",
+      },
+    })
+    const onDisconnect = vi.fn()
+    const onConnect = vi.fn().mockResolvedValue({
+      kind: "challenge",
+      challenge: {
+        kind: "code",
+        field: "code",
+        prompt: "Enter the Telegram login code",
+        state: "encrypted-state",
+        options: [],
+        multiSelect: false,
+      },
+    })
+    render(() => (
+      <ChatAppDialog
+        app={app()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={onDisconnect}
+      />
+    ))
+    expect(screen.getByText("Reconnect required")).toBeVisible()
+    expect(screen.getByRole("status")).toHaveTextContent("Paused")
+    expect(screen.getByText("12")).toBeVisible()
+    expect(screen.queryByText("provider-internal-sentinel")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Telegram" }))
+    expect(screen.getByText("Phone number")).toBeVisible()
+    const phone = screen.getByRole("textbox")
+    fireEvent.input(phone, { target: { value: "+14165550123" } })
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(onConnect).toHaveBeenCalled())
+    expect(onConnect.mock.calls[0][0]).toBe("telegram")
+    expect(onConnect.mock.calls[0][1]).toEqual({ phone: "+14165550123" })
+    expect(onDisconnect).not.toHaveBeenCalled()
+    expect(screen.getByText("12")).toBeVisible()
+    setApp({ ...app()!, connection: makeConnection(), needsAttention: false })
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Telegram" })
+    ).toBeNull()
+    expect(screen.queryByText("Phone number")).toBeNull()
+  })
+
+  it("does not offer Telegram reauthorization for a transient sync error", () => {
+    const app = makeApp(
+      makeConnection({ status: "error", needsReconnect: false })
+    )
+    renderDialog(() => app)
+    expect(screen.getByText("Needs attention")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Telegram" })
+    ).toBeNull()
+  })
+
   it("explains unavailable billing for an uninstalled paid bot", () => {
     render(() => (
       <ChatAppDialog

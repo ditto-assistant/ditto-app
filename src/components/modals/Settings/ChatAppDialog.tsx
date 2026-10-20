@@ -90,7 +90,7 @@ export type ConnectStep =
  */
 /** One word for a chat app's combined bot + sync state. */
 export function chatAppStatus(app: ChatApp): SettingsAppStatus {
-  if (app.needsAttention) return "attention"
+  if (app.needsAttention || app.connection?.needsReconnect) return "attention"
   if (app.connection?.status === "pending") return "pending"
   if (app.connected) return "connected"
   if (app.comingSoon) return "coming-soon"
@@ -402,83 +402,122 @@ const ConnectPanel: Component<{
     signal?: AbortSignal
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
-}> = (props) => (
-  <Switch
-    fallback={
-      <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-        <T>History sync isn't available for this app yet.</T>
-      </p>
-    }
-  >
-    {/* Reauthorize in place without disconnecting or deleting history. */}
-    <Match when={props.app.connection}>
-      {(conn) => (
-        <div class="space-y-3">
-          <ConnectionDiagnostics connection={conn()} />
-          <Show when={conn().lastError}>
-            <p
-              class="flex items-start gap-1.5 text-xs"
-              style={{ color: "var(--v2-danger, var(--destructive))" }}
-              role="alert"
-            >
-              <AlertTriangle
-                class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
-              />
-              {conn().lastError}
-            </p>
-          </Show>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Show when={props.app.id === "slack" && props.canReconnect}>
-              <ReconnectSlack onConnect={props.onConnect} />
+}> = (props) => {
+  const [reconnecting, setReconnecting] = createSignal(false)
+  createEffect(() => {
+    if (!props.app.connection?.needsReconnect) setReconnecting(false)
+  })
+  return (
+    <Switch
+      fallback={
+        <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+          <T>History sync isn't available for this app yet.</T>
+        </p>
+      }
+    >
+      {/* Reauthorize in place without disconnecting or deleting history. */}
+      <Match when={props.app.connection}>
+        {(conn) => (
+          <div class="space-y-3">
+            <ConnectionDiagnostics connection={conn()} />
+            <Show when={conn().lastError}>
+              <p
+                class="flex items-start gap-1.5 text-xs"
+                style={{ color: "var(--v2-danger, var(--destructive))" }}
+                role="alert"
+              >
+                <AlertTriangle
+                  class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <Show when={conn().needsReconnect} fallback={conn().lastError}>
+                  <T>
+                    Reconnect Telegram to resume updates. Your imported history
+                    is kept.
+                  </T>
+                </Show>
+              </p>
             </Show>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="text-muted-foreground hover:text-destructive"
-              onClick={() => props.onDisconnect(conn())}
+            <div class="flex flex-wrap justify-end gap-2">
+              <Show when={props.app.id === "slack" && props.canReconnect}>
+                <ReconnectSlack onConnect={props.onConnect} />
+              </Show>
+              <Show
+                when={
+                  props.app.id === "telegram" &&
+                  conn().needsReconnect &&
+                  props.canReconnect &&
+                  !reconnecting()
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setReconnecting(true)}
+                >
+                  <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Reconnect Telegram</T>
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                onClick={() => props.onDisconnect(conn())}
+              >
+                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                <T>Disconnect</T>
+              </Button>
+            </div>
+            <Show
+              when={reconnecting() && props.canReconnect && props.app.connector}
             >
-              <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
-              <T>Disconnect</T>
-            </Button>
+              {(connector) => (
+                <ConnectForm
+                  connector={connector()}
+                  onCancel={() => setReconnecting(false)}
+                  onConnect={props.onConnect}
+                />
+              )}
+            </Show>
           </div>
+        )}
+      </Match>
+
+      {/* Scaffolded server-side, no live client yet. */}
+      <Match when={props.app.connector && props.app.comingSoon}>
+        <div class="flex items-center justify-between gap-2">
+          <Show when={props.app.connector?.setupUrl}>
+            {(url) => (
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <T>Setup guide</T>
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+          </Show>
+          <Button size="sm" variant="secondary" disabled class="ml-auto">
+            <T>Coming soon</T>
+          </Button>
         </div>
-      )}
-    </Match>
+      </Match>
 
-    {/* Scaffolded server-side, no live client yet. */}
-    <Match when={props.app.connector && props.app.comingSoon}>
-      <div class="flex items-center justify-between gap-2">
-        <Show when={props.app.connector?.setupUrl}>
-          {(url) => (
-            <a
-              href={url()}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <T>Setup guide</T>
-              <ExternalLink class="h-3 w-3" aria-hidden="true" />
-            </a>
-          )}
-        </Show>
-        <Button size="sm" variant="secondary" disabled class="ml-auto">
-          <T>Coming soon</T>
-        </Button>
-      </div>
-    </Match>
-
-    <Match when={props.app.connector}>
-      {(connector) => (
-        <ConnectForm
-          connector={connector()}
-          onCancel={props.onCancel}
-          onConnect={props.onConnect}
-        />
-      )}
-    </Match>
-  </Switch>
-)
+      <Match when={props.app.connector}>
+        {(connector) => (
+          <ConnectForm
+            connector={connector()}
+            onCancel={props.onCancel}
+            onConnect={props.onConnect}
+          />
+        )}
+      </Match>
+    </Switch>
+  )
+}
 
 const ConnectionDiagnostics: Component<{ connection: Connection }> = (
   props
@@ -486,6 +525,7 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
   const connectionLabel = (): JSX.Element => {
     switch (props.connection.status) {
       case "error":
+        if (props.connection.needsReconnect) return <T>Reconnect required</T>
         return <T>Needs attention</T>
       case "pending":
         return <T>Connecting</T>
@@ -515,10 +555,15 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
           aria-atomic="true"
         >
           <Show
-            fallback={<T>Automatic</T>}
-            when={props.connection.isCatchingUp}
+            when={!props.connection.needsReconnect}
+            fallback={<T>Paused</T>}
           >
-            <T>Catching up</T>
+            <Show
+              fallback={<T>Automatic</T>}
+              when={props.connection.isCatchingUp}
+            >
+              <T>Catching up</T>
+            </Show>
           </Show>
         </dd>
       </div>
