@@ -12,8 +12,16 @@ import { Portal } from "solid-js/web"
 import {
   ChevronRight,
   Download as DownloadIcon,
+  FlipHorizontal2,
+  FlipVertical2,
   Image as ImageIcon,
   LibraryBig,
+  ListRestart,
+  Redo2,
+  RotateCcw,
+  RotateCw,
+  Undo2,
+  X,
 } from "lucide-solid"
 import {
   type AgentArtifact,
@@ -1040,9 +1048,11 @@ export default function V2StudioImageWorkbench(
             class="v2-studio-image-manual-tools"
             aria-label="Crop and transform"
           >
-            <span class="v2-studio-image-tool-hint">Drag on image to crop</span>
+            <span class="v2-studio-image-tool-hint">Drag to crop</span>
             <button
               type="button"
+              aria-label="Rotate left"
+              title="Rotate left"
               onClick={() =>
                 updateRecipe({
                   ...recipe(),
@@ -1051,10 +1061,13 @@ export default function V2StudioImageWorkbench(
                 })
               }
             >
-              Rotate left
+              <RotateCcw size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Rotate left</span>
             </button>
             <button
               type="button"
+              aria-label="Rotate right"
+              title="Rotate right"
               onClick={() =>
                 updateRecipe({
                   ...recipe(),
@@ -1063,31 +1076,30 @@ export default function V2StudioImageWorkbench(
                 })
               }
             >
-              Rotate right
+              <RotateCw size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Rotate right</span>
             </button>
             <button
               type="button"
+              aria-label="Flip horizontal"
+              title="Flip horizontal"
               onClick={() =>
                 updateRecipe({ ...recipe(), flipX: !recipe().flipX })
               }
             >
-              Flip horizontal
+              <FlipHorizontal2 size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Flip horizontal</span>
             </button>
             <button
               type="button"
+              aria-label="Flip vertical"
+              title="Flip vertical"
               onClick={() =>
                 updateRecipe({ ...recipe(), flipY: !recipe().flipY })
               }
             >
-              Flip vertical
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                updateRecipe({ ...recipe(), crop: initialImageEdit.crop })
-              }
-            >
-              Clear crop
+              <FlipVertical2 size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Flip vertical</span>
             </button>
           </div>
         </Show>
@@ -1149,26 +1161,52 @@ export default function V2StudioImageWorkbench(
         </Show>
         <Show when={(tool() === "crop" || tool() === "adjust") && project()}>
           <div class="v2-studio-image-manual-actions">
+            <Show when={tool() === "crop"}>
+              <button
+                type="button"
+                aria-label="Clear crop"
+                title="Clear crop"
+                disabled={
+                  JSON.stringify(recipe().crop) ===
+                    JSON.stringify(initialImageEdit.crop) || !!work()
+                }
+                onClick={() =>
+                  updateRecipe({ ...recipe(), crop: initialImageEdit.crop })
+                }
+              >
+                <X size={18} strokeWidth={1.8} aria-hidden="true" />
+                <span class="v2-studio-image-label-desktop">Clear crop</span>
+              </button>
+            </Show>
             <button
               type="button"
+              aria-label="Undo"
+              title="Undo"
               disabled={!undoStack().length || !!work()}
               onClick={undo}
             >
-              Undo
+              <Undo2 size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Undo</span>
             </button>
             <button
               type="button"
+              aria-label="Redo"
+              title="Redo"
               disabled={!redoStack().length || !!work()}
               onClick={redo}
             >
-              Redo
+              <Redo2 size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Redo</span>
             </button>
             <button
               type="button"
+              aria-label="Reset"
+              title="Reset"
               disabled={!imageEditChanged(recipe()) || !!work()}
               onClick={resetEdits}
             >
-              Reset
+              <ListRestart size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span class="v2-studio-image-label-desktop">Reset</span>
             </button>
             <button
               type="button"
