@@ -1749,8 +1749,8 @@ button.v2-connector-attachment-state {
 }
 
 /* ============================================================ touch gestures
-   A hold lifts the chosen message into a focused layer with reactions above
-   it and actions below it. A plain tap leaves the transcript alone. */
+   A tap shows reactions and a more button near the bubble. A hold (or more)
+   lifts the chosen message into the full action surface. */
 
 /* Read by connectorMenuViewport() to keep a floating menu clear of the notch
    and the home indicator. Declared here rather than inline so the value is one
@@ -1800,6 +1800,28 @@ button.v2-connector-attachment-state {
   background: rgb(0 0 0 / 0.64);
   box-shadow: none;
   overscroll-behavior: contain;
+}
+
+.v2-connector-message-menu.is-touch-reactions {
+  position: fixed;
+  flex-direction: row;
+  width: min(344px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.v2-connector-message-menu.is-touch-reactions .v2-connector-menu-reactions {
+  width: 100%;
+  margin: 0;
+  padding: 4px;
+  background: var(--popover, var(--card));
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.24);
 }
 
 .v2-connector-message-menu.is-touch-context .v2-connector-menu-reactions {
@@ -1874,11 +1896,18 @@ button.v2-connector-attachment-state {
   padding: 2px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 70%, transparent);
+  min-width: 0;
+}
+
+.v2-connector-menu-reactions-quick {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.v2-connector-menu-reactions::-webkit-scrollbar {
+.v2-connector-menu-reactions-quick::-webkit-scrollbar {
   display: none;
 }
 
@@ -1903,9 +1932,6 @@ button.v2-connector-attachment-state {
 /* "More" is a word among emoji: give it the type treatment of the action list
    so it does not read as a reaction. */
 .v2-connector-menu-reactions-more {
-  position: sticky;
-  inset-inline-end: 0;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1914,6 +1940,13 @@ button.v2-connector-attachment-state {
   padding-inline: 10px !important;
   color: var(--muted-foreground);
   background: var(--muted) !important;
+}
+
+.v2-connector-menu-actions-more {
+  display: grid;
+  place-items: center;
+  border-inline-start: 1px solid var(--border) !important;
+  border-radius: 0 999px 999px 0 !important;
 }
 
 /* Action rows: comfortable targets, with the separator Telegram uses between

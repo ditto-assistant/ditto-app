@@ -2934,7 +2934,8 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
 /**
  * Telegram's touch grammar on a message bubble.
  *
- * hold → the action menu, double tap → the quick reaction, and neither may
+ * tap → reactions and more, hold → the action menu, double tap → the quick
+ * reaction, and none may
  * interfere with the other, with scrolling, or with the things inside a bubble
  * that own their own tap. The ordering rules themselves are proven without a
  * DOM in connectorMessageGestures.test.ts; these are the wiring: that the
@@ -2991,7 +2992,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
   const afterDoubleTapWindow = () =>
     new Promise((resolve) => setTimeout(resolve, 340))
 
-  it("leaves a single tap alone; only a hold opens the message tools", async () => {
+  it("opens reactions on one tap and expands to actions with the three dots", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = rowFor("500")
@@ -2999,7 +3000,30 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     tap(row, 120, 140)
     expect(screen.queryByTestId("message-menu")).toBeNull()
     await afterDoubleTapWindow()
-    expect(screen.queryByTestId("message-menu")).toBeNull()
+    const compact = screen.getByTestId("message-menu")
+    expect(compact).toHaveClass("is-touch-reactions")
+    expect(compact.querySelector('[aria-label="Choose reaction"]')).toBeTruthy()
+    expect(
+      compact.querySelector('[data-testid="touch-more-actions"]')
+    ).toBeTruthy()
+    expect(compact.querySelector('[data-testid="action-copy"]')).toBeNull()
+    expect(screen.queryByTestId("selected-message-preview")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("touch-more-actions"))
+    const full = screen.getByTestId("message-menu")
+    expect(full).toHaveClass("is-touch-context")
+    expect(full.querySelector('[data-testid="action-copy"]')).toBeTruthy()
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("selected-message-preview").textContent
+      ).toContain("who owns the status page?")
+    )
+  })
+
+  it("opens the full message tools directly on a hold", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
 
     const menu = await hold(row)
     expect(menu).toHaveClass("is-touch-context")
@@ -3010,6 +3034,23 @@ describe("V2ConnectorChatSurface touch gestures", () => {
         screen.getByTestId("selected-message-preview").textContent
       ).toContain("who owns the status page?")
     )
+  })
+
+  it("reacts from the single-tap strip without opening the full menu", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    tap(rowFor("500"), 120, 140)
+    await afterDoubleTapWindow()
+    const menu = screen.getByTestId("message-menu")
+    expect(menu).toHaveClass("is-touch-reactions")
+    const quickReaction = await screen.findByRole("menuitem", {
+      name: "React with 👍",
+    })
+    fireEvent.click(quickReaction)
+
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
   it("keeps the touch selection when iOS cancels the pointer before contextmenu", async () => {
@@ -3228,8 +3269,8 @@ describe("V2ConnectorChatSurface touch gestures", () => {
 
     expect(mocks.threadReact).not.toHaveBeenCalled()
     await afterDoubleTapWindow()
-    // The first finger is still a legitimate single tap, with no menu.
-    expect(screen.queryByTestId("message-menu")).toBeNull()
+    // The first finger is still a legitimate single tap, not a quick reaction.
+    expect(screen.getByTestId("message-menu")).toHaveClass("is-touch-reactions")
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
 

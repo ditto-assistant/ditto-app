@@ -964,9 +964,10 @@ const MessageActions: Component<{
   message: ConnectorMessage
   platform: ConnectorPlatform
   actions: MessageRowActions
-  contextPoint?: { x: number; y: number; touch?: boolean }
+  contextPoint?: { x: number; y: number; touch?: boolean; compact?: boolean }
   sourceRow: () => HTMLDivElement | undefined
   onCloseContext: () => void
+  onExpandContext: () => void
   restoreContextFocus: () => void
 }> = (props) => {
   const t = useT()
@@ -1045,7 +1046,11 @@ const MessageActions: Component<{
     let placedAt: { x: number; y: number } | undefined
     queueMicrotask(() => {
       const element = menu
-      if (requestedPoint?.touch && element?.isConnected) {
+      if (
+        requestedPoint?.touch &&
+        !requestedPoint.compact &&
+        element?.isConnected
+      ) {
         const source = props.sourceRow()
         const bubble =
           source?.querySelector<HTMLElement>(".connector-bubble") ??
@@ -1063,15 +1068,22 @@ const MessageActions: Component<{
         return
       }
       const anchor = moreButton?.getBoundingClientRect()
+      const bubble = props
+        .sourceRow()
+        ?.querySelector<HTMLElement>(".connector-bubble")
+      const bubbleRect = bubble?.getBoundingClientRect()
       const point =
-        requestedPoint ??
-        (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
+        requestedPoint?.compact && bubbleRect
+          ? { x: bubbleRect.left, y: bubbleRect.top - 60 }
+          : (requestedPoint ??
+            (anchor ? { x: anchor.left, y: anchor.bottom } : undefined))
       if (!point || !element?.isConnected) return
       placedAt = point
       scrollBase =
         document.querySelector<HTMLElement>(".v2-connector-chat-scroll")
           ?.scrollTop ?? 0
       place(point)
+      if (requestedPoint?.touch) return
       // The first TOP-LEVEL menuitem, not the first one in DOM order: the
       // reaction bar now sits above the actions, so `[role="menuitem"]` alone
       // focused "React with 👍" and a keyboard user pressing Enter after
@@ -1359,7 +1371,11 @@ const MessageActions: Component<{
           <Portal mount={getInteractiveOverlayRoot()}>
             <div
               class="v2-connector-message-menu"
-              classList={{ "is-touch-context": !!props.contextPoint?.touch }}
+              classList={{
+                "is-touch-context":
+                  !!props.contextPoint?.touch && !props.contextPoint.compact,
+                "is-touch-reactions": !!props.contextPoint?.compact,
+              }}
               role="menu"
               aria-label={t(msg("More actions"))}
               data-testid="message-menu"
@@ -1367,7 +1383,7 @@ const MessageActions: Component<{
                 menu = element
               }}
               style={
-                props.contextPoint?.touch
+                props.contextPoint?.touch && !props.contextPoint.compact
                   ? { "z-index": 50 }
                   : {
                       position: "fixed",
@@ -1379,6 +1395,7 @@ const MessageActions: Component<{
               onPointerDown={(event) => {
                 if (
                   props.contextPoint?.touch &&
+                  !props.contextPoint.compact &&
                   event.target === event.currentTarget
                 )
                   close()
@@ -1425,49 +1442,72 @@ const MessageActions: Component<{
                   separate floating bar. It is the most-used thing in the menu,
                   and on a phone the top of the menu is nearest the bubble the
                   user just tapped. */}
-              <Show when={props.contextPoint && allowed().canReact}>
+              <Show
+                when={
+                  props.contextPoint &&
+                  (allowed().canReact || props.contextPoint.compact)
+                }
+              >
                 <div
                   class="v2-connector-menu-reactions"
                   role="group"
                   aria-label={t(msg("Add a reaction"))}
                 >
-                  <For each={quickReactionChoices()}>
-                    {(choice) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), {
-                          emoji: choice.emoji,
-                        })}
-                        onClick={() => {
-                          close()
-                          triggerGestureHaptic("reaction-added")
-                          props.actions.onReact(props.message, choice.emoji)
-                        }}
-                      >
-                        {choice.emoji}
-                      </button>
-                    )}
-                  </For>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="v2-connector-menu-reactions-more"
-                    aria-label={t(msg("Choose reaction"))}
-                    onClick={() => {
-                      setMenuOpen(false)
-                      props.onCloseContext()
-                      setPickerOpen(true)
-                      setFullPickerOpen(true)
-                      queueMicrotask(() => searchInput?.focus())
-                    }}
-                  >
-                    <SmilePlus size={17} aria-hidden="true" />
-                    {t(msg("React"))}
-                  </button>
+                  <Show when={allowed().canReact}>
+                    <div class="v2-connector-menu-reactions-quick">
+                      <For each={quickReactionChoices()}>
+                        {(choice) => (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label={t(msg("React with {{emoji}}"), {
+                              emoji: choice.emoji,
+                            })}
+                            onClick={() => {
+                              close()
+                              triggerGestureHaptic("reaction-added")
+                              props.actions.onReact(props.message, choice.emoji)
+                            }}
+                          >
+                            {choice.emoji}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="v2-connector-menu-reactions-more"
+                      aria-label={t(msg("Choose reaction"))}
+                      onClick={() => {
+                        setMenuOpen(false)
+                        props.onCloseContext()
+                        setPickerOpen(true)
+                        setFullPickerOpen(true)
+                        queueMicrotask(() => searchInput?.focus())
+                      }}
+                    >
+                      <SmilePlus size={17} aria-hidden="true" />
+                      {t(msg("React"))}
+                    </button>
+                  </Show>
+                  <Show when={props.contextPoint?.compact}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="v2-connector-menu-actions-more"
+                      aria-label={t(msg("More actions"))}
+                      data-testid="touch-more-actions"
+                      onClick={props.onExpandContext}
+                    >
+                      <EllipsisVertical size={20} aria-hidden="true" />
+                    </button>
+                  </Show>
                 </div>
               </Show>
-              <Show when={props.contextPoint?.touch}>
+              <Show
+                when={props.contextPoint?.touch && !props.contextPoint.compact}
+              >
                 <div
                   class="v2-connector-touch-selection connector-transcript"
                   data-platform={props.platform}
@@ -1484,7 +1524,13 @@ const MessageActions: Component<{
                   />
                 </div>
               </Show>
-              <Show when={props.contextPoint && allowed().canReply}>
+              <Show
+                when={
+                  props.contextPoint &&
+                  !props.contextPoint.compact &&
+                  allowed().canReply
+                }
+              >
                 <button
                   type="button"
                   role="menuitem"
@@ -1499,7 +1545,9 @@ const MessageActions: Component<{
               </Show>
               <Show
                 when={
-                  props.contextPoint && connectorMessageHasText(props.message)
+                  props.contextPoint &&
+                  !props.contextPoint.compact &&
+                  connectorMessageHasText(props.message)
                 }
               >
                 <button
@@ -1515,7 +1563,7 @@ const MessageActions: Component<{
                   {t(msg("Copy"))}
                 </button>
               </Show>
-              <Show when={allowed().canEdit}>
+              <Show when={!props.contextPoint?.compact && allowed().canEdit}>
                 <button
                   type="button"
                   role="menuitem"
@@ -1528,7 +1576,11 @@ const MessageActions: Component<{
                   {t(msg("Edit"))}
                 </button>
               </Show>
-              <Show when={allowed().canDeleteForEveryone}>
+              <Show
+                when={
+                  !props.contextPoint?.compact && allowed().canDeleteForEveryone
+                }
+              >
                 <button
                   type="button"
                   role="menuitem"
@@ -1542,7 +1594,7 @@ const MessageActions: Component<{
                   {t(msg("Delete for everyone"))}
                 </button>
               </Show>
-              <Show when={allowed().canDelete}>
+              <Show when={!props.contextPoint?.compact && allowed().canDelete}>
                 <button
                   type="button"
                   role="menuitem"
@@ -1591,6 +1643,7 @@ const PlatformMessageRow: Component<{
     x: number
     y: number
     touch?: boolean
+    compact?: boolean
   }>()
   /**
    * Stable identity, because the cross-row arbiter compares against it. An
@@ -1688,7 +1741,8 @@ const PlatformMessageRow: Component<{
 
   const openContextAt = (
     point: { x: number; y: number },
-    touch = false
+    touch = false,
+    compact = false
   ): void => {
     if (!rowIsActionable()) return
     // One menu at a time across the transcript: a menu still open on another
@@ -1699,7 +1753,7 @@ const PlatformMessageRow: Component<{
     }
     activeMenuDismiss = closeContext
     noteGesture("menu-open")
-    setContextPoint({ ...point, touch })
+    setContextPoint({ ...point, touch, compact })
     triggerGestureHaptic("menu-open")
   }
 
@@ -1830,9 +1884,9 @@ const PlatformMessageRow: Component<{
   const recognizer = createConnectorTapRecognizer({
     onMenu: (point) => {
       releasePendingClaim()
-      // A tap reads a message; Google Messages opens tools on a hold.
-      // Keep the recognizer's double-tap path, but let a single tap settle.
-      noteGesture(`single-tap x=${Math.round(point.x)}`)
+      // A single tap opens reactions and a visible path to the full menu.
+      // The recognizer waits briefly so a double tap still quick-reacts.
+      openContextAt(point, true, true)
     },
     onQuickReaction: () => {
       releasePendingClaim()
@@ -2314,6 +2368,11 @@ const PlatformMessageRow: Component<{
           contextPoint={contextPoint()}
           sourceRow={() => row}
           onCloseContext={closeContext}
+          onExpandContext={() =>
+            setContextPoint((current) =>
+              current ? { ...current, compact: false } : current
+            )
+          }
           restoreContextFocus={() => row?.focus()}
         />
       </div>
