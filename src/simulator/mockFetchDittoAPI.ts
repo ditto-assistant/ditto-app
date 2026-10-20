@@ -2260,7 +2260,8 @@ const handleSimulatorRequest = (
   if (
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).has("groupmeQA") &&
-    path.startsWith("/api/v5/connected-apps")
+    (path === "/api/v5/connected-apps" ||
+      path.startsWith("/api/v5/connected-apps/groupme/"))
   ) {
     if (method === "GET" && path === "/api/v5/connected-apps")
       return {
