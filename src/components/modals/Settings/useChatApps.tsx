@@ -308,6 +308,7 @@ export function useChatApps(
     toast.success(t(msg("Connected {{name}}."), { name }))
     announceConnectionBonus(result.ok.connectionBonus, name, t)
     void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    void queryClient.invalidateQueries({ queryKey: ["connector-connections"] })
     void refetchConnections()
     void queryClient.invalidateQueries({ queryKey: ["connector-attention"] })
     // The catalog carries the bonus offer; a first connection uses it up.
@@ -329,7 +330,10 @@ export function useChatApps(
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         void (async () => {
-          track("connectors", { action: "disconnect", provider: conn.provider })
+          track("connectors", {
+            action: "disconnect",
+            provider: conn.provider,
+          })
           const result = await disconnectConnection(conn.id)
           if (result.err) {
             toast.error(
@@ -340,6 +344,9 @@ export function useChatApps(
             return
           }
           toast.success(t(msg("Disconnected {{name}}."), { name: label }))
+          void queryClient.invalidateQueries({
+            queryKey: ["connector-connections"],
+          })
           void refetchConnections()
           void queryClient.invalidateQueries({
             queryKey: ["connector-attention"],

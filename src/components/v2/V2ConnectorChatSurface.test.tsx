@@ -3430,3 +3430,37 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(focused?.textContent).toBe("Reply")
   })
 })
+
+describe("GroupMe restored draft restrictions", () => {
+  it.each(["groupme", "GroupMe"])(
+    "keeps an oversized restored %s draft without posting",
+    async (provider) => {
+      mocks.connection.provider = provider
+      const open = session({
+        metadata: {
+          source: provider,
+          provider,
+          connector: "GroupMe",
+          chat: "Synthetic GroupMe group",
+        },
+      })
+      draftMocks.server[open.id] = {
+        prompt: "x".repeat(1001),
+        updatedAt: 2000,
+        meta: { composerMode: "thread" },
+      }
+      render(() => <V2ConnectorChatSurface session={open} />)
+      await waitFor(() => expect(field().value).toHaveLength(1001))
+      expect(field().maxLength).toBe(1000)
+      submitViaEnter()
+      expect(mocks.threadSend).not.toHaveBeenCalled()
+      expect(field().value).toHaveLength(1001)
+      type("Shortened owned message")
+      submitViaEnter()
+      expect(mocks.threadSend).toHaveBeenCalledWith(
+        "Shortened owned message",
+        expect.anything()
+      )
+    }
+  )
+})

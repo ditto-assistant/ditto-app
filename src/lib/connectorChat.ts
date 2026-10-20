@@ -426,7 +426,7 @@ export function connectorMessageActions(
   // A message with no provider id has not landed yet (an optimistic bubble
   // mid-send): nothing can act on it until it exists remotely.
   const exists = (message.messageId ?? "").trim().length > 0
-  const supportsActions = provider !== "groupme"
+  const supportsActions = provider?.trim().toLowerCase() !== "groupme"
   const mine = message.isFromSelf === true
   return {
     canReply: exists && supportsActions,

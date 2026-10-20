@@ -839,7 +839,7 @@ const ConnectForm: Component<{
           {(ch) => (
             <Field label={ch().prompt}>
               <Show
-                when={ch().kind === "select" && !ch().multiSelect}
+                when={ch().kind === "select"}
                 fallback={
                   <Input
                     value={answer()}
@@ -853,15 +853,25 @@ const ConnectForm: Component<{
                 }
               >
                 <select
-                  value={answer()}
-                  onChange={(event) => setAnswer(event.currentTarget.value)}
+                  multiple={ch().multiSelect}
+                  value={ch().multiSelect ? answer().split(",") : answer()}
+                  onChange={(event) =>
+                    setAnswer(
+                      Array.from(
+                        event.currentTarget.selectedOptions,
+                        (option) => option.value
+                      ).join(",")
+                    )
+                  }
                   disabled={submitting()}
                   autofocus
                   class="min-h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground"
                 >
-                  <option value="" disabled>
-                    Choose an account
-                  </option>
+                  <Show when={!ch().multiSelect}>
+                    <option value="" disabled>
+                      Choose an account
+                    </option>
+                  </Show>
                   <For each={ch().options}>
                     {(option) => (
                       <option value={option.id}>{option.label}</option>
