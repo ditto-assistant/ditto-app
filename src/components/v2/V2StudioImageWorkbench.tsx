@@ -827,7 +827,6 @@ export default function V2StudioImageWorkbench(
                       </span>
                       <span class="v2-studio-image-pick-copy">
                         <strong>{artifact.title || artifact.path}</strong>
-                        <small>Library image</small>
                       </span>
                       <ChevronRight size={16} aria-hidden="true" />
                     </button>
@@ -849,7 +848,7 @@ export default function V2StudioImageWorkbench(
             </Show>
           </section>
         </Show>
-        <Show when={project()}>
+        <Show when={(project()?.outputs.length ?? 0) > 1}>
           <div class="v2-studio-image-version-panel">
             <div class="v2-studio-image-panel-title">
               <h3>Versions</h3>

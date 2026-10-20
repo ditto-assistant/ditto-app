@@ -187,7 +187,7 @@ describe("Image Studio in the real app", () => {
     expect(stage.classList.contains("is-filled")).toBe(false)
   })
 
-  it("shows saved image previews in projects, versions, and Library", async () => {
+  it("shows saved image previews in projects and Library without a redundant single version", async () => {
     seedProject()
     mocks.images = [
       { ...first, previewURL: "https://example.com/blue-bird.png" },
@@ -196,20 +196,16 @@ describe("Image Studio in the real app", () => {
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }))
 
+    expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
+    expect(screen.queryByRole("heading", { name: "Versions" })).toBeNull()
     await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: "Version 1" })
+          .getByRole("button", { name: /Blue bird/ })
           .querySelector("img")
           ?.getAttribute("src")
       ).toBe("blob:studio-image")
     )
-    expect(
-      screen
-        .getByRole("button", { name: /Blue bird/ })
-        .querySelector("img")
-        ?.getAttribute("src")
-    ).toBe("blob:studio-image")
 
     await fireEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.queryByRole("button", { name: "Version 1" })).toBeNull()
