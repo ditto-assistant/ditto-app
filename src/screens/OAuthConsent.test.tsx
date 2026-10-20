@@ -1210,6 +1210,15 @@ describe("OAuth consent scope labels", () => {
     expect(label).not.toBe(scope)
   })
 
+  it.each(["apps:read", "apps:write"])(
+    "does not offer retired connected-app MCP scope %s",
+    (scope) => {
+      expect(backendScopes.advertised).not.toContain(scope)
+      expect(backendScopes.grantable).not.toContain(scope)
+      expect(consentScopeLabel(scope)).toBeNull()
+    }
+  )
+
   it("never shows an unlabeled scope as a bare id", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const t = (key: string, params?: Record<string, string | number>) =>
@@ -1236,8 +1245,6 @@ describe("OAuth consent scope labels", () => {
       "memory:write",
       "memory:delete",
       "memory:publish",
-      "apps:read",
-      "apps:write",
       "offline_access",
     ])
     // A registered app, or an audience not yet known, keeps the identity and
@@ -1252,8 +1259,6 @@ describe("OAuth consent scope labels", () => {
       "memory:write",
       "memory:delete",
       "memory:publish",
-      "apps:read",
-      "apps:write",
       "offline_access",
     ])
     expect(grantedConsentScopes("mcp:read mcp:write", true)).toEqual([
@@ -1293,6 +1298,7 @@ describe("OAuth consent scope labels", () => {
     expect(list.textContent).not.toContain("organizations")
     expect(list.textContent).not.toContain("email address")
     expect(list.textContent).not.toContain("credits")
+    expect(list.textContent).not.toContain("apps you connect to Ditto")
     expect(screen.queryByLabelText("Spend your Ditto credits")).toBeNull()
     const lines = [...list.querySelectorAll("li > p:first-child")].map(
       (p) => p.textContent?.trim() ?? ""
