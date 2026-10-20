@@ -1,12 +1,14 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { createEffect, createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Connection } from "@/api/connectors"
 import { ChatSocketEventSchema, userTopic } from "@/api/chatSocket"
 import { applyConnectorRealtimeEvent } from "@/contexts/ChatSocketContext"
 import {
   markV2NotificationSeen,
   resetV2NotificationsForTest,
+  setV2NotificationScope,
   v2Notifications,
   v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
@@ -16,13 +18,16 @@ import {
 } from "@/lib/chatSocketBridge"
 import { useConnectorAttention } from "./useConnectorAttention"
 
-const mocks = vi.hoisted(() => ({ list: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  user: () => ({ uid: "owner" }) as { uid: string } | undefined,
+}))
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
   listConnections: mocks.list,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "owner" }) }),
+  useAuth: () => ({ user: () => mocks.user() }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
 vi.mock("@/hooks/useGitHub", () => ({
@@ -50,6 +55,11 @@ const broken = {
   needsReconnect: true,
 } as Connection
 
+beforeEach(() => {
+  mocks.user = () => ({ uid: "owner" })
+  localStorage.clear()
+})
+
 afterEach(() => {
   cleanup()
   client.clear()
@@ -59,6 +69,7 @@ afterEach(() => {
 
 function mount() {
   const Shell = () => {
+    createEffect(() => setV2NotificationScope(mocks.user()?.uid ?? ""))
     useConnectorAttention()
     return null
   }
@@ -83,6 +94,30 @@ function refreshFromSocket() {
 }
 
 describe("Telegram reconnect notification", () => {
+  it("re-raises broken connections unread after switching accounts, including returning to a seen account", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | undefined>({
+      uid: "owner",
+    })
+    mocks.user = user
+    mocks.list.mockResolvedValue({ ok: [broken] })
+    mount()
+    await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
+    markV2NotificationSeen(v2Notifications()[0].id)
+    expect(v2UnreadNotificationCount()).toBe(0)
+    setUser({ uid: "other-owner" })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["connector-attention", "other-owner"])?.status
+      ).toBe("success")
+    )
+    await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
+    markV2NotificationSeen(v2Notifications()[0].id)
+    setUser({ uid: "owner" })
+    await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
+    setUser(undefined)
+    await waitFor(() => expect(v2Notifications()).toHaveLength(0))
+  })
+
   it("recovers an event that arrives during the initial read", async () => {
     let resolve!: (value: { ok: Connection[] }) => void
     mocks.list.mockImplementationOnce(

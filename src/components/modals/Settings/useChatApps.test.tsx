@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
   billingError: false,
   connectProvider: vi.fn(),
+  disconnectConnection: vi.fn(),
+  showConfirmationDialog: vi.fn(),
   refetchBilling: vi.fn(),
   invalidateQueries: vi.fn(),
   listConnectors: vi.fn(),
@@ -38,7 +40,7 @@ vi.mock("@/api/connectors", () => ({
   listConnectors: mocks.listConnectors,
   listConnections: mocks.listConnections,
   connectProvider: mocks.connectProvider,
-  disconnectConnection: vi.fn(),
+  disconnectConnection: mocks.disconnectConnection,
   syncConnection: vi.fn(),
 }))
 
@@ -47,7 +49,9 @@ vi.mock("@tanstack/solid-query", () => ({
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
-  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: mocks.showConfirmationDialog,
+  }),
 }))
 
 vi.mock("@/hooks/useDiscord", () => ({
@@ -311,6 +315,36 @@ describe("useChatApps connector thread refresh", () => {
     mocks.invalidateQueries.mockResolvedValue(undefined)
     mocks.listConnectors.mockResolvedValue({ ok: [] })
     mocks.listConnections.mockResolvedValue({ ok: [] })
+  })
+
+  it("invalidates attention immediately after disconnect, without requiring a socket event", async () => {
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    mocks.disconnectConnection.mockResolvedValue({ ok: {} })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return null
+    }
+    render(() => <Probe />)
+    chatApps?.handleDisconnect({
+      ...connection,
+      status: "error",
+      needsReconnect: true,
+      isCatchingUp: false,
+      lastSyncedAt: new Date(connection.lastSyncedAt),
+    })
+    const confirmation = mocks.showConfirmationDialog.mock.calls[0][0] as {
+      onConfirm: () => void
+    }
+    confirmation.onConfirm()
+    await waitFor(() =>
+      expect(mocks.disconnectConnection).toHaveBeenCalledWith(connection.id)
+    )
+    await waitFor(() =>
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["connector-attention"],
+      })
+    )
   })
 
   it("invalidates chat sessions when a connector finishes connecting", async () => {

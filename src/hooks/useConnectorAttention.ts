@@ -121,6 +121,7 @@ export function useConnectorAttention() {
   // disappear on its own rather than needing to be dismissed.
   let raised = new Set<string>()
   let raisedScope = ""
+  let resetAttentionReadState = true
 
   createEffect(() => {
     const uid = authUser()?.uid ?? ""
@@ -129,6 +130,7 @@ export function useConnectorAttention() {
         removeV2Notification(notificationID(provider))
       raised = new Set()
       raisedScope = uid
+      resetAttentionReadState = true
     }
     if (!enabled() || !uid) {
       for (const provider of raised)
@@ -149,6 +151,12 @@ export function useConnectorAttention() {
       removeV2Notification(notificationID(provider), { resetReadState: true })
 
     for (const connection of attention) {
+      // Reset after this account's state loads: the shell may have restored
+      // its persisted seen set while changing notification scopes.
+      if (resetAttentionReadState)
+        removeV2Notification(notificationID(connection.provider), {
+          resetReadState: true,
+        })
       // Keyed by provider, so a re-check updates in place instead of stacking
       // a row every poll.
       upsertV2Notification({
@@ -187,6 +195,7 @@ export function useConnectorAttention() {
       })
     }
     raised = new Set(attention.map((c) => c.provider))
+    resetAttentionReadState = false
   })
 
   // GitHub, whose attention state is reauthorizationRequired rather than a

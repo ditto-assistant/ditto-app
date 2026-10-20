@@ -341,6 +341,9 @@ export function useChatApps(
           }
           toast.success(t(msg("Disconnected {{name}}."), { name: label }))
           void refetchConnections()
+          void queryClient.invalidateQueries({
+            queryKey: ["connector-attention"],
+          })
         })()
       },
     })
