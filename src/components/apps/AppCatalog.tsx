@@ -841,6 +841,8 @@ export const AppCatalog: Component<{
         ? []
         : [
             {
+              // Raw cursors hold names rewritten later for display until all
+              // preceding provider names have been fetched.
               apps: pages().flatMap((page) => page.apps),
               hasNextPage:
                 pages().length > 0 && !!catalog.hasNextPage && !catalog.isError,

@@ -1504,6 +1504,67 @@ describe("AppCatalog", () => {
     expect(mocks.fetchNextPage).not.toHaveBeenCalled()
   })
 
+  it("holds a renamed provider until its displayed position is covered by the raw cursor", () => {
+    const whatsapp = { ...apps[2], slug: "whatsapp", name: "WhatsApp" }
+    mocks.catalogApps = [whatsapp]
+    mocks.catalogHasNextPage = true
+    const first = render(() => <AppCatalog connectionDirectory />)
+    // Raw provider order can put another app between WhatsApp and its
+    // displayed WhatsApp Business name. Do not expose Business ahead of it.
+    expect(
+      screen.queryByRole("button", { name: "Connect WhatsApp Business" })
+    ).not.toBeInTheDocument()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+    first.unmount()
+    mocks.catalogApps = [
+      whatsapp,
+      {
+        ...apps[2],
+        slug: "whatsapp-automations",
+        name: "WhatsApp Automations",
+      },
+    ]
+    mocks.catalogHasNextPage = false
+    const last = render(() => <AppCatalog connectionDirectory />)
+    expect(
+      [...last.container.querySelectorAll(".v2-settings-row-title")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["WhatsApp Automations", "WhatsApp Business"])
+  })
+
+  it("holds a renamed issue until its displayed position is covered by the raw cursor", () => {
+    const whatsapp = { ...issueApp(), slug: "whatsapp", name: "WhatsApp" }
+    mocks.catalogApps = [apps[3]]
+    mocks.issueApps = [whatsapp]
+    mocks.issuesHaveNextPage = true
+    const first = render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: /^Connected$/ }))
+    expect(
+      screen.queryByRole("button", {
+        name: "Review WhatsApp Business connection",
+      })
+    ).not.toBeInTheDocument()
+    expect(mocks.fetchNextAttentionPage).not.toHaveBeenCalled()
+    first.unmount()
+    mocks.issueApps = [
+      whatsapp,
+      {
+        ...issueApp(),
+        slug: "whatsapp-automations",
+        name: "WhatsApp Automations",
+      },
+    ]
+    mocks.issuesHaveNextPage = false
+    const last = render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: /^Connected$/ }))
+    expect(
+      [...last.container.querySelectorAll(".v2-settings-row-title")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["Gmail", "WhatsApp Automations", "WhatsApp Business"])
+  })
+
   it("does not announce healthy connections while their status is unavailable or loading", () => {
     mocks.catalogApps = []
     const result = render(() => <AppCatalog connectionDirectory nativeError />)
