@@ -841,6 +841,25 @@
     min-height: 320px;
   }
 
+  /* Keep fitted images next to their tools on tablet and mobile. */
+  .v2-studio-image.has-project:has(.v2-studio-image-stage:not(.is-filled)) {
+    height: auto;
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+  }
+
+  .v2-studio-image.has-project .v2-studio-image-stage:not(.is-filled) {
+    flex: 0 0 auto;
+    min-height: 160px;
+  }
+
+  .v2-studio-image.has-project
+    .v2-studio-image-stage:not(.is-filled)
+    .v2-studio-image-preview {
+    flex: 0 0 auto;
+    min-height: 160px;
+  }
+
   .v2-studio-image:not(.has-project) .v2-studio-image-sidebar {
     order: 1;
   }
@@ -851,6 +870,18 @@
 
   .v2-studio-image-notice {
     order: 3;
+  }
+}
+
+@media (max-height: 700px) {
+  .v2-studio-image {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 900px) and (max-height: 700px) {
+  .v2-studio-image {
+    height: calc(100dvh - 100px);
   }
 }
 
