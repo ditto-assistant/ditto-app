@@ -1,7 +1,10 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
-import { isPartnerGuideScope } from "@/lib/partnerOAuth"
+import {
+  isPartnerGuideScope,
+  isRetiredPartnerRequest,
+} from "@/lib/partnerOAuth"
 import {
   createEffect,
   createMemo,
@@ -471,6 +474,7 @@ export default function OAuthConsent() {
   // requests.
   const signInOnly = () => !usesAgentConnection(scope())
   const partnerConsent = () => isPartnerGuideScope(scope())
+  const retiredPartner = () => isRetiredPartnerRequest(scope(), resource())
 
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
@@ -671,6 +675,7 @@ export default function OAuthConsent() {
     const body = request()
     const actingUser = user()
     if (
+      retiredPartner() ||
       !hasValidParams() ||
       !actingUser ||
       !body ||
@@ -754,7 +759,13 @@ export default function OAuthConsent() {
       lastAccountKey = key
       autoContinuedFor = ""
     }
-    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
+    if (
+      retiredPartner() ||
+      !trustedSkip() ||
+      !hasValidParams() ||
+      consentState() !== "idle"
+    )
+      return
     if (autoContinuedFor === key) return
     autoContinuedFor = key
     untrack(() => void handleAllow())
@@ -790,7 +801,7 @@ export default function OAuthConsent() {
           </div>
           <CardTitle class="text-2xl [overflow-wrap:anywhere]">
             <Show
-              when={partnerConsent()}
+              when={retiredPartner()}
               fallback={
                 <Show
                   when={profile() || signInOnly()}
@@ -802,7 +813,7 @@ export default function OAuthConsent() {
                 </Show>
               }
             >
-              <T>Connect to Ditto Partners</T>
+              <T>Ditto Partners has moved</T>
             </Show>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
@@ -825,14 +836,18 @@ export default function OAuthConsent() {
               </Show>
             </Show>
           </p>
-          <Show when={partnerConsent()}>
-            <p class="mt-2 text-sm text-muted-foreground">
+          <Show when={retiredPartner()}>
+            <p class="mt-2 text-sm text-muted-foreground" role="status">
               <T>
-                Access the partner playbook and guided sales flows. This does
-                not grant access to your memories, spend credits or enroll you
-                as an approved partner.
+                Reconnect the regular Ditto connector in your AI app using the
+                server URL below, then review and approve a new connection.
+                Existing partner permissions cannot be transferred
+                automatically.
               </T>
             </p>
+            <code class="mt-2 block break-all text-sm">
+              https://api.heyditto.ai/mcp
+            </code>
           </Show>
           <Show when={profile()?.ownerName || profile()?.description}>
             <p class="mt-1 text-xs text-muted-foreground">
@@ -1442,6 +1457,7 @@ export default function OAuthConsent() {
                         class="flex-1 min-h-11"
                         onClick={handleAllow}
                         disabled={
+                          retiredPartner() ||
                           busy() ||
                           !request() ||
                           !selectionReady() ||
