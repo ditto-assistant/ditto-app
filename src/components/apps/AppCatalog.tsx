@@ -1556,20 +1556,7 @@ export const AppCatalog: Component<{
                               )
                             }
                             name={app.name}
-                            summary={
-                              <>
-                                {app.description}
-                                <Show when={app.status === "attention"}>
-                                  <span class="block text-foreground min-[480px]:hidden">
-                                    {app.manageOnly
-                                      ? t(msg("Manage"))
-                                      : app.attentionCountedInCatalog
-                                        ? t(msg("Review connection"))
-                                        : t(msg("Reconnect"))}
-                                  </span>
-                                </Show>
-                              </>
-                            }
+                            summary={app.description}
                             action={
                               !app.connected && app.onConnect ? (
                                 <Button
@@ -2035,9 +2022,6 @@ const CatalogApp: Component<{
             </Show>
             <Show when={needsAttention()} fallback={props.app.description}>
               <span class="block text-destructive">{issueReason()}</span>
-              <span class="block text-foreground min-[480px]:hidden">
-                <T>Review connection</T>
-              </span>
             </Show>
             <span class="block">
               <T>
