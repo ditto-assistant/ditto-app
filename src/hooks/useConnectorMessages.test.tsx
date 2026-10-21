@@ -9,8 +9,9 @@
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
-import { createSignal, type JSX } from "solid-js"
+import { createMemo, createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoBackendError } from "@/types/errors"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
@@ -25,7 +26,12 @@ const mocks = vi.hoisted(() => ({
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
   listConnectorReactionOptions: vi.fn(() =>
-    Promise.resolve({ ok: { reactions: [], customAllowed: false } })
+    Promise.resolve({
+      ok: {
+        reactions: [] as { emoji: string; title: string }[],
+        customAllowed: false,
+      },
+    })
   ),
   syncConnection: vi.fn(),
   loadGroupMePage: vi.fn(),
@@ -442,6 +448,91 @@ describe("useConnectorMessages reactions", () => {
   beforeEach(() => {
     mocks.currentUID = "u1"
     resetConnectorReactionReconciliationForTests()
+  })
+
+  it("updates the visible reaction choices when the allow-list loads", async () => {
+    let resolveOptions: (value: {
+      ok: {
+        reactions: { emoji: string; title: string }[]
+        customAllowed: boolean
+      }
+    }) => void = () => {}
+    mocks.listConnectorReactionOptions.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveOptions = resolve))
+    )
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-reaction-options")
+    const { result } = renderHook(
+      () => {
+        const thread = useConnectorMessages(sessionID)
+        const choices = createMemo(() => thread.reactionOptions().reactions)
+        return { choices }
+      },
+      { wrapper }
+    )
+
+    expect(result.choices()).toEqual([])
+    await waitFor(() =>
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalled()
+    )
+    resolveOptions({
+      ok: {
+        reactions: [{ emoji: "👍", title: "Thumbs up" }],
+        customAllowed: false,
+      },
+    })
+    await waitFor(() =>
+      expect(result.choices()).toEqual([{ emoji: "👍", title: "Thumbs up" }])
+    )
+    queryClient.clear()
+  })
+
+  it("preserves structured reaction errors and clears them after recovery", async () => {
+    const failure = new DittoBackendError({
+      status: 422,
+      message: "provider-internal-detail",
+      code: "connector_action_required",
+      action: "reconnect",
+      ref: "reaction-error-ref",
+    })
+    mocks.listConnectorReactionOptions
+      .mockResolvedValueOnce({ err: failure } as never)
+      .mockResolvedValueOnce({
+        ok: {
+          reactions: [{ emoji: "👍", title: "Thumbs up" }],
+          customAllowed: false,
+        },
+      })
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const { result } = renderHook(
+      () => useConnectorMessages(() => "reaction-recovery-thread"),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.reactionOptionsStatus()).toBe("error"))
+    expect(result.reactionOptionsError()).toBe(failure)
+    result.retryReactionOptions()
+    await waitFor(() => expect(result.reactionOptionsStatus()).toBe("success"))
+    expect(result.reactionOptionsError()).toBeNull()
+    expect(result.reactionOptions().reactions).toEqual([
+      { emoji: "👍", title: "Thumbs up" },
+    ])
+    queryClient.clear()
   })
 
   it("reconciles a deferred fetch with the identity captured by its query", async () => {

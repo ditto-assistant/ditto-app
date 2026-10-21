@@ -141,6 +141,9 @@ export interface UseConnectorMessagesResult {
   /** Toggle this account's reaction on a message ("" clears it). */
   react: (messageID: string, emoji: string) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
+  reactionOptionsStatus: Accessor<"pending" | "error" | "success">
+  reactionOptionsError: Accessor<Error | null>
+  retryReactionOptions: () => void
   /** Rewrite one of the user's own messages. */
   edit: (messageID: string, text: string) => void
   /** Delete a message, optionally for everyone in the conversation. */
@@ -823,12 +826,20 @@ export function useConnectorMessages(
     },
     reactionOptions: () => {
       void sessionID()
+      // Keep consumers reactive when the allow-list arrives after the menu's
+      // first render. Reading query.data here would suspend the chat shell.
+      void reactionOptionsQuery.dataUpdatedAt
       return (
         untrackedQueryData(reactionOptionsQuery) ?? {
           reactions: [],
           customAllowed: false,
         }
       )
+    },
+    reactionOptionsStatus: () => reactionOptionsQuery.status,
+    reactionOptionsError: () => reactionOptionsQuery.error,
+    retryReactionOptions: () => {
+      void reactionOptionsQuery.refetch()
     },
     edit: (messageID: string, text: string) => {
       const id = sessionID()
