@@ -176,7 +176,7 @@
 /* The connector directory uses the same compact row in every status scope. */
 .v2-studio-shell
   .v2-studio-catalog[data-directory]
-  .v2-connection-row[data-has-icon="true"] {
+  .v2-connection-row.v2-settings-row {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
@@ -234,7 +234,7 @@
 @media (max-width: 479px) {
   .v2-studio-shell
     .v2-studio-catalog[data-directory]
-    .v2-connection-row[data-has-icon="true"] {
+    .v2-connection-row.v2-settings-row {
     padding-inline: 12px;
     gap: 10px;
   }
@@ -268,4 +268,12 @@
   .v2-settings-row-meta
   > .v2-settings-row-action {
   display: inline-flex !important;
+}
+
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connection-row
+  > .v2-settings-row-action {
+  grid-column: 3;
+  grid-row: 1;
 }
