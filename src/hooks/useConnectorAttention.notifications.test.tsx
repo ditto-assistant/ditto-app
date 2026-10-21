@@ -20,6 +20,7 @@ import { useConnectorAttention } from "./useConnectorAttention"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  durableInbox: true,
   user: () => ({ uid: "owner" }) as { uid: string } | undefined,
   github: () => ({
     isSuccess: false,
@@ -34,7 +35,10 @@ vi.mock("@/api/connectors", async (importOriginal) => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user() }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "notifications" ? mocks.durableInbox : true,
+}))
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
     get isSuccess() {
@@ -71,6 +75,7 @@ const broken = {
 } as Connection
 
 beforeEach(() => {
+  mocks.durableInbox = true
   mocks.user = () => ({ uid: "owner" })
   mocks.github = () => ({
     isSuccess: false,
@@ -232,5 +237,56 @@ describe("Telegram reconnect notification", () => {
     await waitFor(() => expect(v2Notifications()).toHaveLength(1))
     expect(v2Notifications()[0].title).toBe("My account needs attention")
     expect(v2Notifications()[0].body).not.toContain("Reconnect")
+  })
+})
+
+describe("WhatsApp reconnect notification ownership", () => {
+  it("does not duplicate the preference-gated durable alert", async () => {
+    mocks.list.mockResolvedValue({ ok: [{ ...broken, provider: "whatsapp" }] })
+    mount()
+    await waitFor(() => expect(mocks.list).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        client.getQueryData(["connector-attention", "owner"])
+      ).toBeDefined()
+    )
+    expect(
+      v2Notifications().filter((n) =>
+        n.id.includes("connector-attention:whatsapp")
+      )
+    ).toHaveLength(0)
+  })
+  it("keeps a public-label fallback when the durable inbox is off", async () => {
+    mocks.durableInbox = false
+    mocks.list.mockResolvedValue({
+      ok: [
+        { ...broken, provider: "whatsapp", displayName: "private phone label" },
+      ],
+    })
+    mount()
+    await waitFor(() =>
+      expect(
+        v2Notifications().some((n) => n.title === "Reconnect WhatsApp")
+      ).toBe(true)
+    )
+    expect(JSON.stringify(v2Notifications())).not.toContain(
+      "private phone label"
+    )
+    mocks.list.mockResolvedValue({
+      ok: [
+        {
+          ...broken,
+          provider: "whatsapp",
+          status: "active",
+          needsReconnect: false,
+        },
+      ],
+    })
+    refreshFromSocket()
+    await waitFor(() =>
+      expect(
+        v2Notifications().some((n) => n.title === "Reconnect WhatsApp")
+      ).toBe(false)
+    )
   })
 })

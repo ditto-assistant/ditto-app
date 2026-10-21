@@ -53,6 +53,10 @@ const notificationCopy = {
     label: msg("Workflow runs"),
     hint: msg("A scheduled workflow finished a run."),
   },
+  connector_reconnect_required: {
+    label: msg("App reconnections"),
+    hint: msg("When an app needs you to reconnect."),
+  },
   workflow_needs_you: {
     label: msg("Workflows waiting on you"),
     hint: msg("A workflow stopped to ask you a question or for your approval."),
@@ -122,6 +126,7 @@ const notificationGroups = [
     title: msg("Workspace access"),
     kinds: ["graph_transfer_requested", "agent_transfer_requested"],
   },
+  { title: msg("Apps"), kinds: ["connector_reconnect_required"] },
   { title: msg("Errors"), kinds: ["error"] },
 ]
 

@@ -80,6 +80,7 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
     case "folder_merge_suggested":
     case "memory_merge_pending":
       return "memory"
+    case "connector_reconnect_required":
     case "mcp_cleanup_suggested":
       return "mcp"
     case "tool_approval_requested":

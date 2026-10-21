@@ -51,6 +51,11 @@ const notificationPreferencesKey = ["notifications", "preferences"] as const
 /** The kinds the settings UI exposes, in the order it lists them. */
 export const NOTIFICATION_KINDS = [
   {
+    kind: "connector_reconnect_required",
+    label: "App reconnections",
+    hint: "When an app needs you to reconnect.",
+  },
+  {
     kind: "turn_completed",
     label: "Replies",
     hint: "When a message finishes while you're somewhere else.",

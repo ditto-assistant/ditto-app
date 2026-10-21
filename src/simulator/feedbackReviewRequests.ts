@@ -1,6 +1,10 @@
 /** Local endpoint fixtures for the real notification question component.
  * Only review-prefixed runs are intercepted; no request reaches a backend. */
 import { RecipeRunSchema } from "@/api/recipes"
+import {
+  clearWhatsAppApprovalReview,
+  whatsAppApprovalReviewResponse,
+} from "./whatsAppApprovalReviewRequests"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 export type ReviewQuestionMode = "fields" | "validation" | "pending" | "failure"
@@ -14,6 +18,7 @@ let current: { id: string; mode: ReviewQuestionMode } | undefined
 const pending = new Set<() => void>()
 
 export function clearFeedbackReviewRequests(): void {
+  clearWhatsAppApprovalReview()
   current = undefined
   for (const finish of pending) finish()
   pending.clear()
@@ -90,6 +95,8 @@ export async function feedbackReviewResponse(
   path: string,
   method: string
 ): Promise<ReviewResponse | undefined> {
+  const whatsapp = await whatsAppApprovalReviewResponse(path, method)
+  if (whatsapp) return whatsapp
   const match = path.match(
     /\/recipe-runs\/(review-question-[^/?]+)(\/answer)?(?:\?|$)/
   )
