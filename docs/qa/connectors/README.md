@@ -109,3 +109,9 @@ Validation commands:
 - bun run format (changed files); git diff --check
 
 Per DITTO-843, routine Depot CI is paused; local checks and browser QA are recorded instead. Existing simulator browser scripts were updated for the new label/default but were not separately executed.
+
+## Hosted preview follow-up
+
+PR #3408 head 4c152d5 deployed successfully at https://ditto-app-dev--pr3408-codex-implement-conn-x48ex1sm.web.app. Signed in with the minted hero account, whose roster reports ready and completed synthetic consent. Shared QA API build endpoint returned 1e0de4f79798ac87a72762a67eed0f473a16cc71, matching the account comment. The browser rendered 1427 combined catalog apps, Load more, and 99 category choices including All categories; CRM search retained both Crm and Sales & crm. Counts are a point-in-time shared-QA snapshot, not fixed product constants. A native status-refresh warning limits native-account proof on this backend. Actual authenticated browser API origin has not been independently captured; do not treat the deployment check alone as binding proof.
+
+Hosted Escape reproduction found category dismissal also exiting the surrounding route. A regression fixture using the actual Settings hotkey registration order fails on the unfixed picker (the route closes once). The picker now registers as an active overlay root while open and consumes Escape through the shared popover primitive. This is separate from DITTO-1077 confirmation stacking.
