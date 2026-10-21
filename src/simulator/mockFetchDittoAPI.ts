@@ -773,6 +773,15 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
 
 const resolvedSimulatorFeatures = () => ({
   ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  ...(typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+    ? {
+        groupme_integration: true,
+        groupme_history_sync: !new URLSearchParams(window.location.search).has(
+          "groupmeSyncPaused"
+        ),
+      }
+    : {}),
   ...simulatorCodeRouterFeatures(),
   ...simulatorFlagOverrides(),
 })
@@ -3687,10 +3696,7 @@ const handleSimulatorRequest = (
           },
         }
       }
-      if (
-        creds.nativeConnectionID !== "groupme-native-synthetic" ||
-        creds._state !== "groupme-synthetic-state"
-      )
+      if (creds.nativeConnectionID !== "groupme-native-synthetic")
         return {
           handled: true,
           status: 403,
