@@ -56,6 +56,7 @@ const mocks = vi.hoisted(() => ({
     | undefined
     | (() => Record<string, unknown>),
   catalogApps: undefined as ComposioApp[] | undefined,
+  catalogState: undefined as (() => ComposioApp[]) | undefined,
   lookupApps: undefined as ComposioApp[] | undefined,
   lookupState: undefined as (() => ComposioApp[]) | undefined,
   lookupRefetch: vi.fn(),
@@ -195,7 +196,7 @@ vi.mock("@/hooks/useComposioApps", () => ({
         const category = String(current.category ?? "")
         const source = auxiliary
           ? (mocks.issueApps ?? mocks.catalogApps ?? apps)
-          : (mocks.catalogApps ?? apps)
+          : (mocks.catalogState?.() ?? mocks.catalogApps ?? apps)
         const entries = source.filter((app) => {
           if (current.status && app.connectionStatus !== current.status)
             return false
@@ -311,6 +312,7 @@ describe("AppCatalog", () => {
     mocks.attentionOptions = undefined
     mocks.filteredAttentionOptions = undefined
     mocks.catalogApps = undefined
+    mocks.catalogState = undefined
     mocks.lookupApps = undefined
     mocks.lookupState = undefined
     mocks.lookupRefetch.mockReset()
@@ -1468,6 +1470,79 @@ describe("AppCatalog", () => {
       screen.getByRole("button", { name: "Disconnect Saved account" })
     ).toBeVisible()
     expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("switches a requested setup panel to management after connection completion", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    const [lookup, setLookup] = createSignal([notion])
+    mocks.lookupState = lookup
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      await screen.findByRole("region", { name: "Review Notion connection" })
+    ).toBeVisible()
+    mocks.lookupRefetch.mockImplementation(() =>
+      setLookup([
+        {
+          ...notion,
+          connectionStatus: "connected",
+          connections: [
+            { id: "new-account", status: "ACTIVE", label: "New account" },
+          ],
+        } as ComposioApp,
+      ])
+    )
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).toBeNull()
+    expect(screen.getByText("New account")).toBeVisible()
+    expect(notion.connections).toHaveLength(0)
+    expect(window.location.search).toBe("?connect=notion")
+  })
+
+  it("keeps an unsaved account label through an equal lookup refresh", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    const connected = {
+      ...notion,
+      connectionStatus: "connected",
+      connections: [
+        { id: "notion-1", status: "ACTIVE", label: "Saved account" },
+      ],
+    } as ComposioApp
+    const [lookup, setLookup] = createSignal([connected])
+    const [catalog, setCatalog] = createSignal<ComposioApp[]>([])
+    mocks.catalogState = catalog
+    mocks.lookupState = lookup
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(await screen.findByRole("button", { name: "Edit label" }))
+    const input = screen.getByRole("textbox", {
+      name: "Label for Notion account",
+    })
+    input.focus()
+    fireEvent.input(input, { target: { value: "Unsaved draft" } })
+    setLookup([structuredClone(connected)])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Label for Notion account" })
+      ).toBe(input)
+    )
+    setCatalog([structuredClone(connected)])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Label for Notion account" })
+      ).toBe(input)
+    )
+    expect(input).toHaveValue("Unsaved draft")
+    expect(document.activeElement).toBe(input)
   })
 
   it("refreshes a deep-linked account manager when the catalog does not contain its app", async () => {

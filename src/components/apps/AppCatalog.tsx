@@ -459,6 +459,9 @@ export const AppCatalog: Component<{
     )
     props.onDirectoryViewChange?.(value)
   }
+  // The reconciled view must not mutate shared query-cache objects.
+  const copyLinkedApp = (app: ComposioApp): ComposioApp =>
+    JSON.parse(JSON.stringify(presentComposioApp(app)))
   const [linkedApp, setLinkedApp] = createSignal<ComposioApp>()
   const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
@@ -805,8 +808,8 @@ export const AppCatalog: Component<{
   const categories = createMemo(() => pages()[0]?.categories ?? [])
   const managedApp = createMemo(
     () =>
-      apps().find((app) => app.slug === managedAppSlug()) ??
-      (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined)
+      (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined) ??
+      apps().find((app) => app.slug === managedAppSlug())
   )
   const categoryOptions = createMemo<CatalogFilterOption[]>(() => {
     const values = new Map<string, string>()
@@ -907,8 +910,9 @@ export const AppCatalog: Component<{
     if (openedConnectRequest()) {
       // A slug lookup may be the manager's only source while filtered or paged
       // results omit it. Keep account edits/disconnects live after opening.
+      const linked = untrack(linkedApp)
       if (
-        !untrack(linkedApp) ||
+        !linked ||
         !connectLookup.isSuccess ||
         connectLookup.isPlaceholderData
       )
@@ -916,8 +920,15 @@ export const AppCatalog: Component<{
       const refreshed = connectLookup.data?.pages
         .flatMap((page) => page.apps)
         .find((app) => matchesComposioConnectSlug(app.slug, requested))
-      if (refreshed) setLinkedApp(presentComposioApp(refreshed))
-      else {
+      if (refreshed) {
+        untrack(() =>
+          modifyMutable(linked, reconcile(copyLinkedApp(refreshed)))
+        )
+        if (refreshed.connections.length > 0 && untrack(reviewApp)) {
+          setReviewApp(undefined)
+          setManagedAppSlug(refreshed.slug)
+        }
+      } else {
         setManagedAppSlug(undefined)
         setReviewApp(undefined)
         setLinkedApp(undefined)
@@ -962,7 +973,7 @@ export const AppCatalog: Component<{
     setConnectIssue(undefined)
     setOpenedConnectRequest(requested)
     untrack(() => {
-      const app = presentComposioApp(found)
+      const app = createMutable(copyLinkedApp(found))
       setLinkedApp(app)
       if (app.connections.length > 0) setManagedAppSlug(app.slug)
       else reviewConnection(app)
