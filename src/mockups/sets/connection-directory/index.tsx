@@ -116,14 +116,14 @@ function Directory(props: { layout: Layout }) {
       </div>
     </div>
   )
-  const rows = (list: App[]) => (
+  const rows = (list: App[], emptyLabel = "No apps match") => (
     <div class="divide-y divide-border">
       <For each={list.slice(0, limit())}>
         {(app) => <AppRow app={app} onOpen={() => open(app)} />}
       </For>
       <Show when={!list.length}>
         <div class="py-6">
-          <h3 class="font-semibold">No apps match</h3>
+          <h3 class="font-semibold">{emptyLabel}</h3>
           <p class="mt-1 text-sm text-muted-foreground">
             Try another name or category. Some apps may be unavailable for this
             account.
@@ -425,14 +425,17 @@ function Directory(props: { layout: Layout }) {
             </p>
           }
         >
-          {rows(filtered().filter((app) => app.accounts.length > 0))}
+          {rows(
+            filtered().filter((app) => app.accounts.length > 0),
+            "No connected apps match"
+          )}
         </Show>
         <section id="add-apps" class="scroll-mt-8">
           {heading(
             "Connect an app",
             "New apps and their capabilities, without switching views."
           )}
-          {rows(candidates())}
+          {rows(candidates(), "No new apps match")}
         </section>
         <AppAccess scenario={scenario} />
       </Show>

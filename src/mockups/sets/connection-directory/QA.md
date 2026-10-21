@@ -36,6 +36,7 @@ Final confirmation pass:
 - The 64-row in-picker map scrolls within its container at 390px and does not create page overflow.
 - C's GroupMe direct entry survived reload; mobile list buttons were hidden while detail was open.
 - B's final desktop confirmation measured **1440 × 900**, zero overflow, with Ditto Brand Local heading type.
+- B search for GroupMe returns the Connect result and labels the empty management section **No connected apps match**; Sports filters to Classic plus the unsupported ONE notice. Zero page overflow.
 - Evidence: `review/checks.json`, `review/disconnect-mobile.png`, `review/one-directory-desktop.png`.
 
 Limitations: Google per-service controls, GitHub repository/tool panels and Ditto memory/spending grants are explicit location previews, not full working backend workflows. The Today baseline uses the real current AppCatalog with synthetic nativeApps props, while its account detail/access contents are shared prototype components. Full app shell, OAuth, physical devices and live feature entitlement are not tested.
