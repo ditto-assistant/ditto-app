@@ -2556,7 +2556,7 @@
       "id": "settings.consoles",
       "title": "Admin & developer consoles",
       "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents and API/MCP keys. These consoles replaced the app's Companies, App development and Model routing pages.",
-      "availability": "shipped",
+      "availability": "conditional",
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
@@ -2602,7 +2602,10 @@
         "api key"
       ],
       "requires": [],
-      "requiresAny": [],
+      "requiresAny": [
+        "feature:companies",
+        "feature:apps"
+      ],
       "platforms": [
         "web",
         "ios",

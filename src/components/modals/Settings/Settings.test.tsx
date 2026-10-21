@@ -354,10 +354,10 @@ describe("SettingsSurfaceContent", () => {
     expect(
       selector.queryByRole("menuitemradio", { name: "Apps & services" })
     ).toBeNull()
-    // The console link-out page needs no rollout flag.
+    // The consoles page keeps the gates of the pages it replaced.
     expect(
-      selector.getByRole("menuitemradio", { name: "Admin & developer" })
-    ).toBeInTheDocument()
+      selector.queryByRole("menuitemradio", { name: "Admin & developer" })
+    ).toBeNull()
     expect(
       selector.queryByRole("menuitemradio", { name: "Notifications" })
     ).toBeNull()

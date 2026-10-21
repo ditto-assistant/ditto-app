@@ -105,13 +105,28 @@ describe("visibleSettingsNavItems", () => {
     const ids = visibleSettingsNavItems(() => false).map((item) => item.id)
 
     expect(ids).not.toContain("apps")
-    // The console link-out page needs no flag.
-    expect(ids).toContain("consoles")
+    expect(ids).not.toContain("consoles")
     expect(ids).toContain("groups")
     expect(ids).not.toContain("notifications")
     expect(ids).not.toContain("referrals")
     expect(ids).toContain("preferences")
   })
+
+  it.each([
+    [{}, false],
+    [{ companies: true }, true],
+    [{ apps: true }, true],
+    [{ notifications: true }, false],
+  ] as const)(
+    "shows the consoles page when either replaced page's flag is on: %o",
+    (features, expected) => {
+      expect(
+        visibleSettingsNavItems(featureOn(features)).some(
+          (item) => item.id === "consoles"
+        )
+      ).toBe(expected)
+    }
+  )
 
   it("keeps the environment-gated Dev destination out of native apps", () => {
     mocks.isNative = true
