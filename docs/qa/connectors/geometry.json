@@ -1,0 +1,259 @@
+{
+  "mobile": {
+    "overflow": 0,
+    "pills": [
+      {
+        "background": "oklch(0.96 0.004 270)",
+        "color": "oklch(0.14 0.006 270)",
+        "height": 44,
+        "radius": "999px",
+        "text": "All apps"
+      },
+      {
+        "background": "oklch(0.24 0.008 270)",
+        "color": "oklch(0.96 0.004 270)",
+        "height": 44,
+        "radius": "999px",
+        "text": "Connected"
+      },
+      {
+        "background": "oklch(0.24 0.008 270)",
+        "color": "oklch(0.96 0.004 270)",
+        "height": 44,
+        "radius": "999px",
+        "text": "Needs attention (4)"
+      }
+    ],
+    "rows": [
+      {
+        "action": 43.21875,
+        "copy": 236.78125,
+        "height": 72,
+        "left": 17,
+        "name": "Discord",
+        "right": 373
+      },
+      {
+        "action": 56.171875,
+        "copy": 223.828125,
+        "height": 72,
+        "left": 17,
+        "name": "GitHub",
+        "right": 373
+      },
+      {
+        "action": 43.21875,
+        "copy": 236.78125,
+        "height": 72,
+        "left": 17,
+        "name": "Gmail",
+        "right": 373
+      },
+      {
+        "action": 34.796875,
+        "copy": 245.203125,
+        "height": 72,
+        "left": 17,
+        "name": "Google Messages",
+        "right": 373
+      },
+      {
+        "action": 43.21875,
+        "copy": 236.78125,
+        "height": 72,
+        "left": 17,
+        "name": "Google Workspace",
+        "right": 373
+      },
+      {
+        "action": 43.21875,
+        "copy": 236.78125,
+        "height": 72,
+        "left": 17,
+        "name": "Google Workspace (legacy)",
+        "right": 373
+      },
+      {
+        "action": 100.90625,
+        "copy": 179.09375,
+        "height": 72,
+        "left": 17,
+        "name": "HubSpot",
+        "right": 373
+      },
+      {
+        "action": 44.109375,
+        "copy": 235.890625,
+        "height": 72,
+        "left": 17,
+        "name": "Linear",
+        "right": 373
+      },
+      {
+        "action": 44.109375,
+        "copy": 235.890625,
+        "height": 72,
+        "left": 17,
+        "name": "Notion",
+        "right": 373
+      },
+      {
+        "action": 56.171875,
+        "copy": 223.828125,
+        "height": 72,
+        "left": 17,
+        "name": "Slack",
+        "right": 373
+      },
+      {
+        "action": 56.171875,
+        "copy": 223.828125,
+        "height": 72,
+        "left": 17,
+        "name": "Telegram",
+        "right": 373
+      },
+      {
+        "action": 34.796875,
+        "copy": 245.203125,
+        "height": 72,
+        "left": 17,
+        "name": "WhatsApp",
+        "right": 373
+      }
+    ],
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  "desktop": {
+    "overflow": 0,
+    "rows": [
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Discord",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "GitHub",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Gmail",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Google Messages",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Google Workspace",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Google Workspace (legacy)",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "HubSpot",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Linear",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Notion",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Slack",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "Telegram",
+        "right": 1223
+      },
+      {
+        "height": 72,
+        "left": 345,
+        "name": "WhatsApp",
+        "right": 1223
+      }
+    ],
+    "viewport": {
+      "height": 900,
+      "width": 1280
+    }
+  },
+  "baseline": {
+    "rows": [
+      {
+        "height": 100,
+        "name": "Slack"
+      },
+      {
+        "height": 100,
+        "name": "Discord"
+      },
+      {
+        "height": 100,
+        "name": "Telegram"
+      },
+      {
+        "height": 100,
+        "name": "GitHub"
+      },
+      {
+        "height": 100,
+        "name": "Google Workspace"
+      },
+      {
+        "height": 100,
+        "name": "Google Workspace (legacy)"
+      },
+      {
+        "height": 119.78125,
+        "name": "HubSpot"
+      },
+      {
+        "height": 118.78125,
+        "name": "Gmail"
+      }
+    ],
+    "viewport": {
+      "height": 720,
+      "width": 1280
+    }
+  },
+  "checks": {
+    "nonzeroRows": true,
+    "newDensityPass": true,
+    "baselineDensityFails": true,
+    "noPageOverflow": true,
+    "scopedSearchRecoveredNotion": true,
+    "categoryKeyboardSelectedProjectManagement": true
+  }
+}
