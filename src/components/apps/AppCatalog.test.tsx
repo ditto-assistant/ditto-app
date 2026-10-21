@@ -1501,6 +1501,7 @@ describe("AppCatalog", () => {
       screen.getByRole("button", { name: "Browse Apps & services" })
     )
     await waitFor(() => expect(window.location.search).toBe(""))
+    expect(screen.getByRole("searchbox")).toHaveValue("")
     expect(
       screen.queryByRole("region", { name: /^Review .* connection$/ })
     ).not.toBeInTheDocument()

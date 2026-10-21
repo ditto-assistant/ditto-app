@@ -1107,7 +1107,12 @@ export const AppCatalog: Component<{
           <Button
             variant="outline"
             class="min-h-11"
-            onClick={dismissConnectRequest}
+            onClick={() => {
+              setSearchInput("")
+              setCategory("")
+              if (props.connectionDirectory) setDirectoryView("browse")
+              dismissConnectRequest()
+            }}
           >
             <T>Browse Apps &amp; services</T>
           </Button>
