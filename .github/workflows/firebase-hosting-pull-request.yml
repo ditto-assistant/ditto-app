@@ -208,6 +208,41 @@ jobs:
         with:
           clean: true
           ref: ${{ github.event.pull_request.head.sha }}
+      # A PR head cut before #3218 runs a manage-preview-backend.ts that dials
+      # the public address directly. This file comes from the merge ref, so
+      # point that address at prod-2's tailnet address for every head; the
+      # alias keeps the pinned public-address key as the host-key check
+      # (DITTO-417). The config and the ssh shim that reads it live in
+      # RUNNER_TEMP, so a self-hosted runner's own ~/.ssh is never touched.
+      # Off the tailnet nothing changes.
+      - name: Route the preview host over the tailnet
+        run: |
+          set -euo pipefail
+          # macOS has no timeout(1) by default, so prefer python3 for the probe.
+          probe() {
+            if command -v python3 >/dev/null; then
+              python3 -c 'import socket; socket.create_connection(("100.119.209.6", 22), 2).close()' 2>/dev/null
+            elif command -v timeout >/dev/null; then
+              timeout 2 bash -c 'exec 3<>/dev/tcp/100.119.209.6/22' 2>/dev/null
+            else
+              echo "::warning::No python3 or timeout to probe the tailnet; keeping the public preview host"
+              exit 0
+            fi
+          }
+          for _ in 1 2 3 4 5; do
+            if probe; then
+              dir="$RUNNER_TEMP/preview-ssh"
+              mkdir -p "$dir"
+              printf '%s\n' 'Host 88.99.56.60' '  HostName 100.119.209.6' '  HostKeyAlias 88.99.56.60' > "$dir/config"
+              printf '#!/bin/sh\nexec %q -F %q "$@"\n' "$(command -v ssh)" "$dir/config" > "$dir/ssh"
+              chmod 755 "$dir/ssh"
+              echo "$dir" >> "$GITHUB_PATH"
+              echo "Preview host route: 88.99.56.60 -> 100.119.209.6 (tailnet)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Preview host route: 88.99.56.60 (public; tailnet did not answer)"
       - run: bun install --frozen-lockfile
       - name: Provision selected backend
         id: backend_alias
