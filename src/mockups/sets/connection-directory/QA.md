@@ -1,5 +1,22 @@
 # Mockup QA — October 21, 2026
 
+## Full category scale correction
+
+Read-only browser inspection of the signed-in `app.heyditto.ai/connections/apps` showed 99 category labels, 1,430 apps in Browse and 55 Email results. The horizontal strip measured 12,150px within 880px. Only public category labels/counts were saved; no account details or production screenshots were committed.
+
+The revised A/B/C use the full 99-label snapshot in a searchable picker. It is a design fixture, not a live provider query. Typecheck, touched-source lint (zero warnings) and mockup build passed.
+
+Built-browser checks:
+
+- 100 choices mounted: All categories plus 99 observed labels. The list scrolls vertically inside a bounded popup, with zero horizontal page overflow at 1440px and 390px.
+- Desktop popup measured 384 × 414 at x896/y13 within a 1440 × 900 viewport. Mobile popup fit within 390 × 844. The first attempt extended to y=-89; enabling viewport-aware sizing corrected it. This was a prototype-only geometry correction, not a production overlay fix.
+- Category search `email` yielded Drip emails, Email, Email newsletters and Transactional email. ArrowDown moved into/between the options; Enter chose Email. Focus returned to the category trigger after the closing animation.
+- Email displayed the synthetic Google Workspace, Outlook and Resend examples. App-name search `outlook` narrowed to Outlook; switching Tiles/List retained both filters.
+- Escape retained the chosen category and returned focus. `AI safety` found the full long label and selecting it caused no mobile overflow. A nonsense category query displayed the explicit no-match state.
+- Evidence: `review/categories-desktop.png`, `review/categories-mobile.png`, `review/category-checks.json`. Source metadata and future production acceptance requirements are in README.md.
+
+No production directory implementation, category API wiring, canonical key export, live connection change or full-catalog result QA is claimed. Earlier fixture counts below are historical; the current app sample is 13 providers plus optional DittoBench.
+
 ## Selected B refinement
 
 Peyton selected B and the compact LangChain reference. Refined source passed typecheck, repository check (24 existing warnings, zero errors) and a mockup build. Browser checked emitted assets, with no concurrent source mutation during the build.

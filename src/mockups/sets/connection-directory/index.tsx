@@ -21,21 +21,15 @@ import {
   Logo,
 } from "./components"
 import inventory from "./inventory.json"
+import { allCategories, CategoryPicker } from "./CategoryPicker"
 
 type Layout = "today" | "connect-first" | "one-directory" | "connection-desk"
-const categories = [
-  "All apps",
-  "Communication",
-  "Productivity",
-  "Sports",
-  "Developer tools",
-]
 
 function Directory(props: { layout: Layout }) {
   const scenario = createScenario()
   usePlayback(scenario.timeline, { autoplay: false })
   const [query, setQuery] = createSignal("")
-  const [category, setCategory] = createSignal("All apps")
+  const [category, setCategory] = createSignal(allCategories)
   const [screen, setScreen] = createSignal("connect")
   const [filter, setFilter] = createSignal("all")
   const [selected, setSelected] = createSignal("")
@@ -67,7 +61,8 @@ function Directory(props: { layout: Layout }) {
           `${app.name} ${app.description}`
             .toLowerCase()
             .includes(query().toLowerCase()) &&
-          (category() === "All apps" || category() === app.category) &&
+          (category() === allCategories ||
+            (app.categories ?? [app.category]).includes(category())) &&
           (filter() !== "attention" || app.status === "attention") &&
           (filter() !== "connected" || app.accounts.length > 0)
       )
@@ -105,7 +100,7 @@ function Directory(props: { layout: Layout }) {
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   })
   const filters = () => (
-    <div class="space-y-3">
+    <div class="grid min-w-0 gap-3 @min-[720px]:grid-cols-[minmax(0,1fr)_20rem]">
       <V2DirectorySearch
         value={query()}
         onInput={(value) => {
@@ -115,27 +110,13 @@ function Directory(props: { layout: Layout }) {
         placeholder="Find an app to connect…"
         ariaLabel="Find any app"
       />
-      <div
-        class="flex flex-wrap gap-1"
-        role="group"
-        aria-label="App categories"
-      >
-        <For each={categories}>
-          {(name) => (
-            <Button
-              variant={category() === name ? "secondary" : "ghost"}
-              class="min-h-11 whitespace-normal text-left"
-              aria-pressed={category() === name}
-              onClick={() => {
-                setCategory(name)
-                setLimit(7)
-              }}
-            >
-              {name}
-            </Button>
-          )}
-        </For>
-      </div>
+      <CategoryPicker
+        value={category()}
+        onChange={(name) => {
+          setCategory(name)
+          setLimit(7)
+        }}
+      />
     </div>
   )
   const rows = (list: App[], emptyLabel = "No apps match") => (
@@ -170,7 +151,7 @@ function Directory(props: { layout: Layout }) {
             class="mt-2 min-h-11"
             onClick={() => {
               setQuery("")
-              setCategory("All apps")
+              setCategory(allCategories)
               setFilter("all")
             }}
           >
@@ -199,7 +180,7 @@ function Directory(props: { layout: Layout }) {
     setScreen("connect")
     setFilter("all")
     setQuery("")
-    setCategory("All apps")
+    setCategory(allCategories)
   }
   return (
     <div
@@ -647,9 +628,10 @@ function Directory(props: { layout: Layout }) {
         </SettingsAppDialog>
       </Show>
       <footer class="mt-10 border-t border-border pt-4 text-xs text-muted-foreground">
-        Interactive design study. Connections are simulated. Existing approval
-        policies remain in force. Fits the combined Settings destination in
-        DITTO-1192; no full settings migration is included.
+        Interactive design study. App results and connections are simulated;
+        category labels match the observed catalog. Existing approval policies
+        remain in force. Fits the combined Settings destination in DITTO-1192;
+        no full settings migration is included.
       </footer>
     </div>
   )

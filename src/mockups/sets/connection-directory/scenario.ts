@@ -27,6 +27,7 @@ export type App = {
   unavailable?: string
   paused?: boolean
   oauth?: OAuthGrant
+  categories?: string[]
 }
 const account = (
   id: string,
@@ -36,6 +37,28 @@ const account = (
 ): Account => ({ id, label, default: isDefault, readOnly })
 // Design fixtures, not a claim about a person's rollout flags or real accounts.
 export const apps: App[] = [
+  {
+    id: "outlook",
+    name: "Outlook",
+    description: "Email and calendars from Microsoft.",
+    category: "Email",
+    categories: ["Email", "Calendar"],
+    logo: "outlook",
+    status: "available",
+    accounts: [],
+    tools: true,
+  },
+  {
+    id: "resend",
+    name: "Resend",
+    description: "An API for sending emails.",
+    category: "Email",
+    categories: ["Email", "Transactional email", "Developer tools"],
+    logo: "resend",
+    status: "available",
+    accounts: [],
+    tools: true,
+  },
   {
     id: "groupme",
     name: "GroupMe",
@@ -73,6 +96,14 @@ export const apps: App[] = [
     name: "Google Workspace",
     description: "Gmail, Calendar, Drive, Docs and Sheets.",
     category: "Productivity",
+    categories: [
+      "Productivity",
+      "Email",
+      "Calendar",
+      "Documents",
+      "Spreadsheets",
+      "File management & storage",
+    ],
     logo: "google",
     status: "connected",
     accounts: [account("personal", "Personal"), account("work", "Work", false)],

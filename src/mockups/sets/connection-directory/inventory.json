@@ -36,13 +36,13 @@
     "All apps list"
   ],
   [
-    "Category chips; dynamic categories",
+    "Full provider/native category union; searchable picker",
     "AppCatalog \u2192 categories",
     "Narrow apps",
     "Often",
-    "Search filters",
-    "Search filters",
-    "List filters"
+    "Searchable 99-category picker",
+    "Searchable 99-category picker",
+    "Searchable 99-category picker"
   ],
   [
     "App count; loading status",

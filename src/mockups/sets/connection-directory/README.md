@@ -4,6 +4,20 @@ Peyton selected **B · One directory**, requested Tiles/List buttons and preferr
 
 ## Selected direction
 
+The initial five-category strip was not representative. Read-only inspection of [the signed-in production directory](https://app.heyditto.ai/connections/apps) on October 21 found **99 categories** and **1,430 apps** in Browse. The strip measured 12,150px of content in an 880px viewport (13.8 screen widths). Selecting Email returned 55 apps. These are observed combined-directory counts, not a claim that all entries originate in Composio.
+
+All proposals now replace the category strip with a searchable picker: one persistent selected-category control, all 99 observed labels, bounded vertical scrolling, arrow-key navigation, Escape/cancel and focus return. Category search is separate from app-name search. No category family is discarded, grouped or renamed. `Tag1`/`Tag2` and overlapping labels such as Crm/Sales & crm remain in the fixture; taxonomy cleanup is a separate decision.
+
+`categories.json` snapshots display labels only. **Production implementation remains on hold.** Its acceptance requirements are:
+
+- Derive the complete category union from the provider catalog and native connectors; never hardcode these 99 labels as the product taxonomy or derive choices from only the current result page.
+- Keep server canonical category values distinct from display labels and preserve native/provider case deduplication. This mockup's display-label snapshot is not an API filter-key contract.
+- Keep category choices and the selected value stable during app search, pagination, loading and partial errors. App search and category filters must compose visibly; Tiles/List cannot reset them.
+- Use the server's totals and cursor pagination for the full catalog, including cross-category apps and unconnected providers. Keep unsupported and feature-gated entries under their existing authority checks.
+- Check long labels, full keyboard selection, no matches, clearing the category, mobile viewport bounds and scrolling to the final category before promoting this design.
+
+The full taxonomy is real observed metadata; app results remain a small synthetic sample. Outlook and Resend provide sample Email results; Google Workspace demonstrates multi-category membership. Their fixture assignments are illustrative, not exported provider mappings.
+
 - Trial the name **Connectors** in every proposal. Today retains the incumbent naming.
 - B has compact tiles by default and a list alternative. `?view=tiles` or `?view=list` survives reload; switching display preserves current search/filter state.
 - Hide **Ditto apps & access** and standalone Ditto app discovery in proposals. A future Apps page is deferred, not silently removed from the source inventory.
@@ -43,7 +57,7 @@ Sources: `src/components/apps/{AppCatalog,NativeAppConnectionDialog,GoogleWorksp
 | 2   | Browse view; available apps                                                          | AppCatalog → Browse                                               | Connect a new app                      | Setup      | Connect page                                | Connect an app section                             | All apps list                               |
 | 3   | Needs attention view and count                                                       | AppCatalog → conditional tab                                      | Repair access                          | As needed  | Manage → attention                          | Visible Review rows                                | Attention filter                            |
 | 4   | Search with debounce and empty state                                                 | AppCatalog → search                                               | Find an app                            | Each visit | Global results within either job            | Both sections                                      | All apps list                               |
-| 5   | Category chips; dynamic categories                                                   | AppCatalog → categories                                           | Narrow apps                            | Often      | Search filters                              | Search filters                                     | List filters                                |
+| 5   | Full provider/native category union; searchable picker                               | AppCatalog → categories                                           | Narrow apps                            | Often      | Search filters                              | Search filters                                     | List filters                                |
 | 6   | App count; loading status                                                            | AppCatalog → results status                                       | Understand results                     | Often      | Results status                              | Section status                                     | List status                                 |
 | 7   | App icon/name/description/status                                                     | AppCatalog → rows/cards                                           | Recognize an app                       | Each visit | App row                                     | Compact tile or list row                           | App row + selected heading                  |
 | 8   | Connected vs card layout; mobile rows                                                | AppCatalog → conditional results                                  | Scan apps                              | Each visit | Real rows                                   | Tiles / List buttons; choice in URL                | Master list                                 |
@@ -107,7 +121,7 @@ Sources: `src/components/apps/{AppCatalog,NativeAppConnectionDialog,GoogleWorksp
 
 ## Prototype limits and run
 
-11 provider fixtures plus one optional inbound OAuth fixture feed all proposals. Search/categories, account rename/default, connection review/wait/cancel/retry, history/tool separation, disconnect confirmation/result and Tiles/List work locally. Google service controls, repository settings, dynamic provider forms and broader memory/spending workflows remain location previews. **No connections** and chat-disabled fixtures exercise absence and gating. Play/Restart/scrub demonstrates retained-data loading/error/recovery.
+13 provider fixtures plus one optional inbound OAuth fixture feed all proposals. Search/categories, account rename/default, connection review/wait/cancel/retry, history/tool separation, disconnect confirmation/result and Tiles/List work locally. Google service controls, repository settings, dynamic provider forms and broader memory/spending workflows remain location previews. **No connections** and chat-disabled fixtures exercise absence and gating. Play/Restart/scrub demonstrates retained-data loading/error/recovery.
 
 ```sh
 bun install --frozen-lockfile
