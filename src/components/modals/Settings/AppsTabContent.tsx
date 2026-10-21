@@ -80,7 +80,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
 import { GoogleWorkspacePanel } from "./GoogleWorkspacePanel"
 import {
@@ -265,6 +265,7 @@ const DiscoverApps: Component = () => {
  */
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
+  const features = useFeatures()
   const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
   const githubStatus = useGitHubStatus()
@@ -507,7 +508,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         connectionDirectory
         nativeApps={nativeApps()}
         onManageChatApp={setOpenAppId}
+        openNativeAppId={openAppId() ?? undefined}
+        onCloseNativeApp={() => setOpenAppId(null)}
+        onRetryNative={() => {
+          void features.refetch()
+          chat.retryLists()
+          void githubStatus.refetch()
+          void googleStatus.refetch()
+          workspace.refetch()
+        }}
         nativePending={
+          features.isPending ||
           (chatAppsEnabled() && chat.loading()) ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||

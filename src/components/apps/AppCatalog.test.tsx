@@ -2,11 +2,13 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderSolid,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
+import { A, Route, Router } from "@solidjs/router"
+import type { JSX } from "solid-js"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
@@ -168,6 +170,7 @@ vi.mock("@/hooks/useComposioApps", () => ({
             ],
           }
         },
+        refetch: mocks.refetch,
         isPending: false,
         isSuccess: true,
         isPlaceholderData: false,
@@ -277,6 +280,13 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
 }))
+
+const render = (ui: () => JSX.Element) =>
+  renderSolid(() => (
+    <Router>
+      <Route path="*" component={ui} />
+    </Router>
+  ))
 
 describe("AppCatalog", () => {
   beforeEach(() => {
@@ -1297,6 +1307,134 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("waits for native entries and opens GroupMe through its normal management action", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=groupme&tab=x")
+    const [pending, setPending] = createSignal(true)
+    const [open, setOpen] = createSignal<string>()
+    const manage = vi.fn(() => setOpen("groupme"))
+    const entry = {
+      slug: "groupme",
+      name: "GroupMe",
+      description: "Chat",
+      categories: ["Communication"],
+      connected: false,
+      onManage: manage,
+    }
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativePending={pending()}
+        nativeApps={pending() ? [] : [entry]}
+        openNativeAppId={open()}
+        onCloseNativeApp={() => setOpen(undefined)}
+      />
+    ))
+    expect(screen.getByTestId("connector-deep-link-status")).toHaveTextContent(
+      "Loading connection"
+    )
+    expect(manage).not.toHaveBeenCalled()
+    setPending(false)
+    await waitFor(() => expect(manage).toHaveBeenCalledOnce())
+    expect(window.location.search).toBe("?connect=groupme&tab=x")
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    setOpen(undefined)
+    await waitFor(() => expect(window.location.search).toBe("?tab=x"))
+    expect(manage).toHaveBeenCalledOnce()
+  })
+
+  it("follows same-surface links and browser Back/Forward without leaving a stale dialog", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=groupme")
+    const [open, setOpen] = createSignal<string>()
+    const entries = ["groupme", "telegram"].map((slug) => ({
+      slug,
+      name: slug,
+      description: "Chat",
+      categories: ["Communication"],
+      connected: true,
+      onManage: () => setOpen(slug),
+    }))
+    render(() => (
+      <>
+        <A href="/settings/apps?connect=telegram">Choose Telegram</A>
+        <output data-testid="open-app">{open()}</output>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={entries}
+          openNativeAppId={open()}
+          onCloseNativeApp={() => setOpen(undefined)}
+        />
+      </>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("groupme")
+    )
+    fireEvent.click(screen.getByRole("link", { name: "Choose Telegram" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("telegram")
+    )
+    window.history.back()
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("groupme")
+    )
+    window.history.forward()
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("telegram")
+    )
+  })
+
+  it("offers retry when native connection lookup fails", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=groupme")
+    const retry = vi.fn()
+    render(() => (
+      <AppCatalog connectionDirectory nativeError onRetryNative={retry} />
+    ))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load this connection"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(window.location.search).toBe("?connect=groupme")
+  })
+
+  it("does not open an unavailable native connector or start OAuth", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=teamsnap-one")
+    render(() => <AppCatalog connectionDirectory />)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This connection isn't available for your account"
+    )
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("shows malformed identifiers clearly", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=%3Cbad%3E")
+    render(() => <AppCatalog connectionDirectory />)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Check the connection link"
+    )
+  })
+
+  it("keeps connected management independent of catalog search results", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=notion")
+    mocks.lookupApps = apps.map((app) =>
+      app.slug === "notion"
+        ? ({
+            ...app,
+            connectionStatus: "connected",
+            connections: [
+              { id: "notion-1", status: "ACTIVE", isDefault: true },
+            ],
+          } as ComposioApp)
+        : app
+    )
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+    expect(window.location.search).toBe("?connect=notion")
+  })
+
   it("opens the requested app's connection panel from a ?connect= link", async () => {
     // The Router sends a member here when an endpoint needs their own Jira.
     // It must land on that app's panel, browsing, without starting the hosted
@@ -1317,7 +1455,12 @@ describe("AppCatalog", () => {
     )
     expect(review).toHaveTextContent("What this connection adds")
     expect(mocks.connect).not.toHaveBeenCalled()
-    expect(window.location.search).toBe("?tab=x")
+    expect(window.location.search).toBe("?connect=notion&tab=x")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connection details" })
+    )
+    await waitFor(() => expect(window.location.search).toBe("?tab=x"))
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
 
     fireEvent.click(screen.getByRole("button", { name: "Continue to Notion" }))
     expect(mocks.connect).toHaveBeenCalledWith(
@@ -1343,7 +1486,7 @@ describe("AppCatalog", () => {
         { timeout: 2000 }
       )
     ).toHaveTextContent("What this connection adds")
-    expect(window.location.search).toBe("")
+    expect(window.location.search).toBe("?connect=notion")
     expect(mocks.connect).not.toHaveBeenCalled()
   })
 
@@ -1351,9 +1494,13 @@ describe("AppCatalog", () => {
     window.history.replaceState({}, "", "/settings/apps?connect=jira")
     render(() => <AppCatalog connectionDirectory />)
 
-    await waitFor(() => expect(window.location.search).toBe(""), {
-      timeout: 2000,
-    })
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This connection isn't available for your account"
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Browse Apps & services" })
+    )
+    await waitFor(() => expect(window.location.search).toBe(""))
     expect(
       screen.queryByRole("region", { name: /^Review .* connection$/ })
     ).not.toBeInTheDocument()

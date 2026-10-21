@@ -1,3 +1,4 @@
+import { useSearchParams } from "@solidjs/router"
 import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
 import ConnectionAccountIdentity, {
   connectionAccountName,
@@ -74,12 +75,11 @@ import {
 } from "@/hooks/useComposioApps"
 import {
   clearComposioCallbackParam,
-  clearComposioConnectParam,
   isComposioCallbackPage,
   matchesComposioConnectSlug,
+  normalizeConnectSlug,
   onComposioConnectionComplete,
   openComposioConnectPopup,
-  readComposioConnectParam,
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
@@ -306,11 +306,14 @@ const AppStatus: Component<{
 export const AppCatalog: Component<{
   nativeApps?: NativeCatalogApp[]
   onManageChatApp?: (appId: string) => void
+  openNativeAppId?: string
+  onCloseNativeApp?: () => void
   onComposioGoogleConnected?: () => void
   embedded?: boolean
   connectionDirectory?: boolean
   nativePending?: boolean
   nativeError?: boolean
+  onRetryNative?: () => void
   onDirectoryViewChange?: (view: ConnectionDirectoryView) => void
 }> = (props) => {
   const t = useT()
@@ -456,12 +459,14 @@ export const AppCatalog: Component<{
     )
     props.onDirectoryViewChange?.(value)
   }
+  const [linkedApp, setLinkedApp] = createSignal<ComposioApp>()
   const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
   let reviewTrigger: HTMLElement | undefined
   const closeReview = () => {
+    dismissConnectRequest()
     setReviewApp(undefined)
     queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
   }
@@ -797,8 +802,10 @@ export const AppCatalog: Component<{
   })
   const total = createMemo(() => pages()[0]?.total ?? 0)
   const categories = createMemo(() => pages()[0]?.categories ?? [])
-  const managedApp = createMemo(() =>
-    apps().find((app) => app.slug === managedAppSlug())
+  const managedApp = createMemo(
+    () =>
+      apps().find((app) => app.slug === managedAppSlug()) ??
+      (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined)
   )
   const categoryOptions = createMemo<CatalogFilterOption[]>(() => {
     const values = new Map<string, string>()
@@ -846,55 +853,104 @@ export const AppCatalog: Component<{
   const catalogError = () =>
     currentCatalogData() === undefined && catalog.isError
 
-  // `?connect=<app>`: the Router's link for an endpoint that needs this
-  // person's own connection. Show the app in the catalog and open its panel;
-  // the person's click on Continue starts the hosted flow, because a popup
-  // cannot open without one. Read once, so a refresh after it is handled
-  // cannot reopen it.
-  //
-  // The app is looked up by slug in a query of its own rather than found in
-  // the search results. Between the debounced search changing and the new
-  // fetch starting, those results still describe the previous search and
-  // report nothing in flight, so "the search came back without it" could not
-  // be told apart from "the search has not started".
-  const [connectRequest, setConnectRequest] = createSignal(
-    isComposioCallbackPage() ? "" : readComposioConnectParam()
-  )
-  const connectSlugs = [
-    ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
-  ]
-  const connectLookup = useComposioApps(() => ({
-    slugs: connectSlugs,
-    limit: connectSlugs.length,
-    enabled: !!connectRequest(),
-  }))
-  if (connectRequest()) {
-    if (props.connectionDirectory) setDirectoryView("browse")
-    setSearchInput(connectRequest().replace(/_/g, " "))
+  // The URL owns a requested connector until its panel closes. Keep it across
+  // reloads; use router navigation so Back/Forward and same-surface links agree.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawConnectRequest = () => searchParams.connect
+  const connectRequest = () =>
+    normalizeConnectSlug(
+      typeof rawConnectRequest() === "string"
+        ? (rawConnectRequest() as string)
+        : ""
+    )
+  const [connectIssue, setConnectIssue] = createSignal<
+    "invalid" | "unavailable" | "error"
+  >()
+  const [openedConnectRequest, setOpenedConnectRequest] = createSignal("")
+  const dismissConnectRequest = () => {
+    setSearchParams({ connect: undefined }, { replace: true, scroll: false })
   }
+  const connectLookup = useComposioApps(() => ({
+    slugs: [
+      ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
+    ],
+    limit: 2,
+    enabled: !!connectRequest() && !isComposioCallbackPage(),
+  }))
+  let connectRequestKey = ""
+  createEffect(() => {
+    const key = JSON.stringify([authUser()?.uid, rawConnectRequest()])
+    if (key === connectRequestKey) return
+    const hadRequest =
+      connectRequestKey !== "" && untrack(openedConnectRequest) !== ""
+    connectRequestKey = key
+    setConnectIssue(undefined)
+    setOpenedConnectRequest("")
+    setLinkedApp(undefined)
+    if (hadRequest) {
+      setReviewApp(undefined)
+      setManagedAppSlug(undefined)
+      setOwnedAppId("")
+      props.onCloseNativeApp?.()
+    }
+    if (connectRequest()) {
+      if (props.connectionDirectory) setDirectoryView("browse")
+      setSearchInput(connectRequest().replace(/_/g, " "))
+    }
+    if (rawConnectRequest() !== undefined && !connectRequest())
+      setConnectIssue("invalid")
+  })
   createEffect(() => {
     const requested = connectRequest()
-    if (!requested) return
+    if (!requested || openedConnectRequest() || isComposioCallbackPage()) return
+    // Chat apps and their feature flags can arrive after the catalog. Resolve
+    // the normal directory entry first, never a second OAuth representation.
     if (
-      !connectLookup.isError &&
-      (!connectLookup.isSuccess || connectLookup.isPlaceholderData)
+      props.nativePending ||
+      ownedAppsQuery.isPending ||
+      ownedAppsQuery.isPlaceholderData
     )
       return
+    const native = allNativeApps().find((app) =>
+      matchesComposioConnectSlug(app.slug, requested)
+    )
+    if (native) {
+      if (!native.onManage || native.status === "coming-soon") {
+        setConnectIssue("unavailable")
+        return
+      }
+      setConnectIssue(undefined)
+      setOpenedConnectRequest(requested)
+      untrack(() => native.onManage?.())
+      return
+    }
+    if (props.nativeError || ownedAppsQuery.isError || connectLookup.isError) {
+      setConnectIssue("error")
+      return
+    }
+    if (!connectLookup.isSuccess || connectLookup.isPlaceholderData) return
     const found = connectLookup.data?.pages
       .flatMap((page) => page.apps)
-      .find((candidate) =>
-        matchesComposioConnectSlug(candidate.slug, requested)
-      )
-    // Not found, or the lookup failed: the search results stay on screen and
-    // nothing opens later for a search the person may since have changed.
-    setConnectRequest("")
-    clearComposioConnectParam()
-    if (!found) return
+      .find((app) => matchesComposioConnectSlug(app.slug, requested))
+    if (!found) {
+      setConnectIssue("unavailable")
+      return
+    }
+    setConnectIssue(undefined)
+    setOpenedConnectRequest(requested)
     untrack(() => {
       const app = presentComposioApp(found)
-      if (app.connectionStatus === "connected") setManagedAppSlug(app.slug)
+      setLinkedApp(app)
+      if (app.connections.length > 0) setManagedAppSlug(app.slug)
       else reviewConnection(app)
     })
+  })
+  createEffect(() => {
+    if (!openedConnectRequest()) return
+    // Every native entry opens synchronously through its normal directory action.
+    const open =
+      props.openNativeAppId || ownedAppId() || managedAppSlug() || reviewApp()
+    if (!open) dismissConnectRequest()
   })
 
   const setView = (next: CatalogView) => {
@@ -1015,6 +1071,49 @@ export const AppCatalog: Component<{
         props.connectionDirectory ? undefined : "app-catalog-heading"
       }
     >
+      <Show when={rawConnectRequest() !== undefined && !openedConnectRequest()}>
+        <div
+          class="rounded-xl border border-border p-4 space-y-3"
+          role={connectIssue() ? "alert" : "status"}
+          data-testid="connector-deep-link-status"
+        >
+          <p>
+            {connectIssue() === "invalid" ? (
+              <T>Check the connection link and try again.</T>
+            ) : connectIssue() === "unavailable" ? (
+              <T>
+                This connection isn't available for your account. Browse Apps
+                &amp; services to choose another.
+              </T>
+            ) : connectIssue() === "error" ? (
+              <T>Couldn't load this connection. Try again.</T>
+            ) : (
+              <T>Loading connection…</T>
+            )}
+          </p>
+          <Show when={connectIssue() === "error"}>
+            <Button
+              variant="outline"
+              class="min-h-11"
+              onClick={() => {
+                props.onRetryNative?.()
+                void ownedAppsQuery.refetch()
+                void connectLookup.refetch()
+              }}
+            >
+              <T>Try again</T>
+            </Button>
+          </Show>
+          <Button
+            variant="outline"
+            class="min-h-11"
+            onClick={dismissConnectRequest}
+          >
+            <T>Browse Apps &amp; services</T>
+          </Button>
+        </div>
+      </Show>
+
       <Show when={ownedAppsQuery.isError}>
         <div
           class="flex flex-wrap items-center justify-between gap-3"
