@@ -1,6 +1,12 @@
 /** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { createSignal, onCleanup } from "solid-js"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { Session } from "@/api/sessions"
@@ -3525,6 +3531,53 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       fireEvent.click(retry)
       expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
       expect(screen.getByTestId("message-menu")).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("keeps the hover reaction action available while choices load", () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "pending"
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      fireEvent.click(screen.getByTestId("action-react"))
+      expect(screen.getByTestId("reaction-picker")).toHaveTextContent(
+        "Loading reactions…"
+      )
+      expect(mocks.threadReact).not.toHaveBeenCalled()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("offers retry from the hover reaction action after loading fails", () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 503,
+      message: "raw-provider-detail",
+      ref: "reaction-ref",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      fireEvent.click(screen.getByTestId("action-react"))
+      const picker = screen.getByTestId("reaction-picker")
+      expect(picker).toHaveTextContent("Reference: reaction-ref")
+      expect(screen.queryByText("raw-provider-detail")).toBeNull()
+      fireEvent.click(
+        within(picker).getByRole("menuitem", {
+          name: "Retry loading reactions",
+        })
+      )
+      expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+      expect(mocks.threadReact).not.toHaveBeenCalled()
     } finally {
       mocks.reactionOptions = saved
     }

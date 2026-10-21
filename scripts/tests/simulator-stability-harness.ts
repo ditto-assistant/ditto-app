@@ -5414,6 +5414,76 @@ async function runV2ConnectorTouchGestures(page: Page) {
         `the held menu is outside the ${viewport.width}x${viewport.height} viewport: ${JSON.stringify(menuBox)}`
       )
     }
+    // A long selected message must remain readable inside the height-capped
+    // preview. Grow only the cloned preview so the fixture and transcript keep
+    // their original geometry, then use Chromium's touch input to scroll it.
+    const selection = menu.getByTestId("selected-message-preview")
+    const previewExtent = await selection.evaluate((element) => {
+      const content = element.querySelector(".markdown-content")
+      if (!content) return null
+      for (let index = 0; index < 40; index += 1) {
+        const line = document.createElement("p")
+        line.textContent = `Selected message line ${index + 1}`
+        content.append(line)
+      }
+      return {
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+      }
+    })
+    if (
+      !previewExtent ||
+      previewExtent.scrollHeight <= previewExtent.clientHeight + 40
+    ) {
+      throw new Error(
+        `the selected-message preview did not overflow: ${JSON.stringify(previewExtent)}`
+      )
+    }
+    const selectionBox = await selection.boundingBox()
+    if (!selectionBox)
+      throw new Error("the selected-message preview has no box")
+    const transcriptScrollBefore = await page
+      .locator(".v2-connector-chat-scroll")
+      .evaluate((element) => element.scrollTop)
+    const previewTouch = await page.context().newCDPSession(page)
+    const touchX = selectionBox.x + selectionBox.width / 2
+    const touchStartY = selectionBox.y + selectionBox.height * 0.8
+    await previewTouch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: touchX, y: touchStartY }],
+    })
+    for (let step = 1; step <= 6; step += 1) {
+      await previewTouch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [
+          {
+            x: touchX,
+            y: touchStartY - (selectionBox.height * 0.55 * step) / 6,
+          },
+        ],
+      })
+      await page.waitForTimeout(20)
+    }
+    await previewTouch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    })
+    await previewTouch.detach()
+    const previewScrollTop = await selection.evaluate((element) =>
+      Math.round(element.scrollTop)
+    )
+    const transcriptScrollAfter = await page
+      .locator(".v2-connector-chat-scroll")
+      .evaluate((element) => element.scrollTop)
+    if (
+      previewScrollTop < 8 ||
+      !(await menu.isVisible()) ||
+      Math.abs(transcriptScrollAfter - transcriptScrollBefore) > 1
+    ) {
+      throw new Error(
+        `touch drag changed the wrong scroll surface or closed the menu (preview=${previewScrollTop}, transcript=${transcriptScrollBefore}->${transcriptScrollAfter})`
+      )
+    }
     // Telegram's order: reactions above the actions.
     const reactionBar = menu.locator(".v2-connector-menu-reactions")
     if (!(await reactionBar.isVisible())) {

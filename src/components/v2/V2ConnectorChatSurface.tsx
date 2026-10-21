@@ -1188,6 +1188,81 @@ const MessageActions: Component<{
       onRetry: props.actions.retryReactionOptions,
     })
   )
+  const reactionStatus = () => (
+    <div class="v2-connector-reaction-status">
+      <Switch>
+        <Match when={props.actions.reactionOptionsStatus() === "pending"}>
+          {t(msg("Loading reactions…"))}
+        </Match>
+        <Match
+          when={
+            props.actions.reactionOptionsStatus() === "success" ||
+            (props.actions.reactionOptionsStatus() === "error" &&
+              unavailableReactionError())
+          }
+        >
+          {t(msg("Reactions aren't available in this chat"))}
+        </Match>
+        <Match when={props.actions.reactionOptionsStatus() === "error"}>
+          <Show
+            when={inactiveConnectionError()}
+            fallback={
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const action = reactionErrorAction()
+                    if (action) action.onClick()
+                    else props.actions.retryReactionOptions()
+                  }}
+                >
+                  {reactionError().action !== "retry" && reactionErrorAction()
+                    ? reactionErrorAction()!.label
+                    : t(msg("Retry loading reactions"))}
+                </button>
+                <Show
+                  when={
+                    reactionError().action !== "retry" && reactionErrorAction()
+                  }
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={props.actions.retryReactionOptions}
+                  >
+                    {t(msg("Retry loading reactions"))}
+                  </button>
+                </Show>
+                <Show when={reactionError().referenceId}>
+                  {(reference) => (
+                    <span>
+                      {t(msg("Reference: {{reference}}"), {
+                        reference: reference(),
+                      })}
+                    </span>
+                  )}
+                </Show>
+              </>
+            }
+          >
+            <span>
+              {t(msg("Reconnect {{provider}} to use reactions"), {
+                provider: PLATFORM_LABEL[props.platform],
+              })}
+            </span>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={props.actions.onManageConnection}
+            >
+              {t(msg("Manage connection"))}
+            </button>
+          </Show>
+        </Match>
+      </Switch>
+    </div>
+  )
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
@@ -1238,7 +1313,10 @@ const MessageActions: Component<{
         <Show
           when={
             allowed().canReact &&
-            props.actions.reactionOptions().reactions.length > 0
+            (props.actions.reactionOptions().reactions.length > 0 ||
+              props.actions.reactionOptionsStatus() === "pending" ||
+              (props.actions.reactionOptionsStatus() === "error" &&
+                !unavailableReactionError()))
           }
         >
           <button
@@ -1381,9 +1459,7 @@ const MessageActions: Component<{
               </button>
             </Show>
             <Show when={props.actions.reactionOptions().reactions.length === 0}>
-              <span class="v2-connector-reaction-empty">
-                {t(msg("Reactions unavailable"))}
-              </span>
+              {reactionStatus()}
             </Show>
             <Show
               when={
@@ -1529,97 +1605,19 @@ const MessageActions: Component<{
                   quickReactionChoices().length === 0
                 }
               >
-                <div class="v2-connector-reaction-status">
-                  <Switch>
-                    <Match
-                      when={props.actions.reactionOptionsStatus() === "pending"}
-                    >
-                      {t(msg("Loading reactions…"))}
-                    </Match>
-                    <Match
-                      when={
-                        props.actions.reactionOptionsStatus() === "success" ||
-                        (props.actions.reactionOptionsStatus() === "error" &&
-                          unavailableReactionError())
-                      }
-                    >
-                      {t(msg("Reactions aren't available in this chat"))}
-                    </Match>
-                    <Match
-                      when={props.actions.reactionOptionsStatus() === "error"}
-                    >
-                      <Show
-                        when={inactiveConnectionError()}
-                        fallback={
-                          <>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                const action = reactionErrorAction()
-                                if (action) action.onClick()
-                                else props.actions.retryReactionOptions()
-                              }}
-                            >
-                              {reactionError().action !== "retry" &&
-                              reactionErrorAction()
-                                ? reactionErrorAction()!.label
-                                : t(msg("Retry loading reactions"))}
-                            </button>
-                            <Show
-                              when={
-                                reactionError().action !== "retry" &&
-                                reactionErrorAction()
-                              }
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={props.actions.retryReactionOptions}
-                              >
-                                {t(msg("Retry loading reactions"))}
-                              </button>
-                            </Show>
-                            <Show when={reactionError().referenceId}>
-                              {(reference) => (
-                                <span>
-                                  {t(msg("Reference: {{reference}}"), {
-                                    reference: reference(),
-                                  })}
-                                </span>
-                              )}
-                            </Show>
-                          </>
-                        }
-                      >
-                        <span>
-                          {t(msg("Reconnect {{provider}} to use reactions"), {
-                            provider: PLATFORM_LABEL[props.platform],
-                          })}
-                        </span>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={props.actions.onManageConnection}
-                        >
-                          {t(msg("Manage connection"))}
-                        </button>
-                      </Show>
-                    </Match>
-                  </Switch>
-                </div>
+                {reactionStatus()}
               </Show>
               <Show when={props.contextPoint?.touch}>
                 <div
                   class="v2-connector-touch-selection connector-transcript"
                   data-platform={props.platform}
                   aria-hidden="true"
-                  inert
                   data-testid="selected-message-preview"
                 >
                   <div
                     class="connector-message"
                     classList={{ "is-own": props.message.isFromSelf }}
+                    inert
                     ref={(element) => {
                       selectedMessage = element
                     }}

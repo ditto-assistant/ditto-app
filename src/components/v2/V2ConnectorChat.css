@@ -1819,7 +1819,6 @@ button.v2-connector-attachment-state {
   max-height: 42dvh;
   margin-bottom: 12px;
   overflow: hidden auto;
-  pointer-events: none;
 }
 
 .v2-connector-touch-selection .connector-message {
