@@ -12,6 +12,7 @@ import GroupMeAccountDialog from "./GroupMeAccountDialog"
 const mocks = vi.hoisted(() => ({
   app: undefined as NativeApp | undefined,
   syncEnabled: false,
+  historyError: false,
   history: [] as import("@/api/connectors").Connection[],
   connect: vi.fn(async () => ({ ok: { connection: { id: "history" } } })),
   disconnect: vi.fn(async () => ({ ok: undefined })),
@@ -23,7 +24,8 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    isSuccess: true,
+    isSuccess: !mocks.historyError,
+    isError: mocks.historyError,
     isPending: false,
     data: mocks.history,
     refetch: mocks.refetch,
@@ -37,6 +39,7 @@ vi.mock("@/api/connectors", async (importOriginal) => ({
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 beforeEach(() => {
   mocks.syncEnabled = false
+  mocks.historyError = false
   mocks.history = []
   vi.clearAllMocks()
 })
@@ -178,4 +181,33 @@ it("keeps the sync toggle disabled before the personal account is connected", ()
     screen.getByRole("checkbox", { name: /Sync group messages to memory/ })
   ).toBeDisabled()
   expect(mocks.connect).not.toHaveBeenCalled()
+})
+
+it("restores the saved sync state when enabling fails", async () => {
+  mocks.app = makeApp(true)
+  mocks.syncEnabled = true
+  mocks.connect.mockRejectedValueOnce(new Error("Synthetic connect failure"))
+  render(() => <GroupMeAccountDialog onClose={() => {}} />)
+  const toggle = screen.getByRole("checkbox", {
+    name: /Sync group messages to memory/,
+  })
+  fireEvent.click(toggle)
+  await waitFor(() => expect(mocks.notify).toHaveBeenCalled())
+  expect(toggle).not.toBeChecked()
+  expect(toggle).toBeEnabled()
+})
+
+it("offers retry when sync settings cannot be loaded", () => {
+  mocks.app = makeApp(true)
+  mocks.syncEnabled = true
+  mocks.historyError = true
+  render(() => <GroupMeAccountDialog onClose={() => {}} />)
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Sync settings couldn't be loaded"
+  )
+  expect(
+    screen.getByRole("checkbox", { name: /Sync group messages to memory/ })
+  ).toBeDisabled()
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+  expect(mocks.refetch).toHaveBeenCalledOnce()
 })

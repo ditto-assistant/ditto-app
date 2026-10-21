@@ -143,9 +143,12 @@ export default function GroupMeAccountDialog(props: {
                   syncPending() ||
                   !historyQuery.isSuccess
                 }
-                onChange={(event) =>
-                  void changeSync(event.currentTarget.checked)
-                }
+                onChange={(event) => {
+                  const input = event.currentTarget
+                  const enabled = input.checked
+                  input.checked = historyActive()
+                  void changeSync(enabled)
+                }}
                 class="mt-1"
               />
               <span>
@@ -157,7 +160,8 @@ export default function GroupMeAccountDialog(props: {
                     when={syncEnabled()}
                     fallback={
                       <T>
-                        History sync is paused. Your saved messages are kept.
+                        History sync is currently unavailable. Your saved
+                        messages are kept.
                       </T>
                     }
                   >
@@ -169,6 +173,19 @@ export default function GroupMeAccountDialog(props: {
                 </span>
               </span>
             </label>
+            <Show when={syncEnabled() && account() && historyQuery.isError}>
+              <div role="alert" class="mt-3 space-y-2 text-sm">
+                <p>
+                  <T>Sync settings couldn't be loaded. Try again.</T>
+                </p>
+                <Button
+                  variant="outline"
+                  onClick={() => void historyQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Show>
             <p class="mt-4 text-xs text-muted-foreground">
               powered by GroupMe®
             </p>
