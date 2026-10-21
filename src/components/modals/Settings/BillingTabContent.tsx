@@ -407,7 +407,8 @@ const WebBillingTabContent: Component<{
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
       </details>
-      {/* This surface is personal; OrgUsageSection mounts a company-scoped card. */}
+      {/* This surface is personal; organization billing lives in the Admin
+          console. */}
       <div id="personal-auto-top-up" tabIndex={-1}>
         <AutoTopUpCard />
       </div>

@@ -169,10 +169,6 @@ vi.mock("@/components/UsernameAutocomplete", () => ({
   ),
 }))
 
-vi.mock("@/components/modals/Settings/DedicatedGraphsSection", () => ({
-  default: () => null,
-}))
-
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   canEditVisibility,
@@ -185,7 +181,7 @@ const renderPanel = (kg = "") => {
   })
   return render(() => (
     <QueryClientProvider client={queryClient}>
-      <GraphSharingPanel kg={() => kg} ownerCompanyId={() => ""} />
+      <GraphSharingPanel kg={() => kg} />
     </QueryClientProvider>
   ))
 }

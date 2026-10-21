@@ -40,11 +40,15 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
   `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
   `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
-- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
-  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
-  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
-  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
-  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+- UI: company/org administration (members, invite links, company graphs,
+  transfers, org billing) and developer tooling (dedicated graphs, graph keys,
+  apps, Ditto Router endpoints) live in the console repo
+  (`ditto-assistant/console`, served at admin.heyditto.ai and
+  developer.heyditto.ai). The app only links out to them from Settings →
+  Admin & developer (`ConsolesTabContent.tsx`, URLs via `serviceURL`).
+  In-app: `KnowledgeGraphsTabContent.tsx` (`GraphSharingPanel`),
+  `GraphKeyThreadEditor.tsx`, `CompanyInviteAccept.tsx`
+  (`/companies/join/:token`).
 
 ## Essential Commands
 

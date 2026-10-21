@@ -36,7 +36,9 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("groups")).toBe("Memory settings")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
     expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
-    expect(settingsNavTitleForTab("developer")).toBe("App development")
+    expect(settingsNavTitleForTab("consoles")).toBe(
+      "Admin & developer consoles"
+    )
     expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
   })
 })
@@ -103,8 +105,8 @@ describe("visibleSettingsNavItems", () => {
     const ids = visibleSettingsNavItems(() => false).map((item) => item.id)
 
     expect(ids).not.toContain("apps")
-    expect(ids).not.toContain("developer")
-    expect(ids).not.toContain("companies")
+    // The console link-out page needs no flag.
+    expect(ids).toContain("consoles")
     expect(ids).toContain("groups")
     expect(ids).not.toContain("notifications")
     expect(ids).not.toContain("referrals")
@@ -123,7 +125,7 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "usage", "referrals", "companies"],
+      Account: ["general", "friends", "usage", "referrals"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
       "Agents & AI": [
         "instructions",
@@ -131,7 +133,6 @@ describe("settingsNavItems", () => {
         "agents",
         "workflows",
         "models",
-        "endpoints",
       ],
       Connections: [
         "apps",
@@ -142,7 +143,7 @@ describe("settingsNavItems", () => {
         "secrets",
       ],
       "Data & Privacy": ["archived", "import", "passport", "danger"],
-      Advanced: ["developer", "dev"],
+      Advanced: ["consoles", "dev"],
       Support: ["feedback", "about"],
     }
     const items = settingsNavItems()
@@ -163,8 +164,8 @@ describe("settingsNavItems", () => {
       "Support",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(29)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 29)
+    expect(items.map((item) => item.id)).toHaveLength(27)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -182,9 +183,9 @@ describe("settingsNavItems", () => {
       label: "MCP servers & tools",
       pageTitle: "MCP servers & tools",
     })
-    expect(items.find((item) => item.id === "developer")).toMatchObject({
-      label: "App development",
-      pageTitle: "App development",
+    expect(items.find((item) => item.id === "consoles")).toMatchObject({
+      label: "Admin & developer",
+      pageTitle: "Admin & developer consoles",
     })
   })
 
@@ -215,10 +216,10 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("keeps the apps, developer, and dev tabs", () => {
+  it("keeps the apps, consoles, and dev tabs", () => {
     const ids = settingsNavItems().map((item) => item.id)
     expect(ids).toContain("apps")
-    expect(ids).toContain("developer")
+    expect(ids).toContain("consoles")
     expect(ids).toContain("storage")
     expect(ids).toContain("keyboard")
     expect(ids).toContain("dev")
@@ -349,22 +350,6 @@ describe("settingsNavItems", () => {
     expect(icon?.querySelectorAll("path")).toHaveLength(4)
   })
 
-  it("uses the supplied Companies glyph only for the Companies destination", () => {
-    const companiesItem = settingsNavItems().find(
-      (item) => item.id === "companies"
-    )
-    const { container } = render(() => <>{companiesItem?.icon}</>)
-
-    const icon = container.querySelector('[data-v2-icon="companies-settings"]')
-    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
-    expect(icon).toHaveAttribute(
-      "data-v2-provided-icon",
-      "companies-settings-building"
-    )
-    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
-    expect(icon?.querySelectorAll("path")).toHaveLength(5)
-  })
-
   it("uses the supplied Account glyph only for the Account destination", () => {
     const accountItem = settingsNavItems().find((item) => item.id === "general")
     const { container } = render(() => <>{accountItem?.icon}</>)
@@ -408,9 +393,9 @@ describe("settingsNavItems", () => {
     expect(mcpIcon?.querySelectorAll("path")).toHaveLength(6)
   })
 
-  it("uses separate supplied glyphs for Developer and Dev", () => {
+  it("uses separate supplied glyphs for the consoles page and Dev", () => {
     const developerItem = settingsNavItems().find(
-      (item) => item.id === "developer"
+      (item) => item.id === "consoles"
     )
     const devItem = settingsNavItems().find((item) => item.id === "dev")
     const { container } = render(() => (
@@ -466,7 +451,7 @@ describe("settingsNavItems", () => {
     const ids = settingsNavItems().map((item) => item.id)
 
     expect(ids).not.toContain("dev")
-    expect(ids).toContain("developer")
+    expect(ids).toContain("consoles")
   })
 })
 
@@ -475,7 +460,7 @@ describe("primary space navigation", () => {
     const ids = visibleNavigationSpaceItems("settings", () => true).map(
       (item) => item.id
     )
-    expect(ids).toContain("companies")
+    expect(ids).toContain("consoles")
     expect(ids).toContain("preferences")
     for (const tab of [
       "agents",
@@ -493,14 +478,7 @@ describe("primary space navigation", () => {
   it("orders real AI and Connections pages and preserves feature gates", () => {
     expect(
       visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual([
-      "agents",
-      "groups",
-      "workflows",
-      "models",
-      "instructions",
-      "endpoints",
-    ])
+    ).toEqual(["agents", "groups", "workflows", "models", "instructions"])
     expect(
       visibleNavigationSpaceItems("connections", () => false).map(
         (item) => item.id

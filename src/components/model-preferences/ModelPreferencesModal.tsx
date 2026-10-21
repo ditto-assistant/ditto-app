@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { serviceURL } from "@/lib/previewEnvironment"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
@@ -590,14 +591,18 @@ const ManualModelPreferences: Component<{
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
+          {/* Ditto Router endpoints are managed in the Developer console. */}
           <Button
-            type="button"
+            as="a"
             variant="ghost"
+            href={serviceURL("platform", "/endpoints")}
+            target="_blank"
+            rel="noopener noreferrer"
             class="inline-flex h-11 min-h-11 gap-2 rounded-full"
-            onClick={() => setSettingsSurfaceTab("endpoints")}
           >
             <V2Icon name="connections-settings" size={18} />
             <T>Model routing</T>
+            <V2Icon name="forward" size={14} />
           </Button>
           <div class="w-full">
             <ModelBillingSource

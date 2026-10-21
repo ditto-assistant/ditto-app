@@ -2553,38 +2553,56 @@
       "source": "settingsNav"
     },
     {
-      "id": "settings.companies",
-      "title": "Companies",
-      "summary": "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared workspace.",
-      "availability": "conditional",
+      "id": "settings.consoles",
+      "title": "Admin & developer consoles",
+      "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents and API/MCP keys. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "availability": "shipped",
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/settings/companies",
+      "deepLink": "/settings/consoles",
       "exampleQueries": [
         "create a company",
         "invite someone to my team",
-        "manage company members",
-        "add a company domain"
+        "create an inference endpoint",
+        "publish an app",
+        "where did Companies go"
       ],
       "howTo": [
-        "Open Settings → Companies",
-        "Create a company, then invite members or add a verified domain for auto-join",
-        "Assign each member a role (owner, admin, member, or viewer)"
+        "Open Settings → Admin & developer",
+        "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps and keys",
+        "The console opens in a new tab, signed in with the same account"
       ],
       "keywords": [
-        "companies",
+        "admin & developer",
+        "consoles",
+        "console",
+        "admin",
+        "admin console",
+        "developer",
+        "developer console",
         "company",
+        "companies",
         "team",
         "organization",
         "org",
         "members",
-        "invite"
+        "app development",
+        "apps",
+        "publish",
+        "api keys",
+        "admin keys",
+        "router",
+        "ditto router",
+        "model routing",
+        "endpoints",
+        "inference endpoints",
+        "endpoint",
+        "inference",
+        "api key"
       ],
       "requires": [],
-      "requiresAny": [
-        "feature:companies"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2661,44 +2679,6 @@
       "source": "settingsNav"
     },
     {
-      "id": "settings.developer",
-      "title": "App development",
-      "summary": "Developer tools — API keys, app publishing, and admin controls.",
-      "availability": "conditional",
-      "constraints": [
-        "Admin controls require the appropriate administrator role; partner sign-in does not grant it."
-      ],
-      "category": "integrations",
-      "kind": "settings-tab",
-      "deepLink": "/settings/developer",
-      "exampleQueries": [
-        "create an API key",
-        "publish an app",
-        "developer settings"
-      ],
-      "howTo": [
-        "Open Settings → Developer",
-        "Manage keys and apps"
-      ],
-      "keywords": [
-        "app development",
-        "developer",
-        "api keys",
-        "apps",
-        "publish"
-      ],
-      "requires": [],
-      "requiresAny": [
-        "feature:apps"
-      ],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
       "id": "settings.ditto-code",
       "title": "Ditto Code",
       "summary": "Configure Ditto Code agent jobs — the model used for coding tasks and custom instructions.",
@@ -2723,53 +2703,6 @@
       ],
       "requires": [],
       "requiresAny": [],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
-      "id": "settings.endpoints",
-      "title": "Model routing",
-      "summary": "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
-      "availability": "conditional",
-      "constraints": [],
-      "category": "integrations",
-      "kind": "settings-tab",
-      "deepLink": "/ai/router",
-      "exampleQueries": [
-        "create an inference endpoint",
-        "how much has Ditto saved me on inference",
-        "what's my endpoint base URL"
-      ],
-      "howTo": [
-        "Open Agents & AI → Model routing",
-        "Create or pick an endpoint, then copy its base URL and key into your tool",
-        "Open an endpoint's settings to see the cost-savings breakdown"
-      ],
-      "keywords": [
-        "model routing",
-        "endpoints",
-        "router",
-        "ditto router",
-        "inference",
-        "inference endpoints",
-        "api endpoints",
-        "cost savings",
-        "savings",
-        "endpoint",
-        "base url",
-        "api key",
-        "cost",
-        "openai compatible",
-        "anthropic compatible"
-      ],
-      "requires": [],
-      "requiresAny": [
-        "feature:apps"
-      ],
       "platforms": [
         "web",
         "ios",

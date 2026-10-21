@@ -68,28 +68,28 @@ describe("settings view routes", () => {
     })
   })
 
-  it("builds the branded Router path for the endpoints tab", () => {
+  it("builds the consoles path", () => {
     expect(
       buildViewPath({
         surface: "settings",
         threadId: null,
-        settingsTab: "endpoints",
+        settingsTab: "consoles",
         memoriesTab: "map",
       })
-    ).toBe("/ai/router")
+    ).toBe("/settings/consoles")
   })
 
-  it("parses the canonical Router path to the endpoints tab", () => {
-    expect(parsePathToView("/settings/router")).toMatchObject({
-      surface: "ai",
-      settingsTab: "endpoints",
-    })
-  })
-
-  it("redirects the legacy Endpoints path to the endpoints tab", () => {
-    expect(parsePathToView("/settings/endpoints")).toMatchObject({
-      surface: "ai",
-      settingsTab: "endpoints",
+  // Companies, App development and Model routing moved to the consoles; their
+  // old paths land on the page that links there.
+  it.each([
+    "/settings/router",
+    "/settings/endpoints",
+    "/settings/companies",
+    "/settings/developer",
+  ])("sends the retired %s path to the consoles page", (path) => {
+    expect(parsePathToView(path)).toMatchObject({
+      surface: "settings",
+      settingsTab: "consoles",
     })
   })
 })
@@ -99,7 +99,8 @@ describe("configuration navigation spaces", () => {
     ["/ai", "ai", "agents"],
     ["/ai/", "ai", "agents"],
     ["/ai/models", "ai", "models"],
-    ["/ai/router", "ai", "endpoints"],
+    ["/ai/router", "settings", "consoles"],
+    ["/ai/endpoints", "settings", "consoles"],
     ["/ai/unknown", "ai", "agents"],
     ["/ai/apps", "ai", "agents"],
     ["/connections", "connections", "apps"],
@@ -125,7 +126,7 @@ describe("configuration navigation spaces", () => {
   it.each([
     ["ai", "agents", "/ai/agents"],
     ["ai", "models", "/ai/models"],
-    ["ai", "endpoints", "/ai/router"],
+    ["settings", "consoles", "/settings/consoles"],
     ["ai", "apps", "/ai/agents"],
     ["connections", "apps", "/connections/apps"],
     ["connections", "mcp", "/connections/mcp"],

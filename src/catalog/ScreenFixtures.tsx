@@ -1,11 +1,9 @@
-import { AppResponseSchema } from "@/api/appStore"
 import { AutomationRunSchema } from "@/api/automations"
 import { RecipeRunSchema } from "@/api/recipes"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import ArtifactsModal from "@/components/ArtifactsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import RegionBlocked from "@/screens/RegionBlocked"
 import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
 import {
@@ -32,8 +30,6 @@ import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import ComposeModal from "@/components/modals/ComposeModal"
 import { GoogleWorkspacePanel } from "@/components/modals/Settings/GoogleWorkspacePanel"
-import GraphKeysList from "@/components/modals/Settings/GraphKeysList"
-import { EndpointHealthPanel } from "@/components/modals/Settings/EndpointHealthPanel"
 import { ComposeProvider, useComposeContext } from "@/contexts/ComposeContext"
 import { ThreadProvider } from "@/hooks/useThreads"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
@@ -715,40 +711,12 @@ function OrganizationReviewFixture() {
   onCleanup(clearFileSuggestionReviewRequest)
   return <V2FileSuggestionsReviewDialog />
 }
-function AppMetadataFixture() {
-  const [root, setRoot] = createSignal<HTMLDivElement>()
-  onMount(() =>
-    root()
-      ?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')
-      ?.click()
-  )
-  const app = AppResponseSchema.parse({
-    appID: "catalog-app",
-    name: "Workspace assistant",
-    enabled: true,
-    metadata: {
-      description:
-        "A shared workspace for team documents, conversations, and decisions.",
-      landingURL: "https://example.com",
-      appURL: "https://app.example.com",
-    },
-  })
-  return (
-    <Panel>
-      <div ref={setRoot}>
-        <AppMetadataEditor app={app} />
-      </div>
-    </Panel>
-  )
-}
-
 export const fixtureIds: string[] = [
   "workflow-run",
   "recipe-run",
   "model-picker",
   "region-blocked",
   "file-organize-review",
-  "app-metadata",
   "artifacts-hub",
 
   "task-detail",
@@ -767,8 +735,6 @@ export const fixtureIds: string[] = [
   "document-docx",
   "text-attachment",
   "google-workspace",
-  "graph-keys",
-  "endpoint-health",
 
   "keyboard-help",
   "whats-new",
@@ -832,9 +798,6 @@ export default function ScreenFixtures(props: { id: string }) {
       </Match>
       <Match when={props.id === "file-organize-review"}>
         <OrganizationReviewFixture />
-      </Match>
-      <Match when={props.id === "app-metadata"}>
-        <AppMetadataFixture />
       </Match>
       <Match when={props.id === "artifacts-hub"}>
         <ThreadProvider directoryOnly>
@@ -917,16 +880,6 @@ export default function ScreenFixtures(props: { id: string }) {
       <Match when={props.id === "google-workspace"}>
         <Panel>
           <GoogleWorkspacePanel />
-        </Panel>
-      </Match>
-      <Match when={props.id === "graph-keys"}>
-        <Panel>
-          <GraphKeysList appId="sim-research" />
-        </Panel>
-      </Match>
-      <Match when={props.id === "endpoint-health"}>
-        <Panel>
-          <EndpointHealthPanel endpointId="sim-endpoint-coding" open />
         </Panel>
       </Match>
       <Match when={props.id === "keyboard-help"}>

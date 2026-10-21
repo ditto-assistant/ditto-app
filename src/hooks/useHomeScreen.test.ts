@@ -166,8 +166,10 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("code-mode-docs")).toBe("apps")
   })
 
-  it("resolves the developer tab", () => {
-    expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  it("sends the retired org and developer tabs to the consoles page", () => {
+    expect(normalizeSettingsSurfaceTab("consoles")).toBe("consoles")
+    for (const tab of ["developer", "companies", "endpoints", "router"])
+      expect(normalizeSettingsSurfaceTab(tab)).toBe("consoles")
   })
 })
 

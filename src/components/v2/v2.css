@@ -11710,6 +11710,23 @@ html.dark .v2-mobile-sidebar-wave {
   gap: 8px;
 }
 
+/* External console destinations: the host doubles as a "leaves the app" cue
+   beside the arrow, and drops on narrow rows so the description keeps room. */
+.v2-settings-console-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .v2-settings-console-link > span {
+    display: none;
+  }
+}
+
 /* Whole-row Settings destinations use a real stretched button or link. Any
    inline controls sit in a pointer-isolated sibling above it, so the DOM never
    nests one interactive element inside another. */
