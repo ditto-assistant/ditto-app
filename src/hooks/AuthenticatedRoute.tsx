@@ -37,8 +37,9 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
         location.pathname
       )
       const connectorDestination =
-        /^\/settings\/apps\/?$/.test(location.pathname) &&
-        new URLSearchParams(location.search).has("connect")
+        /^\/(?:settings\/apps|connections(?:\/apps)?)\/?$/.test(
+          location.pathname
+        ) && new URLSearchParams(location.search).has("connect")
       if (
         props.preserveRedirect === false &&
         !invitationDestination &&

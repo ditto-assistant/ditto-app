@@ -1,11 +1,14 @@
 # Connector setup and management links
 
-Canonical GroupMe URL: **https://app.heyditto.ai/settings/apps?connect=groupme**
+Canonical GroupMe URL: **https://app.heyditto.ai/connections/apps?connect=groupme**
 
-Use `/settings/apps?connect=<catalog-id>` for any connector. The identifier is
+Use `/connections/apps?connect=<catalog-id>` for native connectors and Composio toolkits. The identifier is
 its stable native app/connector id or Composio toolkit slug, never its display
 name, connection id, or another person's account id. Lowercase ids are canonical;
 existing hyphen/underscore toolkit aliases remain supported.
+
+The existing `/settings/apps?connect=<catalog-id>` alias remains supported and
+normalizes to `/connections/apps` after sign-in.
 
 The URL selects the existing Apps & services entry and opens its normal setup
 or management surface after the feature flags and connector catalog load. GroupMe
