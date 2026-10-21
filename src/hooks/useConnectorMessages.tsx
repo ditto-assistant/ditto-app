@@ -133,6 +133,8 @@ export interface UseConnectorMessagesResult {
   /** Toggle this account's reaction on a message ("" clears it). */
   react: (messageID: string, emoji: string) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
+  reactionOptionsStatus: Accessor<"pending" | "error" | "success">
+  retryReactionOptions: () => void
   /** Rewrite one of the user's own messages. */
   edit: (messageID: string, text: string) => void
   /** Delete a message, optionally for everyone in the conversation. */
@@ -732,6 +734,10 @@ export function useConnectorMessages(
           customAllowed: false,
         }
       )
+    },
+    reactionOptionsStatus: () => reactionOptionsQuery.status,
+    retryReactionOptions: () => {
+      void reactionOptionsQuery.refetch()
     },
     edit: (messageID: string, text: string) => {
       const id = sessionID()

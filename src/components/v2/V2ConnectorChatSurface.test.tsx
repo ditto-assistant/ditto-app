@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
   threadSend: vi.fn(),
   threadReact: vi.fn(),
+  retryReactionOptions: vi.fn(),
+  reactionOptionsStatus: "success" as "pending" | "error" | "success",
   threadEdit: vi.fn(),
   threadRemove: vi.fn(),
   threadRefresh: vi.fn(() => Promise.resolve()),
@@ -222,6 +224,8 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       send: mocks.threadSend,
       react: mocks.threadReact,
       reactionOptions: () => mocks.reactionOptions,
+      reactionOptionsStatus: () => mocks.reactionOptionsStatus,
+      retryReactionOptions: mocks.retryReactionOptions,
       edit: mocks.threadEdit,
       remove: mocks.threadRemove,
       isSending: () => mocks.threadSending,
@@ -324,6 +328,8 @@ beforeEach(() => {
   mocks.messagesSource = undefined
   mocks.threadSend.mockClear()
   mocks.threadReact.mockClear()
+  mocks.retryReactionOptions.mockClear()
+  mocks.reactionOptionsStatus = "success"
   mocks.threadEdit.mockClear()
   mocks.threadRemove.mockClear()
   mocks.threadRefresh.mockClear()
@@ -3459,6 +3465,45 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(menu).toBeTruthy()
       expect(menu.querySelector(".v2-connector-menu-reactions")).toBeNull()
       expect(screen.queryByTestId("action-react")).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("offers a retry when reaction choices fail to load", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      await hold(rowFor("500"))
+      const retry = screen.getByRole("menuitem", {
+        name: "Retry loading reactions",
+      })
+      fireEvent.click(retry)
+      expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+      expect(screen.getByTestId("message-menu")).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("distinguishes disabled reactions from a failed request", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reactions aren't available in this chat")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Retry loading reactions" })
+      ).toBeNull()
     } finally {
       mocks.reactionOptions = saved
     }

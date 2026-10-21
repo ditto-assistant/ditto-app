@@ -1920,6 +1920,24 @@ button.v2-connector-attachment-state {
   background: var(--muted) !important;
 }
 
+.v2-connector-reaction-status {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding: 8px 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.v2-connector-reaction-status button {
+  min-height: 44px;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0;
+  color: var(--foreground);
+}
+
 /* Action rows: comfortable targets, with the separator Telegram uses between
    the ordinary actions and the destructive one. */
 .v2-connector-message-menu > button {

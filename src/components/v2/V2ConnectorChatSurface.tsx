@@ -874,6 +874,8 @@ interface MessageRowActions {
     reactions: { emoji: string; title: string }[]
     customAllowed: boolean
   }
+  reactionOptionsStatus: () => "pending" | "error" | "success"
+  retryReactionOptions: () => void
 }
 
 /**
@@ -1483,6 +1485,39 @@ const MessageActions: Component<{
                     <SmilePlus size={17} aria-hidden="true" />
                     {t(msg("React"))}
                   </button>
+                </div>
+              </Show>
+              <Show
+                when={
+                  props.contextPoint &&
+                  allowed().canReact &&
+                  quickReactionChoices().length === 0
+                }
+              >
+                <div class="v2-connector-reaction-status">
+                  <Switch>
+                    <Match
+                      when={props.actions.reactionOptionsStatus() === "pending"}
+                    >
+                      {t(msg("Loading reactions…"))}
+                    </Match>
+                    <Match
+                      when={props.actions.reactionOptionsStatus() === "error"}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={props.actions.retryReactionOptions}
+                      >
+                        {t(msg("Retry loading reactions"))}
+                      </button>
+                    </Match>
+                    <Match
+                      when={props.actions.reactionOptionsStatus() === "success"}
+                    >
+                      {t(msg("Reactions aren't available in this chat"))}
+                    </Match>
+                  </Switch>
                 </div>
               </Show>
               <Show when={props.contextPoint?.touch}>
@@ -3526,6 +3561,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
     reactionOptions: thread.reactionOptions,
+    reactionOptionsStatus: thread.reactionOptionsStatus,
+    retryReactionOptions: thread.retryReactionOptions,
   }
 
   // ------------------------------------------------------------- @mentions
