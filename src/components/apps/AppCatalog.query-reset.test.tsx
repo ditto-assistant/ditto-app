@@ -19,6 +19,7 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
+  initialNextPage: false,
 }))
 const googleDrive = {
   slug: "googledrive",
@@ -57,7 +58,13 @@ vi.mock("@/api/composio", async (importOriginal) => {
   return {
     ...actual,
     listComposioApps: () =>
-      (state.pending?.promise ?? Promise.resolve(response)).then((ok) => ({
+      (
+        state.pending?.promise ??
+        Promise.resolve({
+          ...response,
+          ...(state.initialNextPage ? { nextCursor: "more" } : {}),
+        })
+      ).then((ok) => ({
         ok,
       })),
   }
@@ -92,6 +99,7 @@ async function waitForQuery(
 
 beforeEach(() => {
   state.pending = undefined
+  state.initialNextPage = false
   localStorage.clear()
 })
 afterEach(() => cleanup())
@@ -167,5 +175,59 @@ describe("AppCatalog query resets", () => {
       expect(alias).toHaveValue("QA unsaved label")
       expect(document.activeElement).toBe(alias)
     }
+  })
+  it("keeps matching native rows while a new catalog search has placeholder pagination", async () => {
+    state.initialNextPage = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "github-native",
+              name: "GitHub",
+              description: "Code access",
+              categories: ["Developer tools"],
+              connected: true,
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Open Google Drive" })
+    const pending = deferred<unknown>()
+    state.pending = pending
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "GitHub" } }
+    )
+    const searchKey = [
+      "composio-apps",
+      "catalog-user",
+      "GitHub",
+      "",
+      "",
+      false,
+      "alphabetical",
+      50,
+      "",
+    ]
+    await waitFor(() =>
+      expect(client.getQueryState(searchKey)?.fetchStatus).toBe("fetching")
+    )
+    expect(
+      screen.getByRole("button", { name: "Open GitHub" })
+    ).toBeInTheDocument()
+    pending.resolve({ apps: [], total: 0, categories: ["Developer tools"] })
+    await waitFor(() =>
+      expect(client.getQueryState(searchKey)?.fetchStatus).toBe("idle")
+    )
+    expect(
+      screen.getByRole("button", { name: "Open GitHub" })
+    ).toBeInTheDocument()
   })
 })

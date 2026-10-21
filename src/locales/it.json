@@ -8348,5 +8348,15 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "All apps": "Tutte le app",
+  "Open Connectors": "Apri connettori",
+  "Search apps to connect…": "Cerca app da collegare…",
+  "Search all apps": "Cerca in tutte le app",
+  "App category: {{category}}": "Categoria app: {{category}}",
+  "Categories": "Categorie",
+  "Find category": "Trova categoria",
+  "Search categories…": "Cerca categorie…",
+  "Category choices": "Opzioni di categoria",
+  "No categories match. Try another word.": "Nessuna categoria corrispondente. Prova un’altra parola."
 }

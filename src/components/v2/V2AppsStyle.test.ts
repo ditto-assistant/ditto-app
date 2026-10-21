@@ -141,23 +141,6 @@ describe("Apps tab consolidation", () => {
     expect(appsTab).toContain("if (chatAppsEnabled()) chat.retryLists()")
   })
 
-  it("renders app invitations as flat settings rows without changing acceptance", () => {
-    const invitations = appsTab.slice(
-      appsTab.indexOf("const MyInvites"),
-      appsTab.indexOf("// ===== discover")
-    )
-
-    expect(invitations).toContain("<V2SettingsRow")
-    expect(invitations).not.toContain("<Card")
-    expect(invitations).not.toContain("<CardContent")
-    // Rows are retained + keyed rather than re-derived per render, so a
-    // background refresh cannot blank or remount the list (#2628).
-    expect(invitations).toContain("useRetainedQueryData(invites)")
-    expect(invitations).toContain("reconcile(invitesData()?.invites ?? [], {")
-    expect(invitations).toContain("disabled={accept.isPending}")
-    expect(invitations).toContain("accept.mutate(inv.token)")
-  })
-
   it("drops the separate Connections tab and redirects its deep links", () => {
     expect(settingsNav).not.toContain('id: "connections"')
     expect(settingsNav).toContain('"telegram"')

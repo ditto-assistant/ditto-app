@@ -874,14 +874,17 @@ export const AppCatalog: Component<{
     return mergeDirectoryEntries(entries, [
       {
         apps: pages().flatMap((page) => page.apps),
-        hasNextPage: !!catalog.hasNextPage && !catalog.isError,
+        hasNextPage:
+          pages().length > 0 && !!catalog.hasNextPage && !catalog.isError,
       },
       ...(showingConnectedIssues()
         ? [
             {
               apps: issuePages().flatMap((page) => page.apps),
               hasNextPage:
-                !!connectedIssues.hasNextPage && !connectedIssues.isError,
+                issuePages().length > 0 &&
+                !!connectedIssues.hasNextPage &&
+                !connectedIssues.isError,
             },
           ]
         : []),

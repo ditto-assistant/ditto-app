@@ -119,3 +119,12 @@ Hosted Escape reproduction found category dismissal also exiting the surrounding
 ## Noninteractive row coverage
 
 The full hosted catalog exposed a second layout branch: no-auth apps and Coming soon notices use the noninteractive shared Settings row, which does not carry data-has-icon. Those rows were 100px on desktop (and taller on phones) while actionable rows were 72px. The directory now applies its grid to both shared row variants, keeping no-auth and Coming soon entries noninteractive. The existing simulator fixture /connections/apps?nativeState=write-upgrade exercises the same noninteractive Settings row through TeamSnap ONE. TeamSnap ONE measured 100px before the selector fix; follow-up geometry records the fixed desktop/mobile branch. Hosted no-auth entries (AllTrails MCP and Aiwyn Tax MCP) are additional real-catalog coverage targets.
+
+## Review dispositions
+
+- Hiding the five Ditto app/access component families is the owner's explicit scope, not an accidental regression. The obsolete invitation-row source-string test was retired with the hidden panel; provider/account controls remain mounted as before.
+- Pagination cursors now require a loaded page for the current query, for both healthy and problem streams. The real-query pending-search test already passed before this defensive guard, so it is not claimed as a reproduced regression.
+- Ten new directory/navigation strings are present across all nine supported locale catalogs, with category placeholders preserved and lockfile source hashes updated. Unrelated baseline extraction gaps were not included.
+- The fresh hosted client served the 9a88237 overlay marker and confirmed Escape leaves the directory open and restores the category trigger. An older already-open client had retained the previous bundle.
+
+Final affected validation: 122 focused tests across the catalog/category/cursor/reset/navigation/style suites passed, plus the previously passing 209 Settings/V2/WorkflowEditor tests: 331 total across 13 suites. Typecheck and changed-source lint passed again. No provider authorization or production mutation was performed.
