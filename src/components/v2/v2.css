@@ -11715,6 +11715,9 @@ html.dark .v2-mobile-sidebar-wave {
 .v2-settings-console-link {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  /* Both console rows share a trailing column, so the arrows line up. */
+  min-width: 152px;
   gap: 6px;
   color: var(--v2-muted);
   font-size: 12px;
@@ -11722,6 +11725,10 @@ html.dark .v2-mobile-sidebar-wave {
 }
 
 @media (max-width: 520px) {
+  .v2-settings-console-link {
+    min-width: 0;
+  }
+
   .v2-settings-console-link > span {
     display: none;
   }

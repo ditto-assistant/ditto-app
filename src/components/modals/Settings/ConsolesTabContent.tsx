@@ -1,8 +1,8 @@
 import {
   CompaniesSettings,
   DeveloperSettings,
-  ExternalLink,
 } from "@/components/v2/V2AppIcons"
+import { V2Icon } from "@/components/v2/V2Brand"
 import {
   V2SettingsActionRow,
   V2SettingsGroup,
@@ -48,7 +48,7 @@ export default function ConsolesTabContent() {
           trailing={
             <span class="v2-settings-console-link">
               <span>{displayHost(adminURL())}</span>
-              <ExternalLink class="h-4 w-4" aria-hidden="true" />
+              <V2Icon name="external" size={14} />
             </span>
           }
           href={adminURL()}
@@ -68,7 +68,7 @@ export default function ConsolesTabContent() {
           trailing={
             <span class="v2-settings-console-link">
               <span>{displayHost(developerURL())}</span>
-              <ExternalLink class="h-4 w-4" aria-hidden="true" />
+              <V2Icon name="external" size={14} />
             </span>
           }
           href={developerURL()}
