@@ -106,7 +106,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe("GroupMe shared account connection", () => {
+describe("account-based history connection", () => {
   it.each([false, true])(
     "explains memory import and selects listed accounts, multiple=%s",
     async (multiSelect) => {
@@ -127,9 +127,9 @@ describe("GroupMe shared account connection", () => {
       })
       renderDialog(
         () => ({
-          id: "groupme",
+          id: "account-app",
           name: "GroupMe",
-          logoKey: "groupme",
+          logoKey: "account-app",
           description: "",
           bot: null,
           botInstalls: 0,
@@ -137,10 +137,10 @@ describe("GroupMe shared account connection", () => {
           needsAttention: false,
           comingSoon: false,
           connector: {
-            id: "groupme",
+            id: "account-app",
             name: "GroupMe",
             authKind: "account",
-            logoKey: "groupme",
+            logoKey: "account-app",
             enabled: true,
             comingSoon: false,
             officialApi: true,
@@ -161,7 +161,7 @@ describe("GroupMe shared account connection", () => {
         screen.getByRole("button", { name: "Connect", exact: true })
       )
       await waitFor(() =>
-        expect(onConnect).toHaveBeenCalledWith("groupme", { start: "1" })
+        expect(onConnect).toHaveBeenCalledWith("account-app", { start: "1" })
       )
       await waitFor(() =>
         expect(
@@ -184,7 +184,7 @@ describe("GroupMe shared account connection", () => {
         screen.getByRole("button", { name: "Connect", exact: true })
       )
       await waitFor(() =>
-        expect(onConnect).toHaveBeenLastCalledWith("groupme", {
+        expect(onConnect).toHaveBeenLastCalledWith("account-app", {
           nativeConnectionID: multiSelect
             ? "native-account,second-account"
             : "native-account",
@@ -222,14 +222,14 @@ it.each([
     })
     renderDialog(
       () => ({
-        ...makeApp(makeConnection({ provider: "groupme" })),
+        ...makeApp(makeConnection({ provider: "account-app" })),
         connection: undefined,
         connected: false,
         connector: {
-          id: "groupme",
+          id: "account-app",
           name: "GroupMe",
           authKind: "account",
-          logoKey: "groupme",
+          logoKey: "account-app",
           enabled: true,
           comingSoon: false,
           officialApi: true,
@@ -255,7 +255,7 @@ it.each([
       screen.getByRole("button", { name: "Connect", exact: true })
     )
     await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2))
-    expect(onConnect).toHaveBeenLastCalledWith("groupme", { start: "1" })
+    expect(onConnect).toHaveBeenLastCalledWith("account-app", { start: "1" })
   }
 )
 
@@ -755,3 +755,60 @@ describe("ChatAppDialog chat app bonus offer (DITTO-1070)", () => {
     expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
   })
 })
+
+vi.mock("@/components/apps/GroupMeAccountDialog", () => ({
+  default: (props: { historyActive?: boolean }) => (
+    <section role="dialog" aria-label="Unified GroupMe">
+      <button>Connect GroupMe</button>
+      <span>{props.historyActive ? "Sync active" : "Sync inactive"}</span>
+    </section>
+  ),
+}))
+it("opens GroupMe directly in its unified account flow", () => {
+  renderDialog(() => ({
+    id: "groupme",
+    name: "GroupMe",
+    logoKey: "groupme",
+    description: "",
+    bot: null,
+    botInstalls: 0,
+    connected: false,
+    needsAttention: false,
+    comingSoon: false,
+  }))
+  expect(screen.getAllByRole("dialog")).toHaveLength(1)
+  expect(screen.getByRole("button", { name: "Connect GroupMe" })).toBeVisible()
+  expect(screen.queryByText("Chat history")).toBeNull()
+})
+
+it.each([
+  ["active", false, true],
+  ["active", true, false],
+  ["pending", false, false],
+  ["error", false, false],
+  ["disconnected", false, false],
+] as const)(
+  "reports GroupMe history status %s with reconnect %s accurately",
+  (status, needsReconnect, active) => {
+    renderDialog(() => ({
+      id: "groupme",
+      name: "GroupMe",
+      logoKey: "groupme",
+      description: "",
+      bot: null,
+      botInstalls: 0,
+      connected: true,
+      needsAttention: false,
+      comingSoon: false,
+      connection: {
+        id: "synthetic",
+        provider: "groupme",
+        status,
+        needsReconnect,
+      },
+    }))
+    expect(
+      screen.getByText(active ? "Sync active" : "Sync inactive")
+    ).toBeVisible()
+  }
+)

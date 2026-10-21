@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createSignal, For, type JSX, on, Show } from "solid-js"
 import type { NativeApp, NativeAppConnection } from "@/api/nativeApps"
 import {
   disconnectNativeApp,
@@ -33,6 +33,7 @@ export default function NativeAppConnectionDialog(props: {
   onOpenChange: (open: boolean) => void
   onRetry: () => void
   onManageChat?: (appId: string) => void
+  children?: JSX.Element
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -368,7 +369,7 @@ export default function NativeAppConnectionDialog(props: {
                   </T>
                 </p>
               </Show>
-              <Show when={sharedChat()}>
+              <Show when={sharedChat() && app().id !== "groupme"}>
                 <p class="text-sm text-muted-foreground">
                   <Show
                     when={app().id === "groupme"}
@@ -509,6 +510,7 @@ export default function NativeAppConnectionDialog(props: {
                   </div>
                 )}
               </For>
+              {props.children}
               <p class="text-xs leading-5 text-muted-foreground">
                 <T>
                   Ditto uses your selected account by default. Disconnecting

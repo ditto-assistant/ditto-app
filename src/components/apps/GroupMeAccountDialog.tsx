@@ -7,8 +7,11 @@ import { Button } from "@/components/ui/button"
 import { SettingsAppDialog } from "@/components/modals/Settings/SettingsAppShell"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 
-/** Reuse the existing account lifecycle and OAuth UI from the chat dialog. */
-export default function GroupMeAccountDialog(props: { onClose: () => void }) {
+/** One GroupMe connection for chats and agent tools, with sync as a setting. */
+export default function GroupMeAccountDialog(props: {
+  onClose: () => void
+  historyActive?: boolean
+}) {
   const query = useNativeApps()
   const data = useRetainedQueryData(query)
   const app = () => data()?.apps.find((entry) => entry.id === "groupme")
@@ -58,12 +61,42 @@ export default function GroupMeAccountDialog(props: { onClose: () => void }) {
     >
       {(account) => (
         <NativeAppConnectionDialog
-          app={account()}
+          app={{
+            ...account(),
+            description:
+              "Read conversations and send approved group messages in Ditto.",
+          }}
           open
           onOpenChange={close}
           onRetry={() => void query.refetch()}
-          onManageChat={props.onClose}
-        />
+        >
+          <section class="border-t border-border pt-4">
+            <label class="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={props.historyActive ?? false}
+                disabled
+                class="mt-1"
+              />
+              <span>
+                <span class="block font-medium">
+                  <T>Sync group messages to memory</T>
+                </span>
+                <span class="mt-1 block text-xs text-muted-foreground">
+                  <Show
+                    when={props.historyActive}
+                    fallback={<T>History sync is currently unavailable.</T>}
+                  >
+                    <T>Your group messages sync automatically.</T>
+                  </Show>
+                </span>
+              </span>
+            </label>
+            <p class="mt-4 text-xs text-muted-foreground">
+              powered by GroupMe®
+            </p>
+          </section>
+        </NativeAppConnectionDialog>
       )}
     </Show>
   )

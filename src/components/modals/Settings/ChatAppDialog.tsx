@@ -178,13 +178,6 @@ export const ChatAppDialog: Component<{
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
-  const [managingGroupMe, setManagingGroupMe] = createSignal(false)
-  createEffect(
-    on(
-      () => props.app?.id,
-      () => setManagingGroupMe(false)
-    )
-  )
   const billingAvailable = () =>
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
@@ -203,10 +196,12 @@ export const ChatAppDialog: Component<{
 
   return (
     <>
-      <Show when={props.app}>
+      <Show
+        when={props.app && props.app.id !== "groupme" ? props.app : undefined}
+      >
         {(app) => (
           <SettingsAppDialog
-            open={!!props.app && !managingGroupMe()}
+            open={!!props.app}
             onOpenChange={props.onOpenChange}
             icon={
               <ConnectorLogo
@@ -253,33 +248,6 @@ export const ChatAppDialog: Component<{
                   Settings › Usage to connect this app.
                 </T>
               </p>
-            </Show>
-            <Show when={app().id === "groupme"}>
-              <SettingsAppSection
-                title={<T>Personal account</T>}
-                description={
-                  <T>
-                    Use the same GroupMe account for chat, memories, and agent
-                    tools.
-                  </T>
-                }
-              >
-                <Button
-                  variant="outline"
-                  onClick={() => setManagingGroupMe(true)}
-                >
-                  <T>Manage GroupMe account</T>
-                </Button>
-                <p class="mt-2 text-xs text-muted-foreground">
-                  <T>
-                    Sign in through GroupMe, then choose that account for chat
-                    history below.
-                  </T>
-                </p>
-                <p class="mt-2 text-xs text-muted-foreground">
-                  powered by GroupMe®
-                </p>
-              </SettingsAppSection>
             </Show>
             <SettingsAppSection
               title={
@@ -384,11 +352,15 @@ export const ChatAppDialog: Component<{
           </SettingsAppDialog>
         )}
       </Show>
-      <Show when={props.app?.id === "groupme" && managingGroupMe()}>
+      <Show when={props.app?.id === "groupme"}>
         <GroupMeAccountDialog
+          historyActive={
+            props.app?.connection?.status === "active" &&
+            !props.app.connection.needsReconnect
+          }
           onClose={() => {
-            setManagingGroupMe(false)
             props.onRefresh()
+            props.onOpenChange(false)
           }}
         />
       </Show>
