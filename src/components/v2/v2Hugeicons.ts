@@ -1,6 +1,7 @@
 import type { IconSvgObject } from "@hugeicons/core-free-icons/types"
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon"
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon"
+import ArrowUpRight01Icon from "@hugeicons/core-free-icons/ArrowUpRight01Icon"
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon"
 import Attachment01Icon from "@hugeicons/core-free-icons/Attachment01Icon"
 import Bookmark02Icon from "@hugeicons/core-free-icons/Bookmark02Icon"
@@ -78,6 +79,7 @@ const hugeiconDataByName = {
   ArrowExpandDiagonal01Icon,
   ArrowShrink02Icon,
   ArrowRight01Icon,
+  ArrowUpRight01Icon,
   ArrowUp01Icon,
   Attachment01Icon,
   Bookmark02Icon,
@@ -212,6 +214,7 @@ export const V2_HUGEICON_SOURCE = {
   down: "ArrowDown01Icon",
   edit: "Edit02Icon",
   expand: "ArrowExpandDiagonal01Icon",
+  external: "ArrowUpRight01Icon",
   eye: "ViewIcon",
   "file-audio": "FileAudioIcon",
   "file-code": "FileCodeIcon",

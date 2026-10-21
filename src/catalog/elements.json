@@ -796,19 +796,6 @@
     "route": "/login"
   },
   {
-    "id": "element-mcpkeys-new-key-display-new-key-display",
-    "label": "New Key Display",
-    "group": "API keys",
-    "source": "src/components/MCPKeys/NewKeyDisplay.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 9,
-    "endLine": 63,
-    "route": "/ai/router",
-    "screenId": "ai-router",
-    "contextDepth": 1
-  },
-  {
     "id": "element-markdown-renderer-markdown-file-mention",
     "label": "Markdown File Mention",
     "group": "Shared",
@@ -1713,20 +1700,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-agents-agent-actions-menu-agent-actions-menu",
-    "label": "Agent Actions Menu",
-    "group": "Agent management",
-    "source": "src/components/agents/AgentActionsMenu.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Closed", "Open", "Enabled", "Disabled"],
-    "line": 38,
-    "endLine": 145,
-    "route": "/ai/router",
-    "screenId": "ai-router",
-    "contextDepth": 1
-  },
-  {
     "id": "element-agents-agent-connection-form-agent-picker",
     "label": "Agent Picker",
     "group": "Agent management",
@@ -2435,41 +2408,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-automations-code-mode-docs-surface-code-mode-toggle",
-    "label": "Code Mode Toggle",
-    "group": "Automations",
-    "source": "src/components/automations/CodeModeDocsSurface.tsx",
-    "kind": "composite",
-    "states": [
-      "Enabled",
-      "Disabled",
-      "Unchecked",
-      "Checked",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "fixture": "{\"localComponent\":\"CodeModeToggle\"}",
-    "line": 24,
-    "endLine": 58,
-    "screenId": "settings-code-mode",
-    "route": "/settings/code-mode"
-  },
-  {
-    "id": "element-automations-code-mode-docs-surface-code-mode-docs-surface",
-    "label": "Code Mode Docs Surface",
-    "group": "Automations",
-    "source": "src/components/automations/CodeModeDocsSurface.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Closed", "Open", "Loading", "Ready", "Error"],
-    "selector": ".main-surface-shell",
-    "line": 67,
-    "endLine": 141,
-    "screenId": "settings-code-mode",
-    "route": "/settings/code-mode"
-  },
-  {
     "id": "element-automations-code-mode-editor-code-mode-editor",
     "label": "Code Mode Editor",
     "group": "Automations",
@@ -2480,46 +2418,6 @@
     "endLine": 426,
     "route": "/ai/workflows",
     "screenId": "automation-form",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-automations-code-mode-reference-code-mode-reference",
-    "label": "Code Mode Reference",
-    "group": "Automations",
-    "source": "src/components/automations/CodeModeReference.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Error"],
-    "line": 17,
-    "endLine": 363,
-    "route": "/settings/code-mode",
-    "screenId": "settings-code-mode",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-automations-code-mode-reference-tool-row",
-    "label": "Tool Row",
-    "group": "Automations",
-    "source": "src/components/automations/CodeModeReference.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"ToolRow\"}",
-    "line": 378,
-    "endLine": 404,
-    "route": "/settings/code-mode",
-    "screenId": "settings-code-mode",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-automations-code-mode-reference-tool-details",
-    "label": "Tool Details",
-    "group": "Automations",
-    "source": "src/components/automations/CodeModeReference.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"ToolDetails\"}",
-    "line": 408,
-    "endLine": 449,
-    "route": "/settings/code-mode",
-    "screenId": "settings-code-mode",
     "contextDepth": 1
   },
   {
@@ -2548,19 +2446,6 @@
     "route": "/ai/workflows",
     "screenId": "workflow-editor",
     "contextDepth": 1
-  },
-  {
-    "id": "element-automations-js-code-block-js-code-block",
-    "label": "Js Code Block",
-    "group": "Automations",
-    "source": "src/components/automations/JsCodeBlock.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 51,
-    "endLine": 81,
-    "route": "/settings/code-mode",
-    "screenId": "settings-code-mode",
-    "contextDepth": 2
   },
   {
     "id": "element-automations-tool-access-matrix-tool-access-matrix",
@@ -3492,20 +3377,6 @@
     "contextDepth": 2
   },
   {
-    "id": "element-chat-message-walkthrough-card-walkthrough-card",
-    "label": "Walkthrough Card",
-    "group": "Chat messages",
-    "source": "src/components/chat-message/WalkthroughCard.tsx",
-    "kind": "composite",
-    "exportName": "WalkthroughCard",
-    "states": ["Default", "Selected"],
-    "line": 73,
-    "endLine": 304,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 2
-  },
-  {
     "id": "element-chat-message-workflow-approval-card-workflow-approval-card",
     "label": "Workflow Approval Card",
     "group": "Chat messages",
@@ -4120,118 +3991,6 @@
     "route": "/settings/general"
   },
   {
-    "id": "element-modals-settings-admin-tab-content-scope-selector",
-    "label": "Scope Selector",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "states": ["Default", "Selected"],
-    "fixture": "{\"localComponent\":\"ScopeSelector\"}",
-    "line": 135,
-    "endLine": 281,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-new-key-banner",
-    "label": "New Key Banner",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"NewKeyBanner\"}",
-    "line": 284,
-    "endLine": 334,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-key-row",
-    "label": "Key Row",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled"],
-    "fixture": "{\"localComponent\":\"KeyRow\"}",
-    "line": 337,
-    "endLine": 467,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-admin-keys-manager",
-    "label": "Admin Keys Manager",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "exportName": "AdminKeysManager",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 471,
-    "endLine": 737,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-tryout-link-section",
-    "label": "Tryout Link Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "exportName": "TryoutLinkSection",
-    "states": [
-      "Enabled",
-      "Disabled",
-      "Default",
-      "Selected",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "line": 871,
-    "endLine": 1173,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-publish-section",
-    "label": "Publish Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "exportName": "PublishSection",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 1176,
-    "endLine": 1394,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-my-apps-section",
-    "label": "My Apps Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "exportName": "MyAppsSection",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 1397,
-    "endLine": 1709,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-admin-tab-content",
-    "label": "Admin Tab Content",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Loading", "Ready", "Error"],
-    "selector": ".v2-settings-developer-page",
-    "line": 1711,
-    "endLine": 1865,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
-  },
-  {
     "id": "element-modals-settings-agent-accounts-manager-readable-threads-picker",
     "label": "Readable Threads Picker",
     "group": "Settings",
@@ -4376,45 +4135,6 @@
     "endLine": 441,
     "route": "/connections/apps",
     "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-metadata-editor-app-metadata-editor",
-    "label": "App Metadata Editor",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppMetadataEditor.tsx",
-    "kind": "composite",
-    "exportName": "AppMetadataEditor",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 56,
-    "endLine": 136,
-    "screenId": "app-metadata",
-    "route": "/settings/developer"
-  },
-  {
-    "id": "element-modals-settings-app-oauth-config-copy-row",
-    "label": "Copy Row",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppOAuthConfig.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"CopyRow\"}",
-    "line": 8,
-    "endLine": 37,
-    "route": "/settings/developer",
-    "screenId": "settings-developer",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-oauth-config-app-oauth-config",
-    "label": "App O Auth Config",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppOAuthConfig.tsx",
-    "kind": "composite",
-    "exportName": "AppOAuthConfig",
-    "line": 44,
-    "endLine": 106,
-    "route": "/settings/developer",
-    "screenId": "settings-developer",
     "contextDepth": 1
   },
   {
@@ -4753,41 +4473,6 @@
     "route": "/connections/apps"
   },
   {
-    "id": "element-modals-settings-companies-tab-content-company-panel",
-    "label": "Company Panel",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/CompaniesTabContent.tsx",
-    "kind": "composite",
-    "states": [
-      "Closed",
-      "Open",
-      "Enabled",
-      "Disabled",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "fixture": "{\"localComponent\":\"CompanyPanel\"}",
-    "line": 201,
-    "endLine": 1893,
-    "screenId": "settings-companies",
-    "route": "/settings/companies"
-  },
-  {
-    "id": "element-modals-settings-companies-tab-content-companies-tab-content",
-    "label": "Companies Tab Content",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/CompaniesTabContent.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "selector": ".v2-studio-company-row",
-    "line": 1897,
-    "endLine": 2349,
-    "screenId": "settings-companies",
-    "route": "/settings/companies"
-  },
-  {
     "id": "element-modals-settings-credit-top-up-card-native-credit-top-up-section",
     "label": "Native Credit Top Up Section",
     "group": "Settings",
@@ -4839,20 +4524,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-modals-settings-dedicated-graphs-section-dedicated-graphs-section",
-    "label": "Dedicated Graphs Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/DedicatedGraphsSection.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 36,
-    "endLine": 219,
-    "route": "/ai/groups",
-    "screenId": "ai-groups",
-    "contextDepth": 1
-  },
-  {
     "id": "element-modals-settings-dev-tab-content-dev-tab-content",
     "label": "Dev Tab Content",
     "group": "Settings",
@@ -4865,20 +4536,6 @@
     "endLine": 248,
     "screenId": "settings-dev",
     "route": "/settings/dev"
-  },
-  {
-    "id": "element-modals-settings-devices-section-devices-section",
-    "label": "Devices Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/DevicesSection.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Loading", "Ready", "Error"],
-    "line": 35,
-    "endLine": 157,
-    "route": "/ai/router",
-    "screenId": "ai-router",
-    "contextDepth": 1
   },
   {
     "id": "element-modals-settings-ditto-code-tab-content-settings-section",
@@ -4918,43 +4575,6 @@
     "endLine": 650,
     "screenId": "connections-ditto-code",
     "route": "/connections/ditto-code"
-  },
-  {
-    "id": "element-modals-settings-endpoint-health-panel-state-badge",
-    "label": "State Badge",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/EndpointHealthPanel.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"StateBadge\"}",
-    "line": 21,
-    "endLine": 36,
-    "screenId": "endpoint-health",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-endpoint-health-panel-provider-row",
-    "label": "Provider Row",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/EndpointHealthPanel.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"ProviderRow\"}",
-    "line": 38,
-    "endLine": 76,
-    "screenId": "endpoint-health",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-endpoint-health-panel-endpoint-health-panel",
-    "label": "Endpoint Health Panel",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/EndpointHealthPanel.tsx",
-    "kind": "composite",
-    "exportName": "EndpointHealthPanel",
-    "states": ["Closed", "Open"],
-    "line": 84,
-    "endLine": 167,
-    "screenId": "endpoint-health",
-    "route": "/ai/router"
   },
   {
     "id": "element-modals-settings-feedback-tab-content-feedback-tab-content",
@@ -5111,41 +4731,6 @@
     "endLine": 76,
     "screenId": "graph-key-tools",
     "route": "/ai/groups"
-  },
-  {
-    "id": "element-modals-settings-graph-keys-list-graph-keys-list",
-    "label": "Graph Keys List",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/GraphKeysList.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 26,
-    "endLine": 153,
-    "screenId": "graph-keys",
-    "route": "/ai/groups"
-  },
-  {
-    "id": "element-modals-settings-graph-management-card-graph-management-card",
-    "label": "Graph Management Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/GraphManagementCard.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": [
-      "Enabled",
-      "Disabled",
-      "Default",
-      "Selected",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "line": 116,
-    "endLine": 721,
-    "route": "/settings/companies",
-    "screenId": "settings-companies",
-    "contextDepth": 1
   },
   {
     "id": "element-modals-settings-import-tab-content-import-tab-content",
@@ -5314,133 +4899,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-modals-settings-inference-endpoints-section-copy-field",
-    "label": "Copy Field",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"CopyField\"}",
-    "line": 182,
-    "endLine": 207,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-spend-policy-fields",
-    "label": "Spend Policy Fields",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"SpendPolicyFields\"}",
-    "line": 210,
-    "endLine": 249,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-key-row",
-    "label": "Key Row",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"KeyRow\"}",
-    "line": 251,
-    "endLine": 325,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-endpoint-keys",
-    "label": "Endpoint Keys",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"EndpointKeys\"}",
-    "line": 328,
-    "endLine": 496,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-endpoint-traces",
-    "label": "Endpoint Traces",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "states": ["Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"EndpointTraces\"}",
-    "line": 499,
-    "endLine": 747,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-savings-card",
-    "label": "Savings Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"SavingsCard\"}",
-    "line": 760,
-    "endLine": 933,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-endpoint-editor",
-    "label": "Endpoint Editor",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"EndpointEditor\"}",
-    "line": 963,
-    "endLine": 1883,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-endpoint-card",
-    "label": "Endpoint Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "states": ["Unchecked", "Checked", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"EndpointCard\"}",
-    "line": 1885,
-    "endLine": 2315,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-endpoints-section-inference-endpoints-section",
-    "label": "Inference Endpoints Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 2322,
-    "endLine": 2626,
-    "screenId": "ai-router",
-    "route": "/ai/router"
-  },
-  {
-    "id": "element-modals-settings-inference-integrations-inference-integrations",
-    "label": "Inference Integrations",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/InferenceIntegrations.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Default", "Selected"],
-    "line": 176,
-    "endLine": 297,
-    "route": "/ai/router",
-    "screenId": "ai-router",
-    "contextDepth": 1
-  },
-  {
     "id": "element-modals-settings-instruction-extensions-section-instruction-extensions-section",
     "label": "Instruction Extensions Section",
     "group": "Settings",
@@ -5549,19 +5007,6 @@
     "fixture": "{\"localComponent\":\"PeopleAccessManager\"}",
     "line": 341,
     "endLine": 495,
-    "screenId": "ai-groups",
-    "route": "/ai/groups"
-  },
-  {
-    "id": "element-modals-settings-knowledge-graphs-tab-content-company-access-manager",
-    "label": "Company Access Manager",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/KnowledgeGraphsTabContent.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"CompanyAccessManager\"}",
-    "line": 509,
-    "endLine": 688,
     "screenId": "ai-groups",
     "route": "/ai/groups"
   },
@@ -5905,36 +5350,6 @@
     "endLine": 396,
     "screenId": "settings-notifications",
     "route": "/settings/notifications"
-  },
-  {
-    "id": "element-modals-settings-org-usage-section-org-usage-card",
-    "label": "Org Usage Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/OrgUsageSection.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"OrgUsageCard\"}",
-    "selector": ".v2-org-usage-card",
-    "line": 31,
-    "endLine": 277,
-    "route": "/settings/usage",
-    "screenId": "settings-usage",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-org-usage-section-org-usage-section",
-    "label": "Org Usage Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/OrgUsageSection.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Loading", "Ready", "Error"],
-    "selector": ".v2-org-usage-settings",
-    "line": 284,
-    "endLine": 342,
-    "route": "/settings/usage",
-    "screenId": "settings-usage",
-    "contextDepth": 1
   },
   {
     "id": "element-modals-settings-passport-tab-content-passport-tab-content",
@@ -6372,42 +5787,6 @@
     "route": "/connections/teleport"
   },
   {
-    "id": "element-modals-settings-tool-picker-tool-picker",
-    "label": "Tool Picker",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/ToolPicker.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Default", "Selected"],
-    "line": 18,
-    "endLine": 158,
-    "route": "/ai/router",
-    "screenId": "ai-router",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-upgrade-handle-section-upgrade-handle-section",
-    "label": "Upgrade Handle Section",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/UpgradeHandleSection.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": [
-      "Enabled",
-      "Disabled",
-      "Unchecked",
-      "Checked",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "line": 22,
-    "endLine": 381,
-    "route": "/settings/companies",
-    "screenId": "settings-companies",
-    "contextDepth": 1
-  },
-  {
     "id": "element-modals-settings-usage-tab-content-usage-tab-content",
     "label": "Usage Tab Content",
     "group": "Settings",
@@ -6791,33 +6170,6 @@
     "endLine": 509,
     "route": "/ai/models",
     "screenId": "ai-models",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-model-preferences-model-picker-model-pick-row",
-    "label": "Model Pick Row",
-    "group": "Models",
-    "source": "src/components/model-preferences/ModelPicker.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"ModelPickRow\"}",
-    "line": 32,
-    "endLine": 70,
-    "route": "/ai/router",
-    "screenId": "ai-router",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-model-preferences-model-picker-model-picker",
-    "label": "Model Picker",
-    "group": "Models",
-    "source": "src/components/model-preferences/ModelPicker.tsx",
-    "kind": "composite",
-    "exportName": "ModelPicker",
-    "states": ["Loading", "Ready", "Error"],
-    "line": 77,
-    "endLine": 212,
-    "route": "/ai/router",
-    "screenId": "ai-router",
     "contextDepth": 1
   },
   {
@@ -8106,20 +7458,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-v2-v2-card-receipts-v2-card-receipts",
-    "label": "Card Receipts",
-    "group": "V2",
-    "source": "src/components/v2/V2CardReceipts.tsx",
-    "kind": "composite",
-    "exportName": "V2CardReceipts",
-    "selector": ".v2-card-receipt-list",
-    "line": 10,
-    "endLine": 35,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
     "id": "element-v2-v2-chat-contacts-sidebar-v2-chat-contacts-sidebar",
     "label": "Chat Contacts Sidebar",
     "group": "V2",
@@ -9264,34 +8602,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-v2-v2-liquid-notification-overlay-v2-island-liquid-shoulders",
-    "label": "Island Liquid Shoulders",
-    "group": "V2",
-    "source": "src/components/v2/V2LiquidNotificationOverlay.tsx",
-    "kind": "composite",
-    "exportName": "V2IslandLiquidShoulders",
-    "selector": ".v2-island-liquid-shoulders",
-    "line": 61,
-    "endLine": 101,
-    "route": "/",
-    "screenId": "app-menu",
-    "contextDepth": 2
-  },
-  {
-    "id": "element-v2-v2-liquid-notification-overlay-v2-liquid-notification-overlay",
-    "label": "Liquid Notification Overlay",
-    "group": "V2",
-    "source": "src/components/v2/V2LiquidNotificationOverlay.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "selector": ".v2-island-notification",
-    "line": 103,
-    "endLine": 304,
-    "route": "/",
-    "screenId": "app-menu",
-    "contextDepth": 2
-  },
-  {
     "id": "element-v2-v2-memory-graph-files-folder-share-icon",
     "label": "Folder Share Icon",
     "group": "V2",
@@ -10223,18 +9533,6 @@
       "role": "button",
       "name": "Open image viewer"
     }
-  },
-  {
-    "id": "element-modals-settings-admin-tab-content-group-card",
-    "label": "Group Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"GroupCard\"}",
-    "line": 171,
-    "endLine": 214,
-    "screenId": "settings-developer",
-    "route": "/settings/developer"
   },
   {
     "id": "element-modals-settings-mcpkeys-tab-content-docs-button",

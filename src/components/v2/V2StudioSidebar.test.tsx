@@ -79,7 +79,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { FLAG_APPS, FLAG_COMPANIES, FLAG_NOTIFICATIONS } from "@/api/features"
+import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
 import {
   clearPendingAgentThread,
@@ -1578,14 +1578,7 @@ describe("Studio sidebar live navigation", () => {
       expect(link).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
-    for (const name of [
-      "Companies",
-      "Notifications",
-      "App development",
-      "Dev",
-      "Agents",
-      "Apps & services",
-    ]) {
+    for (const name of ["Notifications", "Dev", "Agents", "Apps & services"]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
     expect(mocks.cachedFeatures).toHaveBeenCalledWith([
@@ -1611,14 +1604,11 @@ describe("Studio sidebar live navigation", () => {
     appearance.focus()
     mocks.featureFlags = {
       [FLAG_APPS]: true,
-      [FLAG_COMPANIES]: true,
       [FLAG_NOTIFICATIONS]: true,
     }
     mocks.devVisible = true
     setVersion(1)
-    expect(screen.getByRole("tab", { name: "Companies" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Notifications" })).toBeVisible()
-    expect(screen.getByRole("tab", { name: "App development" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Dev" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
     expect(appearance).toHaveFocus()

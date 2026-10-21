@@ -701,7 +701,7 @@ describe("V2AccountSurface", () => {
     const selector = screen.getByRole("button", { name: "Settings section" })
     expect(selector).toHaveTextContent("Profile")
     for (const [value, label] of [
-      ["companies", "Companies"],
+      ["consoles", "Admin & developer"],
       ["preferences", "Appearance"],
       ["usage", "Plans & usage"],
     ]) {

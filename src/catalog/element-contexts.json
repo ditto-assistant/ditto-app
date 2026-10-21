@@ -20,16 +20,6 @@
     "capture": "context"
   },
   {
-    "id": "graph-keys",
-    "label": "Graph keys",
-    "group": "Details",
-    "route": "/ai/groups",
-    "source": "src/components/modals/Settings/GraphKeysList.tsx",
-    "kind": "screen",
-    "capture": "fixture",
-    "fixtureId": "graph-keys"
-  },
-  {
     "id": "graph-key-threads",
     "label": "Graph key threads",
     "group": "Details",
@@ -48,26 +38,6 @@
     "kind": "screen",
     "capture": "fixture",
     "fixtureId": "graph-key-tools"
-  },
-  {
-    "id": "endpoint-health",
-    "label": "Router health",
-    "group": "Details",
-    "route": "/ai/router",
-    "source": "src/components/modals/Settings/EndpointHealthPanel.tsx",
-    "kind": "screen",
-    "capture": "fixture",
-    "fixtureId": "endpoint-health"
-  },
-  {
-    "id": "app-metadata",
-    "label": "App editor",
-    "group": "Details",
-    "route": "/settings/developer",
-    "source": "src/components/modals/Settings/AppMetadataEditor.tsx",
-    "kind": "screen",
-    "capture": "fixture",
-    "fixtureId": "app-metadata"
   },
   {
     "id": "agent-connection",

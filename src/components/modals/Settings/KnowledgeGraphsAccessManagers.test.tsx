@@ -5,7 +5,6 @@ import type { JSX } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 
 let sharesOverride: (() => Record<string, unknown>) | undefined
-let companiesOverride: (() => Record<string, unknown>) | undefined
 let graphsOverride: (() => Record<string, unknown>) | undefined
 
 const { pendingQuery, mutation } = vi.hoisted(() => ({
@@ -69,9 +68,6 @@ vi.mock("@/hooks/useAppStore", () => ({
   useRevokeGraphShare: mutation,
   useShareGraph: mutation,
 }))
-vi.mock("@/hooks/useCompanies", () => ({
-  useCompanies: () => companiesOverride?.() ?? pendingQuery(),
-}))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => graphsOverride?.() ?? pendingQuery(),
   useDeleteAccessibleKnowledgeGraph: mutation,
@@ -87,9 +83,6 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/components/GraphSwitcher", () => ({ default: () => null }))
 vi.mock("@/components/UsernameAutocomplete", () => ({
   UsernameAutocomplete: () => <input />,
-}))
-vi.mock("@/components/modals/Settings/DedicatedGraphsSection", () => ({
-  default: () => null,
 }))
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -113,29 +106,11 @@ describe("selected graph access managers", () => {
             role: "viewer",
           },
           {
-            id: "company-a",
-            subjectType: "company",
-            subjectId: "company-a",
-            role: "viewer",
-          },
-          {
             id: "graph-a",
             subjectType: "graph",
             subjectId: "kg-a",
             role: "viewer",
           },
-        ],
-      },
-    })
-    const [companies, setCompanies] = createStore({
-      isPending: false,
-      isLoading: false,
-      isSuccess: true,
-      isError: false,
-      error: undefined as unknown,
-      data: {
-        companies: [
-          { id: "company-a", kind: "company", name: "Alpha", slug: "alpha" },
         ],
       },
     })
@@ -159,19 +134,17 @@ describe("selected graph access managers", () => {
       },
     })
     sharesOverride = () => shares
-    companiesOverride = () => companies
     graphsOverride = () => graphs
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <GraphSharingPanel kg={() => "target-app"} ownerCompanyId={() => ""} />
+        <GraphSharingPanel kg={() => "target-app"} />
       </QueryClientProvider>
     ))
 
     const guestRow = screen.getAllByText("@guest-a")[0].closest("li")!
-    const companyRow = screen.getByText("Alpha").closest("li")!
     const groupRow = screen.getByText("Source").closest("li")!
     const groupSelect = screen.getByRole("combobox", {
       name: "Access for Source",
@@ -179,17 +152,14 @@ describe("selected graph access managers", () => {
     groupSelect.focus({ preventScroll: true })
 
     setShares("isPending", true)
-    setCompanies("isPending", true)
     setGraphs("isPending", true)
     await waitFor(() => {
       expect(screen.getAllByText("@guest-a")[0].closest("li")).toBe(guestRow)
-      expect(screen.getByText("Alpha").closest("li")).toBe(companyRow)
       expect(screen.getByText("Source").closest("li")).toBe(groupRow)
       expect(document.activeElement).toBe(groupSelect)
     })
 
     setShares("isPending", false)
-    setCompanies("isPending", false)
     setGraphs("isPending", false)
     setShares("data", {
       shares: [
@@ -208,23 +178,11 @@ describe("selected graph access managers", () => {
           role: "editor",
         },
         {
-          id: "company-a",
-          subjectType: "company",
-          subjectId: "company-a",
-          role: "editor",
-        },
-        {
           id: "graph-a",
           subjectType: "graph",
           subjectId: "kg-a",
           role: "editor",
         },
-      ],
-    })
-    setCompanies("data", {
-      companies: [
-        { id: "company-new", kind: "company", name: "Beta", slug: "beta" },
-        { id: "company-a", kind: "company", name: "Alpha", slug: "alpha" },
       ],
     })
     setGraphs("data", {
@@ -249,7 +207,6 @@ describe("selected graph access managers", () => {
     })
     await waitFor(() => {
       expect(screen.getAllByText("@guest-a")[0].closest("li")).toBe(guestRow)
-      expect(screen.getByText("Alpha").closest("li")).toBe(companyRow)
       expect(screen.getByText("Source").closest("li")).toBe(groupRow)
       expect(document.activeElement).toBe(groupSelect)
     })

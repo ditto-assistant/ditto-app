@@ -36,9 +36,7 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
-import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
-import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
+import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
@@ -295,14 +293,10 @@ function useSettingsContent(
             <MCPServersTabContent />
           </V2SettingsPage>
         )
-      case "endpoints":
-        return <InferenceEndpointsSection />
       case "secrets":
         return <SecretsTabContent />
-      case "developer":
-        return <AdminTabContent />
-      case "companies":
-        return <CompaniesTabContent />
+      case "consoles":
+        return <ConsolesTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
@@ -644,18 +638,8 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}
                     </Match>
-                    {/* settingsNav registers this tab as "Router" and tabContent()
-                    renders InferenceEndpointsSection for it, but without an arm
-                    here the Switch fell through to its "not available" state —
-                    a nav entry a user can reach that renders nothing. */}
-                    <Match when={activeTab() === "endpoints"}>
-                      {content.tabContent("endpoints")}
-                    </Match>
-                    <Match when={activeTab() === "developer"}>
-                      {content.tabContent("developer")}
-                    </Match>
-                    <Match when={activeTab() === "companies"}>
-                      {content.tabContent("companies")}
+                    <Match when={activeTab() === "consoles"}>
+                      {content.tabContent("consoles")}
                     </Match>
                     <Match when={activeTab() === "import"}>
                       {content.tabContent("import")}

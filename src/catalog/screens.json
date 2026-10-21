@@ -212,16 +212,6 @@
     "capture": "route"
   },
   {
-    "id": "settings-companies",
-    "label": "Companies",
-    "group": "Settings",
-    "route": "/settings/companies",
-    "source": "src/components/modals/Settings/CompaniesTabContent.tsx",
-    "kind": "screen",
-    "access": "Companies flag",
-    "capture": "route"
-  },
-  {
     "id": "settings-preferences",
     "label": "Appearance",
     "group": "Settings",
@@ -286,6 +276,15 @@
     "capture": "route"
   },
   {
+    "id": "settings-consoles",
+    "label": "Admin & developer",
+    "group": "Settings",
+    "route": "/settings/consoles",
+    "source": "src/components/modals/Settings/ConsolesTabContent.tsx",
+    "kind": "screen",
+    "capture": "route"
+  },
+  {
     "id": "settings-danger",
     "label": "Privacy & account",
     "group": "Settings",
@@ -301,16 +300,6 @@
     "route": "/settings/code-mode",
     "source": "src/components/automations/CodeModeDocsSurface.tsx",
     "kind": "screen",
-    "capture": "route"
-  },
-  {
-    "id": "settings-developer",
-    "label": "App development",
-    "group": "Settings",
-    "route": "/settings/developer",
-    "source": "src/components/modals/Settings/AdminTabContent.tsx",
-    "kind": "screen",
-    "access": "Apps flag",
     "capture": "route"
   },
   {
@@ -384,16 +373,6 @@
     "route": "/ai/models",
     "source": "src/components/model-preferences/ModelPreferencesModal.tsx",
     "kind": "screen",
-    "capture": "route"
-  },
-  {
-    "id": "ai-router",
-    "label": "Model routing",
-    "group": "Agents & AI",
-    "route": "/ai/router",
-    "source": "src/components/modals/Settings/InferenceEndpointsSection.tsx",
-    "kind": "screen",
-    "access": "Apps flag",
     "capture": "route"
   },
   {
@@ -1586,16 +1565,6 @@
     "capture": "fixture",
     "fixtureId": "google-workspace",
     "access": "Connected legacy account"
-  },
-  {
-    "id": "company-details",
-    "label": "Company details",
-    "group": "Details",
-    "route": "/settings/companies",
-    "source": "src/components/modals/Settings/CompaniesTabContent.tsx",
-    "kind": "screen",
-    "access": "Selection",
-    "capture": "context"
   },
   {
     "id": "automation-form",

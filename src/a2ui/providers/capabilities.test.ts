@@ -118,7 +118,7 @@ describe("capability destination mapping", () => {
     ["/settings/models", "models", "ai"],
     ["/ai/models", "models", "ai"],
     ["/ai/agents", "agents", "ai"],
-    ["/ai/router", "endpoints", "ai"],
+    ["/settings/consoles", "consoles", "settings"],
     ["/connections/apps", "apps", "connections"],
     ["/connections/mcp", "mcp", "connections"],
     ["/connections/storage", "storage", "connections"],

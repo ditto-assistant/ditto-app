@@ -340,9 +340,7 @@ export type SettingsSurfaceTab =
   | "teleport"
   | "mcp"
   | "secrets"
-  | "endpoints"
-  | "developer"
-  | "companies"
+  | "consoles"
   | "import"
   | "passport"
   | "dev"
@@ -374,9 +372,7 @@ export const normalizeSettingsSurfaceTab = (
     case "teleport":
     case "mcp":
     case "secrets":
-    case "endpoints":
-    case "developer":
-    case "companies":
+    case "consoles":
     case "import":
     case "passport":
     case "dev":
@@ -393,13 +389,14 @@ export const normalizeSettingsSurfaceTab = (
     // Old deep links and the stored last-tab value still resolve.
     case "connections":
       return "apps"
-    // The inference-endpoints tab is branded "Router". Its canonical URL is
-    // /settings/router (see buildViewPath), while the internal tab id stays
-    // "endpoints". Resolve the new segment, and keep the legacy
-    // /settings/endpoints deep links/bookmarks working by canonicalizing them
-    // to the same tab.
+    // Companies, App development and Model routing (the "router"/"endpoints"
+    // tab) moved to admin.heyditto.ai and developer.heyditto.ai. Old deep
+    // links, CLI links and stored tab values land on the page linking there.
+    case "companies":
+    case "developer":
+    case "endpoints":
     case "router":
-      return "endpoints"
+      return "consoles"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
     case "dittos":

@@ -37,6 +37,7 @@ import {
 import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { serviceURL } from "@/lib/previewEnvironment"
 import { useUser } from "@/hooks/useUser"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -326,12 +327,15 @@ export default function GraphSwitcher(props: {
   }
 
   const goNewCompany = (locked: boolean) => {
-    // Company creation has its own gated form (tier 3 + KG options) in Settings →
-    // Companies; route there rather than duplicating it. Locked rows land on the
-    // same place so the user sees the upgrade/limit messaging in context.
+    // Companies are created and managed in the Admin console. A locked row needs
+    // a plan upgrade first, so it opens Plans & usage instead.
     track("graph_switcher", { action: "new_company", locked })
-    requestSettings()
-    setSettingsSurfaceTab("companies")
+    if (locked) {
+      requestSettings()
+      setSettingsSurfaceTab("usage")
+    } else {
+      window.open(serviceURL("admin"), "_blank", "noopener,noreferrer")
+    }
     close()
   }
 
