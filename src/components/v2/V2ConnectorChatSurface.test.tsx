@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   threadReact: vi.fn(),
   retryReactionOptions: vi.fn(),
   reactionOptionsStatus: "success" as "pending" | "error" | "success",
+  reactionOptionsErrorCode: "",
   threadEdit: vi.fn(),
   threadRemove: vi.fn(),
   threadRefresh: vi.fn(() => Promise.resolve()),
@@ -225,6 +226,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       react: mocks.threadReact,
       reactionOptions: () => mocks.reactionOptions,
       reactionOptionsStatus: () => mocks.reactionOptionsStatus,
+      reactionOptionsErrorCode: () => mocks.reactionOptionsErrorCode,
       retryReactionOptions: mocks.retryReactionOptions,
       edit: mocks.threadEdit,
       remove: mocks.threadRemove,
@@ -330,6 +332,7 @@ beforeEach(() => {
   mocks.threadReact.mockClear()
   mocks.retryReactionOptions.mockClear()
   mocks.reactionOptionsStatus = "success"
+  mocks.reactionOptionsErrorCode = ""
   mocks.threadEdit.mockClear()
   mocks.threadRemove.mockClear()
   mocks.threadRefresh.mockClear()
@@ -3474,13 +3477,14 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     const saved = mocks.reactionOptions
     mocks.reactionOptions = { reactions: [], customAllowed: false }
     mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsErrorCode = "HTTP 404"
     try {
       mocks.messages = [touchable]
       render(() => <V2ConnectorChatSurface session={session()} />)
 
       await hold(rowFor("500"))
       const retry = screen.getByRole("menuitem", {
-        name: "Retry loading reactions",
+        name: "Retry loading reactions (HTTP 404)",
       })
       fireEvent.click(retry)
       expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()

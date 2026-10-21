@@ -875,6 +875,7 @@ interface MessageRowActions {
     customAllowed: boolean
   }
   reactionOptionsStatus: () => "pending" | "error" | "success"
+  reactionOptionsErrorCode: () => string
   retryReactionOptions: () => void
 }
 
@@ -1510,6 +1511,11 @@ const MessageActions: Component<{
                         onClick={props.actions.retryReactionOptions}
                       >
                         {t(msg("Retry loading reactions"))}
+                        <Show when={props.actions.reactionOptionsErrorCode()}>
+                          {" (" +
+                            props.actions.reactionOptionsErrorCode() +
+                            ")"}
+                        </Show>
                       </button>
                     </Match>
                     <Match
@@ -3562,6 +3568,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       thread.remove(message.messageId, forEveryone),
     reactionOptions: thread.reactionOptions,
     reactionOptionsStatus: thread.reactionOptionsStatus,
+    reactionOptionsErrorCode: thread.reactionOptionsErrorCode,
     retryReactionOptions: thread.retryReactionOptions,
   }
 
