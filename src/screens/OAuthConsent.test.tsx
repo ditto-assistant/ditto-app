@@ -1176,6 +1176,31 @@ describe("OAuth consent for an organization's app", () => {
 })
 
 describe("OAuth consent scope labels", () => {
+  it("keeps CRM consent explicit and separate from memory agent selection", () => {
+    const scope = "partner:crm:read partner:crm:write offline_access"
+    expect(usesAgentConnection(scope)).toBe(false)
+    expect(consentScopes(scope)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
+      "offline_access",
+    ])
+    expect(
+      skipsConsent(
+        {
+          isApp: true,
+          allowed: true,
+          trusted: true,
+          member: true,
+          external: false,
+        },
+        scope
+      )
+    ).toBe(false)
+    expect(consentScopeLabel("partner:crm:read")).toContain("partner leads")
+    expect(consentScopeLabel("partner:crm:write")).toContain(
+      "program permissions"
+    )
+  })
   const advertised = backendScopes.advertised.join(" ")
   beforeEach(() => {
     mocks.authorize.mockReset()
@@ -1241,6 +1266,8 @@ describe("OAuth consent scope labels", () => {
 
   it("lists only what a bare client is granted, once per permission", () => {
     expect(grantedConsentScopes(advertised, true)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
       "memory:read",
       "memory:write",
       "memory:delete",
@@ -1250,6 +1277,8 @@ describe("OAuth consent scope labels", () => {
     // A registered app, or an audience not yet known, keeps the identity and
     // spending lines; the legacy mcp:* scopes still read as one line each.
     expect(grantedConsentScopes(advertised, false)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
       "openid",
       "email",
       "profile",

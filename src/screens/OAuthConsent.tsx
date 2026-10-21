@@ -115,6 +115,7 @@ export function skipsConsent(
     context.member &&
     !context.external &&
     !consentScopes(scope).includes("partner:guide") &&
+    !consentScopes(scope).some((value) => value.startsWith("partner:crm:")) &&
     !usesAgentConnection(scope) &&
     !requestsSpending(scope)
   )
@@ -174,6 +175,12 @@ export function oauthClientDisplayName(
  * when present.
  */
 const CONSENT_SCOPE_LABELS: Record<string, string> = {
+  "partner:crm:read": msg(
+    "Read the partner leads, pipeline and commission you have access to"
+  ),
+  "partner:crm:write": msg(
+    "Create and update partner deals using your program permissions"
+  ),
   "partner:guide": msg(
     "Use your Ditto account to access partner guides and workflows"
   ),
@@ -278,6 +285,8 @@ export function orgScopeNarrowedTo(
 export function consentScopes(scope?: string): string[] {
   const order = [
     "partner:guide",
+    "partner:crm:read",
+    "partner:crm:write",
     "openid",
     "email",
     "profile",
@@ -329,6 +338,8 @@ export function usesAgentConnection(scope?: string): boolean {
           "operator",
           "credits:spend",
           "partner:guide",
+          "partner:crm:read",
+          "partner:crm:write",
         ].includes(value)
     )
   )
