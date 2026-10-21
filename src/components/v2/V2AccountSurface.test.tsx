@@ -341,7 +341,7 @@ describe("V2AccountSurface", () => {
       expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
         "Rowan"
       )
-      expect(screen.getByText("Connected services")).toBeVisible()
+      expect(screen.queryByText("Connected services")).toBeNull()
     }
   )
 
@@ -448,15 +448,6 @@ describe("V2AccountSurface", () => {
     expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
   })
 
-  it("shows an unavailable plan after an initial profile request settles without data", () => {
-    mocks.profileMissing = true
-    mocks.settingsTab = "general"
-    renderAccountLanding()
-    expect(screen.getByText("Plan unavailable")).toBeInTheDocument()
-    expect(screen.queryByText("Loading plan…")).not.toBeInTheDocument()
-    expect(screen.queryByText("Free plan")).not.toBeInTheDocument()
-  })
-
   it("adopts successive profile cache revisions with an unchanged query timestamp", async () => {
     const [revision, setRevision] = createSignal(0)
     mocks.cacheRevisionRead = revision
@@ -487,15 +478,12 @@ describe("V2AccountSurface", () => {
     const link = within(identity as HTMLElement).getByRole("link", {
       name: "Website",
     })
-    const plan = screen.getByRole("button", { name: /Manage plan/ })
-    const planText = plan.textContent
 
     mocks.profilePending = true
     setRevision(2)
     await waitFor(() => {
       expect(identity.textContent).toBe(identityText)
       expect(link).toBeInTheDocument()
-      expect(plan.textContent).toBe(planText)
       expect(input).toHaveFocus()
       expect(input).toHaveValue("Unsaved draft")
     })
@@ -528,9 +516,6 @@ describe("V2AccountSurface", () => {
     ))
     const identity = container.querySelector(".v2-profile-identity")!
     const before = identity.textContent
-    expect(
-      screen.getByRole("button", { name: /Manage plan/ })
-    ).toBeInTheDocument()
     mocks.profilePending = true
     mocks.profileMissing = true
     setRevision(2)
@@ -540,12 +525,6 @@ describe("V2AccountSurface", () => {
     setRevision(3)
     await waitFor(() => {
       expect(identity.textContent).toBe(before)
-      const plan = screen.getByRole("button", { name: /Plan unavailable/ })
-      expect(plan).toHaveTextContent("Plan unavailable")
-      expect(within(plan).queryByText("Manage plan")).toBeNull()
-      expect(
-        within(plan).queryByText("More storage and managed inference")
-      ).toBeNull()
     })
     mocks.profileError = false
     mocks.profileMissing = false
@@ -554,9 +533,6 @@ describe("V2AccountSurface", () => {
     await waitFor(() =>
       expect(identity.textContent).toContain("Recovered Ellis")
     )
-    expect(
-      screen.getByRole("button", { name: /Manage plan/ })
-    ).toBeInTheDocument()
     mocks.profileMissing = true
     mocks.profileError = true
     setUID("different-user")
@@ -834,7 +810,7 @@ describe("V2AccountSurface", () => {
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
 
-  it("renders the real profile, connections, agents, and shared objects directly", () => {
+  it("keeps Profile focused on identity even when unrelated account data exists", () => {
     mocks.settingsTab = "general"
 
     render(() => (
@@ -860,72 +836,23 @@ describe("V2AccountSurface", () => {
       "href",
       "https://example.com"
     )
-    expect(screen.getByText("Aurora Labs")).toBeInTheDocument()
-    expect(screen.getByText("1 account")).toBeInTheDocument()
-    expect(screen.getByText("Claude")).toBeInTheDocument()
-    expect(screen.getByText("Shared roadmap")).toBeInTheDocument()
+    for (const label of [
+      "Connected services",
+      "Connected agents",
+      "Shared with you",
+      "DittoStorage",
+      "Manage plan",
+      "Aurora Labs",
+      "Claude",
+      "Shared roadmap",
+    ]) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+    }
+    expect(screen.getByRole("textbox", { name: "First name" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Account settings" })
+    ).toBeVisible()
     expect(screen.queryByText(/view public profile/i)).not.toBeInTheDocument()
-  })
-
-  it.each([
-    { planTier: 1, planName: "Flex" },
-    { planTier: 2, planName: "Plus" },
-    { planTier: 3, planName: "Pro" },
-  ])("names active plan tier $planTier $planName", ({ planTier, planName }) => {
-    mocks.settingsTab = "general"
-    mocks.profileData = {
-      ...mocks.profileData,
-      planTier,
-      subscriptionStatus: "active",
-    }
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
-    expect(screen.queryByText(`Plan tier ${planTier} · Active`)).toBeNull()
-  })
-
-  // QA on DITTO-694: Pro bought on a legacy Strong account (tier 2) read
-  // "Plus · Active" here while Plans & usage said Pro.
-  it("names the versioned plan over the legacy profile tier", () => {
-    mocks.settingsTab = "general"
-    mocks.profileData = {
-      ...mocks.profileData,
-      planTier: 2,
-      subscriptionStatus: "active",
-    }
-    mocks.billing = {
-      status: "active",
-      billingModel: "flexible_credits",
-      planKey: "pro",
-      planName: "Pro",
-    }
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    expect(screen.getByText("Pro · Active")).toBeInTheDocument()
-    expect(screen.queryByText("Plus · Active")).toBeNull()
-    expect(screen.getByText("Manage plan")).toBeInTheDocument()
   })
 
   it("switches between saved Ditto accounts from the visible Account page", async () => {
@@ -1161,32 +1088,6 @@ describe("V2AccountSurface", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     expect(addAccount).not.toBeDisabled()
     consoleError.mockRestore()
-  })
-
-  it("keeps connection and shared-object actions on their real routes", async () => {
-    mocks.settingsTab = "general"
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    await fireEvent.click(screen.getByRole("button", { name: /Slack/ }))
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("apps")
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: /Shared roadmap/ })
-    )
-    expect(mocks.openArtifact).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "shared-1" })
-    )
   })
 
   it("leaves settings destinations to the shared sidebar without duplicate Account shortcuts", async () => {
