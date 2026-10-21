@@ -275,6 +275,12 @@
 .v2-studio-shell
   .v2-studio-catalog[data-directory]
   .v2-connector-status-pills
+  > button:not([aria-pressed="true"]):hover {
+  background: var(--v2-control-hover) !important;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connector-status-pills
   > button[aria-pressed="true"] {
   background: var(--v2-ink) !important;
   color: var(--v2-surface) !important;

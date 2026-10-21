@@ -141,12 +141,14 @@ export const SettingsAppRow: Component<{
               <span class="v2-connection-summary">
                 <Show
                   when={
-                    props.status !== "available" &&
-                    props.status !== "coming-soon"
+                    props.availableLabel ||
+                    (props.status !== "available" &&
+                      props.status !== "coming-soon")
                   }
                 >
                   <SettingsAppStatusPill
                     status={props.status}
+                    availableLabel={props.availableLabel}
                     compact
                     class="v2-connection-summary-status"
                   />
