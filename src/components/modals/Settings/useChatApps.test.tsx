@@ -345,9 +345,12 @@ describe("useChatApps connector thread refresh", () => {
         queryKey: ["connector-attention"],
       })
     )
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["connector-connections"],
+    })
   })
 
-  it("invalidates chat sessions when a connector finishes connecting", async () => {
+  it("refreshes chat sessions and composer capabilities after connecting", async () => {
     mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.connectProvider.mockResolvedValue({ ok: { connection } })
     let chatApps: ReturnType<typeof useChatApps> | undefined
@@ -364,6 +367,9 @@ describe("useChatApps connector thread refresh", () => {
 
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["sessions"],
+    })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["connector-connections"],
     })
   })
 

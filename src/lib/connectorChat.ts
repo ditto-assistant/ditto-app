@@ -39,7 +39,7 @@ export function isConnectorBatchPair(
     .join("\n")
   const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
   if (parseTranscriptHeader(firstLine)?.channel) return true
-  return /^(?:Telegram|Slack|Discord|WhatsApp) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
+  return /^(?:Telegram|Slack|Discord|WhatsApp|GroupMe) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
     firstLine
   )
 }
@@ -55,6 +55,7 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
   "telegram",
   "discord",
   "whatsapp",
+  "groupme",
 ]
 
 export function connectorPlatformForProvider(
@@ -413,7 +414,8 @@ export function connectorMessageWasEdited(
  * everyone is likewise the author's; anyone can remove their own copy.
  */
 export function connectorMessageActions(
-  message: Partial<Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text">>
+  message: Partial<Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text">>,
+  provider?: string
 ): {
   canReply: boolean
   canReact: boolean
@@ -424,13 +426,18 @@ export function connectorMessageActions(
   // A message with no provider id has not landed yet (an optimistic bubble
   // mid-send): nothing can act on it until it exists remotely.
   const exists = (message.messageId ?? "").trim().length > 0
+  const supportsActions = provider?.trim().toLowerCase() !== "groupme"
   const mine = message.isFromSelf === true
   return {
-    canReply: exists,
-    canReact: exists,
-    canEdit: exists && mine && (message.text ?? "").trim().length > 0,
-    canDelete: exists,
-    canDeleteForEveryone: exists && mine,
+    canReply: exists && supportsActions,
+    canReact: exists && supportsActions,
+    canEdit:
+      exists &&
+      supportsActions &&
+      mine &&
+      (message.text ?? "").trim().length > 0,
+    canDelete: exists && supportsActions,
+    canDeleteForEveryone: exists && supportsActions && mine,
   }
 }
 

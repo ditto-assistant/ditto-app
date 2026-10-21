@@ -103,7 +103,12 @@ it("renders every real notification kind exactly once and writes only the chosen
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(16)
+  expect(NOTIFICATION_KINDS).toHaveLength(17)
+  expect(
+    NOTIFICATION_KINDS.some(
+      (entry) => entry.kind === "connector_reconnect_required"
+    )
+  ).toBe(true)
   for (const item of NOTIFICATION_KINDS) {
     const switches = screen.getAllByRole("switch", {
       name: item.label,

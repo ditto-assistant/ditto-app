@@ -1889,6 +1889,7 @@ function appLabel(provider: string): string {
     slack: "Slack",
     telegram: "Telegram",
     whatsapp: "WhatsApp",
+    groupme: "GroupMe",
   }
   return (
     known[provider.replace(/[^a-z0-9]/g, "")] ||

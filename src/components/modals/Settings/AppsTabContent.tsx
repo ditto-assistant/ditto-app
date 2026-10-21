@@ -506,6 +506,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       <AppCatalog
         connectionDirectory
         nativeApps={nativeApps()}
+        onManageChatApp={setOpenAppId}
         nativePending={
           (chatAppsEnabled() && chat.loading()) ||
           (githubStatus.isPending && githubStatusData() === undefined) ||

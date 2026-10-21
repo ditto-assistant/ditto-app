@@ -191,6 +191,7 @@ export const SettingsAppDialog: Component<{
   name: string
   description?: JSX.Element
   status: SettingsAppStatus
+  showStatus?: boolean
   children: JSX.Element
 }> = (props) => (
   <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -200,7 +201,9 @@ export const SettingsAppDialog: Component<{
         <div class="min-w-0 flex-1">
           <DialogTitle class="flex items-center gap-2">
             {props.name}
-            <SettingsAppStatusPill status={props.status} />
+            <Show when={props.showStatus !== false}>
+              <SettingsAppStatusPill status={props.status} />
+            </Show>
           </DialogTitle>
           <Show when={props.description}>
             <DialogDescription class="mt-1">

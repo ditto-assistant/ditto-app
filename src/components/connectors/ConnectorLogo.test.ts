@@ -74,3 +74,15 @@ it.each([
   ).not.toBeNull()
   expect(enabled.container.querySelector('[role="img"]')).toBeNull()
 })
+
+it.each(["", " ", "unknown-brand"])(
+  "uses the provider image when logoKey is %s",
+  (logoKey) => {
+    const { container } = render(() =>
+      ConnectorLogo({ logoKey, provider: "groupme" })
+    )
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/groupme.png"
+    )
+  }
+)

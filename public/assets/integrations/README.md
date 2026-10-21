@@ -19,3 +19,11 @@ The app uses the master icon to identify TeamSnap Classic and the unavailable
 TeamSnap ONE discovery entry. Explicit adjacent version names distinguish the
 products; no ONE-specific artwork, provider partnership or API compatibility is
 implied. This source identity does not alter Ditto's typography or palette.
+
+## GroupMe
+
+GroupMe's current consumer-app icon is included unchanged, rather than redrawn.
+Source: https://web.groupme.com/icons/icon-256.png (retrieved 2026-10-20),
+linked as the official web app's apple-touch-icon. The original 256 × 256 RGBA
+PNG has SHA-256 `8bd064e3e9b2563c1cf35ef8a09f0f041a152f84126eab20d60f0819c470ee13`.
+No provider endorsement is implied.

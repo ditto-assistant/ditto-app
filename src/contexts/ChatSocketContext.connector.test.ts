@@ -68,7 +68,10 @@ describe("applyConnectorRealtimeEvent", () => {
     expect(
       applyConnectorRealtimeEvent(frame, uid, queryClient, { enqueue })
     ).toBe(true)
-    expect(enqueue).toHaveBeenLastCalledWith([["connector-attention", uid]])
+    expect(enqueue).toHaveBeenLastCalledWith([
+      ["connector-attention", uid],
+      ["notifications", "inbox", uid],
+    ])
     expect(connectorProjectionRevision()).toBe(revision + 1)
     expect(
       applyConnectorRealtimeEvent(

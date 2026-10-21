@@ -14,6 +14,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   type JSX,
   Match,
   on,
@@ -28,6 +29,7 @@ import type {
   Connector,
   ConnectorCredentials,
 } from "@/api/connectors"
+import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -40,6 +42,7 @@ import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
   SettingsAppDialog,
   SettingsAppSection,
+  SettingsAppStatusPill,
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
@@ -192,148 +195,176 @@ export const ChatAppDialog: Component<{
   )
 
   return (
-    <Show when={props.app}>
-      {(app) => (
-        <SettingsAppDialog
-          open={!!props.app}
-          onOpenChange={props.onOpenChange}
-          icon={
-            <ConnectorLogo
-              avatar
-              logoKey={app().logoKey}
-              provider={app().id}
-              size={22}
-            />
-          }
-          name={app().name}
-          description={app().description}
-          status={chatAppStatus(app())}
-        >
-          <Show when={props.billingChecking}>
-            <p role="status" class="p-3 text-sm">
-              <T>Checking plan access…</T>
-            </p>
-          </Show>
-          <Show when={props.billingError}>
-            <div role="alert" class="p-3 text-sm">
-              <p>
-                <T>Could not check plan access. Please try again.</T>
-              </p>
-              <Button
-                variant="outline"
-                class="mt-2"
-                onClick={() => props.onRetryBilling?.()}
-              >
-                <T>Retry plan access</T>
-              </Button>
-            </div>
-          </Show>
-          <Show
-            when={
-              props.paidPlanRequired &&
-              !props.billingChecking &&
-              !props.billingError
-            }
-          >
-            <p role="status" class="p-3 text-sm">
-              <T>
-                Chat connections require a paid plan. Compare plans in Settings
-                › Usage to connect this app.
-              </T>
-            </p>
-          </Show>
-          <SettingsAppSection
-            title={<T>Chat history</T>}
-            description={
-              <T>
-                Bring this app's history into Ditto's memory. Updates happen
-                automatically while the connection is active.
-              </T>
-            }
-          >
-            <Show when={billingAvailable() && !app().connection}>
-              <ConnectionBonusOffer app={app()} />
-            </Show>
-            <Show when={billingAvailable() || app().connection}>
-              <ConnectPanel
-                app={app()}
-                canReconnect={billingAvailable()}
-                onCancel={() => props.onOpenChange(false)}
-                onConnect={props.onConnect}
-                onDisconnect={props.onDisconnect}
+    <>
+      <Show
+        when={props.app && props.app.id !== "groupme" ? props.app : undefined}
+      >
+        {(app) => (
+          <SettingsAppDialog
+            open={!!props.app}
+            onOpenChange={props.onOpenChange}
+            icon={
+              <ConnectorLogo
+                avatar
+                logoKey={app().logoKey}
+                provider={app().id}
+                size={22}
               />
-            </Show>
-          </SettingsAppSection>
-
-          <SettingsAppSection
-            title={<>/ditto in {app().name}</>}
-            description={
-              <T>
-                Talk to Ditto from inside the app. It answers from your
-                memories, and only when you address it.
-              </T>
             }
+            name={app().name}
+            description={app().description}
+            status={chatAppStatus(app())}
+            showStatus={app().id !== "groupme"}
           >
+            <Show when={props.billingChecking}>
+              <p role="status" class="p-3 text-sm">
+                <T>Checking plan access…</T>
+              </p>
+            </Show>
+            <Show when={props.billingError}>
+              <div role="alert" class="p-3 text-sm">
+                <p>
+                  <T>Could not check plan access. Please try again.</T>
+                </p>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => props.onRetryBilling?.()}
+                >
+                  <T>Retry plan access</T>
+                </Button>
+              </div>
+            </Show>
             <Show
               when={
-                billingAvailable() ||
-                app().bot === null ||
-                app().botInstalls > 0
-              }
-              fallback={
-                <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  <Show
-                    when={!props.billingChecking && !props.billingError}
-                    fallback={
-                      <Show
-                        when={props.billingError}
-                        fallback={<T>Checking plan access…</T>}
-                      >
-                        <T>Could not check plan access. Please try again.</T>
-                      </Show>
-                    }
-                  >
-                    <T>
-                      Using the Ditto bot in this app requires a paid plan.
-                      Compare plans in Settings › Usage.
-                    </T>
-                  </Show>
-                </p>
+                props.paidPlanRequired &&
+                !props.billingChecking &&
+                !props.billingError
               }
             >
-              <Switch
-                fallback={
-                  <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                    <MessageSquareDashed
-                      class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <T>Ditto doesn't have a bot for this app yet.</T>
-                  </p>
+              <p role="status" class="p-3 text-sm">
+                <T>
+                  Chat connections require a paid plan. Compare plans in
+                  Settings › Usage to connect this app.
+                </T>
+              </p>
+            </Show>
+            <SettingsAppSection
+              title={
+                <span class="flex items-center gap-2">
+                  <T>Chat history</T>
+                  <Show when={app().id === "groupme"}>
+                    <SettingsAppStatusPill status={chatAppStatus(app())} />
+                  </Show>
+                </span>
+              }
+              description={
+                <T>
+                  Bring this app's history into Ditto's memory. Updates happen
+                  automatically while the connection is active.
+                </T>
+              }
+            >
+              <Show when={billingAvailable() && !app().connection}>
+                <ConnectionBonusOffer app={app()} />
+              </Show>
+              <Show when={billingAvailable() || app().connection}>
+                <ConnectPanel
+                  app={app()}
+                  canReconnect={billingAvailable()}
+                  onCancel={() => props.onOpenChange(false)}
+                  onConnect={props.onConnect}
+                  onDisconnect={props.onDisconnect}
+                />
+              </Show>
+            </SettingsAppSection>
+
+            <Show when={app().id !== "groupme"}>
+              <SettingsAppSection
+                title={<>/ditto in {app().name}</>}
+                description={
+                  <T>
+                    Talk to Ditto from inside the app. It answers from your
+                    memories, and only when you address it.
+                  </T>
                 }
               >
-                <Match when={app().bot === "slack"}>
-                  <SlackBotPanel
-                    paidPlanRequired={props.paidPlanRequired}
-                    billingChecking={
-                      props.billingChecking || props.billingError
+                <Show
+                  when={
+                    billingAvailable() ||
+                    app().bot === null ||
+                    app().botInstalls > 0
+                  }
+                  fallback={
+                    <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                      <Show
+                        when={!props.billingChecking && !props.billingError}
+                        fallback={
+                          <Show
+                            when={props.billingError}
+                            fallback={<T>Checking plan access…</T>}
+                          >
+                            <T>
+                              Could not check plan access. Please try again.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>
+                          Using the Ditto bot in this app requires a paid plan.
+                          Compare plans in Settings › Usage.
+                        </T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <Switch
+                    fallback={
+                      <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                        <MessageSquareDashed
+                          class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <T>Ditto doesn't have a bot for this app yet.</T>
+                      </p>
                     }
-                  />
-                </Match>
-                <Match when={app().bot === "discord"}>
-                  <DiscordBotPanel
-                    paidPlanRequired={props.paidPlanRequired}
-                    billingChecking={
-                      props.billingChecking || props.billingError
-                    }
-                  />
-                </Match>
-              </Switch>
+                  >
+                    <Match when={app().bot === "slack"}>
+                      <SlackBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                    <Match when={app().bot === "discord"}>
+                      <DiscordBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                  </Switch>
+                </Show>
+              </SettingsAppSection>
             </Show>
-          </SettingsAppSection>
-        </SettingsAppDialog>
-      )}
-    </Show>
+          </SettingsAppDialog>
+        )}
+      </Show>
+      <Show when={props.app?.id === "groupme"}>
+        <GroupMeAccountDialog
+          historyActive={
+            props.app?.connection?.status === "active" &&
+            !props.app.connection.needsReconnect
+          }
+          onClose={() => {
+            props.onRefresh()
+            props.onOpenChange(false)
+          }}
+        />
+      </Show>
+    </>
   )
 }
 
@@ -636,6 +667,8 @@ const ConnectForm: Component<{
   // Active interactive challenge (code / 2FA password) plus its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
   const [answer, setAnswer] = createSignal("")
+  const [selectedAnswers, setSelectedAnswers] = createSignal<string[]>([])
+  const [choicesUnavailable, setChoicesUnavailable] = createSignal(false)
 
   let pollTimer: number | undefined
   let pollAbort: AbortController | undefined
@@ -681,8 +714,19 @@ const ConnectForm: Component<{
       // An "oauth" challenge is a redirect, not an input: the parent stashes
       // the encrypted state and navigates, so this form just stays disabled.
       if (step.challenge.kind === "oauth") return
+      if (
+        step.challenge.kind === "select" &&
+        (!step.challenge.options?.length ||
+          step.challenge.options.some((option) => option.id.includes(",")))
+      ) {
+        setChallenge(null)
+        setChoicesUnavailable(true)
+        return
+      }
+      setChoicesUnavailable(false)
       setChallenge(step.challenge)
       setAnswer("")
+      setSelectedAnswers([])
       setDeviceFailed(false)
       setDeviceNeedsRestart(false)
       if (step.challenge.kind === "qr" || step.challenge.kind === "emoji") {
@@ -749,12 +793,17 @@ const ConnectForm: Component<{
   })
 
   const canSubmit = (): boolean => {
-    if (manualChallenge()) return answer().trim() !== ""
+    const challenge = manualChallenge()
+    if (challenge?.kind === "select" && challenge.multiSelect)
+      return selectedAnswers().length > 0
+    if (challenge) return answer().trim() !== ""
     switch (props.connector.authKind) {
       case "phone":
         return isLikelyE164(phone())
       case "oauth":
         // No fields: the provider's authorize page collects everything.
+        return true
+      case "account":
         return true
       case "qr":
         // The first round asks the backend to open a linked-device session.
@@ -768,7 +817,14 @@ const ConnectForm: Component<{
 
   const buildCreds = (): ConnectorCredentials | null => {
     const ch = manualChallenge()
-    if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
+    if (ch)
+      return {
+        [ch.field]:
+          ch.kind === "select" && ch.multiSelect
+            ? selectedAnswers().join(",")
+            : answer().trim(),
+        _state: ch.state,
+      }
     switch (props.connector.authKind) {
       case "phone":
         return { phone: phone() }
@@ -777,6 +833,8 @@ const ConnectForm: Component<{
         // the same URI must be registered in the provider's app config.
         return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
       case "qr":
+        return { start: "1" }
+      case "account":
         return { start: "1" }
       case "cookies":
         return { cookies: cookies().trim() }
@@ -826,20 +884,68 @@ const ConnectForm: Component<{
 
   return (
     <form class="space-y-3" onSubmit={submit}>
+      <Show when={choicesUnavailable()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          <T>Choices could not be loaded. Try connecting again.</T>
+        </p>
+      </Show>
       <Switch>
         {/* An interactive challenge overrides the initial fields. */}
         <Match when={manualChallenge()}>
           {(ch) => (
             <Field label={ch().prompt}>
-              <Input
-                value={answer()}
-                onInput={(e) => setAnswer(e.currentTarget.value)}
-                type={ch().kind === "password" ? "password" : "text"}
-                inputmode={ch().kind === "code" ? "numeric" : undefined}
-                autocomplete="one-time-code"
-                autofocus
-                disabled={submitting()}
-              />
+              <Show
+                when={ch().kind === "select"}
+                fallback={
+                  <Input
+                    value={answer()}
+                    onInput={(e) => setAnswer(e.currentTarget.value)}
+                    type={ch().kind === "password" ? "password" : "text"}
+                    inputmode={ch().kind === "code" ? "numeric" : undefined}
+                    autocomplete="one-time-code"
+                    autofocus
+                    disabled={submitting()}
+                  />
+                }
+              >
+                <select
+                  multiple={ch().multiSelect}
+                  value={ch().multiSelect ? undefined : answer()}
+                  onChange={(event) => {
+                    if (ch().multiSelect)
+                      setSelectedAnswers(
+                        Array.from(
+                          event.currentTarget.selectedOptions,
+                          (option) => option.value
+                        )
+                      )
+                    else setAnswer(event.currentTarget.value)
+                  }}
+                  disabled={submitting()}
+                  autofocus
+                  class="min-h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground"
+                >
+                  <Show when={!ch().multiSelect}>
+                    <option value="" disabled>
+                      Choose an account
+                    </option>
+                  </Show>
+                  <For each={ch().options}>
+                    {(option) => (
+                      <option
+                        value={option.id}
+                        selected={
+                          ch().multiSelect
+                            ? selectedAnswers().includes(option.id)
+                            : undefined
+                        }
+                      >
+                        {option.label}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
             </Field>
           )}
         </Match>
@@ -943,6 +1049,12 @@ const ConnectForm: Component<{
         <Match when={!challenge() && props.connector.authKind === "oauth"}>
           <p class="text-xs text-muted-foreground">
             <T>You'll authorize read-only access, then land back here.</T>
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "account"}>
+          <p class="text-xs text-muted-foreground">
+            {props.connector.setupSummary}
           </p>
         </Match>
 
