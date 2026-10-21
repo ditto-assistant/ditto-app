@@ -45,6 +45,15 @@ const parseWorkflow = (source: string) =>
     >
   }
 
+test("native mobile regressions stay manual-only during the CI cost pause", () => {
+  const native = Bun.YAML.parse(
+    readWorkflow("../../.github/workflows/native-mobile.yml")
+  )
+  assert.deepEqual(Object.keys(native.on), ["workflow_dispatch"])
+  assert.ok(native.jobs["ios-native"])
+  assert.ok(native.jobs["android-native"])
+})
+
 test("every required job uses exact source and cannot honor optimizer skips", () => {
   const required = [
     "lint",

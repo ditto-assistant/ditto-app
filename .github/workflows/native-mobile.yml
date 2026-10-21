@@ -1,33 +1,16 @@
 name: Native mobile regressions
 
-# iOS runs on GitHub macOS. Android runs automatically on Depot's larger KVM
-# sandbox; this smaller GitHub Android runner is available for manual diagnostics.
+# DITTO-843: native regressions are manual-only during the CI cost pause.
+# Retain iOS macOS coverage and the smaller Android runner for diagnostics.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/native-mobile.yml"
-      - "android/**"
-      - "ios/**"
-      - "capacitor.config.ts"
-      - "package.json"
-      - "bun.lock"
-      - "src/App.tsx"
-      - "src/lib/*Keyboard*"
-      - "src/lib/systemBars*"
-      - "src/lib/androidNavigationSurface*"
-      - "src/components/v2/V2Chat*"
-      - "src/components/v2/v2.css"
-      - "src/components/SendMessage*"
-      - "src/styles/**"
-      - "scripts/tests/*native*"
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-mobile-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: native-mobile-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   android-native:
