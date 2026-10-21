@@ -1719,13 +1719,17 @@ const PlatformMessageRow: Component<{
   let clearClickShield: (() => void) | undefined
 
   /**
-   * Swallows the compatibility click a touch emits after a quick reaction.
+   * Swallows the compatibility click a touch emits after a quick reaction or
+   * after opening the hold menu.
    *
-   * Capture on the stable transcript: pill removal can move a DIFFERENT row's
-   * image under the release coordinates before the browser hit-tests click.
+   * Capture on the document: a held message opens its menu in a portal, so the
+   * release click can land on a menu action outside the transcript. Capturing
+   * only on the transcript lets that same touch accidentally activate Reply.
    * Arm only for this release, and abandon on new input even at the same spot
    * (some browsers omit the compatibility click). Never intercept keyboard or
-   * assistive activation, or anything outside this transcript.
+   * assistive activation or unrelated controls outside the transcript/menu.
+   * A new pointerdown immediately clears the shield so an intentional tap on
+   * the menu still works.
    */
   const armClickShield = (): void => {
     clearClickShield?.()
@@ -1736,7 +1740,11 @@ const PlatformMessageRow: Component<{
     const until = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
     const clear = (): void => {
       window.clearTimeout(timer)
-      transcript.removeEventListener("click", swallowCompatibilityClick, true)
+      ownerDocument.removeEventListener(
+        "click",
+        swallowCompatibilityClick,
+        true
+      )
       ownerDocument.removeEventListener("pointerdown", clear, true)
       ownerDocument.removeEventListener("keydown", clear, true)
       clearClickShield = undefined
@@ -1754,6 +1762,14 @@ const PlatformMessageRow: Component<{
       ) {
         return
       }
+      const target = event.target
+      if (
+        !(target instanceof Element) ||
+        (!transcript.contains(target) &&
+          !(contextPoint() && target.closest('[data-testid="message-menu"]')))
+      ) {
+        return
+      }
       clear()
       noteGesture(
         `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
@@ -1762,7 +1778,7 @@ const PlatformMessageRow: Component<{
       event.stopPropagation()
     }
     const timer = window.setTimeout(clear, QUICK_REACTION_CLICK_SHIELD_MS)
-    transcript.addEventListener("click", swallowCompatibilityClick, true)
+    ownerDocument.addEventListener("click", swallowCompatibilityClick, true)
     ownerDocument.addEventListener("pointerdown", clear, true)
     ownerDocument.addEventListener("keydown", clear, true)
     clearClickShield = clear

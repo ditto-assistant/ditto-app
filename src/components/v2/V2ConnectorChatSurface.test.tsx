@@ -3079,6 +3079,29 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
+  it("does not activate a menu action with the hold's release click", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    await hold(rowFor("500"))
+    const reply = screen.getByRole("menuitem", { name: "Reply" })
+    const releaseClick = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      detail: 1,
+      clientX: 120,
+      clientY: 140,
+    })
+    reply.dispatchEvent(releaseClick)
+    expect(releaseClick.defaultPrevented).toBe(true)
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+
+    // A fresh press on Reply is deliberate and must still work.
+    pointer(reply, "pointerdown", { x: 120, y: 140 })
+    fireEvent.click(reply)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
   it("does not open a hold menu when the finger scrolls", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
@@ -3407,8 +3430,6 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       "removes its temporary listeners and timer on %s",
       async (end) => {
         const view = await renderNeighbors()
-        const add = vi.spyOn(view.scroller, "addEventListener")
-        const remove = vi.spyOn(view.scroller, "removeEventListener")
         const documentAdd = vi.spyOn(document, "addEventListener")
         const documentRemove = vi.spyOn(document, "removeEventListener")
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
@@ -3416,7 +3437,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
         const schedule = vi.spyOn(window, "setTimeout")
         try {
           view.react()
-          const clickListener = add.mock.calls.find(
+          const clickListener = documentAdd.mock.calls.find(
             ([type]) => type === "click"
           )
           const timerIndex = schedule.mock.calls.findIndex(
@@ -3437,7 +3458,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
           if (end === "keydown") fireEvent.keyDown(view.image, { key: "Enter" })
           if (end === "expire") vi.advanceTimersByTime(501)
           if (end === "unmount") view.unmount()
-          expect(remove).toHaveBeenCalledWith(...clickListener!)
+          expect(documentRemove).toHaveBeenCalledWith(...clickListener!)
           for (const args of inputListeners) {
             expect(documentRemove).toHaveBeenCalledWith(...args)
           }
