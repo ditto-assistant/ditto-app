@@ -1166,7 +1166,22 @@ const MessageActions: Component<{
       operation: t(msg("Couldn't load reactions")),
     })
   )
-  const inactiveConnectionError = () => reactionError().action === "reconnect"
+  const inactiveConnectionError = createMemo(() => {
+    if (props.platform === "unknown") return false
+    const technical = reactionError().technical.toLocaleLowerCase()
+    const inactiveMatch = technical.match(
+      /\bthe ([a-z0-9_]+) connection is not active\b/
+    )
+    if (inactiveMatch) {
+      return inactiveMatch[1] === props.platform
+    }
+    return reactionError().action === "reconnect"
+  })
+  const unavailableReactionError = createMemo(() =>
+    reactionError()
+      .technical.toLocaleLowerCase()
+      .includes("reaction choices aren't available")
+  )
   const reactionErrorAction = createMemo(() =>
     errorPrimaryAction(reactionError(), t, {
       where: "Connected chat reactions",
@@ -1522,6 +1537,15 @@ const MessageActions: Component<{
                       {t(msg("Loading reactions…"))}
                     </Match>
                     <Match
+                      when={
+                        props.actions.reactionOptionsStatus() === "success" ||
+                        (props.actions.reactionOptionsStatus() === "error" &&
+                          unavailableReactionError())
+                      }
+                    >
+                      {t(msg("Reactions aren't available in this chat"))}
+                    </Match>
+                    <Match
                       when={props.actions.reactionOptionsStatus() === "error"}
                     >
                       <Show
@@ -1542,7 +1566,6 @@ const MessageActions: Component<{
                                 ? reactionErrorAction()!.label
                                 : t(msg("Retry loading reactions"))}
                             </button>
-                            <span>{reactionError().title}</span>
                             <Show
                               when={
                                 reactionError().action !== "retry" &&
@@ -1557,13 +1580,15 @@ const MessageActions: Component<{
                                 {t(msg("Retry loading reactions"))}
                               </button>
                             </Show>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={props.actions.onManageConnection}
-                            >
-                              {t(msg("Manage connection"))}
-                            </button>
+                            <Show when={reactionError().referenceId}>
+                              {(reference) => (
+                                <span>
+                                  {t(msg("Reference: {{reference}}"), {
+                                    reference: reference(),
+                                  })}
+                                </span>
+                              )}
+                            </Show>
                           </>
                         }
                       >
@@ -1580,20 +1605,6 @@ const MessageActions: Component<{
                           {t(msg("Manage connection"))}
                         </button>
                       </Show>
-                      <Show when={reactionError().referenceId}>
-                        {(reference) => (
-                          <span>
-                            {t(msg("Reference: {{reference}}"), {
-                              reference: reference(),
-                            })}
-                          </span>
-                        )}
-                      </Show>
-                    </Match>
-                    <Match
-                      when={props.actions.reactionOptionsStatus() === "success"}
-                    >
-                      {t(msg("Reactions aren't available in this chat"))}
                     </Match>
                   </Switch>
                 </div>

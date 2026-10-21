@@ -3536,9 +3536,11 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     mocks.reactionOptionsStatus = "error"
     mocks.reactionOptionsError = new DittoBackendError({
       status: 422,
-      message: "raw-provider-detail",
-      action: "reconnect",
+      message:
+        "chatconnect: the telegram connection is not active — reconnect it first",
+      action: "fix_input",
       code: "connector_action_required",
+      ref: "reaction-ref",
     })
     try {
       mocks.messages = [touchable]
@@ -3551,6 +3553,8 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(
         screen.queryByRole("menuitem", { name: /Retry loading reactions/ })
       ).toBeNull()
+      expect(screen.queryByText("Couldn't load reactions")).toBeNull()
+      expect(screen.queryByText("Reference: reaction-ref")).toBeNull()
       fireEvent.click(
         screen.getByRole("menuitem", { name: "Manage connection" })
       )
@@ -3570,9 +3574,11 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     mocks.reactionOptionsStatus = "error"
     mocks.reactionOptionsError = new DittoBackendError({
       status: 422,
-      message: "raw-provider-detail",
-      action: "reconnect",
+      message:
+        "chatconnect: the slack connection is not active — reconnect it first",
+      action: "fix_input",
       code: "connector_action_required",
+      ref: "dbcehsgnsvods23rb0gg",
     })
     try {
       mocks.messages = [touchable]
@@ -3590,6 +3596,11 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(
         screen.queryByText("Reconnect Telegram to use reactions")
       ).toBeNull()
+      expect(
+        screen.queryByRole("menuitem", { name: /Retry loading reactions/ })
+      ).toBeNull()
+      expect(screen.queryByText("Couldn't load reactions")).toBeNull()
+      expect(screen.queryByText("Reference: dbcehsgnsvods23rb0gg")).toBeNull()
       expect(
         screen.getByRole("menuitem", { name: "Manage connection" })
       ).toBeTruthy()
@@ -3622,6 +3633,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(
         screen.queryByText("Reconnect Telegram to use reactions")
       ).toBeNull()
+      expect(screen.queryByText("Reconnect Slack to use reactions")).toBeNull()
       expect(
         screen.queryByText(
           "chatconnect: the telegram connection is not active — reconnect it first"
@@ -3651,6 +3663,44 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(
         screen.queryByRole("menuitem", { name: "Retry loading reactions" })
       ).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("treats unsupported provider reaction options as unavailable rather than a retry error", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message: "chatconnect: reaction choices aren't available for slack yet",
+      action: "fix_input",
+      code: "connector_action_required",
+      ref: "slack-no-reactions-ref",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            id: "external:slack-unsupported-reactions",
+            metadata: { provider: "slack", source: "slack" },
+          })}
+        />
+      ))
+
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reactions aren't available in this chat")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Retry loading reactions" })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("menuitem", { name: "Manage connection" })
+      ).toBeNull()
+      expect(screen.queryByText("Reference: slack-no-reactions-ref")).toBeNull()
     } finally {
       mocks.reactionOptions = saved
     }
