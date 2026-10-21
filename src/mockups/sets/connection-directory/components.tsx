@@ -5,6 +5,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
   SettingsAppRow,
   SettingsAppSection,
+  SettingsAppStatusPill,
 } from "@/components/modals/Settings/SettingsAppShell"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -43,10 +44,19 @@ export function AppRow(props: { app: App; onOpen: () => void }) {
           <span class="block">{props.app.description}</span>
           <Show when={props.app.accounts.length}>
             <span class="block">
-              {props.app.accounts.length}{" "}
-              {props.app.accounts.length === 1 ? "account" : "accounts"}
-              {props.app.chat ? " · Chat history" : ""}
-              {props.app.tools ? " · Agent tools" : ""}
+              <Show
+                when={props.app.oauth}
+                fallback={
+                  <>
+                    {props.app.accounts.length}{" "}
+                    {props.app.accounts.length === 1 ? "account" : "accounts"}
+                    {props.app.chat ? " · Chat history" : ""}
+                    {props.app.tools ? " · Agent tools" : ""}
+                  </>
+                }
+              >
+                Access to Ditto
+              </Show>
             </span>
           </Show>
           <Show when={props.app.unavailable}>
@@ -78,11 +88,170 @@ export function AppRow(props: { app: App; onOpen: () => void }) {
   )
 }
 
-export function Details(props: {
+type DetailProps = {
   app: App
   scenario: Scenario
   onClose?: () => void
-}) {
+}
+export function AppTile(props: { app: App; onOpen: () => void }) {
+  return (
+    <article
+      class="grid min-h-24 min-w-0 grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border p-3"
+      data-testid="connector-tile"
+    >
+      <Logo app={props.app} />
+      <div class="min-w-0">
+        <h3 class="text-sm font-semibold">{props.app.name}</h3>
+        <p class="mt-1 line-clamp-2 text-xs text-muted-foreground">
+          {props.app.description}
+        </p>
+        <Show when={props.app.accounts.length}>
+          <p class="mt-1 text-xs text-muted-foreground">
+            {props.app.oauth
+              ? "Access to Ditto"
+              : `${props.app.accounts.length} ${props.app.accounts.length === 1 ? "account" : "accounts"}`}
+          </p>
+        </Show>
+      </div>
+      <div class="flex flex-col items-end gap-1">
+        <Show
+          when={!props.app.unavailable}
+          fallback={<SettingsAppStatusPill status="coming-soon" compact />}
+        >
+          <Button
+            variant={props.app.accounts.length ? "outline" : "default"}
+            class="min-h-11 min-w-11"
+            aria-label={`${props.app.accounts.length ? "Manage" : "Connect"} ${props.app.name}`}
+            onClick={props.onOpen}
+          >
+            {props.app.status === "attention"
+              ? "Review"
+              : props.app.accounts.length
+                ? "Manage"
+                : "Connect"}
+          </Button>
+          <Show when={props.app.status === "attention"}>
+            <span class="text-xs text-muted-foreground">Needs attention</span>
+          </Show>
+        </Show>
+      </div>
+    </article>
+  )
+}
+function OAuthDetails(props: DetailProps) {
+  const [confirm, setConfirm] = createSignal(false)
+  const [failure, setFailure] = createSignal(false)
+  return (
+    <div class="space-y-6">
+      <Show when={props.onClose}>
+        <Button variant="ghost" class="min-h-11" onClick={props.onClose}>
+          <ArrowLeft />
+          All connectors
+        </Button>
+      </Show>
+      <Show
+        when={!props.app.oauth?.revokedAt}
+        fallback={
+          <p
+            role="status"
+            tabindex="-1"
+            ref={(element: HTMLParagraphElement) =>
+              queueMicrotask(() => element.focus())
+            }
+            class="rounded-xl bg-muted p-4 text-sm"
+          >
+            DittoBench disconnected in this demo. Its authorization is removed
+            from the connector list. No live access changed.
+          </p>
+        }
+      >
+        <SettingsAppSection
+          title="Access to Ditto"
+          description="DittoBench uses Sign in with Ditto. Review the access you've granted it here."
+        >
+          <p class="text-sm text-muted-foreground">
+            Illustrative authorization for Subnet 118. The real connection shows
+            its own granted permissions and expiry.
+          </p>
+          <dl class="space-y-3 text-sm">
+            <div>
+              <dt class="font-semibold">Connection</dt>
+              <dd>Sign in with Ditto</dd>
+            </div>
+            <div>
+              <dt class="font-semibold">Permissions in this demo</dt>
+              <dd>Sign-in identity and profile</dd>
+            </div>
+            <div>
+              <dt class="font-semibold">Credit spending</dt>
+              <dd>No spending permission in this fixture</dd>
+            </div>
+          </dl>
+          <Button
+            variant="outline"
+            class="min-h-11"
+            onClick={() => setConfirm(true)}
+          >
+            Disconnect DittoBench
+          </Button>
+        </SettingsAppSection>
+        <Show when={confirm()}>
+          <section
+            class="space-y-3 border-t border-border pt-4"
+            role="alert"
+            data-testid="oauth-disconnect-confirmation"
+          >
+            <h3 class="font-semibold">Disconnect DittoBench?</h3>
+            <p class="text-sm">
+              Revoke this authorization to Ditto. Connecting again would require
+              a new Sign in with Ditto approval.
+            </p>
+            <Show when={failure()}>
+              <p role="status" class="rounded-xl bg-muted p-3 text-sm">
+                Couldn’t disconnect this demo authorization. Try again. Your
+                access is unchanged.
+              </p>
+            </Show>
+            <div class="flex flex-wrap gap-2">
+              <Button
+                variant="destructive"
+                class="min-h-11"
+                onClick={() => props.scenario.revokeOAuth(props.app.id)}
+              >
+                Revoke demo access
+              </Button>
+              <Button
+                variant="outline"
+                class="min-h-11"
+                ref={(element: HTMLButtonElement) =>
+                  queueMicrotask(() => element.focus())
+                }
+                onClick={() => setConfirm(false)}
+              >
+                Keep connection
+              </Button>
+              <Button
+                variant="ghost"
+                class="min-h-11"
+                onClick={() => setFailure(true)}
+              >
+                Preview failure
+              </Button>
+            </div>
+          </section>
+        </Show>
+      </Show>
+    </div>
+  )
+}
+export function Details(props: DetailProps) {
+  return (
+    <Show when={props.app.oauth} fallback={<ProviderDetails {...props} />}>
+      <OAuthDetails {...props} />
+    </Show>
+  )
+}
+function ProviderDetails(props: DetailProps) {
   const [confirm, setConfirm] = createSignal("")
   const [editing, setEditing] = createSignal("")
   const [alias, setAlias] = createSignal("")

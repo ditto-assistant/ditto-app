@@ -1,5 +1,19 @@
 # Mockup QA — October 21, 2026
 
+## Selected B refinement
+
+Peyton selected B and the compact LangChain reference. Refined source passed typecheck, repository check (24 existing warnings, zero errors) and a mockup build. Browser checked emitted assets, with no concurrent source mutation during the build.
+
+- Desktop measured 1440 × 900: three columns, first tiles 365px wide and 102px tall; zero page overflow. Screenshot `review/compact-tiles-desktop.png`.
+- Tiles → List preserved a GroupMe search, returned the same Connect result, removed tile elements and wrote `?view=list`. Reload kept List selected. Returning to Tiles wrote `?view=tiles`.
+- Default/empty fixtures hide standalone Ditto apps/access and DittoBench. The explicit OAuth fixture adds DittoBench to Your connections with **Access to Ditto**, not a new discoverable app.
+- Mobile measured 390px: all tile bounds stayed inside the viewport; zero overflow. With DittoBench open, revoke confirmation was inside the dialog, elementFromPoint reached it, and focus moved to Keep connection. Revoke removed its tile while retaining the dialog receipt, which was focused and on top. Screenshot `review/dittobench-mobile.png`.
+- Permissions are explicitly synthetic. No live OAuth authorization or revocation occurred.
+
+The earlier checks below document the original round. Their 64-row inventory is superseded by the 65-row map and owner-directed deferrals in README.md/inventory.json.
+
+## Initial round
+
 Checks exercise a synthetic design study. They do not establish real provider authorization, successful sends, production notification stacking or comparative findability.
 
 - `bun install --frozen-lockfile`: completed.

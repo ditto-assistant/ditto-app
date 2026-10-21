@@ -1,6 +1,7 @@
 import { createMemo, createSignal, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { SettingsAppStatus } from "@/components/modals/Settings/SettingsAppShell"
+import type { OAuthGrant } from "@/api/oauth"
 import {
   clearSimulatorOverride,
   setSimulatorOverride,
@@ -25,6 +26,7 @@ export type App = {
   tools?: boolean
   unavailable?: string
   paused?: boolean
+  oauth?: OAuthGrant
 }
 const account = (
   id: string,
@@ -44,6 +46,27 @@ export const apps: App[] = [
     accounts: [],
     chat: true,
     tools: true,
+  },
+  {
+    id: "dittobench",
+    name: "DittoBench",
+    description: "Subnet 118 · Sign in with Ditto",
+    category: "Developer tools",
+    logo: "",
+    status: "connected",
+    accounts: [account("dittobench-demo", "Ditto authorization")],
+    oauth: {
+      id: "demo-dittobench-grant",
+      clientId: "demo-dittobench-client",
+      name: "DittoBench",
+      agentId: null,
+      agentIds: [],
+      scope: "openid profile",
+      authorizationExpiresAt: null,
+      createdAt: new Date("2026-10-21T00:00:00Z"),
+      lastUsedAt: null,
+      revokedAt: null,
+    },
   },
   {
     id: "google",
@@ -157,8 +180,13 @@ export function createScenario() {
     phase: "ready",
   })
   const [records, setRecords] = createStore<App[]>(structuredClone(apps))
+  const [oauthReceipt, setOAuthReceipt] = createSignal<App>()
   const visible = createMemo(() =>
     records
+      .filter(
+        (app) =>
+          !app.oauth || (state.preset === "oauth" && !app.oauth.revokedAt)
+      )
       .filter(
         (app) =>
           state.preset !== "empty" ||
@@ -218,9 +246,30 @@ export function createScenario() {
     state,
     setState,
     apps: visible,
+    oauthReceipt,
+    selectScenario: (preset: string) => {
+      setState("preset", preset)
+      setRecords(structuredClone(apps))
+      setOAuthReceipt(undefined)
+      setNotice("")
+    },
     timeline,
     notice,
     setNotice,
+    revokeOAuth: (id: string) => {
+      const app = records.find((item) => item.id === id)
+      if (!app?.oauth) return
+      const revokedAt = new Date()
+      setOAuthReceipt({
+        ...app,
+        accounts: [],
+        oauth: { ...app.oauth, revokedAt },
+      })
+      setRecords((item) => item.id === id, "oauth", "revokedAt", revokedAt)
+      setNotice(
+        `${app.name} demo authorization disconnected. No live access was changed.`
+      )
+    },
     makeDefault: (id: string, accountId: string) =>
       setRecords(
         (app) => app.id === id,

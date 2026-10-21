@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
-import { ChevronRight, Plus } from "lucide-solid"
+import { ChevronRight, Grid2X2, List, Plus } from "lucide-solid"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import {
@@ -12,7 +12,14 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { defineMockupSet, usePlayback } from "../../define"
 import { type App, createScenario } from "./scenario"
-import { AppAccess, AppRow, appStatus, Details, Logo } from "./components"
+import {
+  AppAccess,
+  AppRow,
+  appStatus,
+  AppTile,
+  Details,
+  Logo,
+} from "./components"
 import inventory from "./inventory.json"
 
 type Layout = "today" | "connect-first" | "one-directory" | "connection-desk"
@@ -34,8 +41,23 @@ function Directory(props: { layout: Layout }) {
   const [selected, setSelected] = createSignal("")
   const [limit, setLimit] = createSignal(7)
   const [map, setMap] = createSignal(false)
-  const selectedApp = createMemo(() =>
-    scenario.apps().find((app) => app.id === selected())
+  const [display, setDisplay] = createSignal<"tiles" | "list">(
+    new URL(location.href).searchParams.get("view") === "list"
+      ? "list"
+      : "tiles"
+  )
+  const changeDisplay = (value: "tiles" | "list") => {
+    setDisplay(value)
+    const url = new URL(location.href)
+    url.searchParams.set("view", value)
+    history.replaceState(history.state, "", url)
+  }
+  const selectedApp = createMemo(
+    () =>
+      scenario.apps().find((app) => app.id === selected()) ??
+      (scenario.oauthReceipt()?.id === selected()
+        ? scenario.oauthReceipt()
+        : undefined)
   )
   const filtered = createMemo(() =>
     scenario
@@ -117,9 +139,24 @@ function Directory(props: { layout: Layout }) {
     </div>
   )
   const rows = (list: App[], emptyLabel = "No apps match") => (
-    <div class="divide-y divide-border">
+    <div
+      class={
+        props.layout === "one-directory" && display() === "tiles"
+          ? "grid min-w-0 grid-cols-1 gap-3 @min-[720px]:grid-cols-2 @min-[1080px]:grid-cols-3"
+          : "divide-y divide-border"
+      }
+      data-testid="connector-results"
+      data-view={props.layout === "one-directory" ? display() : "list"}
+    >
       <For each={list.slice(0, limit())}>
-        {(app) => <AppRow app={app} onOpen={() => open(app)} />}
+        {(app) => (
+          <Show
+            when={props.layout === "one-directory" && display() === "tiles"}
+            fallback={<AppRow app={app} onOpen={() => open(app)} />}
+          >
+            <AppTile app={app} onOpen={() => open(app)} />
+          </Show>
+        )}
       </For>
       <Show when={!list.length}>
         <div class="py-6">
@@ -179,12 +216,15 @@ function Directory(props: { layout: Layout }) {
           aria-label="Account scenario"
           value={scenario.state.preset}
           onChange={(event) => {
-            scenario.setState("preset", event.currentTarget.value)
+            scenario.selectScenario(event.currentTarget.value)
             setSelected("")
           }}
         >
           <option value="mixed">Mixed connections</option>
           <option value="empty">No connections</option>
+          <Show when={props.layout !== "today"}>
+            <option value="oauth">With DittoBench OAuth</option>
+          </Show>
         </select>
         <label class="flex min-h-11 items-center gap-2">
           <input
@@ -272,11 +312,11 @@ function Directory(props: { layout: Layout }) {
         </section>
       </Show>
       <p class="mb-3 text-sm text-muted-foreground">
-        Settings / Apps & services
+        Settings / {props.layout === "today" ? "Apps & services" : "Connectors"}
       </p>
       <V2SettingsIntro
         headingLevel={1}
-        title="Apps & services"
+        title={props.layout === "today" ? "Apps & services" : "Connectors"}
         description={
           props.layout === "today"
             ? undefined
@@ -395,7 +435,6 @@ function Directory(props: { layout: Layout }) {
               {rows(
                 filtered().filter((app) => !!query() || app.accounts.length > 0)
               )}
-              <AppAccess scenario={scenario} />
             </>
           }
         >
@@ -412,6 +451,30 @@ function Directory(props: { layout: Layout }) {
         </Show>
       </Show>
       <Show when={props.layout === "one-directory"}>
+        <div
+          class="mt-5 flex items-center justify-end gap-1"
+          role="group"
+          aria-label="Connector display"
+        >
+          <Button
+            variant={display() === "tiles" ? "secondary" : "ghost"}
+            class="min-h-11"
+            aria-pressed={display() === "tiles"}
+            onClick={() => changeDisplay("tiles")}
+          >
+            <Grid2X2 />
+            Tiles
+          </Button>
+          <Button
+            variant={display() === "list" ? "secondary" : "ghost"}
+            class="min-h-11"
+            aria-pressed={display() === "list"}
+            onClick={() => changeDisplay("list")}
+          >
+            <List />
+            List
+          </Button>
+        </div>
         <div class="mt-6">{filters()}</div>
         {heading(
           "Your connections",
@@ -437,7 +500,6 @@ function Directory(props: { layout: Layout }) {
           )}
           {rows(candidates(), "No new apps match")}
         </section>
-        <AppAccess scenario={scenario} />
       </Show>
       <Show when={props.layout === "connection-desk"}>
         <div class="mt-6 grid min-w-0 gap-8 @min-[800px]:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -514,7 +576,6 @@ function Directory(props: { layout: Layout }) {
                 No apps match. Try another search or category.
               </p>
             </Show>
-            <AppAccess scenario={scenario} />
           </section>
           <section class="min-w-0 @min-[800px]:border-l @min-[800px]:border-border @min-[800px]:pl-8">
             <Show
@@ -594,10 +655,10 @@ function Directory(props: { layout: Layout }) {
   )
 }
 export default defineMockupSet({
-  title: "Connect apps, clearly",
+  title: "Connectors",
   issue: "DITTO-1191",
   summary:
-    "Today + three structures. Select a direction before implementation. Fixture controls cover empty/mixed accounts and disabled chat; Play shows loading and recovery.",
+    "Connectors naming trial. Ditto app discovery is deferred and hidden. Select With DittoBench OAuth to see an existing authorization in the normal list. Today retains the incumbent view.",
   versions: [
     {
       id: "today",
@@ -614,7 +675,7 @@ export default defineMockupSet({
     {
       id: "one-directory",
       label: "B · One directory",
-      idea: "Existing accounts and new apps share one searchable page. Recommended for visibility of both jobs; long account lists push discovery down.",
+      idea: "Selected: one Connectors page with compact tiles or a list. Ditto app discovery is hidden; existing Ditto OAuth connections appear in the normal list.",
       component: () => <Directory layout="one-directory" />,
     },
     {

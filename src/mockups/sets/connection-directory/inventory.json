@@ -1,7 +1,7 @@
 [
   [
     "Connected view; existing and attention accounts",
-    "AppCatalog → Connected",
+    "AppCatalog \u2192 Connected",
     "Manage existing accounts",
     "Each visit",
     "Manage list",
@@ -10,7 +10,7 @@
   ],
   [
     "Browse view; available apps",
-    "AppCatalog → Browse",
+    "AppCatalog \u2192 Browse",
     "Connect a new app",
     "Setup",
     "Connect page",
@@ -19,16 +19,16 @@
   ],
   [
     "Needs attention view and count",
-    "AppCatalog → conditional tab",
+    "AppCatalog \u2192 conditional tab",
     "Repair access",
     "As needed",
-    "Manage → attention",
+    "Manage \u2192 attention",
     "Visible Review rows",
     "Attention filter"
   ],
   [
     "Search with debounce and empty state",
-    "AppCatalog → search",
+    "AppCatalog \u2192 search",
     "Find an app",
     "Each visit",
     "Global results within either job",
@@ -37,7 +37,7 @@
   ],
   [
     "Category chips; dynamic categories",
-    "AppCatalog → categories",
+    "AppCatalog \u2192 categories",
     "Narrow apps",
     "Often",
     "Search filters",
@@ -46,7 +46,7 @@
   ],
   [
     "App count; loading status",
-    "AppCatalog → results status",
+    "AppCatalog \u2192 results status",
     "Understand results",
     "Often",
     "Results status",
@@ -55,25 +55,25 @@
   ],
   [
     "App icon/name/description/status",
-    "AppCatalog → rows/cards",
+    "AppCatalog \u2192 rows/cards",
     "Recognize an app",
     "Each visit",
     "App row",
-    "App row",
+    "Compact tile or list row",
     "App row + selected heading"
   ],
   [
     "Connected vs card layout; mobile rows",
-    "AppCatalog → conditional results",
+    "AppCatalog \u2192 conditional results",
     "Scan apps",
     "Each visit",
     "Real rows",
-    "Real rows",
+    "Tiles / List buttons; choice in URL",
     "Master list"
   ],
   [
     "Load more; pending/disabled pagination",
-    "AppCatalog → result footer",
+    "AppCatalog \u2192 result footer",
     "Reach long tail",
     "Sometimes",
     "Show more",
@@ -82,7 +82,7 @@
   ],
   [
     "Review capability preview; close/Escape/focus return",
-    "AppCatalog → inline preview",
+    "AppCatalog \u2192 inline preview",
     "Review before authorization",
     "Setup",
     "App detail",
@@ -91,7 +91,7 @@
   ],
   [
     "Tool count, trigger count and category facts",
-    "AppCatalog → capability preview",
+    "AppCatalog \u2192 capability preview",
     "Understand capabilities",
     "Setup",
     "Detail capability summary",
@@ -100,21 +100,21 @@
   ],
   [
     "Continue/provider window; opening state",
-    "AppCatalog → connect",
+    "AppCatalog \u2192 connect",
     "Authorize a provider",
     "Setup",
-    "Detail → connect",
-    "Detail → connect",
-    "Detail → connect"
+    "Detail \u2192 connect",
+    "Detail \u2192 connect",
+    "Detail \u2192 connect"
   ],
   [
     "Account list; masked identity/alias/label",
     "AccountManagerDialog",
     "Identify correct account",
     "Often",
-    "Detail → Accounts",
-    "Detail → Accounts",
-    "Detail → Accounts"
+    "Detail \u2192 Accounts",
+    "Detail \u2192 Accounts",
+    "Detail \u2192 Accounts"
   ],
   [
     "Rename label; save/cancel/pending/error",
@@ -139,9 +139,9 @@
     "AccountManagerDialog",
     "Connect more accounts",
     "Sometimes",
-    "Manage → app → Accounts",
-    "App → Accounts",
-    "Selected app → Accounts"
+    "Manage \u2192 app \u2192 Accounts",
+    "App \u2192 Accounts",
+    "Selected app \u2192 Accounts"
   ],
   [
     "Disconnect; deliberate confirmation; pending/error",
@@ -175,18 +175,18 @@
     "NativeAppConnectionDialog",
     "Authorize least access",
     "Setup",
-    "App detail → access",
-    "App detail → access",
-    "App detail → access"
+    "App detail \u2192 access",
+    "App detail \u2192 access",
+    "App detail \u2192 access"
   ],
   [
     "Enable editing on eligible read-only connection",
     "NativeAppConnectionDialog",
     "Expand access deliberately",
     "Rare",
-    "Account → access review",
-    "Account → access review",
-    "Account → access review"
+    "Account \u2192 access review",
+    "Account \u2192 access review",
+    "Account \u2192 access review"
   ],
   [
     "Active/resumable attempt; Check connection",
@@ -211,13 +211,13 @@
     "AppCatalog / native drawer",
     "Remove paused access",
     "Rare",
-    "Manage → paused app",
-    "Your connections → paused app",
-    "List → paused app"
+    "Manage \u2192 paused app",
+    "Your connections \u2192 paused app",
+    "List \u2192 paused app"
   ],
   [
     "Unsupported app / TeamSnap ONE no-action notice",
-    "AppCatalog → rollout-gated metadata",
+    "AppCatalog \u2192 rollout-gated metadata",
     "Understand availability",
     "Setup",
     "Connect results notice",
@@ -247,22 +247,22 @@
     "ChatAppDialog",
     "Bring history into Ditto",
     "Setup",
-    "App → Chat history",
-    "App → Chat history",
-    "App → Chat history"
+    "App \u2192 Chat history",
+    "App \u2192 Chat history",
+    "App \u2192 Chat history"
   ],
   [
     "Reconnect Telegram/Slack; reconnect-required state",
     "ChatAppDialog",
     "Resume history updates",
     "As needed",
-    "Review → history",
-    "Review → history",
-    "Attention → history"
+    "Review \u2192 history",
+    "Review \u2192 history",
+    "Attention \u2192 history"
   ],
   [
     "Chat connection status and update mode",
-    "ChatAppDialog → history details",
+    "ChatAppDialog \u2192 history details",
     "Understand sync",
     "Often",
     "History",
@@ -271,7 +271,7 @@
   ],
   [
     "Last update check; last import with messages; count",
-    "ChatAppDialog → history details",
+    "ChatAppDialog \u2192 history details",
     "Check import progress",
     "Sometimes",
     "History status",
@@ -280,7 +280,7 @@
   ],
   [
     "History unsupported notice and setup guide",
-    "ChatAppDialog → history",
+    "ChatAppDialog \u2192 history",
     "Understand provider limitations",
     "Setup",
     "History setup",
@@ -289,7 +289,7 @@
   ],
   [
     "Provider schema choices and prompt fields",
-    "ChatAppDialog → connect flow",
+    "ChatAppDialog \u2192 connect flow",
     "Authorize provider-specific setup",
     "Setup",
     "Existing flow from detail",
@@ -298,7 +298,7 @@
   ],
   [
     "Phone and verification code/password steps",
-    "ChatAppDialog → provider flow",
+    "ChatAppDialog \u2192 provider flow",
     "Authorize phone session",
     "Setup",
     "Existing provider flow",
@@ -307,7 +307,7 @@
   ],
   [
     "QR generation/pairing emoji/waiting-phone/error",
-    "ChatAppDialog → provider flow",
+    "ChatAppDialog \u2192 provider flow",
     "Pair device",
     "Setup",
     "Existing provider flow",
@@ -316,7 +316,7 @@
   ],
   [
     "Cookie JSON credential field and instructions",
-    "ChatAppDialog → Google Messages flow",
+    "ChatAppDialog \u2192 Google Messages flow",
     "Connect supported browser session",
     "Setup",
     "Existing provider flow",
@@ -325,7 +325,7 @@
   ],
   [
     "Cancel/abort, connecting, choices-error/retry",
-    "ChatAppDialog → multi-step form",
+    "ChatAppDialog \u2192 multi-step form",
     "Stop or recover setup",
     "Setup",
     "Provider flow controls",
@@ -334,25 +334,25 @@
   ],
   [
     "/ditto Slack bot install/settings/uninstall",
-    "ChatAppDialog → bot",
+    "ChatAppDialog \u2192 bot",
     "Use Ditto inside Slack",
     "Setup/rare",
-    "App → bot, separate history",
-    "App → bot, separate history",
-    "App → bot, separate history"
+    "App \u2192 bot, separate history",
+    "App \u2192 bot, separate history",
+    "App \u2192 bot, separate history"
   ],
   [
     "/ditto Discord bot install/settings/uninstall",
-    "ChatAppDialog → bot",
+    "ChatAppDialog \u2192 bot",
     "Use Ditto inside Discord",
     "Setup/rare",
-    "App → bot, separate history",
-    "App → bot, separate history",
-    "App → bot, separate history"
+    "App \u2192 bot, separate history",
+    "App \u2192 bot, separate history",
+    "App \u2192 bot, separate history"
   ],
   [
     "No bot available message",
-    "ChatAppDialog → bot conditional",
+    "ChatAppDialog \u2192 bot conditional",
     "Avoid false capability claim",
     "Setup",
     "App capability boundary",
@@ -370,57 +370,57 @@
   ],
   [
     "GitHub connect/reconnect/disconnect and identity",
-    "AppsTabContent → GitHubPanel",
+    "AppsTabContent \u2192 GitHubPanel",
     "Connect code account",
     "Setup",
-    "GitHub → Accounts",
-    "GitHub → Accounts",
-    "GitHub → Accounts"
+    "GitHub \u2192 Accounts",
+    "GitHub \u2192 Accounts",
+    "GitHub \u2192 Accounts"
   ],
   [
     "GitHub linked Ditto accounts; current marker",
     "GitHubLinkedAccounts",
     "Understand disconnect scope",
     "Rare",
-    "GitHub → Accounts",
-    "GitHub → Accounts",
-    "GitHub → Accounts"
+    "GitHub \u2192 Accounts",
+    "GitHub \u2192 Accounts",
+    "GitHub \u2192 Accounts"
   ],
   [
     "GitHub install/manage installation; chosen repositories",
     "GitHubPanel",
     "Control repository reach",
     "Setup/rare",
-    "GitHub → repositories",
-    "GitHub → repositories",
-    "GitHub → repositories"
+    "GitHub \u2192 repositories",
+    "GitHub \u2192 repositories",
+    "GitHub \u2192 repositories"
   ],
   [
     "GitHub repo search/language filter/name-updated sort/groups",
     "GitHubPanel",
     "Find repository",
     "Sometimes",
-    "GitHub → repositories",
-    "GitHub → repositories",
-    "GitHub → repositories"
+    "GitHub \u2192 repositories",
+    "GitHub \u2192 repositories",
+    "GitHub \u2192 repositories"
   ],
   [
     "GitHub tool access matrix/loading/error/retry",
     "GitHubPanel",
     "Choose agent tools",
     "Setup/rare",
-    "GitHub → Agent tools",
-    "GitHub → Agent tools",
-    "GitHub → Agent tools"
+    "GitHub \u2192 Agent tools",
+    "GitHub \u2192 Agent tools",
+    "GitHub \u2192 Agent tools"
   ],
   [
     "Google Workspace service selection/select-all/clear-all",
     "GoogleWorkspaceBundleDialog",
     "Choose Google services",
     "Setup",
-    "Google → services",
-    "Google → services",
-    "Google → services"
+    "Google \u2192 services",
+    "Google \u2192 services",
+    "Google \u2192 services"
   ],
   [
     "Google bundle progress/stop/waiting/signing-in/results",
@@ -436,9 +436,9 @@
     "GoogleWorkspaceBundleDialog / catalog",
     "Manage service account identity",
     "Often",
-    "Google → Accounts/services",
-    "Google → Accounts/services",
-    "Google → Accounts/services"
+    "Google \u2192 Accounts/services",
+    "Google \u2192 Accounts/services",
+    "Google \u2192 Accounts/services"
   ],
   [
     "Legacy Google account list/service toggles",
@@ -454,13 +454,13 @@
     "GoogleWorkspacePanel",
     "Remove legacy access",
     "Rare",
-    "Legacy detail → confirmation",
-    "Legacy detail → confirmation",
-    "Legacy detail → confirmation"
+    "Legacy detail \u2192 confirmation",
+    "Legacy detail \u2192 confirmation",
+    "Legacy detail \u2192 confirmation"
   ],
   [
     "Offer retire legacy connection after new Google authorization",
-    "AppsTabContent → recommendation",
+    "AppsTabContent \u2192 recommendation",
     "Avoid duplicate tools/accounts",
     "Setup",
     "Separate explicit confirmation",
@@ -469,57 +469,57 @@
   ],
   [
     "App invitations; inviter; Accept; isolated-memory explanation",
-    "Browse → MyInvites",
+    "Browse \u2192 MyInvites",
     "Accept app invitation",
     "Rare",
-    "Manage → Ditto apps & access",
-    "Ditto apps & access",
-    "Ditto apps & access"
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now"
   ],
   [
     "First-party Ditto apps; tagline; Open",
-    "Browse → DiscoverApps",
+    "Browse \u2192 DiscoverApps",
     "Use an approved app",
     "Sometimes",
-    "Manage → Ditto apps & access",
-    "Ditto apps & access",
-    "Ditto apps & access"
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now"
   ],
   [
     "Spending grants; spend today; daily limit; expiry; revoke",
-    "Browse → AppSpendingGrants",
+    "Browse \u2192 AppSpendingGrants",
     "Control credit access",
     "Rare",
-    "Manage → apps using credits",
-    "Apps using credits",
-    "Apps using credits"
+    "Existing connector \u2192 scoped access detail",
+    "Existing connector \u2192 scoped access detail",
+    "Existing connector \u2192 scoped access detail"
   ],
   [
     "Memory requests/requester/scopes/approve selected/decline",
-    "Browse → AppDataSharing",
+    "Browse \u2192 AppDataSharing",
     "Approve memory access",
     "Rare",
-    "Manage → app data sharing",
-    "App data sharing",
-    "App data sharing"
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now"
   ],
   [
     "Connected memory grants; Open app/revoke scope/disconnect",
-    "Browse → AppDataSharing",
+    "Browse \u2192 AppDataSharing",
     "Inspect or remove access",
     "Rare",
-    "Manage → app data sharing",
-    "App data sharing",
-    "App data sharing"
+    "Existing connector \u2192 scoped access detail",
+    "Existing connector \u2192 scoped access detail",
+    "Existing connector \u2192 scoped access detail"
   ],
   [
     "Cross-app workspace read grants; grant/revoke",
-    "Browse → CrossAppInterop",
+    "Browse \u2192 CrossAppInterop",
     "Control cross-app reading",
     "Rare",
-    "Manage → cross-app access",
-    "Cross-app access",
-    "Cross-app access"
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now",
+    "Deferred separate Apps page; hidden for now"
   ],
   [
     "Initial loading/skeleton with native rows retained",
@@ -541,7 +541,7 @@
   ],
   [
     "Empty connected/attention/catalog/search/category states",
-    "AppCatalog → empty branches",
+    "AppCatalog \u2192 empty branches",
     "Understand absence and next action",
     "As needed",
     "Empty with Connect action",
@@ -574,5 +574,14 @@
     "Named app detail",
     "Named app detail",
     "Selected app workspace"
+  ],
+  [
+    "Existing inbound Ditto OAuth connection; identity scopes; revoke confirmation/result",
+    "useOAuthGrants / api/oauth; DittoBench example supplied by Peyton",
+    "Inspect an app authorized to use Ditto",
+    "As needed",
+    "Conditional existing connection \u2192 detail",
+    "Conditional existing connection \u2192 tile/list detail",
+    "Conditional existing connection \u2192 detail"
   ]
 ]
