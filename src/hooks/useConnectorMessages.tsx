@@ -745,16 +745,32 @@ export function useConnectorMessages(
     setOlderRequestRevision((value) => value + 1)
     return olderFlight
   }
+  const refreshFlights = new Map<string, Promise<unknown>>()
+  const refresh = (): Promise<unknown> => {
+    const id = sessionID()
+    const uid = user()?.uid
+    if (!id?.startsWith("external:groupme-")) return query.refetch()
+    const scope = JSON.stringify([uid, id])
+    const existing = refreshFlights.get(scope)
+    if (existing) return existing
+    const flight = (async () => {
+      const result = await loadGroupMePage(id, "", true)
+      if (result.err) {
+        setGroupMeLoadFailure(`${uid}:${id}`, true)
+        throw result.err
+      }
+      setGroupMeLoadFailure(`${uid}:${id}`, false)
+      return queryClient.invalidateQueries({
+        queryKey: messagesQueryKey(uid, id),
+        exact: true,
+      })
+    })().finally(() => refreshFlights.delete(scope))
+    refreshFlights.set(scope, flight)
+    return flight
+  }
   return {
     messages,
-    refresh: async () => {
-      const id = sessionID()
-      if (id?.startsWith("external:groupme-")) {
-        const result = await loadGroupMePage(id)
-        if (result.err) throw result.err
-      }
-      return query.refetch()
-    },
+    refresh,
     hasMore: () => {
       void revision()
       const last = untrackedQueryData(query)?.pages.at(-1)
@@ -845,6 +861,17 @@ export function useConnectorMessages(
 // surface both mount hooks over the same thread, and a module-level registry
 // is what keeps the "sync once" promise honest between them.
 const autoSyncAttempted = new Set<string>()
+const [groupMeLoadFailures, setGroupMeLoadFailures] = createSignal<
+  ReadonlySet<string>
+>(new Set())
+function setGroupMeLoadFailure(key: string, failed: boolean) {
+  setGroupMeLoadFailures((previous) => {
+    const next = new Set(previous)
+    if (failed) next.add(key)
+    else next.delete(key)
+    return next
+  })
+}
 
 /**
  * One-shot auto-freshness: when a connector thread opens and its connection
@@ -896,7 +923,7 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
 
   createEffect(() => {
     const current = session()
-    const provider = current?.metadata?.provider
+    const provider = current?.metadata?.provider?.toLowerCase()
     if (!current || !provider) return
     if (provider === "groupme" && (!visible() || !groupMeSyncEnabled())) return
     if (provider.toLowerCase() === "groupme") {
@@ -907,9 +934,10 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
       autoSyncAttempted.add(key)
       void loadGroupMePage(current.id).then((result) => {
         if (result.err) {
-          autoSyncAttempted.delete(key)
+          setGroupMeLoadFailure(key, true)
           return
         }
+        setGroupMeLoadFailure(key, false)
         void queryClient.invalidateQueries({
           queryKey: messagesQueryKey(uid, current.id),
         })
@@ -940,4 +968,5 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
       })
     })
   })
+  return () => groupMeLoadFailures().has(`${user()?.uid}:${session()?.id}`)
 }

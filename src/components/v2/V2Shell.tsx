@@ -1275,7 +1275,10 @@ function V2ShellHeader(props: {
                 >
                   {(session) => (
                     <Show
-                      when={session().metadata?.provider === "groupme"}
+                      when={
+                        session().metadata?.provider?.toLowerCase() ===
+                        "groupme"
+                      }
                       fallback={
                         <ConnectorLogo
                           logoKey={session().metadata?.logoKey}

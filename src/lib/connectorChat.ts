@@ -268,7 +268,10 @@ export function connectorComposerState(opts: {
   threadKind?: string
   connection: Pick<Connection, "capabilities"> | null | undefined
 }): ConnectorComposerState {
-  if (opts.provider === "groupme" && opts.threadKind === "dm") {
+  if (
+    opts.provider?.toLowerCase() === "groupme" &&
+    opts.threadKind?.trim().toLowerCase() === "dm"
+  ) {
     return {
       enabled: false,
       reason: "cannot-send",

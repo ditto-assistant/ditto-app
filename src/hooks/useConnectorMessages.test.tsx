@@ -119,7 +119,7 @@ describe("useConnectorAutoSync", () => {
           () =>
             ({
               id: "groupme-activity-visible",
-              metadata: { provider: "groupme" },
+              metadata: { provider: "GroupMe" },
             }) as never
         ),
       { wrapper }
@@ -170,13 +170,14 @@ describe("useConnectorAutoSync", () => {
           () =>
             ({
               id: "groupme-activity-disabled",
-              metadata: { provider: "groupme" },
+              metadata: { provider: "GroupMe" },
             }) as never
         ),
       { wrapper }
     )
     await flush()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
+    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
     hook.cleanup()
     visibility.mockRestore()
     queryClient.clear()

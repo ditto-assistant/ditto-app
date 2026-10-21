@@ -1310,7 +1310,10 @@ function V2StudioRecentChats(props: {
                   }
                   fallback={
                     <Show
-                      when={row.session().metadata?.provider === "groupme"}
+                      when={
+                        row.session().metadata?.provider?.toLowerCase() ===
+                        "groupme"
+                      }
                       fallback={
                         <ConnectorLogo
                           provider={row.session().metadata?.provider}

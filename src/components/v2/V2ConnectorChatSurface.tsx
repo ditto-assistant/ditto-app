@@ -2690,7 +2690,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     },
   })
   const connections = useConnectorConnections()
-  useConnectorAutoSync(() => props.session)
+  const groupMeLoadFailed = useConnectorAutoSync(() => props.session)
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
@@ -2756,8 +2756,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     connectorComposerState({
       connectorsEnabled: connectorsEnabled(),
       sendEnabled: sendFlagEnabled(),
-      provider: props.session.metadata?.provider,
-      threadKind: props.session.metadata?.threadKind,
+      provider: props.session.metadata?.provider?.toLowerCase(),
+      threadKind:
+        props.session.metadata?.connectorThreadKind?.trim() ||
+        props.session.metadata?.threadKind?.trim(),
       connection: connection(),
     })
   )
@@ -3336,6 +3338,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       )
   }
 
+  const [refreshingGroupMe, setRefreshingGroupMe] = createSignal(false)
+  const refreshGroupMe = () => {
+    if (refreshingGroupMe()) return
+    setRefreshingGroupMe(true)
+    void thread
+      .refresh()
+      .catch((error) =>
+        notifyError(error, t, {
+          operation: t(msg("Couldn't load messages")),
+          where: "Connected chat history",
+        })
+      )
+      .finally(() => setRefreshingGroupMe(false))
+  }
+
   // -------------------------------------------------------------- composer
 
   /** Stages files for the next message sent to the connector thread. */
@@ -3718,27 +3735,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           </div>
         </Show>
 
-        <Show
-          when={
-            platform() === "groupme" &&
-            !thread.isPending() &&
-            thread.messages().length === 0
-          }
-        >
+        <Show when={platform() === "groupme" && !thread.isPending()}>
           <div class="v2-connector-history-status" role="status">
-            <p>{t(msg("This conversation has no saved messages yet."))}</p>
+            <Show when={thread.messages().length === 0}>
+              <p>
+                {thread.isError() || groupMeLoadFailed()
+                  ? t(msg("Couldn't load messages. Try again."))
+                  : t(msg("This conversation has no saved messages yet."))}
+              </p>
+            </Show>
             <button
               type="button"
-              onClick={() =>
-                void thread.refresh().catch((error) =>
-                  notifyError(error, t, {
-                    operation: t(msg("Couldn't load messages")),
-                    where: "Connected chat history",
-                  })
-                )
-              }
+              disabled={refreshingGroupMe()}
+              onClick={refreshGroupMe}
             >
-              {t(msg("Load messages"))}
+              {refreshingGroupMe()
+                ? t(msg("Loading…"))
+                : thread.messages().length === 0
+                  ? t(msg("Load messages"))
+                  : t(msg("Refresh latest messages"))}
             </button>
           </div>
         </Show>

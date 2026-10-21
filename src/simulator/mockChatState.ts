@@ -2361,9 +2361,10 @@ export const simulatorGroupMePageState = () => ({
   nextBeforeId: groupMeNext,
 })
 function loadGroupMeFixturePage(before: string) {
-  const index = before
-    ? groupMeHistory.findIndex((message) => message.messageId === before) + 1
-    : 0
+  const found = before
+    ? groupMeHistory.findIndex((message) => message.messageId === before)
+    : -1
+  const index = !before ? 0 : found < 0 ? groupMeHistory.length : found + 1
   const messages = groupMeHistory.slice(index, index + 100)
   groupMeHydrated = true
   groupMeNext =
@@ -2371,19 +2372,26 @@ function loadGroupMeFixturePage(before: string) {
   const existing =
     simulatorConnectorThreadMessages.get("external:groupme-qa-old") ?? []
   simulatorConnectorThreadMessages.set("external:groupme-qa-old", [
-    ...existing,
-    ...messages,
+    ...new Map(
+      [...existing, ...messages].map((message) => [message.messageId, message])
+    ).values(),
   ])
   groupMeStats.providerPages++
   return { ...simulatorGroupMePageState(), messages }
 }
-export const loadSimulatorGroupMePage = (session: string, before: string) => {
+export const loadSimulatorGroupMePage = (
+  session: string,
+  before: string,
+  refresh = false
+) => {
   groupMeStats.requests++
   if (session !== "external:groupme-qa-old")
     return { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] }
   const cached = groupMePages.get(before)
-  if (cached) return cached
+  if (cached && !refresh) return cached
+  const older = groupMeNext
   const page = loadGroupMeFixturePage(before)
+  if (refresh && groupMePages.size > 1) groupMeNext = older
   groupMePages.set(before, page)
   return page
 }

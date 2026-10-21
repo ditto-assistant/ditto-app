@@ -111,13 +111,26 @@ try {
       )
       if ((await stats(page)).providerPages !== 3)
         throw new Error("End state fetched extra pages")
+      await page
+        .getByRole("button", { name: "Refresh latest messages", exact: true })
+        .click()
+      await page.waitForFunction(
+        () =>
+          (window as unknown as { __dittoGroupMeQA: { providerPages: number } })
+            .__dittoGroupMeQA.providerPages === 4
+      )
+      await page.waitForTimeout(300)
+      if ((await rows(page).count()) !== 230)
+        throw new Error("Refresh lost or duplicated stored history")
+      if (await load.count())
+        throw new Error("Refresh reset the known history end")
       const screenshot = resolve(output, `groupme-${width}.png`)
       await page.screenshot({ path: screenshot })
       results.push({
         width,
         height,
         pass: true,
-        providerPages: 3,
+        providerPages: 4,
         rows: 230,
         anchorDrift: currentY - anchorY,
         senderPhotos: photos,

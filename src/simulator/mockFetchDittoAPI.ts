@@ -3955,13 +3955,17 @@ const handleSimulatorRequest = (
     /\/connector-threads\/([^/?]+)\/groupme-page$/
   )
   if (method === "POST" && groupMePageMatch) {
-    const body = (options.body ?? {}) as { beforeId?: string }
+    const body = (options.body ?? {}) as {
+      beforeId?: string
+      refresh?: boolean
+    }
     return {
       handled: true,
       status: 200,
       body: loadSimulatorGroupMePage(
         decodeURIComponent(groupMePageMatch[1]),
-        body.beforeId ?? ""
+        body.beforeId ?? "",
+        body.refresh ?? false
       ),
     }
   }

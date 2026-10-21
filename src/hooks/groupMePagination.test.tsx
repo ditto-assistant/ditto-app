@@ -149,9 +149,31 @@ it("recovery reads storage without implicitly following provider pagination", as
   )
   expect(result.hasMore()).toBe(false)
   expect(result.isFetchingOlder()).toBe(false)
+  // Model the persistence performed by POST: subsequent GETs page through
+  // all stored rows and must not contact the provider during recovery.
+  mocks.list.mockImplementation((_id, options) =>
+    Promise.resolve({
+      ok: {
+        messages: options?.cursor
+          ? [message("m1")]
+          : [message("m3"), message("m2")],
+        hasMore: !options?.cursor,
+        nextCursor: options?.cursor ? "" : "stored-cursor",
+        groupMePage: { hydrated: true, hasMore: false, nextBeforeId: "" },
+      },
+    })
+  )
   await client.invalidateQueries({
     queryKey: ["connector-messages", "groupme-owner", session],
   })
+  await waitFor(() =>
+    expect(
+      result
+        .messages()
+        .map((m) => m.messageId)
+        .sort()
+    ).toEqual(["m1", "m2", "m3"])
+  )
   expect(mocks.load).toHaveBeenCalledTimes(1)
   cleanup()
   client.clear()
@@ -227,5 +249,87 @@ it("does not append another account's result after a switch", async () => {
     ) ?? ""
   ).not.toContain("private-A")
   cleanup()
+  client.clear()
+})
+
+it("refreshes only by explicit action, coalesces refreshes and invalidates the captured account", async () => {
+  const { client, wrapper } = setup()
+  const session = "external:groupme-refresh-test"
+  mocks.list.mockResolvedValue({
+    ok: {
+      messages: [message("old")],
+      hasMore: false,
+      nextCursor: "",
+      groupMePage: { hydrated: true, hasMore: false, nextBeforeId: "" },
+    },
+  })
+  let resolve!: (value: unknown) => void
+  mocks.load.mockImplementation(
+    () =>
+      new Promise((r) => {
+        resolve = r
+      })
+  )
+  const { result, cleanup } = renderHook(
+    () => useConnectorMessages(() => session),
+    { wrapper }
+  )
+  await waitFor(() => expect(result.messages()).toHaveLength(1))
+  expect(mocks.load).not.toHaveBeenCalled()
+  const one = result.refresh()
+  const two = result.refresh()
+  expect(two).toBe(one)
+  expect(mocks.load).toHaveBeenCalledExactlyOnceWith(session, "", true)
+  mocks.list.mockResolvedValue({
+    ok: {
+      messages: [message("new"), message("old")],
+      hasMore: false,
+      nextCursor: "",
+      groupMePage: { hydrated: true, hasMore: false, nextBeforeId: "" },
+    },
+  })
+  resolve({
+    ok: {
+      hydrated: true,
+      hasMore: true,
+      nextBeforeId: "old",
+      messages: [message("new")],
+    },
+  })
+  await one
+  await waitFor(() => expect(result.messages()).toHaveLength(2))
+  expect(result.hasMore()).toBe(false)
+  expect(mocks.load).toHaveBeenCalledTimes(1)
+  cleanup()
+  client.clear()
+})
+
+it("retains an initial load error without retrying on visibility reruns", async () => {
+  const { client, wrapper } = setup()
+  let visible = true
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockImplementation(() => (visible ? "visible" : "hidden"))
+  mocks.load.mockResolvedValue({ err: new Error("synthetic provider failure") })
+  const { result, cleanup } = renderHook(
+    () =>
+      useConnectorAutoSync(
+        () =>
+          ({
+            id: "external:groupme-failed-open",
+            metadata: { provider: "GroupMe" },
+          }) as never
+      ),
+    { wrapper }
+  )
+  await waitFor(() => expect(result()).toBe(true))
+  visible = false
+  document.dispatchEvent(new Event("visibilitychange"))
+  visible = true
+  document.dispatchEvent(new Event("visibilitychange"))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(mocks.load).toHaveBeenCalledTimes(1)
+  cleanup()
+  visibility.mockRestore()
   client.clear()
 })

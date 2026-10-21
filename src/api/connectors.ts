@@ -352,14 +352,18 @@ export const GroupMePageStateSchema = z.object({
   hasMore: z.boolean(),
   nextBeforeId: z.string(),
 })
-export function loadGroupMePage(sessionID: string, beforeId = "") {
+export function loadGroupMePage(
+  sessionID: string,
+  beforeId = "",
+  refresh = false
+) {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/groupme-page`,
     GroupMePageStateSchema.extend({
       messages: z.array(ConnectorMessageSchema),
     }),
-    { method: "POST", body: { beforeId } }
+    { method: "POST", body: { beforeId, refresh } }
   )
 }
 
