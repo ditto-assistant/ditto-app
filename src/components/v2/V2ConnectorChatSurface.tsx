@@ -126,6 +126,7 @@ import {
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
+import { notifyError } from "@/lib/errors"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -2755,6 +2756,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     connectorComposerState({
       connectorsEnabled: connectorsEnabled(),
       sendEnabled: sendFlagEnabled(),
+      provider: props.session.metadata?.provider,
+      threadKind: props.session.metadata?.threadKind,
       connection: connection(),
     })
   )
@@ -3304,6 +3307,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
     const fromBottom = el.scrollHeight - el.scrollTop
+    const pagingSessionID = props.session.id
     // Paging back puts the reader at the top of the newly prepended page.
     declareIntentionalScroll()
     void Promise.all([
@@ -3317,11 +3321,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
-    ]).then(() => {
-      requestAnimationFrame(() => {
-        el.scrollTop = el.scrollHeight - fromBottom
+    ])
+      .then(() => {
+        requestAnimationFrame(() => {
+          if (props.session.id === pagingSessionID && scrollRef === el)
+            el.scrollTop = el.scrollHeight - fromBottom
+        })
       })
-    })
+      .catch((error) =>
+        notifyError(error, t, {
+          operation: t(msg("Couldn't load older messages")),
+          where: "Connected chat history",
+        })
+      )
   }
 
   // -------------------------------------------------------------- composer
@@ -3706,6 +3718,30 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           </div>
         </Show>
 
+        <Show
+          when={
+            platform() === "groupme" &&
+            !thread.isPending() &&
+            thread.messages().length === 0
+          }
+        >
+          <div class="v2-connector-history-status" role="status">
+            <p>{t(msg("This conversation has no saved messages yet."))}</p>
+            <button
+              type="button"
+              onClick={() =>
+                void thread.refresh().catch((error) =>
+                  notifyError(error, t, {
+                    operation: t(msg("Couldn't load messages")),
+                    where: "Connected chat history",
+                  })
+                )
+              }
+            >
+              {t(msg("Load messages"))}
+            </button>
+          </div>
+        </Show>
         <ol
           class="connector-transcript v2-connector-chat-stream"
           data-platform={platform()}

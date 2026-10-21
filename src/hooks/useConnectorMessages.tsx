@@ -41,6 +41,7 @@ import {
   listConnectorMessages,
   listConnectorParticipants,
   listConnectorReactionOptions,
+  loadGroupMePage,
   reactToConnectorMessage,
   sendConnectorMessage,
   syncConnection,
@@ -222,7 +223,9 @@ function connectorMessagesQueryOptions(
     queryFn: async ({ pageParam }: { pageParam: unknown }) => {
       if (!sessionID) throw new Error("No connector thread selected")
       const result = await listConnectorMessages(sessionID, {
-        limit: CONNECTOR_MESSAGES_PAGE_SIZE,
+        limit: sessionID.startsWith("external:groupme-")
+          ? 100
+          : CONNECTOR_MESSAGES_PAGE_SIZE,
         cursor: (pageParam as string) || undefined,
       })
       if (result.err) throw result.err
@@ -241,15 +244,19 @@ function connectorMessagesQueryOptions(
     initialPageParam: "",
     // Older pages continue from the server's opaque nextCursor.
     getNextPageParam: (lastPage: ConnectorMessagesPage) =>
-      lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
+      lastPage.hasMore || lastPage.groupMePage?.hasMore
+        ? lastPage.nextCursor || undefined
+        : undefined,
     enabled: !!uid && !!sessionID,
     // Read the socket signal while building reactive Solid Query options.
     // Reading it only inside TanStack's interval callback does not subscribe
     // this options memo, so a later disconnect could leave polling disabled.
-    refetchInterval: connectorMessagesRecoveryInterval(
-      chatSocketConnected(),
-      chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
-    ),
+    refetchInterval: sessionID?.startsWith("external:groupme-")
+      ? false
+      : connectorMessagesRecoveryInterval(
+          chatSocketConnected(),
+          chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
+        ),
     staleTime: 5_000,
   }
 }
@@ -687,12 +694,80 @@ export function useConnectorMessages(
     onError: (error) => toast.error(connectorSendErrorMessage(error)),
   }))
 
+  const [olderRequestRevision, setOlderRequestRevision] = createSignal(0)
+  const olderFlights = new Map<string, Promise<unknown>>()
+  const olderScope = () => JSON.stringify([user()?.uid, sessionID()])
+  const fetchOlder = (): Promise<unknown> => {
+    const id = sessionID()
+    const uid = user()?.uid
+    const scope = JSON.stringify([uid, id])
+    const existing = olderFlights.get(scope)
+    if (existing) return existing
+    const data = untrackedQueryData(query)
+    const last = data?.pages.at(-1)
+    const state = last?.groupMePage
+    const olderFlight = (async () => {
+      if (id && !last?.hasMore && state?.hasMore) {
+        const result = await loadGroupMePage(id, state.nextBeforeId)
+        if (result.err) throw result.err
+        queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+          messagesQueryKey(uid, id),
+          (old) =>
+            old
+              ? {
+                  ...old,
+                  pages: [
+                    ...old.pages,
+                    {
+                      messages: result.ok.messages,
+                      hasMore: false,
+                      nextCursor: "",
+                      groupMePage: result.ok,
+                    },
+                  ],
+                  pageParams: [...old.pageParams, last?.nextCursor ?? ""],
+                }
+              : old
+        )
+        return
+      }
+      // Only this explicit event handler can invoke provider pagination.
+      // Refetches and reconnect recovery read stored messages only.
+      if (id !== sessionID()) return
+      if (query.hasNextPage)
+        return query.fetchNextPage({ cancelRefetch: false })
+      return query.refetch()
+    })().finally(() => {
+      olderFlights.delete(scope)
+      setOlderRequestRevision((value) => value + 1)
+    })
+    olderFlights.set(scope, olderFlight)
+    setOlderRequestRevision((value) => value + 1)
+    return olderFlight
+  }
   return {
     messages,
-    refresh: () => query.refetch(),
-    hasMore: () => (query.isPending ? false : !!query.hasNextPage),
-    fetchOlder: () => query.fetchNextPage(),
-    isFetchingOlder: () => query.isFetchingNextPage,
+    refresh: async () => {
+      const id = sessionID()
+      if (id?.startsWith("external:groupme-")) {
+        const result = await loadGroupMePage(id)
+        if (result.err) throw result.err
+      }
+      return query.refetch()
+    },
+    hasMore: () => {
+      void revision()
+      const last = untrackedQueryData(query)?.pages.at(-1)
+      return (
+        !query.isPending &&
+        (!!query.hasNextPage || !!last?.groupMePage?.hasMore)
+      )
+    },
+    fetchOlder,
+    isFetchingOlder: () => {
+      void olderRequestRevision()
+      return olderFlights.has(olderScope()) || query.isFetchingNextPage
+    },
     isPending: () => query.isPending,
     isError: () => query.isError,
     decision,
@@ -824,6 +899,24 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
     const provider = current?.metadata?.provider
     if (!current || !provider) return
     if (provider === "groupme" && (!visible() || !groupMeSyncEnabled())) return
+    if (provider.toLowerCase() === "groupme") {
+      const uid = user()?.uid
+      if (!uid) return
+      const key = `${uid}:${current.id}`
+      if (autoSyncAttempted.has(key)) return
+      autoSyncAttempted.add(key)
+      void loadGroupMePage(current.id).then((result) => {
+        if (result.err) {
+          autoSyncAttempted.delete(key)
+          return
+        }
+        void queryClient.invalidateQueries({
+          queryKey: messagesQueryKey(uid, current.id),
+        })
+        void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      })
+      return
+    }
     if (connections.isPending) return
     const connection = connectionForProvider(connections.data ?? [], provider)
     if (!connection || connection.status !== "active") return

@@ -264,8 +264,17 @@ export interface ConnectorComposerState {
 export function connectorComposerState(opts: {
   connectorsEnabled: boolean
   sendEnabled: boolean
+  provider?: string
+  threadKind?: string
   connection: Pick<Connection, "capabilities"> | null | undefined
 }): ConnectorComposerState {
+  if (opts.provider === "groupme" && opts.threadKind === "dm") {
+    return {
+      enabled: false,
+      reason: "cannot-send",
+      hint: "GroupMe direct messages are read-only",
+    }
+  }
   if (!opts.connectorsEnabled) {
     return {
       enabled: false,

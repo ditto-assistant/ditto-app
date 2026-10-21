@@ -59,10 +59,12 @@ import {
   listSimulatorConnectorMessages,
   listSimulatorConversations,
   listSimulatorSessions,
+  loadSimulatorGroupMePage,
   makeSimulatorMemory,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   simulatorConnectorParticipants,
+  simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
 } from "./mockChatState"
@@ -3949,6 +3951,20 @@ const handleSimulatorRequest = (
     }
   }
 
+  const groupMePageMatch = path.match(
+    /\/connector-threads\/([^/?]+)\/groupme-page$/
+  )
+  if (method === "POST" && groupMePageMatch) {
+    const body = (options.body ?? {}) as { beforeId?: string }
+    return {
+      handled: true,
+      status: 200,
+      body: loadSimulatorGroupMePage(
+        decodeURIComponent(groupMePageMatch[1]),
+        body.beforeId ?? ""
+      ),
+    }
+  }
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
@@ -3958,7 +3974,12 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: listSimulatorConnectorMessages(sessionId, params),
+      body: {
+        ...listSimulatorConnectorMessages(sessionId, params),
+        ...(sessionId === "external:groupme-qa-old"
+          ? { groupMePage: simulatorGroupMePageState() }
+          : {}),
+      },
     }
   }
   if (method === "POST" && connectorThreadMessagesMatch) {

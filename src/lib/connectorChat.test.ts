@@ -1240,3 +1240,17 @@ describe("@mentions", () => {
     expect(activeConnectorMentions("@maya once", tracked)).toHaveLength(1)
   })
 })
+
+it("keeps GroupMe DMs read-only even when the group connection can send", () => {
+  expect(
+    connectorComposerState({
+      connectorsEnabled: true,
+      sendEnabled: true,
+      provider: "groupme",
+      threadKind: "dm",
+      connection: {
+        capabilities: { canSend: true, sendMode: "user", sendHint: "" },
+      },
+    })
+  ).toMatchObject({ enabled: false, reason: "cannot-send" })
+})

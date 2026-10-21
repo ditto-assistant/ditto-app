@@ -381,7 +381,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () =>
       chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
     () =>
-      activeConnectorSession()?.metadata?.provider?.toLowerCase() === "whatsapp"
+      ["whatsapp", "groupme"].includes(
+        activeConnectorSession()?.metadata?.provider?.toLowerCase() ?? ""
+      )
   )
   const connectorDittoSession = createMemo(() => {
     const session = activeConnectorSession()

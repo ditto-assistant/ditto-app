@@ -79,6 +79,10 @@ describe("legacy mockFetch paths", () => {
   // mockFetchDittoAPI defers these to mockFetch; each one must really be
   // answered here, or deferring would send it to the network.
   const samples: Array<[string, string]> = [
+    [
+      "GET",
+      "/api/v5/users/u/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Ffixture",
+    ],
     ["GET", "/api/v5/users/u/connectors/telegram/avatars/user:1"],
     ["GET", "/api/v5/users/u/connectors/whatsapp/avatars/peer"],
     ["PATCH", "/api/v4/users/u/google/settings"],
