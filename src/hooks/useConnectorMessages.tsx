@@ -68,7 +68,7 @@ import {
   useQueryCacheRevision,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
 // WebSocket invalidations are the realtime path. While the socket is degraded,
@@ -136,6 +136,7 @@ export interface UseConnectorMessagesResult {
   reactionOptions: Accessor<ConnectorReactionOptions>
   reactionOptionsStatus: Accessor<"pending" | "error" | "success">
   reactionOptionsErrorCode: Accessor<string>
+  reactionOptionsErrorMessage: Accessor<string>
   retryReactionOptions: () => void
   /** Rewrite one of the user's own messages. */
   edit: (messageID: string, text: string) => void
@@ -742,6 +743,12 @@ export function useConnectorMessages(
       const error = reactionOptionsQuery.error
       if (error instanceof DittoHTTPError) return `HTTP ${error.status}`
       return error instanceof Error ? error.name : ""
+    },
+    reactionOptionsErrorMessage: () => {
+      const error = reactionOptionsQuery.error
+      return error instanceof DittoBackendError && error.status === 422
+        ? error.backendMessage
+        : ""
     },
     retryReactionOptions: () => {
       void reactionOptionsQuery.refetch()

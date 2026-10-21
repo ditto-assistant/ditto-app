@@ -876,6 +876,7 @@ interface MessageRowActions {
   }
   reactionOptionsStatus: () => "pending" | "error" | "success"
   reactionOptionsErrorCode: () => string
+  reactionOptionsErrorMessage: () => string
   retryReactionOptions: () => void
 }
 
@@ -1517,6 +1518,11 @@ const MessageActions: Component<{
                             ")"}
                         </Show>
                       </button>
+                      <Show when={props.actions.reactionOptionsErrorMessage()}>
+                        <span>
+                          {props.actions.reactionOptionsErrorMessage()}
+                        </span>
+                      </Show>
                     </Match>
                     <Match
                       when={props.actions.reactionOptionsStatus() === "success"}
@@ -3569,6 +3575,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     reactionOptions: thread.reactionOptions,
     reactionOptionsStatus: thread.reactionOptionsStatus,
     reactionOptionsErrorCode: thread.reactionOptionsErrorCode,
+    reactionOptionsErrorMessage: thread.reactionOptionsErrorMessage,
     retryReactionOptions: thread.retryReactionOptions,
   }
 

@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   retryReactionOptions: vi.fn(),
   reactionOptionsStatus: "success" as "pending" | "error" | "success",
   reactionOptionsErrorCode: "",
+  reactionOptionsErrorMessage: "",
   threadEdit: vi.fn(),
   threadRemove: vi.fn(),
   threadRefresh: vi.fn(() => Promise.resolve()),
@@ -227,6 +228,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       reactionOptions: () => mocks.reactionOptions,
       reactionOptionsStatus: () => mocks.reactionOptionsStatus,
       reactionOptionsErrorCode: () => mocks.reactionOptionsErrorCode,
+      reactionOptionsErrorMessage: () => mocks.reactionOptionsErrorMessage,
       retryReactionOptions: mocks.retryReactionOptions,
       edit: mocks.threadEdit,
       remove: mocks.threadRemove,
@@ -333,6 +335,7 @@ beforeEach(() => {
   mocks.retryReactionOptions.mockClear()
   mocks.reactionOptionsStatus = "success"
   mocks.reactionOptionsErrorCode = ""
+  mocks.reactionOptionsErrorMessage = ""
   mocks.threadEdit.mockClear()
   mocks.threadRemove.mockClear()
   mocks.threadRefresh.mockClear()
@@ -3478,6 +3481,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     mocks.reactionOptions = { reactions: [], customAllowed: false }
     mocks.reactionOptionsStatus = "error"
     mocks.reactionOptionsErrorCode = "HTTP 404"
+    mocks.reactionOptionsErrorMessage = "Reconnect Telegram"
     try {
       mocks.messages = [touchable]
       render(() => <V2ConnectorChatSurface session={session()} />)
@@ -3486,6 +3490,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       const retry = screen.getByRole("menuitem", {
         name: "Retry loading reactions (HTTP 404)",
       })
+      expect(screen.getByText("Reconnect Telegram")).toBeTruthy()
       fireEvent.click(retry)
       expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
       expect(screen.getByTestId("message-menu")).toBeTruthy()
