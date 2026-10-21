@@ -68,7 +68,14 @@ export default function CatalogCategoryPicker(props: {
       <PopoverPortal>
         <PopoverContent
           aria-label={t(msg("Categories"))}
+          data-modal-root={open() ? "true" : undefined}
           class="v2-portal-scope flex max-h-[min(32rem,var(--kb-popper-content-available-height))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden p-3"
+          onEscapeKeyDown={(event) => {
+            // This overlay owns the first Escape; keep the surrounding route open.
+            event.preventDefault()
+            event.stopPropagation()
+            setOpen(false)
+          }}
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             input?.focus()

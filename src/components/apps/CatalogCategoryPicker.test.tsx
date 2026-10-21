@@ -7,6 +7,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import CatalogCategoryPicker from "./CatalogCategoryPicker"
+import { createHotkey } from "@tanstack/solid-hotkeys"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 afterEach(cleanup)
 describe("full catalog category picker", () => {
   it("searches every canonical category and returns focus after choosing one", async () => {
@@ -19,9 +21,23 @@ describe("full catalog category picker", () => {
       })),
       { value: "sales&crm", label: "Sales & CRM" },
     ]
-    render(() => (
-      <CatalogCategoryPicker value="" options={options} onChange={change} />
-    ))
+    const routeEscape = vi.fn()
+    render(() => {
+      // The settings route registers this before lazy content/popover listeners.
+      createHotkey(
+        "Escape",
+        (event) => {
+          if (!event.defaultPrevented && !hasActiveModalRoot()) {
+            event.preventDefault()
+            routeEscape()
+          }
+        },
+        { ignoreInputs: false, preventDefault: false, stopPropagation: false }
+      )
+      return (
+        <CatalogCategoryPicker value="" options={options} onChange={change} />
+      )
+    })
     const trigger = screen.getByRole("button", {
       name: "App category: All categories",
     })
@@ -49,6 +65,7 @@ describe("full catalog category picker", () => {
       screen.getByRole("searchbox", { name: "Find category" }),
       { key: "Escape" }
     )
+    expect(routeEscape).not.toHaveBeenCalled()
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 })
