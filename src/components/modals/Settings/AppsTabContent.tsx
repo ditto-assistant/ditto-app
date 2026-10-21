@@ -512,7 +512,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onCloseNativeApp={() => setOpenAppId(null)}
         onRetryNative={() => {
           void features.refetch()
-          chat.retryLists()
+          if (chatAppsEnabled()) chat.retryLists()
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()

@@ -57,6 +57,8 @@ const mocks = vi.hoisted(() => ({
     | (() => Record<string, unknown>),
   catalogApps: undefined as ComposioApp[] | undefined,
   lookupApps: undefined as ComposioApp[] | undefined,
+  lookupState: undefined as (() => ComposioApp[]) | undefined,
+  lookupRefetch: vi.fn(),
   attentionTotal: undefined as number | undefined,
   catalogTotal: undefined as number | undefined,
   issueApps: undefined as ComposioApp[] | undefined,
@@ -159,7 +161,11 @@ vi.mock("@/hooks/useComposioApps", () => ({
       return {
         get data() {
           const slugs = (options().slugs as string[] | undefined) ?? []
-          const source = mocks.lookupApps ?? mocks.catalogApps ?? apps
+          const source =
+            mocks.lookupState?.() ??
+            mocks.lookupApps ??
+            mocks.catalogApps ??
+            apps
           return {
             pages: [
               {
@@ -170,7 +176,7 @@ vi.mock("@/hooks/useComposioApps", () => ({
             ],
           }
         },
-        refetch: mocks.refetch,
+        refetch: mocks.lookupRefetch,
         isPending: false,
         isSuccess: true,
         isPlaceholderData: false,
@@ -306,6 +312,8 @@ describe("AppCatalog", () => {
     mocks.filteredAttentionOptions = undefined
     mocks.catalogApps = undefined
     mocks.lookupApps = undefined
+    mocks.lookupState = undefined
+    mocks.lookupRefetch.mockReset()
     mocks.attentionTotal = undefined
     mocks.catalogTotal = undefined
     mocks.issueApps = undefined
@@ -1432,6 +1440,80 @@ describe("AppCatalog", () => {
     expect(
       await screen.findByRole("heading", { name: "Manage Notion accounts" })
     ).toBeVisible()
+    expect(window.location.search).toBe("?connect=notion")
+  })
+
+  it("matches directory management for an expired saved account", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    mocks.lookupApps = [
+      {
+        ...notion,
+        connectionStatus: "needs_attention",
+        connections: [
+          { id: "expired-account", status: "EXPIRED", alias: "Saved account" },
+        ],
+      } as ComposioApp,
+    ]
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+    expect(screen.getByText("Access expired")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Connect another account" })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Disconnect Saved account" })
+    ).toBeVisible()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("refreshes a deep-linked account manager when the catalog does not contain its app", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    const connection = {
+      id: "notion-1",
+      status: "ACTIVE",
+      isDefault: true,
+      alias: "Old account",
+    }
+    const [lookup, setLookup] = createSignal<ComposioApp[]>([
+      {
+        ...notion,
+        connectionStatus: "connected",
+        connections: [connection],
+      } as ComposioApp,
+    ])
+    mocks.lookupState = lookup
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(await screen.findByText("Old account")).toBeVisible()
+    mocks.lookupRefetch.mockImplementation(() => {
+      setLookup([
+        {
+          ...notion,
+          connectionStatus: "connected",
+          connections: [{ ...connection, alias: "Renamed account" }],
+        } as ComposioApp,
+      ])
+    })
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    expect(mocks.lookupRefetch).toHaveBeenCalledOnce()
+    await waitFor(() =>
+      expect(screen.getByText("Renamed account")).toBeVisible()
+    )
+    expect(screen.queryByText("Old account")).toBeNull()
+    setLookup([])
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This connection isn't available for your account"
+    )
+    expect(
+      screen.queryByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeNull()
     expect(window.location.search).toBe("?connect=notion")
   })
 

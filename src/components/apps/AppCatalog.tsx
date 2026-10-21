@@ -586,6 +586,7 @@ export const AppCatalog: Component<{
   })
   const refreshCatalogs = () => {
     void catalog.refetch()
+    if (connectRequest()) void connectLookup.refetch()
     if (!props.connectionDirectory) return
     void attentionCatalog.refetch()
     if (showingConnectedIssues()) void connectedIssues.refetch()
@@ -902,7 +903,29 @@ export const AppCatalog: Component<{
   })
   createEffect(() => {
     const requested = connectRequest()
-    if (!requested || openedConnectRequest() || isComposioCallbackPage()) return
+    if (!requested || isComposioCallbackPage()) return
+    if (openedConnectRequest()) {
+      // A slug lookup may be the manager's only source while filtered or paged
+      // results omit it. Keep account edits/disconnects live after opening.
+      if (
+        !untrack(linkedApp) ||
+        !connectLookup.isSuccess ||
+        connectLookup.isPlaceholderData
+      )
+        return
+      const refreshed = connectLookup.data?.pages
+        .flatMap((page) => page.apps)
+        .find((app) => matchesComposioConnectSlug(app.slug, requested))
+      if (refreshed) setLinkedApp(presentComposioApp(refreshed))
+      else {
+        setManagedAppSlug(undefined)
+        setReviewApp(undefined)
+        setLinkedApp(undefined)
+        setOpenedConnectRequest("")
+        setConnectIssue("unavailable")
+      }
+      return
+    }
     // Chat apps and their feature flags can arrive after the catalog. Resolve
     // the normal directory entry first, never a second OAuth representation.
     if (
