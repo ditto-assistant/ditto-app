@@ -1908,9 +1908,10 @@ button.v2-connector-attachment-state {
 }
 
 /* Keep the full React picker anchored beside the scrolling quick choices. */
-.v2-connector-menu-reactions-more {
-  display: inline-flex;
+.v2-connector-menu-reactions button.v2-connector-menu-reactions-more {
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   font-size: 13px !important;
   font-weight: 600;

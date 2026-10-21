@@ -3457,6 +3457,32 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(mocks.threadReact).not.toHaveBeenCalled()
       const menu = await screen.findByTestId("message-menu")
       expect(menu).toBeTruthy()
+      expect(menu.querySelector(".v2-connector-menu-reactions")).toBeNull()
+      expect(screen.queryByTestId("action-react")).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("shows the provider's allowed reactions even when none match the default quick set", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = {
+      reactions: [
+        { emoji: "🤩", title: "Star struck" },
+        { emoji: "👀", title: "Eyes" },
+      ],
+      customAllowed: false,
+    }
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      const menu = await hold(rowFor("500"))
+      const quick = menu.querySelector(".v2-connector-menu-reactions-quick")
+      expect(quick?.querySelectorAll("button")).toHaveLength(2)
+      expect(quick?.textContent).toBe("🤩👀")
+      fireEvent.click(screen.getByRole("menuitem", { name: "React with 🤩" }))
+      expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤩")
     } finally {
       mocks.reactionOptions = saved
     }

@@ -5438,6 +5438,28 @@ async function runV2ConnectorTouchGestures(page: Page) {
       reactionChoices.first(),
       "menu reaction"
     )
+    const pickerEntry = reactionBar.locator(
+      "button.v2-connector-menu-reactions-more"
+    )
+    const pickerEntryAlignment = await pickerEntry.evaluate((button) => {
+      const icon = button.querySelector("svg")
+      const label = [...button.childNodes].find(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()
+      )
+      if (!icon || !label) return null
+      const text = document.createRange()
+      text.selectNodeContents(label)
+      const iconBox = icon.getBoundingClientRect()
+      const labelBox = text.getBoundingClientRect()
+      return Math.abs(
+        iconBox.top + iconBox.height / 2 - (labelBox.top + labelBox.height / 2)
+      )
+    })
+    if (pickerEntryAlignment === null || pickerEntryAlignment > 6) {
+      throw new Error(
+        `the full-picker icon and label are stacked instead of aligned: ${pickerEntryAlignment}`
+      )
+    }
 
     // The focused selection intentionally covers the composer. A tap on the
     // dimmed backdrop dismisses it without activating the underlying shell.

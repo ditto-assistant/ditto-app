@@ -1139,13 +1139,18 @@ const MessageActions: Component<{
         )
       : choices
   })
-  const quickReactionChoices = createMemo(() =>
-    props.actions
-      .reactionOptions()
-      .reactions.filter((choice) =>
-        CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
-      )
-  )
+  const quickReactionChoices = createMemo(() => {
+    const allowed = props.actions.reactionOptions().reactions
+    const preferred = allowed.filter((choice) =>
+      CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
+    )
+    // A chat can restrict reactions to emoji outside our usual quick set.
+    // Fill from its provider-authoritative list instead of showing an empty bar.
+    return [
+      ...preferred,
+      ...allowed.filter((choice) => !preferred.includes(choice)),
+    ].slice(0, CONNECTOR_QUICK_REACTIONS.length)
+  })
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
@@ -1193,7 +1198,12 @@ const MessageActions: Component<{
           if (!props.contextPoint) close()
         }}
       >
-        <Show when={allowed().canReact}>
+        <Show
+          when={
+            allowed().canReact &&
+            props.actions.reactionOptions().reactions.length > 0
+          }
+        >
           <button
             type="button"
             class="v2-connector-message-action"
@@ -1425,7 +1435,13 @@ const MessageActions: Component<{
                   separate floating bar. It is the most-used thing in the menu,
                   and on a phone the top of the menu is nearest the bubble the
                   user just tapped. */}
-              <Show when={props.contextPoint && allowed().canReact}>
+              <Show
+                when={
+                  props.contextPoint &&
+                  allowed().canReact &&
+                  quickReactionChoices().length > 0
+                }
+              >
                 <div
                   class="v2-connector-menu-reactions"
                   role="group"
