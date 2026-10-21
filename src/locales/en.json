@@ -8258,5 +8258,15 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "All apps": "All apps",
+  "Open Connectors": "Open Connectors",
+  "Search apps to connect…": "Search apps to connect…",
+  "Search all apps": "Search all apps",
+  "App category: {{category}}": "App category: {{category}}",
+  "Categories": "Categories",
+  "Find category": "Find category",
+  "Search categories…": "Search categories…",
+  "Category choices": "Category choices",
+  "No categories match. Try another word.": "No categories match. Try another word."
 }

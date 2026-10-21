@@ -255,5 +255,49 @@
     "noPageOverflow": true,
     "scopedSearchRecoveredNotion": true,
     "categoryKeyboardSelectedProjectManagement": true
+  },
+  "fallback": {
+    "before": [
+      {
+        "height": 100,
+        "interactive": 0,
+        "name": "Calculator"
+      },
+      {
+        "height": 100,
+        "interactive": 0,
+        "name": "TeamSnap ONE"
+      }
+    ],
+    "desktop": {
+      "overflow": 0,
+      "rows": [
+        {
+          "height": 72,
+          "interactive": 0,
+          "name": "TeamSnap ONE"
+        }
+      ],
+      "viewport": {
+        "height": 720,
+        "width": 1280
+      }
+    },
+    "mobile": {
+      "overflow": 0,
+      "rows": [
+        {
+          "height": 72,
+          "interactive": 0,
+          "left": 17,
+          "name": "TeamSnap ONE",
+          "right": 373
+        }
+      ],
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    }
   }
 }

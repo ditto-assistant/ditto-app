@@ -8255,5 +8255,15 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "All apps": "모든 앱",
+  "Open Connectors": "커넥터 열기",
+  "Search apps to connect…": "연결할 앱 검색…",
+  "Search all apps": "모든 앱 검색",
+  "App category: {{category}}": "앱 카테고리: {{category}}",
+  "Categories": "카테고리",
+  "Find category": "카테고리 찾기",
+  "Search categories…": "카테고리 검색…",
+  "Category choices": "카테고리 선택 항목",
+  "No categories match. Try another word.": "일치하는 카테고리가 없습니다. 다른 단어로 검색해 보세요."
 }

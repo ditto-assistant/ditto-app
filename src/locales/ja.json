@@ -8255,5 +8255,15 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "All apps": "すべてのアプリ",
+  "Open Connectors": "コネクターを開く",
+  "Search apps to connect…": "接続するアプリを検索…",
+  "Search all apps": "すべてのアプリを検索",
+  "App category: {{category}}": "アプリのカテゴリ: {{category}}",
+  "Categories": "カテゴリ",
+  "Find category": "カテゴリを探す",
+  "Search categories…": "カテゴリを検索…",
+  "Category choices": "カテゴリの選択肢",
+  "No categories match. Try another word.": "一致するカテゴリがありません。別の語句をお試しください。"
 }
