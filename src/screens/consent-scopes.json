@@ -11,7 +11,9 @@
     "memory:delete",
     "memory:publish",
     "offline_access",
-    "credits:spend"
+    "credits:spend",
+    "partner:crm:read",
+    "partner:crm:write"
   ],
   "grantable": [
     "openid",
@@ -26,9 +28,9 @@
     "memory:publish",
     "offline_access",
     "credits:spend",
-    "operator",
-    "partner:guide",
     "partner:crm:read",
-    "partner:crm:write"
+    "partner:crm:write",
+    "operator",
+    "partner:guide"
   ]
 }
