@@ -143,6 +143,102 @@ try {
       await context.close()
     }
   }
+  // Production can publish durable rows over the socket while memory work is
+  // still running, then reject the HTTP reply. The reader must not jump during
+  // that interval or after the rejection.
+  for (const [width, height] of [
+    [390, 844],
+    [768, 1024],
+    [1600, 900],
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height } })
+    const page = await context.newPage()
+    try {
+      const url = new URL(origin)
+      url.searchParams.set("groupmeQA", "1")
+      await page.goto(url.href)
+      await page.waitForFunction(() => !!window.__dittoSimulator?.openThread)
+      await page.evaluate(() =>
+        window.__dittoSimulator!.openThread("external:groupme-qa-old")
+      )
+      await page.waitForFunction(
+        () => document.querySelectorAll("[data-message-id]").length === 100
+      )
+      const scroll = page.locator(".v2-connector-chat-scroll")
+      await scroll.hover()
+      await page.mouse.wheel(0, -100_000)
+      await page.waitForTimeout(250)
+      const anchor = await rows(page).first().getAttribute("data-message-id")
+      const anchorY = await rows(page)
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().top)
+      await page.evaluate(() =>
+        window.__dittoSimulator!.setEndpointOverride("/groupme-page", {
+          method: "POST",
+          status: 422,
+          body: {
+            message: "Synthetic delayed projection failure",
+            code: "connector_failed",
+            ref: "synthetic-groupme-qa",
+          },
+          delayMs: 1200,
+        })
+      )
+      await page.locator(".v2-connector-load-older button").click()
+      await page.evaluate(() =>
+        window.__dittoSimulator!.publishGroupMeOlderPage()
+      )
+      await page.waitForFunction(
+        () => document.querySelectorAll("[data-message-id]").length === 200
+      )
+      const maxDrift = await page.evaluate(
+        ({ anchor, anchorY }) =>
+          new Promise<number>((resolve) => {
+            const started = performance.now()
+            let max = 0
+            const channel = new MessageChannel()
+            channel.port1.onmessage = () => {
+              const row = document.querySelector(
+                `[data-message-id="${CSS.escape(anchor!)}"]`
+              )!
+              max = Math.max(
+                max,
+                Math.abs(row.getBoundingClientRect().top - anchorY)
+              )
+              if (performance.now() - started > 1700) {
+                channel.port1.close()
+                channel.port2.close()
+                resolve(max)
+              } else {
+                requestAnimationFrame(() => channel.port2.postMessage(null))
+              }
+            }
+            requestAnimationFrame(() => channel.port2.postMessage(null))
+          }),
+        { anchor, anchorY }
+      )
+      if (maxDrift > 4)
+        throw new Error(
+          `Rows before failed HTTP reply moved anchor by ${maxDrift}px`
+        )
+      if ((await stats(page)).providerPages !== 2)
+        throw new Error("Delayed failure fetched an extra provider page")
+      results.push({
+        width,
+        height,
+        delayedFailure: true,
+        maxDrift,
+        pass: true,
+      })
+    } catch (error) {
+      await page.screenshot({
+        path: resolve(output, `failure-delayed-${width}.png`),
+      })
+      throw error
+    } finally {
+      await context.close()
+    }
+  }
   await writeFile(
     resolve(output, "report.json"),
     JSON.stringify(results, null, 2)

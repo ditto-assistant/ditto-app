@@ -1,4 +1,9 @@
-import type { QueryClient } from "@tanstack/solid-query"
+import type { InfiniteData, QueryClient } from "@tanstack/solid-query"
+import {
+  ConnectorMessageSchema,
+  type ConnectorMessagesPage,
+} from "@/api/connectors"
+import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -24,8 +29,10 @@ import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollMemory"
 import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
+  loadSimulatorGroupMePage,
   seedSimulatorConnectorThread,
   simulatorConnectorReactionsFor,
+  simulatorGroupMePageState,
   simulatorTypingPingsFor,
 } from "@/simulator/mockChatState"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
@@ -275,6 +282,8 @@ declare global {
        * stay on screen while the request is in flight.
        */
       refetchConnectorMessages: (sessionId: string) => Promise<void>
+      /** GroupMe fixture's durable rows arriving before its HTTP reply. */
+      publishGroupMeOlderPage: () => void
       /**
        * Forget every mirrored composer draft AND every remembered reading
        * position.
@@ -383,7 +392,10 @@ declare global {
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
       sidebarRequests: typeof simulatorSidebarRequests
-      activeChat: () => { threadId: string | null; agentId: string | undefined }
+      activeChat: () => {
+        threadId: string | null
+        agentId: string | undefined
+      }
       /** Exercise a real no-data reset of the currently mounted directory or agent lane. */
       resetChatSidebarLane: (
         lane: "directory" | "agent",
@@ -1413,6 +1425,27 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({
         queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
       })
+    },
+    publishGroupMeOlderPage: () => {
+      if (!new URLSearchParams(window.location.search).has("groupmeQA"))
+        throw new Error("GroupMe QA fixture is not enabled")
+      const sessionId = "external:groupme-qa-old"
+      const page = loadSimulatorGroupMePage(
+        sessionId,
+        simulatorGroupMePageState().nextBeforeId
+      )
+      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+        ["connector-messages", SIMULATOR_USER_ID, sessionId],
+        (current) =>
+          current
+            ? mergeConnectorMessagePages(
+                current,
+                page.messages.map((message) =>
+                  ConnectorMessageSchema.parse(message)
+                )
+              )
+            : current
+      )
     },
     connectorTypingPings: (sessionId: string) =>
       simulatorTypingPingsFor(sessionId),
