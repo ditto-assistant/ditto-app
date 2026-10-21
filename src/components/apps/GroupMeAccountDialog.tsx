@@ -1,8 +1,16 @@
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
+import {
+  ConnectionListSchema,
+  connectProvider,
+  disconnectConnection,
+} from "@/api/connectors"
 import { useNativeApps } from "@/hooks/useNativeApps"
+import { useFeature } from "@/hooks/useFeatures"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { notifyError } from "@/lib/errors"
 import { Button } from "@/components/ui/button"
 import { SettingsAppDialog } from "@/components/modals/Settings/SettingsAppShell"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
@@ -13,8 +21,62 @@ export default function GroupMeAccountDialog(props: {
   historyActive?: boolean
 }) {
   const query = useNativeApps()
+  const t = useT()
+  const syncEnabled = useFeature("groupme_history_sync")
+  const [syncPending, setSyncPending] = createSignal(false)
   const data = useRetainedQueryData(query)
   const app = () => data()?.apps.find((entry) => entry.id === "groupme")
+  const account = () => {
+    const connected =
+      app()?.connections.filter((entry) => entry.status === "connected") ?? []
+    return connected.find((entry) => entry.isDefault) ?? connected[0]
+  }
+  const historyQuery = useDittoQuery({
+    queryKey: "connector-connections",
+    url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
+    schema: ConnectionListSchema,
+    transform: (value) => value.connections,
+    enabled: () => !!account(),
+    staleTime: 30_000,
+  })
+  const historyData = useRetainedQueryData(historyQuery)
+  const history = () =>
+    historyData()?.find(
+      (entry) => entry.provider === "groupme" && entry.status !== "disconnected"
+    )
+  const historyActive = () =>
+    syncEnabled() &&
+    history()?.status === "active" &&
+    !history()?.needsReconnect
+  const changeSync = async (enabled: boolean) => {
+    const selected = account()
+    if (!syncEnabled() || !selected || syncPending() || !historyQuery.isSuccess)
+      return
+    setSyncPending(true)
+    try {
+      if (enabled) {
+        const result = await connectProvider("groupme", {
+          nativeConnectionID: selected.id,
+        })
+        if (result.err) throw result.err
+        if (!result.ok.connection)
+          throw new Error("GroupMe sync could not be started")
+      } else {
+        const connection = history()
+        if (!connection) return
+        const result = await disconnectConnection(connection.id)
+        if (result.err) throw result.err
+      }
+      await historyQuery.refetch()
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't update GroupMe sync")),
+        where: "Connections › GroupMe",
+      })
+    } finally {
+      setSyncPending(false)
+    }
+  }
   const close = (open: boolean) => {
     if (!open) props.onClose()
   }
@@ -59,10 +121,10 @@ export default function GroupMeAccountDialog(props: {
         </SettingsAppDialog>
       }
     >
-      {(account) => (
+      {(nativeApp) => (
         <NativeAppConnectionDialog
           app={{
-            ...account(),
+            ...nativeApp(),
             description:
               "Read conversations and send approved group messages in Ditto.",
           }}
@@ -74,8 +136,16 @@ export default function GroupMeAccountDialog(props: {
             <label class="flex items-start gap-3 text-sm">
               <input
                 type="checkbox"
-                checked={props.historyActive ?? false}
-                disabled
+                checked={historyActive()}
+                disabled={
+                  !syncEnabled() ||
+                  !account() ||
+                  syncPending() ||
+                  !historyQuery.isSuccess
+                }
+                onChange={(event) =>
+                  void changeSync(event.currentTarget.checked)
+                }
                 class="mt-1"
               />
               <span>
@@ -84,10 +154,17 @@ export default function GroupMeAccountDialog(props: {
                 </span>
                 <span class="mt-1 block text-xs text-muted-foreground">
                   <Show
-                    when={props.historyActive}
-                    fallback={<T>History sync is currently unavailable.</T>}
+                    when={syncEnabled()}
+                    fallback={
+                      <T>
+                        History sync is paused. Your saved messages are kept.
+                      </T>
+                    }
                   >
-                    <T>Your group messages sync automatically.</T>
+                    <T>
+                      Checks recent messages gently. Older saved messages are
+                      kept.
+                    </T>
                   </Show>
                 </span>
               </span>
