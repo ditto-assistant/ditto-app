@@ -2920,7 +2920,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     fallback: { node: HTMLElement; top: number } | null
     row: ReturnType<typeof captureConnectorScrollAnchor>
   } | null = null
-  const restorePagingAnchor = (): boolean => {
+  // True means the pending page owns landing, even while its DOM anchor is
+  // temporarily unmeasurable. Falling through would run bottom-follow logic
+  // and move the reader before the anchor can be measured again.
+  const holdPagingPosition = (): boolean => {
     const anchor = pagingAnchor
     if (
       !anchor ||
@@ -2961,7 +2964,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (
       event.type === "wheel" ||
       event.type === "touchmove" ||
-      (event.type === "pointerdown" && event.target === scrollRef) ||
+      (event.type === "pointerdown" && !interactiveTarget) ||
       (scrollKey && !interactiveTarget)
     )
       pagingAnchor = null
@@ -3221,7 +3224,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
       refreshScrollControl()
-      if (restorePagingAnchor()) return
+      if (holdPagingPosition()) return
       if (anchorRestorePending) return
       if (!pinned() && !coldOpenFollow && Date.now() > followSendUntil) return
       setPinned(true)
@@ -3280,7 +3283,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     )
   }
   const land = (): void => {
-    if (restorePagingAnchor()) return
+    if (holdPagingPosition()) return
     if (anchorRestorePending) {
       // Try now: the rows are in the DOM. A container that is not laid out
       // yet (a remount still behind its Suspense fallback) says so, and the
@@ -3407,7 +3410,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       .finally(() => {
         requestAnimationFrame(() => {
           if (pagingAnchor !== anchor) return
-          restorePagingAnchor()
+          holdPagingPosition()
           pagingAnchor = null
           rememberReaderAnchor()
           refreshScrollControl()

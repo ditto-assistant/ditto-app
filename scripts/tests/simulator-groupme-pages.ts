@@ -159,10 +159,11 @@ try {
   // Production can publish durable rows over the socket while memory work is
   // still running, then reject the HTTP reply. The reader must not jump during
   // that interval or after the rejection.
-  for (const [width, height] of [
-    [390, 844],
-    [768, 1024],
-    [1600, 900],
+  for (const { width, height, selection } of [
+    { width: 390, height: 844, selection: false },
+    { width: 768, height: 1024, selection: false },
+    { width: 1600, height: 900, selection: false },
+    { width: 390, height: 844, selection: true },
   ]) {
     const context = await browser.newContext({ viewport: { width, height } })
     const page = await context.newPage()
@@ -182,7 +183,7 @@ try {
       await page.mouse.wheel(0, -100_000)
       await page.waitForTimeout(250)
       const anchor = await rows(page).first().getAttribute("data-message-id")
-      const anchorY = await rows(page)
+      let anchorY = await rows(page)
         .first()
         .evaluate((el) => el.getBoundingClientRect().top)
       await rows(page)
@@ -224,6 +225,23 @@ try {
       await page.waitForFunction(
         () => document.querySelectorAll("[data-message-id]").length === 200
       )
+      if (selection) {
+        const row = page.locator('[data-qa-reader-anchor="true"]')
+        const box = await row.boundingBox()
+        if (!box) throw new Error("Selection row disappeared")
+        if (await page.locator(".v2-connector-load-older button").isEnabled())
+          throw new Error("Selection control missed the pending request")
+        anchorY =
+          (await row.evaluate((el) => el.getBoundingClientRect().top)) - 120
+        await page.mouse.move(box.x + 40, box.y + 10)
+        await page.mouse.down()
+        // Simulate the browser's text-selection auto-scroll after a real
+        // pointer press on a non-interactive message descendant.
+        await scroll.evaluate((el) => {
+          el.scrollTop += 120
+        })
+        await page.mouse.up()
+      }
       const maxDrift = await page.evaluate(
         ({ anchorY }) =>
           new Promise<number>((resolve) => {
@@ -266,6 +284,7 @@ try {
         width,
         height,
         delayedFailure: true,
+        selection,
         maxDrift,
         pass: true,
       })
