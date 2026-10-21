@@ -245,7 +245,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
     isPending: false,
     data: [mocks.connection],
   }),
-  useConnectorAutoSync: () => {},
+  useConnectorAutoSync: () => () => false,
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -3523,3 +3523,34 @@ it("labels GroupMe transcripts and recovery when connector metadata is empty", a
     )
   )
 })
+
+it("shows a retry state when empty GroupMe history failed to load", () => {
+  mocks.messages = []
+  mocks.messagesError = true
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({ metadata: { provider: "groupme" } })}
+    />
+  ))
+  expect(screen.getByText("Couldn't load messages. Try again.")).toBeTruthy()
+  expect(
+    screen.queryByText("This conversation has no saved messages yet.")
+  ).toBeNull()
+  expect(screen.getByRole("button", { name: "Load messages" })).toBeTruthy()
+})
+
+it.each(["groupme", "GroupMe"])(
+  "keeps %s DMs read only when only connectorThreadKind identifies the DM",
+  (provider) => {
+    mocks.connection.provider = "groupme"
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({ metadata: { provider, connectorThreadKind: "dm" } })}
+      />
+    ))
+    expect(
+      screen.getByText("GroupMe direct messages are read-only")
+    ).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled()
+  }
+)

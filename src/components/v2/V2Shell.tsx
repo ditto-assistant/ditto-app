@@ -22,6 +22,7 @@ import {
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
@@ -1273,11 +1274,24 @@ function V2ShellHeader(props: {
                   fallback={<V2AppMark size={24} />}
                 >
                   {(session) => (
-                    <ConnectorLogo
-                      logoKey={session().metadata?.logoKey}
-                      provider={session().metadata?.provider}
-                      size={24}
-                    />
+                    <Show
+                      when={
+                        session().metadata?.provider?.toLowerCase() ===
+                        "groupme"
+                      }
+                      fallback={
+                        <ConnectorLogo
+                          logoKey={session().metadata?.logoKey}
+                          provider={session().metadata?.provider}
+                          size={24}
+                        />
+                      }
+                    >
+                      <V2GroupMeAvatar
+                        source={session().metadata?.avatarUrl}
+                        title={session().title ?? "GroupMe"}
+                      />
+                    </Show>
                   )}
                 </Show>
               </span>

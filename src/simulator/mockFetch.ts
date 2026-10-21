@@ -187,6 +187,10 @@ export const MOCK_FETCH_LEGACY_PATHS: ReadonlyArray<{
 }> = [
   {
     method: "GET",
+    pattern: /^\/api\/v5\/users\/[^/]+\/connectors\/groupme\/avatar$/,
+  },
+  {
+    method: "GET",
     pattern:
       /^\/api\/v5\/users\/[^/]+\/connectors\/(telegram|whatsapp)\/avatars\/[^/]+\/?$/,
   },
@@ -326,6 +330,20 @@ export async function fetchWithDittoHeadersForUser(
   const sidebar = handleMockChatSidebar(path, options)
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/groupme\/avatar$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    const png = atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg=="
+    )
+    return new Response(
+      Uint8Array.from(png, (c) => c.charCodeAt(0)),
+      { headers: { "Content-Type": "image/png" } }
+    )
   }
   // Sender avatars (#2760) resolve through fetchWithDittoHeaders, which in
   // simulator builds is THIS module — not the fetchDittoAPI alias where the

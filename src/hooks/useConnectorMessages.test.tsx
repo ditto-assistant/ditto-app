@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
   ),
   syncConnection: vi.fn(),
+  loadGroupMePage: vi.fn(),
   connectionsPending: true,
   connections: undefined as unknown[] | undefined,
 }))
@@ -39,6 +40,7 @@ vi.mock("@/api/connectors", () => ({
   reactToConnectorMessage: mocks.reactToConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
   syncConnection: mocks.syncConnection,
+  loadGroupMePage: mocks.loadGroupMePage,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -103,6 +105,9 @@ describe("useConnectorAutoSync", () => {
       },
     ]
     mocks.syncConnection.mockReset().mockResolvedValue({ ok: {} })
+    mocks.loadGroupMePage.mockReset().mockResolvedValue({
+      ok: { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] },
+    })
     const wrapper = (props: { children: JSX.Element }) => (
       <QueryClientProvider client={queryClient}>
         {props.children}
@@ -114,7 +119,7 @@ describe("useConnectorAutoSync", () => {
           () =>
             ({
               id: "groupme-activity-visible",
-              metadata: { provider: "groupme" },
+              metadata: { provider: "GroupMe" },
             }) as never
         ),
       { wrapper }
@@ -123,10 +128,15 @@ describe("useConnectorAutoSync", () => {
     expect(mocks.syncConnection).not.toHaveBeenCalled()
     visible = true
     document.dispatchEvent(new Event("visibilitychange"))
-    await waitFor(() => expect(mocks.syncConnection).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mocks.loadGroupMePage).toHaveBeenCalledExactlyOnceWith(
+        "groupme-activity-visible"
+      )
+    )
     document.dispatchEvent(new Event("visibilitychange"))
     await flush()
-    expect(mocks.syncConnection).toHaveBeenCalledOnce()
+    expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
     hook.cleanup()
     visibility.mockRestore()
     queryClient.clear()
@@ -148,6 +158,7 @@ describe("useConnectorAutoSync", () => {
       },
     ]
     mocks.syncConnection.mockReset()
+    mocks.loadGroupMePage.mockReset()
     const wrapper = (props: { children: JSX.Element }) => (
       <QueryClientProvider client={queryClient}>
         {props.children}
@@ -159,13 +170,14 @@ describe("useConnectorAutoSync", () => {
           () =>
             ({
               id: "groupme-activity-disabled",
-              metadata: { provider: "groupme" },
+              metadata: { provider: "GroupMe" },
             }) as never
         ),
       { wrapper }
     )
     await flush()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
+    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
     hook.cleanup()
     visibility.mockRestore()
     queryClient.clear()

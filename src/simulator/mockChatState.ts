@@ -2336,6 +2336,90 @@ export const listSimulatorConnectorMessages = (
   }
 }
 
+// Opt-in GroupMe fixture: listing exposes metadata, and only an explicit page
+// action populates the normal connector-message store.
+const groupMePages = new Map<
+  string,
+  ReturnType<typeof loadGroupMeFixturePage>
+>()
+const groupMeStats = { requests: 0, providerPages: 0 }
+let groupMeHydrated = false
+let groupMeNext = ""
+const groupMeHistory = Array.from({ length: 230 }, (_, index) => ({
+  ...cm(
+    "groupme",
+    index % 2 ? "peer-a" : "peer-b",
+    index % 2 ? "Synthetic Alex" : "Synthetic Blair",
+    `Synthetic old message ${index}: a deliberately long line that wraps across a narrow phone and gives the reader a stable position while older messages prepend.`,
+    new Date(Date.UTC(2010, 0, 1) - index * 60_000).toISOString()
+  ),
+  senderAvatarUrl: `/api/v5/users/${SIMULATOR_USER_ID}/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Fpeer-${index % 2}`,
+}))
+export const simulatorGroupMePageState = () => ({
+  hydrated: groupMeHydrated,
+  hasMore: !!groupMeNext,
+  nextBeforeId: groupMeNext,
+})
+function loadGroupMeFixturePage(before: string) {
+  const found = before
+    ? groupMeHistory.findIndex((message) => message.messageId === before)
+    : -1
+  const index = !before ? 0 : found < 0 ? groupMeHistory.length : found + 1
+  const messages = groupMeHistory.slice(index, index + 100)
+  groupMeHydrated = true
+  groupMeNext =
+    index + 100 < groupMeHistory.length ? messages.at(-1)!.messageId : ""
+  const existing =
+    simulatorConnectorThreadMessages.get("external:groupme-qa-old") ?? []
+  simulatorConnectorThreadMessages.set("external:groupme-qa-old", [
+    ...new Map(
+      [...existing, ...messages].map((message) => [message.messageId, message])
+    ).values(),
+  ])
+  groupMeStats.providerPages++
+  return { ...simulatorGroupMePageState(), messages }
+}
+export const loadSimulatorGroupMePage = (
+  session: string,
+  before: string,
+  refresh = false
+) => {
+  groupMeStats.requests++
+  if (session !== "external:groupme-qa-old")
+    return { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] }
+  const cached = groupMePages.get(before)
+  if (cached && !refresh) return cached
+  const older = groupMeNext
+  const page = loadGroupMeFixturePage(before)
+  if (refresh && groupMePages.size > 1) groupMeNext = older
+  groupMePages.set(before, page)
+  return page
+}
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  Object.assign(window, { __dittoGroupMeQA: groupMeStats })
+  simulatorSessions.unshift({
+    id: "external:groupme-qa-old",
+    type: "external",
+    title: "Synthetic old GroupMe",
+    status: "active",
+    pinned: false,
+    metadata: {
+      provider: "groupme",
+      source: "groupme",
+      logoKey: "groupme",
+      connector: "GroupMe",
+      threadKind: "group",
+      threadId: "fixture-account:fixture-group",
+      avatarUrl: `/api/v5/users/${SIMULATOR_USER_ID}/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Fgroup`,
+    },
+    createdAt: "2010-01-01T00:00:00.000Z",
+    updatedAt: "2010-01-01T00:00:00.000Z",
+  })
+}
+
 /**
  * Replaces one connector thread with a deterministic synthetic history.
  *

@@ -347,7 +347,28 @@ export type ConnectorMessage = z.infer<typeof ConnectorMessageSchema>
 
 // Newest-first page; `nextCursor` (opaque, present while hasMore) goes back as
 // `?cursor=` to page older.
+export const GroupMePageStateSchema = z.object({
+  hydrated: z.boolean(),
+  hasMore: z.boolean(),
+  nextBeforeId: z.string(),
+})
+export function loadGroupMePage(
+  sessionID: string,
+  beforeId = "",
+  refresh = false
+) {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/groupme-page`,
+    GroupMePageStateSchema.extend({
+      messages: z.array(ConnectorMessageSchema),
+    }),
+    { method: "POST", body: { beforeId, refresh } }
+  )
+}
+
 export const ConnectorMessagesPageSchema = z.object({
+  groupMePage: GroupMePageStateSchema.optional(),
   messages: z
     .array(ConnectorMessageSchema)
     .nullable()

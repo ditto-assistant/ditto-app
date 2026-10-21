@@ -24,6 +24,7 @@ import type { Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
@@ -1308,11 +1309,25 @@ function V2StudioRecentChats(props: {
                     ) === "whatsapp"
                   }
                   fallback={
-                    <ConnectorLogo
-                      provider={row.session().metadata?.provider}
-                      logoKey={row.session().metadata?.logoKey}
-                      size={17}
-                    />
+                    <Show
+                      when={
+                        row.session().metadata?.provider?.toLowerCase() ===
+                        "groupme"
+                      }
+                      fallback={
+                        <ConnectorLogo
+                          provider={row.session().metadata?.provider}
+                          logoKey={row.session().metadata?.logoKey}
+                          size={17}
+                        />
+                      }
+                    >
+                      <V2GroupMeAvatar
+                        source={row.session().metadata?.avatarUrl}
+                        title={displayTitle()}
+                        enabled={!!row.avatarEnabled}
+                      />
+                    </Show>
                   }
                 >
                   <V2WhatsAppConversationAvatar

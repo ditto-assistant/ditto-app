@@ -126,6 +126,7 @@ import {
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
+import { notifyError } from "@/lib/errors"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -2689,7 +2690,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     },
   })
   const connections = useConnectorConnections()
-  useConnectorAutoSync(() => props.session)
+  const groupMeLoadFailed = useConnectorAutoSync(() => props.session)
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
@@ -2755,6 +2756,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     connectorComposerState({
       connectorsEnabled: connectorsEnabled(),
       sendEnabled: sendFlagEnabled(),
+      provider: props.session.metadata?.provider?.toLowerCase(),
+      threadKind:
+        props.session.metadata?.connectorThreadKind?.trim() ||
+        props.session.metadata?.threadKind?.trim(),
       connection: connection(),
     })
   )
@@ -3304,6 +3309,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
     const fromBottom = el.scrollHeight - el.scrollTop
+    const pagingSessionID = props.session.id
     // Paging back puts the reader at the top of the newly prepended page.
     declareIntentionalScroll()
     void Promise.all([
@@ -3317,11 +3323,34 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
-    ]).then(() => {
-      requestAnimationFrame(() => {
-        el.scrollTop = el.scrollHeight - fromBottom
+    ])
+      .then(() => {
+        requestAnimationFrame(() => {
+          if (props.session.id === pagingSessionID && scrollRef === el)
+            el.scrollTop = el.scrollHeight - fromBottom
+        })
       })
-    })
+      .catch((error) =>
+        notifyError(error, t, {
+          operation: t(msg("Couldn't load older messages")),
+          where: "Connected chat history",
+        })
+      )
+  }
+
+  const [refreshingGroupMe, setRefreshingGroupMe] = createSignal(false)
+  const refreshGroupMe = () => {
+    if (refreshingGroupMe()) return
+    setRefreshingGroupMe(true)
+    void thread
+      .refresh()
+      .catch((error) =>
+        notifyError(error, t, {
+          operation: t(msg("Couldn't load messages")),
+          where: "Connected chat history",
+        })
+      )
+      .finally(() => setRefreshingGroupMe(false))
   }
 
   // -------------------------------------------------------------- composer
@@ -3706,6 +3735,28 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           </div>
         </Show>
 
+        <Show when={platform() === "groupme" && !thread.isPending()}>
+          <div class="v2-connector-history-status" role="status">
+            <Show when={thread.messages().length === 0}>
+              <p>
+                {thread.isError() || groupMeLoadFailed()
+                  ? t(msg("Couldn't load messages. Try again."))
+                  : t(msg("This conversation has no saved messages yet."))}
+              </p>
+            </Show>
+            <button
+              type="button"
+              disabled={refreshingGroupMe()}
+              onClick={refreshGroupMe}
+            >
+              {refreshingGroupMe()
+                ? t(msg("Loading…"))
+                : thread.messages().length === 0
+                  ? t(msg("Load messages"))
+                  : t(msg("Refresh latest messages"))}
+            </button>
+          </div>
+        </Show>
         <ol
           class="connector-transcript v2-connector-chat-stream"
           data-platform={platform()}
