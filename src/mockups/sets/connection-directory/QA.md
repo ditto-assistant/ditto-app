@@ -1,0 +1,41 @@
+# Mockup QA — October 21, 2026
+
+Checks exercise a synthetic design study. They do not establish real provider authorization, successful sends, production notification stacking or comparative findability.
+
+- `bun install --frozen-lockfile`: completed.
+- `bun run typecheck`: completed with no diagnostics.
+- `bun run check`: completed; 24 existing repository warnings, zero errors; all files formatted. No warnings in this set.
+- `bun run build:mockups`: built the simulator-only picker. Browser uses the emitted assets through Vite preview, not a concurrent source/dev build.
+- Pinned Impeccable detector on this set: `[]`. One initial inspection/fix batch corrected font scope, scenario filtering and account feedback; a confirmation pass follows.
+- CI/Depot preflight not launched: this clone's AGENTS.md explicitly pauses automatic lint/test jobs under DITTO-843 and says to run affected checks locally.
+
+Built-in browser inspection:
+
+| View  | Mobile width | Initial row coverage                                      | Desktop width observed | Page horizontal overflow |
+| ----- | -----------: | --------------------------------------------------------- | ---------------------: | -----------------------: |
+| Today |          390 | 6 connected/problem app rows; GroupMe absent until Browse |                   1440 |                        0 |
+| A     |          390 | 5 disconnected/unsupported app rows                       |                   1440 |                        0 |
+| B     |          390 | 11 connected/new/unsupported rows                         |                   1107 |                        0 |
+| C     |          390 | 7 master-list app buttons + Show more                     |                   1107 |                        0 |
+
+The inspector's viewport changed during the desktop batch; the table records measured innerWidth, not the requested width. Desktop and mobile screenshots were inspected. Native screenshot scaling after viewport overrides can disagree with CSS dimensions; DOM viewport metrics and tab screenshots were used. Keyboard activation was used where pointer automation failed to hit a control after a resize.
+
+Observed interactions:
+
+- C: select Google Workspace, switch default Personal → Work, rename Work → Coaching work; visible account/default text changed.
+- C: disconnect confirmation can be cancelled, retaining both accounts.
+- C: GroupMe review → waiting → cancellation shows no new account connected, and keeps history/tools separate.
+- C: prototype `?connector=groupme` opens the selected detail after reload; at 390px the master list has no visible GroupMe button while the detail is open.
+- A: Manage connections opens the account list using keyboard activation.
+
+Final confirmation pass:
+
+- Played loading/error/recovery in all four versions, then exercised no-connections plus chat-disabled fixtures in each. GroupMe disappeared, the unsupported ONE notice remained, and page overflow stayed zero at measured 390px.
+- Opened B's Google account dialog at 390px. Disconnect moved focus to **Keep account**. Preview failure retained accounts and displayed feedback inside the dialog. Successful demo disconnect removed Work, left Personal, kept the dialog open, and moved focus to the receipt.
+- For both failure and success, `closest('[role="dialog"]')` was present and `elementFromPoint` hit the feedback itself: it was on top, not hidden by an overlay. Page overflow remained zero. This verifies the prototype response placement, not the shared production notification queue.
+- The 64-row in-picker map scrolls within its container at 390px and does not create page overflow.
+- C's GroupMe direct entry survived reload; mobile list buttons were hidden while detail was open.
+- B's final desktop confirmation measured **1440 × 900**, zero overflow, with Ditto Brand Local heading type.
+- Evidence: `review/checks.json`, `review/disconnect-mobile.png`, `review/one-directory-desktop.png`.
+
+Limitations: Google per-service controls, GitHub repository/tool panels and Ditto memory/spending grants are explicit location previews, not full working backend workflows. The Today baseline uses the real current AppCatalog with synthetic nativeApps props, while its account detail/access contents are shared prototype components. Full app shell, OAuth, physical devices and live feature entitlement are not tested.

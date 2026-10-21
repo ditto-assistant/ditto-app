@@ -1,0 +1,578 @@
+[
+  [
+    "Connected view; existing and attention accounts",
+    "AppCatalog → Connected",
+    "Manage existing accounts",
+    "Each visit",
+    "Manage list",
+    "Your connections",
+    "List filter"
+  ],
+  [
+    "Browse view; available apps",
+    "AppCatalog → Browse",
+    "Connect a new app",
+    "Setup",
+    "Connect page",
+    "Connect an app section",
+    "All apps list"
+  ],
+  [
+    "Needs attention view and count",
+    "AppCatalog → conditional tab",
+    "Repair access",
+    "As needed",
+    "Manage → attention",
+    "Visible Review rows",
+    "Attention filter"
+  ],
+  [
+    "Search with debounce and empty state",
+    "AppCatalog → search",
+    "Find an app",
+    "Each visit",
+    "Global results within either job",
+    "Both sections",
+    "All apps list"
+  ],
+  [
+    "Category chips; dynamic categories",
+    "AppCatalog → categories",
+    "Narrow apps",
+    "Often",
+    "Search filters",
+    "Search filters",
+    "List filters"
+  ],
+  [
+    "App count; loading status",
+    "AppCatalog → results status",
+    "Understand results",
+    "Often",
+    "Results status",
+    "Section status",
+    "List status"
+  ],
+  [
+    "App icon/name/description/status",
+    "AppCatalog → rows/cards",
+    "Recognize an app",
+    "Each visit",
+    "App row",
+    "App row",
+    "App row + selected heading"
+  ],
+  [
+    "Connected vs card layout; mobile rows",
+    "AppCatalog → conditional results",
+    "Scan apps",
+    "Each visit",
+    "Real rows",
+    "Real rows",
+    "Master list"
+  ],
+  [
+    "Load more; pending/disabled pagination",
+    "AppCatalog → result footer",
+    "Reach long tail",
+    "Sometimes",
+    "Show more",
+    "Show more",
+    "Show more"
+  ],
+  [
+    "Review capability preview; close/Escape/focus return",
+    "AppCatalog → inline preview",
+    "Review before authorization",
+    "Setup",
+    "App detail",
+    "App detail",
+    "Inline detail"
+  ],
+  [
+    "Tool count, trigger count and category facts",
+    "AppCatalog → capability preview",
+    "Understand capabilities",
+    "Setup",
+    "Detail capability summary",
+    "Detail capability summary",
+    "Detail capability summary"
+  ],
+  [
+    "Continue/provider window; opening state",
+    "AppCatalog → connect",
+    "Authorize a provider",
+    "Setup",
+    "Detail → connect",
+    "Detail → connect",
+    "Detail → connect"
+  ],
+  [
+    "Account list; masked identity/alias/label",
+    "AccountManagerDialog",
+    "Identify correct account",
+    "Often",
+    "Detail → Accounts",
+    "Detail → Accounts",
+    "Detail → Accounts"
+  ],
+  [
+    "Rename label; save/cancel/pending/error",
+    "AccountManagerDialog",
+    "Name an account",
+    "Sometimes",
+    "Accounts",
+    "Accounts",
+    "Accounts"
+  ],
+  [
+    "Use by default; default marker/pending",
+    "AccountManagerDialog / native drawer",
+    "Choose default account",
+    "Sometimes",
+    "Accounts",
+    "Accounts",
+    "Accounts"
+  ],
+  [
+    "Add another account; max-connection limit",
+    "AccountManagerDialog",
+    "Connect more accounts",
+    "Sometimes",
+    "Manage → app → Accounts",
+    "App → Accounts",
+    "Selected app → Accounts"
+  ],
+  [
+    "Disconnect; deliberate confirmation; pending/error",
+    "AccountManagerDialog / native drawer / chat",
+    "Remove provider access",
+    "Rare",
+    "Accounts, visible confirmation",
+    "Accounts, visible confirmation",
+    "Accounts, visible confirmation"
+  ],
+  [
+    "Provider disconnect warning and manage-access URL",
+    "NativeAppConnectionDialog",
+    "Finish revocation",
+    "Rare",
+    "Account result",
+    "Account result",
+    "Account result"
+  ],
+  [
+    "Native provider selection; available auth models",
+    "NativeAppConnectionDialog",
+    "Choose supported connection method",
+    "Setup",
+    "App detail",
+    "App detail",
+    "App detail"
+  ],
+  [
+    "Read-only/read-write intent; Write access",
+    "NativeAppConnectionDialog",
+    "Authorize least access",
+    "Setup",
+    "App detail → access",
+    "App detail → access",
+    "App detail → access"
+  ],
+  [
+    "Enable editing on eligible read-only connection",
+    "NativeAppConnectionDialog",
+    "Expand access deliberately",
+    "Rare",
+    "Account → access review",
+    "Account → access review",
+    "Account → access review"
+  ],
+  [
+    "Active/resumable attempt; Check connection",
+    "NativeAppConnectionDialog / catalog",
+    "Resolve pending authorization",
+    "As needed",
+    "Account attempt status",
+    "Account attempt status",
+    "Account attempt status"
+  ],
+  [
+    "Denied/expired/cancelled authorization and retry",
+    "NativeAppConnectionDialog / chat",
+    "Recover without false connected state",
+    "As needed",
+    "Inline detail outcome",
+    "Inline detail outcome",
+    "Inline detail outcome"
+  ],
+  [
+    "Native feature-disabled existing-account management",
+    "AppCatalog / native drawer",
+    "Remove paused access",
+    "Rare",
+    "Manage → paused app",
+    "Your connections → paused app",
+    "List → paused app"
+  ],
+  [
+    "Unsupported app / TeamSnap ONE no-action notice",
+    "AppCatalog → rollout-gated metadata",
+    "Understand availability",
+    "Setup",
+    "Connect results notice",
+    "Connect results notice",
+    "Disabled list item"
+  ],
+  [
+    "Chat feature gate and provider gates",
+    "AppsTabContent / useChatApps",
+    "See only allowed integrations",
+    "Each visit",
+    "Preserve feature resolver",
+    "Preserve feature resolver",
+    "Preserve feature resolver"
+  ],
+  [
+    "Chat paid-plan loading/error/retry/upgrade gate",
+    "ChatAppDialog",
+    "Check entitlement before setup",
+    "Setup",
+    "Detail before authorization",
+    "Detail before authorization",
+    "Detail before authorization"
+  ],
+  [
+    "Chat history connection section",
+    "ChatAppDialog",
+    "Bring history into Ditto",
+    "Setup",
+    "App → Chat history",
+    "App → Chat history",
+    "App → Chat history"
+  ],
+  [
+    "Reconnect Telegram/Slack; reconnect-required state",
+    "ChatAppDialog",
+    "Resume history updates",
+    "As needed",
+    "Review → history",
+    "Review → history",
+    "Attention → history"
+  ],
+  [
+    "Chat connection status and update mode",
+    "ChatAppDialog → history details",
+    "Understand sync",
+    "Often",
+    "History",
+    "History",
+    "History"
+  ],
+  [
+    "Last update check; last import with messages; count",
+    "ChatAppDialog → history details",
+    "Check import progress",
+    "Sometimes",
+    "History status",
+    "History status",
+    "History status"
+  ],
+  [
+    "History unsupported notice and setup guide",
+    "ChatAppDialog → history",
+    "Understand provider limitations",
+    "Setup",
+    "History setup",
+    "History setup",
+    "History setup"
+  ],
+  [
+    "Provider schema choices and prompt fields",
+    "ChatAppDialog → connect flow",
+    "Authorize provider-specific setup",
+    "Setup",
+    "Existing flow from detail",
+    "Existing flow from detail",
+    "Existing flow from detail"
+  ],
+  [
+    "Phone and verification code/password steps",
+    "ChatAppDialog → provider flow",
+    "Authorize phone session",
+    "Setup",
+    "Existing provider flow",
+    "Existing provider flow",
+    "Existing provider flow"
+  ],
+  [
+    "QR generation/pairing emoji/waiting-phone/error",
+    "ChatAppDialog → provider flow",
+    "Pair device",
+    "Setup",
+    "Existing provider flow",
+    "Existing provider flow",
+    "Existing provider flow"
+  ],
+  [
+    "Cookie JSON credential field and instructions",
+    "ChatAppDialog → Google Messages flow",
+    "Connect supported browser session",
+    "Setup",
+    "Existing provider flow",
+    "Existing provider flow",
+    "Existing provider flow"
+  ],
+  [
+    "Cancel/abort, connecting, choices-error/retry",
+    "ChatAppDialog → multi-step form",
+    "Stop or recover setup",
+    "Setup",
+    "Provider flow controls",
+    "Provider flow controls",
+    "Provider flow controls"
+  ],
+  [
+    "/ditto Slack bot install/settings/uninstall",
+    "ChatAppDialog → bot",
+    "Use Ditto inside Slack",
+    "Setup/rare",
+    "App → bot, separate history",
+    "App → bot, separate history",
+    "App → bot, separate history"
+  ],
+  [
+    "/ditto Discord bot install/settings/uninstall",
+    "ChatAppDialog → bot",
+    "Use Ditto inside Discord",
+    "Setup/rare",
+    "App → bot, separate history",
+    "App → bot, separate history",
+    "App → bot, separate history"
+  ],
+  [
+    "No bot available message",
+    "ChatAppDialog → bot conditional",
+    "Avoid false capability claim",
+    "Setup",
+    "App capability boundary",
+    "App capability boundary",
+    "App capability boundary"
+  ],
+  [
+    "GroupMe shared chat/agent connection",
+    "AppCatalog / native drawer",
+    "Avoid duplicate setup",
+    "Setup",
+    "Single app detail",
+    "Single app detail",
+    "Single app detail"
+  ],
+  [
+    "GitHub connect/reconnect/disconnect and identity",
+    "AppsTabContent → GitHubPanel",
+    "Connect code account",
+    "Setup",
+    "GitHub → Accounts",
+    "GitHub → Accounts",
+    "GitHub → Accounts"
+  ],
+  [
+    "GitHub linked Ditto accounts; current marker",
+    "GitHubLinkedAccounts",
+    "Understand disconnect scope",
+    "Rare",
+    "GitHub → Accounts",
+    "GitHub → Accounts",
+    "GitHub → Accounts"
+  ],
+  [
+    "GitHub install/manage installation; chosen repositories",
+    "GitHubPanel",
+    "Control repository reach",
+    "Setup/rare",
+    "GitHub → repositories",
+    "GitHub → repositories",
+    "GitHub → repositories"
+  ],
+  [
+    "GitHub repo search/language filter/name-updated sort/groups",
+    "GitHubPanel",
+    "Find repository",
+    "Sometimes",
+    "GitHub → repositories",
+    "GitHub → repositories",
+    "GitHub → repositories"
+  ],
+  [
+    "GitHub tool access matrix/loading/error/retry",
+    "GitHubPanel",
+    "Choose agent tools",
+    "Setup/rare",
+    "GitHub → Agent tools",
+    "GitHub → Agent tools",
+    "GitHub → Agent tools"
+  ],
+  [
+    "Google Workspace service selection/select-all/clear-all",
+    "GoogleWorkspaceBundleDialog",
+    "Choose Google services",
+    "Setup",
+    "Google → services",
+    "Google → services",
+    "Google → services"
+  ],
+  [
+    "Google bundle progress/stop/waiting/signing-in/results",
+    "GoogleWorkspaceBundleDialog",
+    "Connect services as a sequence",
+    "Setup",
+    "Google provider flow",
+    "Google provider flow",
+    "Google provider flow"
+  ],
+  [
+    "Google per-service account/default management",
+    "GoogleWorkspaceBundleDialog / catalog",
+    "Manage service account identity",
+    "Often",
+    "Google → Accounts/services",
+    "Google → Accounts/services",
+    "Google → Accounts/services"
+  ],
+  [
+    "Legacy Google account list/service toggles",
+    "GoogleWorkspacePanel",
+    "Maintain old connection",
+    "Rare",
+    "Legacy Google detail",
+    "Legacy Google detail",
+    "Legacy Google detail"
+  ],
+  [
+    "Legacy Google disconnect all",
+    "GoogleWorkspacePanel",
+    "Remove legacy access",
+    "Rare",
+    "Legacy detail → confirmation",
+    "Legacy detail → confirmation",
+    "Legacy detail → confirmation"
+  ],
+  [
+    "Offer retire legacy connection after new Google authorization",
+    "AppsTabContent → recommendation",
+    "Avoid duplicate tools/accounts",
+    "Setup",
+    "Separate explicit confirmation",
+    "Separate explicit confirmation",
+    "Separate explicit confirmation"
+  ],
+  [
+    "App invitations; inviter; Accept; isolated-memory explanation",
+    "Browse → MyInvites",
+    "Accept app invitation",
+    "Rare",
+    "Manage → Ditto apps & access",
+    "Ditto apps & access",
+    "Ditto apps & access"
+  ],
+  [
+    "First-party Ditto apps; tagline; Open",
+    "Browse → DiscoverApps",
+    "Use an approved app",
+    "Sometimes",
+    "Manage → Ditto apps & access",
+    "Ditto apps & access",
+    "Ditto apps & access"
+  ],
+  [
+    "Spending grants; spend today; daily limit; expiry; revoke",
+    "Browse → AppSpendingGrants",
+    "Control credit access",
+    "Rare",
+    "Manage → apps using credits",
+    "Apps using credits",
+    "Apps using credits"
+  ],
+  [
+    "Memory requests/requester/scopes/approve selected/decline",
+    "Browse → AppDataSharing",
+    "Approve memory access",
+    "Rare",
+    "Manage → app data sharing",
+    "App data sharing",
+    "App data sharing"
+  ],
+  [
+    "Connected memory grants; Open app/revoke scope/disconnect",
+    "Browse → AppDataSharing",
+    "Inspect or remove access",
+    "Rare",
+    "Manage → app data sharing",
+    "App data sharing",
+    "App data sharing"
+  ],
+  [
+    "Cross-app workspace read grants; grant/revoke",
+    "Browse → CrossAppInterop",
+    "Control cross-app reading",
+    "Rare",
+    "Manage → cross-app access",
+    "Cross-app access",
+    "Cross-app access"
+  ],
+  [
+    "Initial loading/skeleton with native rows retained",
+    "AppCatalog / AppsTabContent",
+    "Wait without losing context",
+    "As needed",
+    "Loading with retained data",
+    "Loading with retained data",
+    "Loading with retained data"
+  ],
+  [
+    "Partial catalog/status/native failures and retries",
+    "AppCatalog / AppsTabContent",
+    "Recover without erasing usable apps",
+    "As needed",
+    "In-place retry",
+    "In-place retry",
+    "In-place retry"
+  ],
+  [
+    "Empty connected/attention/catalog/search/category states",
+    "AppCatalog → empty branches",
+    "Understand absence and next action",
+    "As needed",
+    "Empty with Connect action",
+    "Empty with apps below",
+    "Empty with Connect action"
+  ],
+  [
+    "Close/back/Escape; focus trap and return",
+    "All shared app dialogs",
+    "Leave safely",
+    "Each visit",
+    "Existing app dialog",
+    "Existing app dialog",
+    "Back on mobile; inline desktop"
+  ],
+  [
+    "Notification/confirmation visibility while modal open",
+    "User report / DITTO-1077",
+    "Disconnect without hidden decision",
+    "As needed",
+    "Inside account view",
+    "Inside account view",
+    "Inside account view"
+  ],
+  [
+    "Direct connector arrival and reload",
+    "Parallel routing work; no route changes here",
+    "Open named app from onboarding",
+    "Setup",
+    "Named app detail",
+    "Named app detail",
+    "Selected app workspace"
+  ]
+]
