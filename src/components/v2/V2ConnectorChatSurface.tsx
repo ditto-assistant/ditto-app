@@ -2913,7 +2913,61 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let lastFollowHeight = 0
   let lastFollowViewport = 0
   let lastFollowTop = 0
-  const noteUserScrollIntent = (): void => {
+  let pagingAnchor: {
+    sessionID: string
+    readerKey: string
+    scroller: HTMLElement
+    fallback: { node: HTMLElement; top: number } | null
+    row: ReturnType<typeof captureConnectorScrollAnchor>
+  } | null = null
+  // True means the pending page owns landing, even while its DOM anchor is
+  // temporarily unmeasurable. Falling through would run bottom-follow logic
+  // and move the reader before the anchor can be measured again.
+  const holdPagingPosition = (): boolean => {
+    const anchor = pagingAnchor
+    if (
+      !anchor ||
+      anchor.sessionID !== props.session.id ||
+      anchor.readerKey !== readerKey() ||
+      anchor.scroller !== scrollRef
+    )
+      return false
+    if (anchor.row && restoreConnectorScrollAnchor(anchor.scroller, anchor.row))
+      return true
+    const fallback = anchor.fallback
+    if (
+      fallback &&
+      anchor.scroller.clientHeight > 0 &&
+      fallback.node.isConnected &&
+      anchor.scroller.contains(fallback.node)
+    ) {
+      const rect = fallback.node.getBoundingClientRect()
+      if (rect.height > 0) anchor.scroller.scrollTop += rect.top - fallback.top
+    }
+    return true
+  }
+  const noteUserScrollIntent = (event: Event): void => {
+    const interactiveTarget =
+      event.target instanceof Element &&
+      event.target.closest("button, a, input, textarea, [contenteditable]")
+    const scrollKey =
+      event instanceof KeyboardEvent &&
+      [
+        "ArrowUp",
+        "ArrowDown",
+        "PageUp",
+        "PageDown",
+        "Home",
+        "End",
+        " ",
+      ].includes(event.key)
+    if (
+      event.type === "wheel" ||
+      event.type === "touchmove" ||
+      (event.type === "pointerdown" && !interactiveTarget) ||
+      (scrollKey && !interactiveTarget)
+    )
+      pagingAnchor = null
     lastUserScrollIntentAt = Date.now()
     coldOpenFollow = false
     followingPrivateTurn = false
@@ -2921,6 +2975,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
   /** Suppresses one restore after a scroll this surface performed on purpose. */
   const declareIntentionalScroll = (): void => {
+    pagingAnchor = null
     lastUserScrollIntentAt = Date.now()
     coldOpenFollow = false
   }
@@ -3003,7 +3058,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // it there. Recording that would delete the very anchor we are about to
     // put them back on — measured: the retry found nothing to restore because
     // the automatic bottoming had already cleared it.
-    if (anchorRestorePending) return
+    if (anchorRestorePending || pagingAnchor) return
     rememberConnectorScrollAnchor(
       readerKey(),
       captureConnectorScrollAnchor(scrollRef, PIN_THRESHOLD_PX)
@@ -3169,6 +3224,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
       refreshScrollControl()
+      if (holdPagingPosition()) return
       if (anchorRestorePending) return
       if (!pinned() && !coldOpenFollow && Date.now() > followSendUntil) return
       setPinned(true)
@@ -3214,6 +3270,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let landingToken = 0
   onCleanup(() => {
     landingToken += 1
+    pagingAnchor = null
   })
   /** The remembered row is among the loaded rows (so a restore can succeed). */
   const anchorRowLoaded = (): boolean => {
@@ -3226,6 +3283,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     )
   }
   const land = (): void => {
+    if (holdPagingPosition()) return
     if (anchorRestorePending) {
       // Try now: the rows are in the DOM. A container that is not laid out
       // yet (a remount still behind its Suspense fallback) says so, and the
@@ -3260,6 +3318,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       },
       ({ sessionID, count }) => {
         if (sessionID !== landedSessionID) {
+          pagingAnchor = null
           landedSessionID = sessionID
           // Nothing the previous thread left behind applies here.
           setPinned(true)
@@ -3306,12 +3365,30 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       whatsAppBackfill() === "loading"
     )
       return
-    // Preserve the reader's anchor while the older page prepends: keep the
-    // distance from the BOTTOM constant across the height change.
-    const fromBottom = el.scrollHeight - el.scrollTop
-    const pagingSessionID = props.session.id
-    // Paging back puts the reader at the top of the newly prepended page.
+    // A DOM anchor also covers private rows without a provider message ID.
+    // Never infer prepend height from total growth: live rows can append below.
+    const viewportTop = el.getBoundingClientRect().top
+    const fallback = [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-message-id], [data-testid="connector-private-pair"]'
+      ),
+    ].find((node) => {
+      const rect = node.getBoundingClientRect()
+      return rect.height > 0 && rect.bottom > viewportTop + 1
+    })
+    const anchor = {
+      fallback: fallback
+        ? { node: fallback, top: fallback.getBoundingClientRect().top }
+        : null,
+      sessionID: props.session.id,
+      readerKey: readerKey(),
+      scroller: el,
+      row: captureConnectorScrollAnchor(el, PIN_THRESHOLD_PX),
+    }
+    // Realtime rows can arrive before the page response. Keep the original
+    // visible row anchored throughout that interval, including a failed reply.
     declareIntentionalScroll()
+    pagingAnchor = anchor
     void Promise.all([
       thread.hasMore()
         ? thread.fetchOlder()
@@ -3324,18 +3401,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
     ])
-      .then(() => {
-        requestAnimationFrame(() => {
-          if (props.session.id === pagingSessionID && scrollRef === el)
-            el.scrollTop = el.scrollHeight - fromBottom
-        })
-      })
       .catch((error) =>
         notifyError(error, t, {
           operation: t(msg("Couldn't load older messages")),
           where: "Connected chat history",
         })
       )
+      .finally(() => {
+        requestAnimationFrame(() => {
+          if (pagingAnchor !== anchor) return
+          holdPagingPosition()
+          pagingAnchor = null
+          rememberReaderAnchor()
+          refreshScrollControl()
+        })
+      })
   }
 
   const [refreshingGroupMe, setRefreshingGroupMe] = createSignal(false)
