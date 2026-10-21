@@ -832,24 +832,32 @@ export const AppCatalog: Component<{
       ...apps().map((app) => entry("composio", app)),
     ]
     if (!props.connectionDirectory) return entries
-    return mergeDirectoryEntries(entries, [
-      {
-        apps: pages().flatMap((page) => page.apps),
-        hasNextPage:
-          pages().length > 0 && !!catalog.hasNextPage && !catalog.isError,
-      },
-      ...(showingConnectedIssues()
-        ? [
+    // Search should expose every match already available locally. Additional
+    // provider pages can merge into A–Z order as they arrive; only browsing
+    // needs the shared cursor to make subsequent pages append in order.
+    return mergeDirectoryEntries(
+      entries,
+      query().trim()
+        ? []
+        : [
             {
-              apps: issuePages().flatMap((page) => page.apps),
+              apps: pages().flatMap((page) => page.apps),
               hasNextPage:
-                issuePages().length > 0 &&
-                !!connectedIssues.hasNextPage &&
-                !connectedIssues.isError,
+                pages().length > 0 && !!catalog.hasNextPage && !catalog.isError,
             },
+            ...(showingConnectedIssues()
+              ? [
+                  {
+                    apps: issuePages().flatMap((page) => page.apps),
+                    hasNextPage:
+                      issuePages().length > 0 &&
+                      !!connectedIssues.hasNextPage &&
+                      !connectedIssues.isError,
+                  },
+                ]
+              : []),
           ]
-        : []),
-    ])
+    )
   })
   const managedApp = createMemo(() =>
     apps().find((app) => app.slug === managedAppSlug())
@@ -1536,6 +1544,7 @@ export const AppCatalog: Component<{
                           }
                         >
                           <SettingsAppRow
+                            statusInSummary
                             icon={
                               app.icon ?? (
                                 <ConnectorLogo
@@ -2005,6 +2014,7 @@ const CatalogApp: Component<{
       }
     >
       <SettingsAppRow
+        statusInSummary
         icon={
           <AppIcon url={props.app.iconUrl} alt="" class="v2-connection-logo" />
         }

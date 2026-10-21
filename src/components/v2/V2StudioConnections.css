@@ -196,6 +196,11 @@
   width: 32px;
   height: 32px;
 }
+.v2-studio-shell .v2-studio-catalog[data-directory] .v2-settings-row-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .v2-studio-shell
   .v2-studio-catalog[data-directory]
   .v2-settings-row-description {
@@ -221,8 +226,20 @@
   min-height: 44px;
   align-items: center;
 }
-.v2-studio-shell .v2-studio-catalog[data-directory] .v2-settings-row-trailing {
-  display: none;
+.v2-studio-shell .v2-studio-catalog[data-directory] .v2-connection-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connection-summary-copy {
+  min-width: 0;
+  max-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .v2-studio-shell
   .v2-studio-catalog[data-directory]

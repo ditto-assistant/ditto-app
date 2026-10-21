@@ -4,7 +4,7 @@ Approved in DITTO-1191; implements the directory part of DITTO-1141. Design refe
 
 ## Scope and inventory
 
-One Connectors destination replaces the Connected/Browse split with one alphabetical directory and All apps (default), Connected, Needs attention pills. Search defaults to the whole catalog. A selected scope persists while typing; Search all apps clears only status. Full provider/native categories remain canonical and searchable in a bounded popover. Full catalog pagination remains server-driven, alphabetical before pagination. A shared cursor boundary holds later native/issue rows until remaining provider pages can precede them.
+One Connectors destination replaces the Connected/Browse split with one alphabetical directory and All apps (default), Connected, Needs attention pills. Search defaults to the whole catalog. A selected scope persists while typing; Search all apps clears only status. Full provider/native categories remain canonical and searchable in a bounded popover. Full catalog pagination remains server-driven, alphabetical before pagination. While browsing, a shared cursor boundary holds later native/issue rows until remaining provider pages can precede them. Search exposes every loaded match immediately, merging subsequent pages into alphabetical order.
 
 The approved inventory contains **66 control families**. Five rendered Ditto app/access component families (invites, store discovery, spending grants, memory sharing, cross-app interoperability) are deliberately hidden, including their mounted queries. Existing APIs/components remain available to other surfaces. Existing inbound OAuth presentation is deferred; no synthetic DittoBench entry was added to production. One visible directory destination before/after; status tabs become optional filters.
 
@@ -128,3 +128,14 @@ The full hosted catalog exposed a second layout branch: no-auth apps and Coming 
 - The fresh hosted client served the 9a88237 overlay marker and confirmed Escape leaves the directory open and restores the category trigger. An older already-open client had retained the previous bundle.
 
 Final affected validation: 122 focused tests across the catalog/category/cursor/reset/navigation/style suites passed, plus the previously passing 209 Settings/V2/WorkflowEditor tests: 331 total across 13 suites. Typecheck and changed-source lint passed again. No provider authorization or production mutation was performed.
+
+### Follow-up review fixes
+
+Review run `dbcea28a-0916-4303-a698-b6a0de6c12ff` at `9f5f056` posted two actionable medium findings. Both were reproduced before fixing:
+
+- Search: the new catalog test fails on `9f5f056` because a matching native Zulip row sorts after the first provider page. Search now shows every available match immediately, retaining alphabetical sorting and the existing deduplication before the merge. Unfiltered browsing still holds later rows behind the shared pagination boundary. The test checks both behaviors without fetching another page.
+- Status: a browser probe against an archived `9f5f056` simulator finds nine connected/needs-attention status labels with no rendered boxes. The fixed directory puts compact state beside the summary, preserving the right-hand action and leaving other SettingsAppRow callers unchanged. The same probe finds all nine rendered after the fix. See `review-status-geometry.json`.
+
+Responsive fixture `/connections/apps?nativeState=write-upgrade`: 14 rows at each of 320, 390, 768, and 1280px; nine active state labels (five connected, four needs attention), zero clipped status labels, zero status/action intersections, zero page overflow, and 72px row heights. A long name that wrapped at 320px now truncates visually; the primary button retains its full accessible name. These fixtures cover native, provider, available, and coming-soon rows; pending state and translated strings were not separately measured in this sweep.
+
+Validation for this follow-up: 123 focused tests across seven suites passed, typecheck passed, changed-source lint had zero warnings/errors, formatting and diff checks passed. The search test was observed failing before the fix; the status geometry negative control uses the exact reviewed source rather than a re-created CSS approximation. Fresh Ditto Review remains required on the pushed follow-up commit. The preceding run covered 23 of 39 files and was partial, so it is not evidence of a clean full review.
