@@ -231,6 +231,19 @@ describe("settingsNavItems", () => {
     )
   })
 
+  it("keeps every search alias of the pages the consoles tab replaced", () => {
+    // Companies, App development and Model routing aliases as they were on
+    // main before the consoles consolidation.
+    const replaced = [
+      ...["company", "team", "organization", "org", "members", "invite"],
+      ...["api keys", "apps", "publish", "developer"],
+      ...["router", "ditto router", "endpoints", "inference"],
+      ...["inference endpoints", "api endpoints", "cost savings", "savings"],
+    ]
+    const item = settingsNavItems().find((entry) => entry.id === "consoles")
+    expect(item?.aliases).toEqual(expect.arrayContaining(replaced))
+  })
+
   it("keeps the apps, consoles, and dev tabs", () => {
     const ids = settingsNavItems().map((item) => item.id)
     expect(ids).toContain("apps")
