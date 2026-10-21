@@ -101,6 +101,8 @@ export const SettingsAppRow: Component<{
   summary: JSX.Element
   status: SettingsAppStatus
   availableLabel?: JSX.Element
+  /** Keep connection state in the copy column for compact directory rows. */
+  statusInSummary?: boolean
   /** Inline control shown before the pill. Must carry `relative z-10`. */
   action?: JSX.Element
   onOpen?: () => void
@@ -134,19 +136,41 @@ export const SettingsAppRow: Component<{
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
-          description={props.summary}
+          description={
+            props.statusInSummary ? (
+              <span class="v2-connection-summary">
+                <Show
+                  when={
+                    props.status !== "available" &&
+                    props.status !== "coming-soon"
+                  }
+                >
+                  <SettingsAppStatusPill
+                    status={props.status}
+                    compact
+                    class="v2-connection-summary-status"
+                  />
+                </Show>
+                <span class="v2-connection-summary-copy">{props.summary}</span>
+              </span>
+            ) : (
+              props.summary
+            )
+          }
           action={props.action}
           trailing={
-            <>
-              <SettingsAppStatusPill
-                status={props.status}
-                availableLabel={props.availableLabel}
-              />
-              <ChevronRight
-                class="h-4 w-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </>
+            !props.statusInSummary ? (
+              <>
+                <SettingsAppStatusPill
+                  status={props.status}
+                  availableLabel={props.availableLabel}
+                />
+                <ChevronRight
+                  class="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </>
+            ) : undefined
           }
           ariaLabel={
             props.ariaLabel ?? t(msg("Open {{name}}"), { name: props.name })

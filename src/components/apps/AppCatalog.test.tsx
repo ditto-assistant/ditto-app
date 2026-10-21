@@ -2010,6 +2010,46 @@ describe("AppCatalog", () => {
     expect(document.activeElement).toBe(search)
   })
 
+  it("shows native search matches past the catalog cursor without loading another page", async () => {
+    mocks.catalogApps = [apps[2]]
+    mocks.catalogHasNextPage = true
+    const { container } = render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "zulip",
+            name: "Zulip",
+            description: "Search native messages",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    // Browsing retains the pagination boundary so later pages append in A–Z order.
+    expect(screen.queryByText("Zulip", { exact: true })).not.toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      {
+        target: { value: "search" },
+      }
+    )
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "search" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Open Zulip" })
+    ).toBeInTheDocument()
+    expect(
+      [...container.querySelectorAll(".v2-settings-row-title")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["Notion", "Zulip"])
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
+
   it("does not announce healthy connections while their status is unavailable or loading", () => {
     mocks.catalogApps = []
     const result = render(() => <AppCatalog connectionDirectory nativeError />)
