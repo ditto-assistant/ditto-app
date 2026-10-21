@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
-import { ChevronRight, Grid2X2, List, Plus } from "lucide-solid"
+import { ChevronRight, Plus, X } from "lucide-solid"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import {
@@ -16,7 +16,7 @@ import {
   AppAccess,
   AppRow,
   appStatus,
-  AppTile,
+  CompactAppRow,
   Details,
   Logo,
 } from "./components"
@@ -35,17 +35,6 @@ function Directory(props: { layout: Layout }) {
   const [selected, setSelected] = createSignal("")
   const [limit, setLimit] = createSignal(7)
   const [map, setMap] = createSignal(false)
-  const [display, setDisplay] = createSignal<"tiles" | "list">(
-    new URL(location.href).searchParams.get("view") === "list"
-      ? "list"
-      : "tiles"
-  )
-  const changeDisplay = (value: "tiles" | "list") => {
-    setDisplay(value)
-    const url = new URL(location.href)
-    url.searchParams.set("view", value)
-    history.replaceState(history.state, "", url)
-  }
   const selectedApp = createMemo(
     () =>
       scenario.apps().find((app) => app.id === selected()) ??
@@ -69,6 +58,9 @@ function Directory(props: { layout: Layout }) {
   )
   const connected = createMemo(() =>
     scenario.apps().filter((app) => app.accounts.length > 0)
+  )
+  const alphabetical = createMemo(() =>
+    [...filtered()].sort((left, right) => left.name.localeCompare(right.name))
   )
   const candidates = createMemo(() =>
     filtered().filter((app) => !app.accounts.length && !app.paused)
@@ -121,21 +113,17 @@ function Directory(props: { layout: Layout }) {
   )
   const rows = (list: App[], emptyLabel = "No apps match") => (
     <div
-      class={
-        props.layout === "one-directory" && display() === "tiles"
-          ? "grid min-w-0 grid-cols-1 gap-3 @min-[720px]:grid-cols-2 @min-[1080px]:grid-cols-3"
-          : "divide-y divide-border"
-      }
+      class="min-w-0 divide-y divide-border"
       data-testid="connector-results"
-      data-view={props.layout === "one-directory" ? display() : "list"}
+      data-view="list"
     >
       <For each={list.slice(0, limit())}>
         {(app) => (
           <Show
-            when={props.layout === "one-directory" && display() === "tiles"}
+            when={props.layout === "one-directory"}
             fallback={<AppRow app={app} onOpen={() => open(app)} />}
           >
-            <AppTile app={app} onOpen={() => open(app)} />
+            <CompactAppRow app={app} onOpen={() => open(app)} />
           </Show>
         )}
       </For>
@@ -146,6 +134,17 @@ function Directory(props: { layout: Layout }) {
             Try another name or category. Some apps may be unavailable for this
             account.
           </p>
+          <Show when={props.layout === "one-directory" && filter() !== "all"}>
+            <Button
+              class="mt-3 min-h-11"
+              onClick={() => {
+                setFilter("all")
+                setLimit(7)
+              }}
+            >
+              Search all apps
+            </Button>
+          </Show>
           <Button
             variant="ghost"
             class="mt-2 min-h-11"
@@ -311,18 +310,6 @@ function Directory(props: { layout: Layout }) {
               <Plus />
               Connect an app
             </Button>
-          ) : props.layout === "one-directory" ? (
-            <Button
-              class="min-h-11"
-              onClick={() =>
-                document
-                  .getElementById("add-apps")
-                  ?.scrollIntoView({ behavior: "instant", block: "start" })
-              }
-            >
-              <Plus />
-              Connect an app
-            </Button>
           ) : undefined
         }
       />
@@ -432,55 +419,48 @@ function Directory(props: { layout: Layout }) {
         </Show>
       </Show>
       <Show when={props.layout === "one-directory"}>
-        <div
-          class="mt-5 flex items-center justify-end gap-1"
-          role="group"
-          aria-label="Connector display"
-        >
-          <Button
-            variant={display() === "tiles" ? "secondary" : "ghost"}
-            class="min-h-11"
-            aria-pressed={display() === "tiles"}
-            onClick={() => changeDisplay("tiles")}
-          >
-            <Grid2X2 />
-            Tiles
-          </Button>
-          <Button
-            variant={display() === "list" ? "secondary" : "ghost"}
-            class="min-h-11"
-            aria-pressed={display() === "list"}
-            onClick={() => changeDisplay("list")}
-          >
-            <List />
-            List
-          </Button>
-        </div>
         <div class="mt-6">{filters()}</div>
-        {heading(
-          "Your connections",
-          "Manage accounts or review an app that needs attention."
-        )}
-        <Show
-          when={connected().length}
-          fallback={
-            <p class="py-4 text-sm text-muted-foreground">
-              No connections yet. Choose your first app below.
-            </p>
-          }
+        <div
+          class="my-3 flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Connection filter"
         >
-          {rows(
-            filtered().filter((app) => app.accounts.length > 0),
-            "No connected apps match"
-          )}
-        </Show>
-        <section id="add-apps" class="scroll-mt-8">
-          {heading(
-            "Connect an app",
-            "New apps and their capabilities, without switching views."
-          )}
-          {rows(candidates(), "No new apps match")}
-        </section>
+          <For
+            each={[
+              ["all", "All apps"],
+              ["connected", `Connected (${connected().length})`],
+              ["attention", "Needs attention"],
+            ]}
+          >
+            {([id, label]) => (
+              <Button
+                variant="secondary"
+                class="min-h-11 rounded-full bg-muted px-2 text-sm! no-underline aria-pressed:bg-foreground aria-pressed:text-background! aria-pressed:hover:bg-foreground"
+                aria-pressed={filter() === id}
+                onClick={() => {
+                  setFilter(filter() === id ? "all" : id)
+                  setLimit(7)
+                }}
+              >
+                {label}
+                <Show when={id !== "all" && filter() === id}>
+                  <X class="size-3" aria-hidden="true" />
+                </Show>
+              </Button>
+            )}
+          </For>
+        </div>
+        <p role="status" class="mb-2 text-xs text-muted-foreground">
+          {alphabetical().length} {alphabetical().length === 1 ? "app" : "apps"}{" "}
+          · A–Z
+          {query() && filter() === "connected"
+            ? " · Searching connected apps"
+            : ""}
+        </p>
+        {rows(
+          alphabetical(),
+          filter() === "connected" ? "No connected apps match" : "No apps match"
+        )}
       </Show>
       <Show when={props.layout === "connection-desk"}>
         <div class="mt-6 grid min-w-0 gap-8 @min-[800px]:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -657,7 +637,7 @@ export default defineMockupSet({
     {
       id: "one-directory",
       label: "B · One directory",
-      idea: "Selected: one Connectors page with compact tiles or a list. Ditto app discovery is hidden; existing Ditto OAuth connections appear in the normal list.",
+      idea: "One alphabetical list with Spotify-inspired Connected and Needs attention filter pills. Search all apps by default; no separate connect/manage sections or display toggle.",
       component: () => <Directory layout="one-directory" />,
     },
     {

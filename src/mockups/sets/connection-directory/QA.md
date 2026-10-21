@@ -1,5 +1,17 @@
 # Mockup QA — October 21, 2026
 
+## Current B: one alphabetical list and Spotify-style pills
+
+This round supersedes B's tile/list toggle and stacked Your connections/Connect an app sections. Earlier screenshots/checks below are historical. B now has one compact list, sorted before pagination, with All apps (default), Connected and Needs attention pills. The 99-category picker remains separate.
+
+- Typecheck, repository check (24 existing warnings, zero errors), mockup build and the Impeccable detector (`[]`) passed.
+- At 1440px, Show more exposed all 13 synthetic provider rows in one feed, ordered Discord → GitHub → Google Workspace → Google Workspace (legacy) → GroupMe → Outlook → Paused app → Resend → Slack → TeamSnap Classic → TeamSnap ONE → Telegram → WhatsApp. All measured 72px high. Connected returned six existing connections, including two needing attention; Needs attention returned the two expected rows.
+- A deliberate Connected search for GroupMe showed the scoped empty state. Search all apps retained GroupMe and returned its Connect result. With category Email plus Connected and query Outlook, the same action retained both query and category and returned Outlook.
+- At 390px, all three pills fit on one line, each 44px tall. All six Connected rows measured 72px; page horizontal overflow was zero. The initial 16px pill text wrapped the third pill; explicit 14px type and tighter horizontal padding corrected that prototype layout.
+- Current screenshots: `review/alphabetical-list-desktop.png` and `review/connected-pills-mobile.png`; geometry/order evidence: `review/pills-checks.json`. Mobbin reference links and interpretation are in MOBBIN.md.
+
+App metadata/results remain synthetic samples; this does not prove production server sorting, cursor pagination, real provider access or comparative findability. Production implementation remains on hold.
+
 ## Full category scale correction
 
 Read-only browser inspection of the signed-in `app.heyditto.ai/connections/apps` showed 99 category labels, 1,430 apps in Browse and 55 Email results. The horizontal strip measured 12,150px within 880px. Only public category labels/counts were saved; no account details or production screenshots were committed.

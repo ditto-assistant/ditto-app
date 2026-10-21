@@ -5,7 +5,7 @@
     "Manage existing accounts",
     "Each visit",
     "Manage list",
-    "Your connections",
+    "Connected pill in one alphabetical feed",
     "List filter"
   ],
   [
@@ -14,7 +14,7 @@
     "Connect a new app",
     "Setup",
     "Connect page",
-    "Connect an app section",
+    "All apps pill; default search spans catalog",
     "All apps list"
   ],
   [
@@ -23,7 +23,7 @@
     "Repair access",
     "As needed",
     "Manage \u2192 attention",
-    "Visible Review rows",
+    "Needs attention pill and Review actions",
     "Attention filter"
   ],
   [
@@ -50,7 +50,7 @@
     "Understand results",
     "Often",
     "Results status",
-    "Section status",
+    "Filtered result count; one feed",
     "List status"
   ],
   [
@@ -59,7 +59,7 @@
     "Recognize an app",
     "Each visit",
     "App row",
-    "Compact tile or list row",
+    "Compact app row",
     "App row + selected heading"
   ],
   [
@@ -68,7 +68,7 @@
     "Scan apps",
     "Each visit",
     "Real rows",
-    "Tiles / List buttons; choice in URL",
+    "One compact list; display toggle removed by owner",
     "Master list"
   ],
   [
@@ -212,7 +212,7 @@
     "Remove paused access",
     "Rare",
     "Manage \u2192 paused app",
-    "Your connections \u2192 paused app",
+    "All/Connected \u2192 paused app detail",
     "List \u2192 paused app"
   ],
   [
@@ -545,7 +545,7 @@
     "Understand absence and next action",
     "As needed",
     "Empty with Connect action",
-    "Empty with apps below",
+    "Scoped empty state \u2192 Search all apps or clear filters",
     "Empty with Connect action"
   ],
   [
@@ -583,5 +583,14 @@
     "Conditional existing connection \u2192 detail",
     "Conditional existing connection \u2192 tile/list detail",
     "Conditional existing connection \u2192 detail"
+  ],
+  [
+    "Alphabetical order across full catalog before pagination",
+    "New selected B requirement / Spotify library sort reference",
+    "Find a known app without separating setup and management",
+    "Each visit",
+    "Existing setup/manage order",
+    "A\u2013Z feed, filtered before pagination",
+    "Existing master-list order"
   ]
 ]

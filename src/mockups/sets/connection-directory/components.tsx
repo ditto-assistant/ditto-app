@@ -93,25 +93,32 @@ type DetailProps = {
   scenario: Scenario
   onClose?: () => void
 }
-export function AppTile(props: { app: App; onOpen: () => void }) {
+export function CompactAppRow(props: { app: App; onOpen: () => void }) {
   return (
     <article
-      class="grid min-h-24 min-w-0 grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border p-3"
-      data-testid="connector-tile"
+      class="grid min-h-18 min-w-0 grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 px-2 py-2"
+      data-testid="connector-row"
+      data-app-name={props.app.name}
+      data-connected={props.app.accounts.length > 0}
     >
       <Logo app={props.app} />
       <div class="min-w-0">
-        <h3 class="text-sm font-semibold">{props.app.name}</h3>
-        <p class="mt-1 line-clamp-2 text-xs text-muted-foreground">
-          {props.app.description}
+        <h3 class="line-clamp-2 text-sm font-semibold" title={props.app.name}>
+          {props.app.name}
+        </h3>
+        <p
+          class="mt-1 truncate text-xs text-muted-foreground"
+          title={props.app.description}
+        >
+          {props.app.oauth
+            ? "Access to Ditto"
+            : props.app.status === "attention"
+              ? "Needs attention · "
+              : props.app.accounts.length
+                ? `${props.app.accounts.length} ${props.app.accounts.length === 1 ? "account" : "accounts"} · `
+                : ""}
+          {!props.app.oauth && props.app.description}
         </p>
-        <Show when={props.app.accounts.length}>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {props.app.oauth
-              ? "Access to Ditto"
-              : `${props.app.accounts.length} ${props.app.accounts.length === 1 ? "account" : "accounts"}`}
-          </p>
-        </Show>
       </div>
       <div class="flex flex-col items-end gap-1">
         <Show
@@ -119,7 +126,7 @@ export function AppTile(props: { app: App; onOpen: () => void }) {
           fallback={<SettingsAppStatusPill status="coming-soon" compact />}
         >
           <Button
-            variant={props.app.accounts.length ? "outline" : "default"}
+            variant="outline"
             class="min-h-11 min-w-11"
             aria-label={`${props.app.accounts.length ? "Manage" : "Connect"} ${props.app.name}`}
             onClick={props.onOpen}
@@ -130,9 +137,6 @@ export function AppTile(props: { app: App; onOpen: () => void }) {
                 ? "Manage"
                 : "Connect"}
           </Button>
-          <Show when={props.app.status === "attention"}>
-            <span class="text-xs text-muted-foreground">Needs attention</span>
-          </Show>
         </Show>
       </div>
     </article>

@@ -1,0 +1,148 @@
+{
+  "desktop": {
+    "displayToggle": false,
+    "feeds": 1,
+    "overflow": 0,
+    "rows": [
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "Discord"
+      },
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "GitHub"
+      },
+      {
+        "connected": "true",
+        "height": 72,
+        "name": "Google Workspace"
+      },
+      {
+        "connected": "true",
+        "height": 72,
+        "name": "Google Workspace (legacy)"
+      },
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "GroupMe"
+      },
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "Outlook"
+      },
+      {
+        "connected": "true",
+        "height": 72,
+        "name": "Paused app"
+      },
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "Resend"
+      },
+      {
+        "connected": "true",
+        "height": 72,
+        "name": "Slack"
+      },
+      {
+        "connected": "true",
+        "height": 72,
+        "name": "TeamSnap Classic"
+      },
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "TeamSnap ONE"
+      },
+      {
+        "connected": "true",
+        "height": 72,
+        "name": "Telegram"
+      },
+      {
+        "connected": "false",
+        "height": 72,
+        "name": "WhatsApp"
+      }
+    ],
+    "stackedHeadings": [],
+    "width": 1440
+  },
+  "mobile": {
+    "overflow": 0,
+    "pills": [
+      {
+        "font": "14px",
+        "height": 44,
+        "label": "All apps",
+        "width": 69.4140625,
+        "x": 16,
+        "y": 553.578125
+      },
+      {
+        "font": "14px",
+        "height": 44,
+        "label": "Connected (6)",
+        "width": 133.421875,
+        "x": 93.4140625,
+        "y": 553.578125
+      },
+      {
+        "font": "14px",
+        "height": 44,
+        "label": "Needs attention",
+        "width": 117.7734375,
+        "x": 234.8359375,
+        "y": 553.578125
+      }
+    ],
+    "rows": [
+      {
+        "height": 72,
+        "name": "Google Workspace"
+      },
+      {
+        "height": 72,
+        "name": "Google Workspace (legacy)"
+      },
+      {
+        "height": 72,
+        "name": "Paused app"
+      },
+      {
+        "height": 72,
+        "name": "Slack"
+      },
+      {
+        "height": 72,
+        "name": "TeamSnap Classic"
+      },
+      {
+        "height": 72,
+        "name": "Telegram"
+      }
+    ],
+    "width": 390
+  },
+  "searchAllRetainedQueryAndCategory": true,
+  "connectedResultCount": 6,
+  "attentionResultCount": 2,
+  "reference": "https://mobbin.com/screens/ea3aa1f4-68fd-4890-b99c-29c84094f6b1",
+  "selectedPillColors": {
+    "all": {
+      "background": "oklch(0.96 0.004 270)",
+      "color": "oklch(0.14 0.006 270)",
+      "label": "All apps"
+    },
+    "connected": {
+      "background": "oklch(0.96 0.004 270)",
+      "color": "oklch(0.14 0.006 270)",
+      "label": "Connected (6)"
+    }
+  }
+}
