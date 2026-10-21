@@ -1938,6 +1938,35 @@ button.v2-connector-attachment-state {
   color: var(--foreground);
 }
 
+/* A touch selection fills the viewport. Keep loading and recovery feedback in
+   the same centered stack as its selected message, with a readable surface. */
+.v2-connector-message-menu.is-touch-context > .v2-connector-reaction-status {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: min(344px, calc(100vw - 24px));
+  min-height: 0;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--popover, var(--card));
+  color: var(--foreground);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.24);
+}
+
+.v2-connector-message-menu.is-touch-context
+  > .v2-connector-reaction-status
+  button {
+  align-self: flex-start;
+  width: auto;
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+
 /* Action rows: comfortable targets, with the separator Telegram uses between
    the ordinary actions and the destructive one. */
 .v2-connector-message-menu > button {

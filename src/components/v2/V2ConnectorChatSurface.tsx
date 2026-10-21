@@ -1160,6 +1160,20 @@ const MessageActions: Component<{
       ...allowed.filter((choice) => !preferred.includes(choice)),
     ].slice(0, CONNECTOR_QUICK_REACTIONS.length)
   })
+  const inactiveConnectionError = createMemo(
+    () =>
+      props.platform !== "unknown" &&
+      props.actions
+        .reactionOptionsErrorMessage()
+        .toLocaleLowerCase()
+        .includes(`the ${props.platform} connection is not active`)
+  )
+  const visibleReactionError = createMemo(() => {
+    const message = props.actions.reactionOptionsErrorMessage()
+    // An error from a previously selected provider must not name that provider
+    // inside the current chat while its reaction query settles.
+    return message.includes("connection is not active") ? "" : message
+  })
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
@@ -1512,9 +1526,7 @@ const MessageActions: Component<{
                       when={props.actions.reactionOptionsStatus() === "error"}
                     >
                       <Show
-                        when={props.actions
-                          .reactionOptionsErrorMessage()
-                          .includes("connection is not active")}
+                        when={inactiveConnectionError()}
                         fallback={
                           <>
                             <button
@@ -1531,18 +1543,16 @@ const MessageActions: Component<{
                                   ")"}
                               </Show>
                             </button>
-                            <Show
-                              when={props.actions.reactionOptionsErrorMessage()}
-                            >
-                              <span>
-                                {props.actions.reactionOptionsErrorMessage()}
-                              </span>
+                            <Show when={visibleReactionError()}>
+                              <span>{visibleReactionError()}</span>
                             </Show>
                           </>
                         }
                       >
                         <span>
-                          {t(msg("Reconnect Telegram to use reactions"))}
+                          {t(msg("Reconnect {{provider}} to use reactions"), {
+                            provider: PLATFORM_LABEL[props.platform],
+                          })}
                         </span>
                         <button
                           type="button"

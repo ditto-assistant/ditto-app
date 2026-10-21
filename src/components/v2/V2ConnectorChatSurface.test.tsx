@@ -3538,6 +3538,70 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     }
   })
 
+  it("names the current provider when a Slack connection is inactive", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsErrorCode = "HTTP 422"
+    mocks.reactionOptionsErrorMessage =
+      "chatconnect: the slack connection is not active — reconnect it first"
+    try {
+      mocks.messages = [touchable]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            id: "external:slack-branding",
+            metadata: { provider: "slack", source: "slack" },
+          })}
+        />
+      ))
+
+      await hold(rowFor("500"))
+      expect(screen.getByText("Reconnect Slack to use reactions")).toBeTruthy()
+      expect(
+        screen.queryByText("Reconnect Telegram to use reactions")
+      ).toBeNull()
+      expect(
+        screen.getByRole("menuitem", { name: "Manage connection" })
+      ).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("does not expose a Telegram connection error inside a Slack chat", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsErrorCode = "HTTP 422"
+    mocks.reactionOptionsErrorMessage =
+      "chatconnect: the telegram connection is not active — reconnect it first"
+    try {
+      mocks.messages = [touchable]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            id: "external:slack-branding-mismatch",
+            metadata: { provider: "slack", source: "slack" },
+          })}
+        />
+      ))
+
+      await hold(rowFor("500"))
+      expect(
+        screen.queryByText("Reconnect Telegram to use reactions")
+      ).toBeNull()
+      expect(screen.queryByText(mocks.reactionOptionsErrorMessage)).toBeNull()
+      expect(
+        screen.getByRole("menuitem", {
+          name: "Retry loading reactions (HTTP 422)",
+        })
+      ).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
   it("distinguishes disabled reactions from a failed request", async () => {
     const saved = mocks.reactionOptions
     mocks.reactionOptions = { reactions: [], customAllowed: false }
