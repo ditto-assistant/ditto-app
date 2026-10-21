@@ -750,6 +750,8 @@ export function useConnectorMessages(
     const id = sessionID()
     const uid = user()?.uid
     if (!id?.startsWith("external:groupme-")) return query.refetch()
+    // Auth can resolve while a request is pending; never start without an owner key.
+    if (!uid) return Promise.resolve()
     const scope = JSON.stringify([uid, id])
     const existing = refreshFlights.get(scope)
     if (existing) return existing

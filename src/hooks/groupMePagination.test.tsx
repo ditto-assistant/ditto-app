@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   load: vi.fn(),
   sync: vi.fn(),
-  uid: "groupme-owner",
+  uid: "groupme-owner" as string | undefined,
+  uidAccessor: undefined as (() => string | undefined) | undefined,
 }))
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
@@ -20,7 +21,9 @@ vi.mock("@/api/connectors", async (importOriginal) => ({
   }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+  useAuth: () => ({
+    user: () => ({ uid: mocks.uidAccessor ? mocks.uidAccessor() : mocks.uid }),
+  }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -34,6 +37,7 @@ import {
 afterEach(() => {
   vi.clearAllMocks()
   mocks.uid = "groupme-owner"
+  mocks.uidAccessor = undefined
 })
 const message = (id: string): ConnectorMessage => ({
   id,
@@ -331,5 +335,41 @@ it("retains an initial load error without retrying on visibility reruns", async 
   expect(mocks.load).toHaveBeenCalledTimes(1)
   cleanup()
   visibility.mockRestore()
+  client.clear()
+})
+
+it("does not request GroupMe history before the owner UID resolves", async () => {
+  const { client, wrapper } = setup()
+  const [uid, setUid] = createSignal<string>()
+  mocks.uidAccessor = uid
+  const session = "external:groupme-auth-ready"
+  mocks.list.mockResolvedValue({
+    ok: {
+      messages: [message("fresh-stored")],
+      hasMore: false,
+      nextCursor: "",
+      groupMePage: { hydrated: true, hasMore: false, nextBeforeId: "" },
+    },
+  })
+  mocks.load.mockResolvedValue({
+    ok: { messages: [], hydrated: true, hasMore: false, nextBeforeId: "" },
+  })
+  const { result, cleanup } = renderHook(
+    () => useConnectorMessages(() => session),
+    { wrapper }
+  )
+  await result.refresh()
+  expect(mocks.load).not.toHaveBeenCalled()
+  expect(mocks.list).not.toHaveBeenCalled()
+  setUid("resolved-owner")
+  await waitFor(() =>
+    expect(result.messages().map((m) => m.messageId)).toEqual(["fresh-stored"])
+  )
+  await result.refresh()
+  expect(mocks.load).toHaveBeenCalledExactlyOnceWith(session, "", true)
+  expect(
+    client.getQueryData(["connector-messages", undefined, session])
+  ).toBeUndefined()
+  cleanup()
   client.clear()
 })
