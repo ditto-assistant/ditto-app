@@ -3499,6 +3499,37 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     }
   })
 
+  it("offers connection recovery when Telegram is inactive", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsErrorCode = "HTTP 422"
+    mocks.reactionOptionsErrorMessage =
+      "chatconnect: the telegram connection is not active — reconnect it first"
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reconnect Telegram to use reactions")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: /Retry loading reactions/ })
+      ).toBeNull()
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Manage connection" })
+      )
+      expect(
+        screen.getByRole("dialog", { name: "Manage telegram" })
+      ).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Close recovery" }))
+      expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
   it("distinguishes disabled reactions from a failed request", async () => {
     const saved = mocks.reactionOptions
     mocks.reactionOptions = { reactions: [], customAllowed: false }

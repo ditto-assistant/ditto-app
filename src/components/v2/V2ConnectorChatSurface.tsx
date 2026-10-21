@@ -864,6 +864,7 @@ function groupConnectorAttachments(
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
+  onManageConnection: () => void
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
   /** Resolves true once the text is on the clipboard (a toast reports either way). */
@@ -1506,22 +1507,46 @@ const MessageActions: Component<{
                     <Match
                       when={props.actions.reactionOptionsStatus() === "error"}
                     >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={props.actions.retryReactionOptions}
+                      <Show
+                        when={props.actions
+                          .reactionOptionsErrorMessage()
+                          .includes("connection is not active")}
+                        fallback={
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={props.actions.retryReactionOptions}
+                            >
+                              {t(msg("Retry loading reactions"))}
+                              <Show
+                                when={props.actions.reactionOptionsErrorCode()}
+                              >
+                                {" (" +
+                                  props.actions.reactionOptionsErrorCode() +
+                                  ")"}
+                              </Show>
+                            </button>
+                            <Show
+                              when={props.actions.reactionOptionsErrorMessage()}
+                            >
+                              <span>
+                                {props.actions.reactionOptionsErrorMessage()}
+                              </span>
+                            </Show>
+                          </>
+                        }
                       >
-                        {t(msg("Retry loading reactions"))}
-                        <Show when={props.actions.reactionOptionsErrorCode()}>
-                          {" (" +
-                            props.actions.reactionOptionsErrorCode() +
-                            ")"}
-                        </Show>
-                      </button>
-                      <Show when={props.actions.reactionOptionsErrorMessage()}>
                         <span>
-                          {props.actions.reactionOptionsErrorMessage()}
+                          {t(msg("Reconnect Telegram to use reactions"))}
                         </span>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={props.actions.onManageConnection}
+                        >
+                          {t(msg("Manage connection"))}
+                        </button>
                       </Show>
                     </Match>
                     <Match
@@ -2425,6 +2450,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let recoveryTrigger: HTMLButtonElement | undefined
   const closeRecovery = () => {
     setRecoveryOpen(false)
+    // Reconnecting can change the provider's allowed emoji set.
+    thread.retryReactionOptions()
     restoreFocusAfterModalClose(recoveryTrigger)
   }
 
@@ -3566,6 +3593,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
 
   const messageActions: MessageRowActions = {
+    onManageConnection: () => setRecoveryOpen(true),
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
     onCopy: copyMessage,
