@@ -1176,6 +1176,31 @@ describe("OAuth consent for an organization's app", () => {
 })
 
 describe("OAuth consent scope labels", () => {
+  it("keeps CRM consent explicit and separate from memory agent selection", () => {
+    const scope = "partner:crm:read partner:crm:write offline_access"
+    expect(usesAgentConnection(scope)).toBe(false)
+    expect(consentScopes(scope)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
+      "offline_access",
+    ])
+    expect(
+      skipsConsent(
+        {
+          isApp: true,
+          allowed: true,
+          trusted: true,
+          member: true,
+          external: false,
+        },
+        scope
+      )
+    ).toBe(false)
+    expect(consentScopeLabel("partner:crm:read")).toContain("partner leads")
+    expect(consentScopeLabel("partner:crm:write")).toContain(
+      "program permissions"
+    )
+  })
   const advertised = backendScopes.advertised.join(" ")
   beforeEach(() => {
     mocks.authorize.mockReset()

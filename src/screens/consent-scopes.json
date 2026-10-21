@@ -27,6 +27,8 @@
     "offline_access",
     "credits:spend",
     "operator",
-    "partner:guide"
+    "partner:guide",
+    "partner:crm:read",
+    "partner:crm:write"
   ]
 }
