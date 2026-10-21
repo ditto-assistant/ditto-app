@@ -1,0 +1,54 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import CatalogCategoryPicker from "./CatalogCategoryPicker"
+afterEach(cleanup)
+describe("full catalog category picker", () => {
+  it("searches every canonical category and returns focus after choosing one", async () => {
+    const change = vi.fn()
+    const options = [
+      { value: "", label: "All categories" },
+      ...Array.from({ length: 100 }, (_, index) => ({
+        value: `category_${index}`,
+        label: `Category ${index}`,
+      })),
+      { value: "sales&crm", label: "Sales & CRM" },
+    ]
+    render(() => (
+      <CatalogCategoryPicker value="" options={options} onChange={change} />
+    ))
+    const trigger = screen.getByRole("button", {
+      name: "App category: All categories",
+    })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const search = await screen.findByRole("searchbox", {
+      name: "Find category",
+    })
+    await waitFor(() => expect(search).toHaveFocus())
+    expect(
+      screen.getAllByRole("button", { name: /^Category \d+$/ })
+    ).toHaveLength(100)
+    fireEvent.input(search, { target: { value: "Sales" } })
+    fireEvent.keyDown(search, { key: "ArrowDown" })
+    const choice = screen.getByRole("button", { name: "Sales & CRM" })
+    expect(choice).toHaveFocus()
+    fireEvent.click(choice)
+    expect(change).toHaveBeenCalledWith("sales&crm")
+    await waitFor(() => expect(trigger).toHaveFocus())
+    fireEvent.click(trigger)
+    expect(
+      await screen.findByRole("searchbox", { name: "Find category" })
+    ).toHaveValue("")
+    fireEvent.keyDown(
+      screen.getByRole("searchbox", { name: "Find category" }),
+      { key: "Escape" }
+    )
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+})

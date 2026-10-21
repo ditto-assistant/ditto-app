@@ -16,7 +16,7 @@ async function open(mode = "write-available") {
     { timeout: 120000 }
   )
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
-  await page.getByRole("button", { name: "Browse", exact: true }).click()
+  await page.getByRole("button", { name: "All apps", exact: true }).click()
   const row = page.locator(".v2-settings-row").filter({
     has: page.getByRole("button", {
       name: "Open TeamSnap Classic",

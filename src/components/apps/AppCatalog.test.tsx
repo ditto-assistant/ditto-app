@@ -199,7 +199,14 @@ vi.mock("@/hooks/useComposioApps", () => ({
         return {
           pages: [
             {
-              apps: entries,
+              apps:
+                current.sort === "alphabetical"
+                  ? entries.toSorted((a, b) =>
+                      a.name
+                        .toLowerCase()
+                        .localeCompare(b.name.toLowerCase(), "en")
+                    )
+                  : entries,
               total: globalAttention
                 ? (mocks.attentionTotal ?? entries.length)
                 : auxiliary
@@ -301,8 +308,8 @@ describe("AppCatalog", () => {
     mocks.issueApps = undefined
     mocks.catalogUpdatedAt = 0
     mocks.issuesUpdatedAt = 0
-    mocks.catalogHasNextPage = true
-    mocks.issuesHaveNextPage = true
+    mocks.catalogHasNextPage = false
+    mocks.issuesHaveNextPage = false
     mocks.attentionPending = false
     mocks.attentionError = false
     mocks.fetchNextAttentionPage.mockReset()
@@ -453,7 +460,7 @@ describe("AppCatalog", () => {
           ]}
         />
       ))
-      await fireEvent.click(screen.getByRole("button", { name: /^Browse$/ }))
+      await fireEvent.click(screen.getByRole("button", { name: /^All apps$/ }))
       const manage = await screen.findByRole("button", {
         name: /(?:Open|Manage) GroupMe/,
       })
@@ -488,7 +495,7 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
-    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     expect(
       await screen.findByRole("button", {
         name: "Open Telegram agent accounts",
@@ -498,8 +505,9 @@ describe("AppCatalog", () => {
   it("distinguishes Classic from a noninteractive ONE notice only in Browse/search", async () => {
     mocks.ownedApps = () => [classic()]
     render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "Connected" }))
     expect(screen.queryByText("TeamSnap ONE")).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     await screen.findByText("TeamSnap Classic")
     const one = await screen.findByText("TeamSnap ONE")
     const row = one.closest(".v2-settings-row") as HTMLElement
@@ -533,7 +541,7 @@ describe("AppCatalog", () => {
     mocks.ownedApps = () => [app]
     mocks.nativeConnect.mockReset()
     render(() => <AppCatalog connectionDirectory />)
-    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     const row = (
       await screen.findByRole("button", { name: "Open TeamSnap Classic" })
     ).closest(".v2-settings-row") as HTMLElement
@@ -565,7 +573,7 @@ describe("AppCatalog", () => {
     const [apps, setApps] = createSignal([classic()])
     mocks.ownedApps = apps
     render(() => <AppCatalog connectionDirectory />)
-    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     await screen.findByText("TeamSnap ONE")
     setApps([])
     await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
@@ -1189,7 +1197,10 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
-    const filters = within(screen.getByRole("group", { name: "App category" }))
+    fireEvent.click(screen.getByRole("button", { name: /^App category:/ }))
+    const filters = within(
+      await screen.findByRole("group", { name: "Category choices" })
+    )
     expect(
       filters.getAllByRole("button", { name: /^communication$/i })
     ).toHaveLength(1)
@@ -1202,11 +1213,12 @@ describe("AppCatalog", () => {
   })
 
   it("loads the next server page on demand", () => {
+    mocks.catalogHasNextPage = true
     render(() => <AppCatalog />)
     fireEvent.click(screen.getByRole("button", { name: "Load more" }))
     expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
   })
-  it("opens the connection directory on connected services with working native details", () => {
+  it("opens the connection directory on all apps with working native details", () => {
     const manage = vi.fn()
     localStorage.setItem("apps:catalog-view", "cards")
     render(() => (
@@ -1234,14 +1246,12 @@ describe("AppCatalog", () => {
       />
     ))
 
-    expect(screen.getByRole("button", { name: "Connected" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
     expect(screen.getByText("Gmail", { exact: true })).toBeInTheDocument()
-    expect(
-      screen.queryByText("Notion", { exact: true })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Notion", { exact: true })).toBeInTheDocument()
     expect(screen.getByText("GitHub", { exact: true })).toBeInTheDocument()
     expect(
       screen
@@ -1253,7 +1263,10 @@ describe("AppCatalog", () => {
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Open Telegram" }))
     expect(manage).toHaveBeenCalledOnce()
-    expect(mocks.options?.()).toMatchObject({ status: "connected" })
+    expect(mocks.options?.()).toMatchObject({
+      status: undefined,
+      sort: "alphabetical",
+    })
   })
 
   it("opens catalog accounts from a directory row and keeps revoke behind confirmation", () => {
@@ -1279,7 +1292,7 @@ describe("AppCatalog", () => {
     } as unknown as Window)
     render(() => <AppCatalog connectionDirectory />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     expect(screen.getByText(/No sign-in required/)).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /(?:Open|Connect) Calculator/ })
@@ -1389,7 +1402,7 @@ describe("AppCatalog", () => {
       />
     ))
 
-    fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     expect(screen.getByText("Notion", { exact: true })).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Open Telegram" })
@@ -1488,11 +1501,11 @@ describe("AppCatalog", () => {
     expect(
       screen.queryByRole("button", { name: /^Needs attention/ })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Connected" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
-    expect(screen.getByRole("button", { name: "Browse" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "All apps" })).toBeInTheDocument()
   })
 
   it("includes healthy and problem connections in Connected while excluding unconnected services", () => {
@@ -1537,6 +1550,7 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
     expect(
       screen.getByRole("button", { name: "Open Gmail" })
     ).toBeInTheDocument()
@@ -1596,6 +1610,7 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
     expect(
       screen.getByRole("button", { name: "Needs attention (28)" })
     ).toBeInTheDocument()
@@ -1616,11 +1631,11 @@ describe("AppCatalog", () => {
       screen.getByRole("button", { name: "Needs attention (28)" })
     ).toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole("button", { name: /^App category:/ }))
     fireEvent.click(
-      within(screen.getByRole("group", { name: "App category" })).getByRole(
-        "button",
-        { name: "Productivity" }
-      )
+      within(
+        await screen.findByRole("group", { name: "Category choices" })
+      ).getByRole("button", { name: "Productivity" })
     )
     await waitFor(() =>
       expect(mocks.options?.()).toMatchObject({ category: "Productivity" })
@@ -1774,6 +1789,7 @@ describe("AppCatalog", () => {
       mocks.catalogUpdatedAt = healthyAt
       mocks.issuesUpdatedAt = issueAt
       render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Connected" }))
       expect(
         screen.getByRole("button", { name: actionLabel })
       ).toBeInTheDocument()
@@ -1805,6 +1821,7 @@ describe("AppCatalog", () => {
       mocks.issuesHaveNextPage = issuesMore
       mocks.catalogApps = [...apps, issueApp()]
       render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Connected" }))
       if (!healthyMore && !issuesMore) {
         expect(
           screen.queryByRole("button", { name: "Load more" })
@@ -1818,4 +1835,39 @@ describe("AppCatalog", () => {
       )
     }
   )
+  it("toggles Connected off and searches all apps without losing the query", async () => {
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "Notion" } }
+    )
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({
+        query: "Notion",
+        status: "connected",
+        sort: "alphabetical",
+      })
+    )
+    expect(
+      screen.queryByRole("button", { name: "Connect Notion" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Search all apps" }))
+    expect(
+      screen.getByRole("searchbox", { name: "Search connections" })
+    ).toHaveValue("Notion")
+    expect(
+      screen.getByRole("button", { name: "Connect Notion" })
+    ).toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({
+      query: "Notion",
+      status: undefined,
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
 })

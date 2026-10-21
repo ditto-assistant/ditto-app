@@ -220,10 +220,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // separate "Connections" tab folded into this one, so its aliases have to
     // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
-    label: msg("Apps & services"),
+    label: msg("Connectors"),
     icon: <LayoutGrid size={16} />,
     section: "Connections",
     aliases: [
+      "Apps & services",
+      "connectors",
       "applications",
       "extensions",
       "integrations",

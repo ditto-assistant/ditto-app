@@ -3141,7 +3141,7 @@ export const WorkflowEditor: Component<{
                           runAfterSurfaceLeave(() => requestAI("apps"))
                         }
                       >
-                        <T>Open Apps & services</T>
+                        <T>Open Connectors</T>
                       </SecondaryAction>
                     </Show>
                     <span class="text-xs text-muted-foreground">

@@ -1578,7 +1578,7 @@ describe("Studio sidebar live navigation", () => {
       expect(link).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
-    for (const name of ["Notifications", "Dev", "Agents", "Apps & services"]) {
+    for (const name of ["Notifications", "Dev", "Agents", "Connectors"]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
     expect(mocks.cachedFeatures).toHaveBeenCalledWith([

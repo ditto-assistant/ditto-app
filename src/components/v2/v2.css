@@ -16041,7 +16041,9 @@ html.dark
     [role="switch"]
   ):not(.v2-settings-row-open):not(.v2-interface-segment):not(
     .v2-personalization-theme-card
-  ):not(.v2-personalization-advanced-theme):not(.v2-mcp-surface-tab) {
+  ):not(.v2-personalization-advanced-theme):not(.v2-mcp-surface-tab):not(
+    .v2-connector-status-pill
+  ) {
   min-height: var(--v2-target-min);
   border-color: var(--v2-line) !important;
   border-radius: var(--v2-settings-selection-radius, 10px) !important;
@@ -16063,7 +16065,7 @@ html.dark
     .v2-interface-segment
   ):not(.v2-personalization-theme-card):not(
     .v2-personalization-advanced-theme
-  ):not(.v2-mcp-surface-tab) {
+  ):not(.v2-mcp-surface-tab):not(.v2-connector-status-pill) {
   border-color: transparent !important;
   background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
