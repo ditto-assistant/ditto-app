@@ -292,6 +292,14 @@
   > .v2-settings-row-action {
   display: inline-flex !important;
 }
+/* Decorative labels belong to the stretched row's hit target. Real action
+   buttons keep the shared primitive's independent pointer target. */
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-settings-row-meta
+  > .v2-settings-row-action:has(> .v2-connection-action-label) {
+  pointer-events: none;
+}
 
 .v2-studio-shell
   .v2-studio-catalog[data-directory]
