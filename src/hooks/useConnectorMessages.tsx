@@ -20,7 +20,13 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createMemo } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+} from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   type Connection,
@@ -63,6 +69,7 @@ import {
   reconcileConnectorReactionMessage,
 } from "@/lib/connectorReactionReconciliation"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
@@ -799,6 +806,16 @@ export function useConnectorParticipants(
 
 export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const { user } = useAuth()
+  const groupMeSyncEnabled = useFeature("groupme_history_sync")
+  const [visible, setVisible] = createSignal(
+    document.visibilityState === "visible"
+  )
+  const visibilityChanged = () =>
+    setVisible(document.visibilityState === "visible")
+  document.addEventListener("visibilitychange", visibilityChanged)
+  onCleanup(() =>
+    document.removeEventListener("visibilitychange", visibilityChanged)
+  )
   const queryClient = useQueryClient()
   const connections = useConnectorConnections(() => !!session())
 
@@ -806,6 +823,7 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
     const current = session()
     const provider = current?.metadata?.provider
     if (!current || !provider) return
+    if (provider === "groupme" && (!visible() || !groupMeSyncEnabled())) return
     if (connections.isPending) return
     const connection = connectionForProvider(connections.data ?? [], provider)
     if (!connection || connection.status !== "active") return

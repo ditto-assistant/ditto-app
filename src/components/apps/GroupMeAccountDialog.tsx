@@ -166,8 +166,8 @@ export default function GroupMeAccountDialog(props: {
                     }
                   >
                     <T>
-                      Checks recent messages gently. Older saved messages are
-                      kept.
+                      Saves messages when you or your agents use GroupMe in
+                      Ditto. Older saved messages are kept.
                     </T>
                   </Show>
                 </span>
