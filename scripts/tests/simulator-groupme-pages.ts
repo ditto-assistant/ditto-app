@@ -31,6 +31,16 @@ try {
       url.searchParams.set("groupmeQA", "1")
       await page.goto(url.href)
       await page.waitForFunction(() => !!window.__dittoSimulator?.openThread)
+      const coldCacheRejected = await page.evaluate(() => {
+        try {
+          window.__dittoSimulator!.publishGroupMeOlderPage()
+          return false
+        } catch {
+          return true
+        }
+      })
+      if (!coldCacheRejected || (await stats(page)).providerPages !== 0)
+        throw new Error("Cold fixture cache advanced the provider cursor")
       if ((await stats(page)).providerPages !== 0)
         throw new Error("Listing chats fetched history")
       await page.evaluate(() =>
@@ -53,6 +63,9 @@ try {
       const anchorY = await rows(page)
         .first()
         .evaluate((el) => el.getBoundingClientRect().top)
+      await rows(page)
+        .first()
+        .evaluate((el) => el.setAttribute("data-qa-reader-anchor", "true"))
       const load = page.getByRole("button", {
         name: "Load older messages",
         exact: true,
@@ -172,6 +185,9 @@ try {
       const anchorY = await rows(page)
         .first()
         .evaluate((el) => el.getBoundingClientRect().top)
+      await rows(page)
+        .first()
+        .evaluate((el) => el.setAttribute("data-qa-reader-anchor", "true"))
       await page.evaluate(() =>
         window.__dittoSimulator!.setEndpointOverride("/groupme-page", {
           method: "POST",
@@ -185,6 +201,23 @@ try {
         })
       )
       await page.locator(".v2-connector-load-older button").click()
+      // Repeated pointer input on the disabled action must neither fetch
+      // another page nor cancel the first request's reading anchor.
+      const disabledBox = await page
+        .locator(".v2-connector-load-older button")
+        .boundingBox()
+      if (!disabledBox) throw new Error("Pending page button disappeared")
+      await page.mouse.click(
+        disabledBox.x + disabledBox.width / 2,
+        disabledBox.y + disabledBox.height / 2
+      )
+      await page.evaluate(() => {
+        const row = document.querySelector('[data-qa-reader-anchor="true"]')!
+        row.setAttribute("data-message-id", "qa-temporarily-unavailable-id")
+        const below = document.createElement("div")
+        below.style.height = "200px"
+        document.querySelector(".v2-connector-chat-stream")!.append(below)
+      })
       await page.evaluate(() =>
         window.__dittoSimulator!.publishGroupMeOlderPage()
       )
@@ -192,15 +225,21 @@ try {
         () => document.querySelectorAll("[data-message-id]").length === 200
       )
       const maxDrift = await page.evaluate(
-        ({ anchor, anchorY }) =>
+        ({ anchorY }) =>
           new Promise<number>((resolve) => {
             const started = performance.now()
             let max = 0
             const channel = new MessageChannel()
             channel.port1.onmessage = () => {
               const row = document.querySelector(
-                `[data-message-id="${CSS.escape(anchor!)}"]`
-              )!
+                '[data-qa-reader-anchor="true"]'
+              )
+              if (!row) {
+                channel.port1.close()
+                channel.port2.close()
+                resolve(Number.POSITIVE_INFINITY)
+                return
+              }
               max = Math.max(
                 max,
                 Math.abs(row.getBoundingClientRect().top - anchorY)

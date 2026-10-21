@@ -1430,21 +1430,20 @@ export function installSimulatorControls(
       if (!new URLSearchParams(window.location.search).has("groupmeQA"))
         throw new Error("GroupMe QA fixture is not enabled")
       const sessionId = "external:groupme-qa-old"
+      const key = ["connector-messages", SIMULATOR_USER_ID, sessionId]
+      const cached =
+        queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+      if (!cached) throw new Error("GroupMe fixture message cache is cold")
       const page = loadSimulatorGroupMePage(
         sessionId,
         simulatorGroupMePageState().nextBeforeId
       )
-      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
-        ["connector-messages", SIMULATOR_USER_ID, sessionId],
-        (current) =>
-          current
-            ? mergeConnectorMessagePages(
-                current,
-                page.messages.map((message) =>
-                  ConnectorMessageSchema.parse(message)
-                )
-              )
-            : current
+      queryClient.setQueryData(
+        key,
+        mergeConnectorMessagePages(
+          cached,
+          page.messages.map((message) => ConnectorMessageSchema.parse(message))
+        )
       )
     },
     connectorTypingPings: (sessionId: string) =>

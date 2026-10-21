@@ -2917,7 +2917,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     sessionID: string
     readerKey: string
     scroller: HTMLElement
-    fromBottom: number
+    fallback: { node: HTMLElement; top: number } | null
     row: ReturnType<typeof captureConnectorScrollAnchor>
   } | null = null
   const restorePagingAnchor = (): boolean => {
@@ -2929,18 +2929,42 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       anchor.scroller !== scrollRef
     )
       return false
+    if (anchor.row && restoreConnectorScrollAnchor(anchor.scroller, anchor.row))
+      return true
+    const fallback = anchor.fallback
     if (
-      !anchor.row ||
-      !restoreConnectorScrollAnchor(anchor.scroller, anchor.row)
-    )
-      anchor.scroller.scrollTop = Math.max(
-        0,
-        anchor.scroller.scrollHeight - anchor.fromBottom
-      )
+      fallback &&
+      anchor.scroller.clientHeight > 0 &&
+      fallback.node.isConnected &&
+      anchor.scroller.contains(fallback.node)
+    ) {
+      const rect = fallback.node.getBoundingClientRect()
+      if (rect.height > 0) anchor.scroller.scrollTop += rect.top - fallback.top
+    }
     return true
   }
-  const noteUserScrollIntent = (): void => {
-    pagingAnchor = null
+  const noteUserScrollIntent = (event: Event): void => {
+    const interactiveTarget =
+      event.target instanceof Element &&
+      event.target.closest("button, a, input, textarea, [contenteditable]")
+    const scrollKey =
+      event instanceof KeyboardEvent &&
+      [
+        "ArrowUp",
+        "ArrowDown",
+        "PageUp",
+        "PageDown",
+        "Home",
+        "End",
+        " ",
+      ].includes(event.key)
+    if (
+      event.type === "wheel" ||
+      event.type === "touchmove" ||
+      (event.type === "pointerdown" && event.target === scrollRef) ||
+      (scrollKey && !interactiveTarget)
+    )
+      pagingAnchor = null
     lastUserScrollIntentAt = Date.now()
     coldOpenFollow = false
     followingPrivateTurn = false
@@ -2948,6 +2972,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
   /** Suppresses one restore after a scroll this surface performed on purpose. */
   const declareIntentionalScroll = (): void => {
+    pagingAnchor = null
     lastUserScrollIntentAt = Date.now()
     coldOpenFollow = false
   }
@@ -3337,19 +3362,30 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       whatsAppBackfill() === "loading"
     )
       return
-    // Keep the visible row fixed while older messages prepend. The height
-    // fallback also supports transcripts without a measurable message row.
+    // A DOM anchor also covers private rows without a provider message ID.
+    // Never infer prepend height from total growth: live rows can append below.
+    const viewportTop = el.getBoundingClientRect().top
+    const fallback = [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-message-id], [data-testid="connector-private-pair"]'
+      ),
+    ].find((node) => {
+      const rect = node.getBoundingClientRect()
+      return rect.height > 0 && rect.bottom > viewportTop + 1
+    })
     const anchor = {
-      fromBottom: el.scrollHeight - el.scrollTop,
+      fallback: fallback
+        ? { node: fallback, top: fallback.getBoundingClientRect().top }
+        : null,
       sessionID: props.session.id,
       readerKey: readerKey(),
       scroller: el,
       row: captureConnectorScrollAnchor(el, PIN_THRESHOLD_PX),
     }
-    pagingAnchor = anchor
     // Realtime rows can arrive before the page response. Keep the original
     // visible row anchored throughout that interval, including a failed reply.
     declareIntentionalScroll()
+    pagingAnchor = anchor
     void Promise.all([
       thread.hasMore()
         ? thread.fetchOlder()
