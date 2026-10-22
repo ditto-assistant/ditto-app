@@ -57,11 +57,16 @@ def semver = packageVersion =~ /^(\d+)\.(\d+)\.(\d+)$/
 if (!semver.matches()) {
     throw new GradleException("App version '${packageVersion}' is not a plain x.y.z semver")
 }
-def (versionMajor, versionMinor, versionPatch) = (1..3).collect { semver[0][it] as int }
+def (versionMajor, versionMinor, versionPatch) = (1..3).collect { semver[0][it] as long }
 if (versionMinor > 999 || versionPatch > 999) {
     throw new GradleException("App version '${packageVersion}' overflows the versionCode formula (minor and patch must each stay below 1000)")
 }
-def derivedVersionCode = versionMajor * 1000000 + versionMinor * 1000 + versionPatch
+// Computed as a long so an absurd major cannot wrap the int before the check.
+def derivedVersionCode = versionMajor * 1000000L + versionMinor * 1000L + versionPatch
+if (derivedVersionCode > 2100000000L) {
+    throw new GradleException("App version '${packageVersion}' gives versionCode ${derivedVersionCode}, above Play's 2100000000 ceiling")
+}
+derivedVersionCode = derivedVersionCode as int
 
 def appVersionName = findProperty('DITTO_ANDROID_VERSION_NAME') ?:
     System.getenv('DITTO_ANDROID_VERSION_NAME') ?:

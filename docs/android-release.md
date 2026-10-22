@@ -149,9 +149,11 @@ still uploads the AAB artifact, and the publish step is skipped with a warning.
 
 ### Runner
 
-The job requests `[self-hosted, linux]` and provisions JDK 17 and the Android
-SDK itself. Switching to `ubuntu-latest` also works — GitHub-hosted images ship
-the SDK — and the setup steps remain valid either way.
+The job runs on GitHub-hosted `ubuntu-24.04`, not the self-hosted pool. It
+decodes the upload keystore, and an ephemeral VM guarantees nothing survives
+the job even if the runner dies before the cleanup step. It provisions JDK 17
+and the Android SDK itself, and only runs when there is a new release to ship,
+so hosted minutes stay small. All third-party actions are pinned to commit SHAs.
 
 ## iOS
 
