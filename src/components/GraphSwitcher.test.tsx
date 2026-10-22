@@ -113,9 +113,18 @@ import GraphSwitcher, {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   accessibleQueryOverride = undefined
   authUserAccessor = () => ({ uid: "me" })
 })
+
+// restoreFocusAfterModalClose only focuses a target with layout, and jsdom
+// lays nothing out.
+function giveElementsLayout() {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 120, 32)
+  )
+}
 
 describe("GraphSwitcher backdrop dismissal", () => {
   it("consumes pointer-down before closing so taps cannot activate the page below", () => {
@@ -136,6 +145,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
+    giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
       name: /Space: Main Memory/i,
@@ -152,6 +162,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it("offers a discoverable Close button and restores trigger focus", async () => {
+    giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
       name: /Space: Main Memory/i,
@@ -239,6 +250,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let parent: HTMLDivElement | undefined
     const onBeforeOpen = vi.fn(() => parent?.setAttribute("inert", ""))
+    giveElementsLayout()
 
     render(() => (
       <>
@@ -276,8 +288,14 @@ describe("GraphSwitcher backdrop dismissal", () => {
       </>
     ))
     fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
-    const backdrop = screen.getByTestId("graph-switcher-backdrop")
-    fireEvent.pointerDown(backdrop)
+    // The shared Dialog owns the backdrop.
+    const backdrop = document.querySelector<HTMLElement>(
+      "[data-slot='dialog-overlay']"
+    )
+    expect(backdrop).not.toBeNull()
+    // Kobalte attaches its outside-pointer listener after the open settles.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.pointerDown(backdrop!)
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(underlying).not.toHaveBeenCalled()

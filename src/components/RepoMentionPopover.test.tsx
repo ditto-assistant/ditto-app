@@ -1,9 +1,16 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type MentionOption,
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
+import { observeTopDrawerGeometry } from "@/lib/topDrawer"
 
 const app: MentionOption = {
   key: "app:notion",
@@ -154,12 +161,28 @@ describe("RepoMentionPopover", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps the mobile sheet above a visual viewport keyboard", () => {
+  it("bounds the mobile picker to the drawer space a keyboard leaves", async () => {
+    // The picker is a shared top-drawer dialog, so the drawer's visual
+    // viewport measurement keeps it clear of an on-screen keyboard.
     const viewport = Object.assign(new EventTarget(), {
       height: window.innerHeight - 320,
       offsetTop: 0,
     })
     vi.stubGlobal("visualViewport", viewport)
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const header = document.createElement("header")
+    header.className = "v2-shell-header"
+    header.getBoundingClientRect = () =>
+      ({ left: 0, bottom: 56, width: 390 }) as DOMRect
+    document.body.append(header)
+    const stop = observeTopDrawerGeometry()
     try {
       render(() => (
         <RepoMentionPopover
@@ -175,14 +198,24 @@ describe("RepoMentionPopover", () => {
       const sheet = screen.getByRole("dialog", {
         name: "Attach a file or connected source",
       })
-      expect(sheet).toHaveStyle({ bottom: "320px" })
-      expect(sheet).toHaveStyle({ maxHeight: `${window.innerHeight - 332}px` })
+      expect(sheet).toHaveClass("v2-top-drawer-dialog")
+      const drawer = sheet.closest<HTMLElement>("#v2-top-drawer-root")
+      expect(drawer).not.toBeNull()
+      // Header bottom 56 → drawer top 55, less a 16px gutter.
+      expect(drawer!.style.getPropertyValue("--drawer-available-height")).toBe(
+        `${window.innerHeight - 320 - 55 - 16}px`
+      )
 
       viewport.height = window.innerHeight - 200
-      viewport.offsetTop = 20
       viewport.dispatchEvent(new Event("resize"))
-      expect(sheet).toHaveStyle({ bottom: "180px" })
+      await waitFor(() =>
+        expect(
+          drawer!.style.getPropertyValue("--drawer-available-height")
+        ).toBe(`${window.innerHeight - 200 - 55 - 16}px`)
+      )
     } finally {
+      stop()
+      header.remove()
       vi.unstubAllGlobals()
     }
   })

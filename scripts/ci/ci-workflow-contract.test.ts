@@ -48,7 +48,7 @@ const parseWorkflow = (source: string) =>
 test("native mobile regressions stay manual-only during the CI cost pause", () => {
   const native = Bun.YAML.parse(
     readWorkflow("../../.github/workflows/native-mobile.yml")
-  )
+  ) as { on: Record<string, unknown>; jobs: Record<string, unknown> }
   assert.deepEqual(Object.keys(native.on), ["workflow_dispatch"])
   assert.ok(native.jobs["ios-native"])
   assert.ok(native.jobs["android-native"])
