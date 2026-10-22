@@ -20,6 +20,12 @@ on:
       - ".firebaserc"
       - "scripts/**"
       - ".github/workflows/firebase-hosting-merge.yml"
+      # Native-only merges still need a release (the Android workflow ships
+      # each tag), at the cost of an unchanged web redeploy.
+      - "android/**"
+      - "ios/**"
+      - "capacitor.config.*"
+      - "release.config.js"
 
 # Keep live releases in order; let an in-flight publish finish before the next.
 concurrency:
@@ -66,10 +72,6 @@ jobs:
       # A deliberate version jump (e.g. starting the 2.x line) is made by
       # raising package.json in a reviewed PR. When package.json is ahead of the
       # newest tag, tag this commit as the new baseline instead of letting
-      # semantic-release continue from the old tag.
-      # A deliberate version jump (e.g. starting the 2.x line) is made by
-      # raising package.json in a reviewed PR. When package.json is ahead of the
-      # newest tag, tag this commit as the new baseline instead of letting
       # semantic-release continue from the old tag. Only strict vX.Y.Z tags
       # count, so a stray tag like `vnext` cannot shadow a release.
       - name: Establish release baseline
@@ -95,8 +97,23 @@ jobs:
             fi
           fi
 
-      - run: bun install --frozen-lockfile
+      # Only semantic-release and the changelog preset, not the whole app:
+      # this job is on the critical path of every production deploy. The
+      # exact versions come from package.json (pinned there, see
+      # releaseIntegration.test.ts); node_modules is linked into the clean
+      # checkout because plugins and the preset resolve from the working dir.
+      - name: Install semantic-release
         if: steps.baseline.outputs.tagged != 'true'
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/semantic-release"
+          rm -rf "$dir" && mkdir -p "$dir"
+          echo '{"private":true}' > "$dir/package.json"
+          dev() { bun -p "require('./package.json').devDependencies['$1']"; }
+          bun add --cwd "$dir" \
+            "semantic-release@$(dev semantic-release)" \
+            "conventional-changelog-conventionalcommits@$(dev conventional-changelog-conventionalcommits)"
+          ln -sfn "$dir/node_modules" node_modules
 
       # Exits 0 without releasing when no releasable commits landed since the
       # last tag (e.g. chore/docs-only merges). A release failure must not
@@ -110,7 +127,7 @@ jobs:
         # timeout counts as a failure, which continue-on-error turns into a
         # warning and the deploy proceeds.
         timeout-minutes: 15
-        run: bunx semantic-release
+        run: ./node_modules/.bin/semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -141,8 +158,8 @@ jobs:
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
     runs-on: [self-hosted]
     needs: release
-    # Deploy even when the release job failed: VITE_APP_VERSION is then empty
-    # and src/lib/appVersion.ts falls back to the package.json version.
+    # Deploy even when the release job failed; the version step below then
+    # finds the newest tag itself.
     if: ${{ !cancelled() }}
     steps:
       - uses: oven-sh/setup-bun@v2
@@ -152,11 +169,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: true
+          # Full tag history for the fallback below.
+          fetch-depth: 0
+
+      # Normally the release job's output. If that job failed, use the newest
+      # strict vX.Y.Z tag rather than package.json, which lags the tags until
+      # the release-notes PR merges; reporting an older version would roll
+      # the app's stored version back and re-fire the update flow later.
+      - name: Resolve version to build
+        id: version
+        env:
+          RELEASED: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="$RELEASED"
+          if [ -z "$version" ]; then
+            tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            version="${tag#v}"
+            echo "::warning::Release job produced no version; building as ${version:-package.json}."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - run: bun install --frozen-lockfile
       - run: bun run build
         env:
-          VITE_APP_VERSION: ${{ needs.release.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}

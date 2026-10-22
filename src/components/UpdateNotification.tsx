@@ -4,6 +4,12 @@ import {
   setV2NotificationScope,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
+import {
+  decideReleaseNotesOffer,
+  hasReleaseNotes,
+  readPendingReleaseNotesVersion,
+  writePendingReleaseNotesVersion,
+} from "@/components/WhatsNew/releaseNotesOffer"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import {
@@ -66,9 +72,17 @@ export default function UpdateNotification() {
         ? t(msg("Drafts are saved."))
         : t(msg("New version ready. Drafts are kept."))
     const completedTitle = t(msg("Ditto updated"))
-    const completedBody = t(msg("See what’s new in version {{version}}."), {
+    const notesBody = t(msg("See what’s new in version {{version}}."), {
       version: state.currentVersion,
     })
+    // A release can ship before its notes merge; only offer what exists.
+    const notesOffer = decideReleaseNotesOffer({
+      justUpdated: state.justUpdated,
+      currentVersion: state.currentVersion,
+      pendingVersion: readPendingReleaseNotesVersion(),
+      hasNotes: hasReleaseNotes,
+    })
+    writePendingReleaseNotesVersion(notesOffer.pendingVersion)
 
     untrack(() => {
       // The controller can mount before the chat shell; bind the same account
@@ -104,12 +118,35 @@ export default function UpdateNotification() {
           id: `app-updated:${state.currentVersion}`,
           kind: "system",
           title: completedTitle,
-          body: completedBody,
+          body: notesOffer.offer
+            ? notesBody
+            : t(msg("You’re on version {{version}}."), {
+                version: state.currentVersion,
+              }),
+          timestamp: Date.now(),
+          ...(notesOffer.offer
+            ? { releaseNotesVersion: state.currentVersion }
+            : {}),
+          severity: "info",
+          feedback: {
+            status: "success",
+            retention: "history",
+            duration: 6000,
+            dismissible: true,
+          },
+        })
+      } else if (notesOffer.offer) {
+        // The notes for an earlier "updated" notification arrived since.
+        upsertV2Notification({
+          id: `release-notes-ready:${state.currentVersion}`,
+          kind: "system",
+          title: t(msg("Release notes are ready")),
+          body: notesBody,
           timestamp: Date.now(),
           releaseNotesVersion: state.currentVersion,
           severity: "info",
           feedback: {
-            status: "success",
+            status: "info",
             retention: "history",
             duration: 6000,
             dismissible: true,
