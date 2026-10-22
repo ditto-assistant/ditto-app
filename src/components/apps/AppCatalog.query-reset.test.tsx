@@ -20,6 +20,8 @@ function deferred<T>(): Deferred<T> {
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
   initialNextPage: false,
+  pages: undefined as Record<string, unknown> | undefined,
+  requests: [] as { sort?: string; cursor?: string; status?: string }[],
 }))
 const googleDrive = {
   slug: "googledrive",
@@ -57,16 +59,27 @@ vi.mock("@/api/composio", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/composio")>()
   return {
     ...actual,
-    listComposioApps: () =>
-      (
+    listComposioApps: (
+      _uid: string,
+      params: { sort?: string; cursor?: string; status?: string }
+    ) => {
+      state.requests.push(params)
+      return (
         state.pending?.promise ??
-        Promise.resolve({
-          ...response,
-          ...(state.initialNextPage ? { nextCursor: "more" } : {}),
-        })
+        Promise.resolve(
+          state.pages
+            ? params.status
+              ? { apps: [], total: 0, categories: [] }
+              : state.pages[params.cursor ?? ""]
+            : {
+                ...response,
+                ...(state.initialNextPage ? { nextCursor: "more" } : {}),
+              }
+        )
       ).then((ok) => ({
         ok,
-      })),
+      }))
+    },
   }
 })
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -100,11 +113,71 @@ async function waitForQuery(
 beforeEach(() => {
   state.pending = undefined
   state.initialNextPage = false
+  state.pages = undefined
+  state.requests = []
   localStorage.clear()
 })
 afterEach(() => cleanup())
 
 describe("AppCatalog query resets", () => {
+  it("keeps the provider popularity order when loading another directory page", async () => {
+    const app = (name: string) => ({
+      ...googleDrive,
+      name,
+      slug: name.toLowerCase(),
+      connections: [],
+      connectionStatus: "available" as const,
+    })
+    state.pages = {
+      "": {
+        apps: [app("Zoom"), app("Airtable")],
+        nextCursor: "page-two",
+        total: 3,
+        categories: ["Productivity"],
+      },
+      "page-two": {
+        apps: [app("Notion")],
+        total: 3,
+        categories: ["Productivity"],
+      },
+    }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "telegram",
+              name: "Telegram",
+              description: "Personal chats",
+              categories: ["Communication"],
+              connected: true,
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Connect Zoom" })
+    const names = () =>
+      [...container.querySelectorAll(".v2-settings-row-title")].map(
+        (node) => node.textContent
+      )
+    expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
+    expect(state.requests.find((request) => !request.status)).toMatchObject({
+      sort: "popular",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    await screen.findByRole("button", { name: "Connect Notion" })
+    expect(names()).toEqual(["Zoom", "Airtable", "Notion", "Telegram"])
+    expect(state.requests).toContainEqual(
+      expect.objectContaining({ sort: "popular", cursor: "page-two" })
+    )
+  })
+
   it("retains the filtered row and account-label editor through reset and refetch", async () => {
     const client = new QueryClient({
       defaultOptions: {
@@ -212,7 +285,7 @@ describe("AppCatalog query resets", () => {
       "",
       "",
       false,
-      "alphabetical",
+      "popular",
       50,
       "",
     ]

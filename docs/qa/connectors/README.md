@@ -4,13 +4,13 @@ Approved in DITTO-1191; implements the directory part of DITTO-1141. Design refe
 
 ## Scope and inventory
 
-One Connectors destination replaces the Connected/Browse split with one alphabetical directory and All apps (default), Connected, Needs attention pills. Search defaults to the whole catalog. A selected scope persists while typing; Search all apps clears only status. Full provider/native categories remain canonical and searchable in a bounded popover. Full catalog pagination remains server-driven, alphabetical before pagination. While browsing, a shared cursor boundary holds later native/issue rows until remaining provider pages can precede them. Search exposes every loaded match immediately, merging subsequent pages into alphabetical order.
+One Connectors destination replaces the Connected/Browse split with one directory and All apps (default), Connected, Needs attention pills. Per the owner's October 22 correction, Composio popularity replaces A–Z as the default order. The API ranks the complete provider catalog before pagination; the browser preserves that order, including display-name rewrites and subsequent pages. Native entries have no Composio rank and remain available after the loaded provider results. Search defaults to the whole catalog. A selected scope persists while typing; Search all apps clears only status. Full provider/native categories remain canonical and searchable in a bounded popover. The former alphabetical cursor hold is removed; search and browsing both expose every loaded match.
 
 The approved inventory contains **66 control families**. Five rendered Ditto app/access component families (invites, store discovery, spending grants, memory sharing, cross-app interoperability) are deliberately hidden, including their mounted queries. Existing APIs/components remain available to other surfaces. Existing inbound OAuth presentation is deferred; no synthetic DittoBench entry was added to production. One visible directory destination before/after; status tabs become optional filters.
 
 | Inventory family                                                                     | Implemented destination or explicit deferral                                                 |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Connected view; existing and attention accounts                                      | Connected pill in one alphabetical feed                                                      |
+| Connected view; existing and attention accounts                                      | Connected pill in one feed; each provider stream retains its API order                       |
 | Browse view; available apps                                                          | All apps pill; default search spans catalog                                                  |
 | Needs attention view and count                                                       | Needs attention pill and Review actions                                                      |
 | Search with debounce and empty state                                                 | One list; status/category/search compose; scoped empty result offers Search all apps         |
@@ -75,7 +75,7 @@ The approved inventory contains **66 control families**. Five rendered Ditto app
 | Notification/confirmation visibility while modal open                                | Existing dialog and confirmation flow retained; DITTO-1077 overlap fix remains separate      |
 | Direct connector arrival and reload                                                  | Existing ?connect= slug review flow and /connections/apps deep link retained                 |
 | Existing inbound Ditto OAuth connection; identity scopes; revoke confirmation/result | Hidden for now by owner instruction; no invitation/store/access queries mounted on this page |
-| Alphabetical order across full catalog before pagination                             | A–Z feed, filtered before pagination                                                         |
+| Full-catalog order before pagination                                                 | Composio popularity by default; filtered/ranked on the server before pagination              |
 
 ## Browser and test evidence
 
@@ -156,10 +156,20 @@ Browser negative control at 390px: searching HubSpot produces one row; clicking 
 
 This is a CSS-only follow-up to the 125-test run; formatting and diff checks pass. Fresh independent audits and current-head Ditto Review are still required before reporting a clean review.
 
-### Raw-cursor ordering counterexample
+### Raw-cursor ordering counterexample (historical A–Z design)
+
+The following evidence describes the earlier alphabetical design. The October 22 popularity change removes this cursor algorithm and replaces its tests with provider-order regressions; it does not weaken the old counterexample.
 
 The automated review at `1f13a332` remained partial (16/43 files) and suggested presenting provider names before computing the pagination boundary. That suggestion was evaluated and rejected: the raw cursor is an intentional ordering hold. A raw page ending at WhatsApp cannot yet expose the later display name WhatsApp Business, because a valid next provider page may contain WhatsApp Automations. Exposing Business early would require inserting Automations before it; if page two still has a next cursor, a presented boundary even moves backward and makes Business disappear.
 
 Two new AppCatalog cases cover this sequence for catalog and needs-attention sources. Both fail with the suggested presented-cursor mapping and pass with the existing raw-cursor implementation; both verify the held Business row is released in order after pagination completes. An independent auditor adjudicated the same counterexample and confirmed the hold. Current display rewrites only move names forward; a future backward rename requires sorting by authoritative display names upstream or a different paging design.
 
 Production behavior is unchanged from `1f13a332`; only the explanatory comment, tests, and this record were added. The focused run now passes 127 tests across eight suites; typecheck, changed-source lint, formatting and diff checks pass. The two consecutive full 45-path source audits at `1f13a332` remain applicable to the unchanged product logic. A partial bot run is still not a full automated approval.
+
+### October 22: default Composio popularity
+
+The owner replaced the A–Z default with Composio popularity. `AppCatalog` now requests `sort=popular` and preserves the API's page order instead of sorting display names or withholding entries behind an alphabetical boundary. Native entries lack a Composio popularity rank and appear after the loaded provider entries. The Connected filter retains its two provider streams, with needs-attention entries before healthy entries and each stream preserving its API order. No popularity score is invented in the browser.
+
+A real-query regression uses a deliberately nonalphabetical first page (Zoom, Airtable), loads Notion from a second cursor, and asserts both the rendered order and outgoing `popular`/cursor parameters. It fails on the earlier source and passes after this change. The alias cases also assert that WhatsApp Business remains in its provider position rather than being held or moved by its displayed name. Search, category filters and native account actions retain their existing coverage.
+
+Validation: 142 affected tests across ten suites, `bun run typecheck`, changed-source `bun run lint`, `bun run format:check`, and `git diff --check` pass. The removed three-test suite exercised the retired alphabetical cursor helper; the real-query pagination regression is new. Existing screenshots and geometry above are historical layout evidence, not proof of the new ordering. No provider authorization, merge or production deployment was performed.
