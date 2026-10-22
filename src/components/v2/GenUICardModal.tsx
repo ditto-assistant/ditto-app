@@ -1,4 +1,4 @@
-import { type Component, createEffect, Show } from "solid-js"
+import { type Component, createEffect, onCleanup, Show } from "solid-js"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { X } from "@/components/v2/V2AppIcons"
 import type { V2AttentionCard } from "@/components/v2/v2AttentionCard"
@@ -8,10 +8,20 @@ import {
   v2OpenCardModalID,
 } from "@/components/v2/v2CardModal"
 import { addV2CardReceipt } from "@/components/v2/v2CardSurfaceState"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 
 const GenUICardDialog: Component<{ card: V2AttentionCard }> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let modalRef: HTMLDivElement | undefined
+  // The card closes by unmounting, so the Dialog never sees open turn false
+  // and cannot return focus itself. Hand it back to whatever opened the card.
+  const opener =
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body &&
+    document.activeElement !== document.documentElement
+      ? document.activeElement
+      : null
+  onCleanup(() => restoreFocusAfterModalClose(opener))
 
   return (
     <Dialog

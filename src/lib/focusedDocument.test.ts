@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { containFocusedDocument } from "./focusedDocument"
+import { getTopDrawerPortalRoot } from "./topDrawer"
 
 const disposers: Array<() => void> = []
 const elements: HTMLElement[] = []
@@ -61,6 +62,7 @@ afterEach(async () => {
   disposers.splice(0).forEach((dispose) => dispose())
   elements.splice(0).forEach((element) => element.remove())
   document.getElementById("toast-root")?.remove()
+  document.getElementById("v2-top-drawer-root")?.remove()
   await Promise.resolve()
 })
 
@@ -116,6 +118,20 @@ describe("focused document accessibility", () => {
       expect(tab(button).defaultPrevented).toBe(false)
       expect(button).toHaveFocus()
     }
+  })
+
+  it("keeps an existing top drawer root reachable for the next dialog", async () => {
+    // An earlier dialog or notification created the root; it outlives them.
+    const drawerRoot = getTopDrawerPortalRoot()
+    const { app } = mount()
+    await Promise.resolve()
+    expect(app.querySelector("header")).toHaveAttribute("aria-hidden", "true")
+    expect(drawerRoot).not.toHaveAttribute("aria-hidden")
+    const dialogButton = document.createElement("button")
+    dialogButton.textContent = "Save and leave"
+    drawerRoot.append(dialogButton)
+    await Promise.resolve()
+    expect(dialogButton.closest('[aria-hidden="true"]')).toBeNull()
   })
 
   it("waits for the initial attachment and DOM transfer before hiding the background", async () => {

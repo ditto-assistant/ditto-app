@@ -1482,6 +1482,12 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "@/lib/toast"
 import {
+  getV2Notification,
+  getV2NotificationIds,
+  resetV2NotificationsForTest,
+} from "@/components/v2/v2Notifications"
+import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import {
   cancelQueuedConversationMove,
   queueConversationMove,
   queuedConversationMove,
@@ -1584,7 +1590,16 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // Reset state between tests
 // ============================================================================
 
+// notifyError files errors into the V2 notification drawer, not a toast.
+function filedErrors() {
+  return getV2NotificationIds()
+    .map((id) => getV2Notification(id))
+    .filter((entry) => entry?.kind === "error")
+}
+
 beforeEach(() => {
+  resetV2NotificationsForTest()
+  resetErrorInboxForTest()
   composerBilling.read = undefined
   clearPendingAgentThread()
   cancelQueuedConversationMove()
@@ -5540,7 +5555,7 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
@@ -5895,10 +5910,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description: "Wait a few seconds, then try again.",
+            title: "Your message wasn't sent",
+            body: "Wait a few seconds, then try again.",
           })
         )
       })
@@ -5928,10 +5943,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description: "Check your connection and try again.",
+            title: "Your message wasn't sent",
+            body: "Check your connection and try again.",
           })
         )
       })
@@ -5947,10 +5962,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description: "Check your connection and try again.",
+            title: "Your message wasn't sent",
+            body: "Check your connection and try again.",
           })
         )
       })
@@ -6002,11 +6017,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description:
-              "It's been logged. Try again, or send feedback so the team can look into it.",
+            title: "Your message wasn't sent",
+            body: "It's been logged. Try again, or send feedback so the team can look into it.",
           })
         )
       })
@@ -6021,11 +6035,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description:
-              "It's been logged. Try again, or send feedback so the team can look into it.",
+            title: "Your message wasn't sent",
+            body: "It's been logged. Try again, or send feedback so the team can look into it.",
           })
         )
       })
@@ -6455,7 +6468,7 @@ describe("SendMessage", () => {
         renderSendMessage()
         fireEvent.click(screen.getByLabelText("Stop generation"))
         await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
-        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
         expect(codeJobs.cancel).not.toHaveBeenCalled()
         expect(mockIsWaitingForResponse[0]()).toBe(true)
       } finally {
@@ -6504,7 +6517,7 @@ describe("SendMessage", () => {
           renderSendMessage()
           await Promise.resolve()
           fireEvent.click(screen.getByLabelText("Stop generation"))
-          await waitFor(() => expect(toast.error).toHaveBeenCalled())
+          await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
           expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
           expect(mockCancelPrompt).not.toHaveBeenCalled()
           expect(mockIsWaitingForResponse[0]()).toBe(true)
@@ -9415,9 +9428,12 @@ describe("SendMessage", () => {
           expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
         )
         // Says the check failed, not that the link is out of reach.
-        await waitFor(() => expect(toast.error).toHaveBeenCalled())
-        expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).toContain(
-          "Couldn't check that memory link"
+        await waitFor(() =>
+          expect(filedErrors()).toContainEqual(
+            expect.objectContaining({
+              title: "Couldn't check that memory link",
+            })
+          )
         )
         expect(toast.warning).not.toHaveBeenCalled()
         expect(textarea.value).toContain(TOKEN)
@@ -9440,9 +9456,9 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
         )
-        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
         await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(toast.error).toHaveBeenCalledTimes(1)
+        expect(filedErrors()).toHaveLength(1)
       })
 
       it("warns once about a paste of several links the user cannot open", async () => {
@@ -10686,7 +10702,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         // The error message should contain the duplicate filename info
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
     })
   })
@@ -10850,7 +10866,7 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
 
       expect(mockDispatchMemoryUpdated).not.toHaveBeenCalled()

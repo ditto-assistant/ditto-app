@@ -276,7 +276,11 @@ export default function GraphSwitcher(props: {
   const openPalette = () => {
     const focused = document.activeElement as HTMLElement | null
     previouslyFocused =
-      focused && focused !== document.body ? focused : (triggerRef ?? null)
+      focused &&
+      focused !== document.body &&
+      focused !== document.documentElement
+        ? focused
+        : (triggerRef ?? null)
     props.onBeforeOpen?.()
     setQuery("")
     setMode("list")
@@ -290,8 +294,18 @@ export default function GraphSwitcher(props: {
     setMode("list")
     setNewName("")
     // Restore focus to whatever opened the palette (trigger button or composer).
+    // A transient parent (a menu that closed itself on open) leaves it inert or
+    // aria-hidden, which the restore helper never focuses, so fall back to the
+    // page's declared default focus target.
     const preferredTarget = previouslyFocused ?? triggerRef
-    restoreFocusAfterModalClose(preferredTarget)
+    restoreFocusAfterModalClose(
+      preferredTarget?.isConnected &&
+        !preferredTarget.closest("[inert], [aria-hidden='true']")
+        ? preferredTarget
+        : document.querySelector<HTMLElement>(
+            "[data-modal-return-focus-default='true']"
+          )
+    )
     previouslyFocused = null
   }
 
