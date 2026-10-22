@@ -246,36 +246,42 @@ describe("GraphSwitcher backdrop dismissal", () => {
     }
   )
 
-  it("closes a transient parent modal before opening and restores safe focus", async () => {
-    // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-    let parent: HTMLDivElement | undefined
-    const onBeforeOpen = vi.fn(() => parent?.setAttribute("inert", ""))
-    giveElementsLayout()
+  it.each([
+    ["inert", ""],
+    ["aria-hidden", "true"],
+  ])(
+    "closes a transient parent modal before opening and restores safe focus (%s)",
+    async (attr, value) => {
+      // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+      let parent: HTMLDivElement | undefined
+      const onBeforeOpen = vi.fn(() => parent?.setAttribute(attr, value))
+      giveElementsLayout()
 
-    render(() => (
-      <>
-        <button type="button" data-modal-return-focus-default="true">
-          Open menu
-        </button>
-        <div ref={parent}>
-          <GraphSwitcher onBeforeOpen={onBeforeOpen} />
-        </div>
-      </>
-    ))
+      render(() => (
+        <>
+          <button type="button" data-modal-return-focus-default="true">
+            Open menu
+          </button>
+          <div ref={parent}>
+            <GraphSwitcher onBeforeOpen={onBeforeOpen} />
+          </div>
+        </>
+      ))
 
-    const trigger = screen.getByRole("button", {
-      name: /Space: Main Memory/i,
-    })
-    fireEvent.click(trigger)
+      const trigger = screen.getByRole("button", {
+        name: /Space: Main Memory/i,
+      })
+      fireEvent.click(trigger)
 
-    expect(onBeforeOpen).toHaveBeenCalledOnce()
-    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
-    fireEvent.keyDown(dialog, { key: "Escape" })
+      expect(onBeforeOpen).toHaveBeenCalledOnce()
+      const dialog = screen.getByRole("dialog", { name: "Switch Space" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
 
-    const fallback = screen.getByRole("button", { name: "Open menu" })
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(fallback))
-  })
+      const fallback = screen.getByRole("button", { name: "Open menu" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(fallback))
+    }
+  )
 
   it("dismisses a mounted backdrop without activating underlying UI", async () => {
     const underlying = vi.fn()

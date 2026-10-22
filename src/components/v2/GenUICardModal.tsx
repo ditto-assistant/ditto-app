@@ -17,7 +17,8 @@ const GenUICardDialog: Component<{ card: V2AttentionCard }> = (props) => {
   // and cannot return focus itself. Hand it back to whatever opened the card.
   const opener =
     document.activeElement instanceof HTMLElement &&
-    document.activeElement !== document.body
+    document.activeElement !== document.body &&
+    document.activeElement !== document.documentElement
       ? document.activeElement
       : null
   onCleanup(() => restoreFocusAfterModalClose(opener))
