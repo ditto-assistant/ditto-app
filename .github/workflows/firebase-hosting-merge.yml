@@ -41,6 +41,9 @@ jobs:
     # org ruleset requires reviewed PRs), and tags created with GITHUB_TOKEN do
     # not retrigger workflows, so this is loop-safe. See release.config.js.
     runs-on: [self-hosted]
+    # Bounded so a hang anywhere in release setup cannot hold the live-deploy
+    # slot; build_and_deploy proceeds even if this job fails or times out.
+    timeout-minutes: 25
     permissions:
       contents: write
     outputs:
@@ -127,6 +130,9 @@ jobs:
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
     runs-on: [self-hosted]
     needs: release
+    # Deploy even when the release job failed: VITE_APP_VERSION is then empty
+    # and src/lib/appVersion.ts falls back to the package.json version.
+    if: ${{ !cancelled() }}
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
