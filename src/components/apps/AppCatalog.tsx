@@ -5,6 +5,9 @@ import ConnectionAccountIdentity, {
   maskEmail,
 } from "./ConnectionAccountIdentity"
 import CatalogCategoryPicker from "./CatalogCategoryPicker"
+import { createAppRecommendationFilter } from "./appRecommendations"
+import { useAppRecommendations } from "@/hooks/useAppRecommendations"
+import { useFeature } from "@/hooks/useFeatures"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import {
@@ -131,6 +134,8 @@ type StatusFilter = "" | ComposioAppConnectionStatus
 type CatalogIcon = Component<LucideProps>
 
 export type NativeCatalogApp = {
+  /** Catalog services already covered by this native connection. */
+  recommendationSlugs?: string[]
   slug: string
   name: string
   description: string
@@ -436,6 +441,17 @@ export const AppCatalog: Component<{
   const [query, setQuery] = createSignal("")
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
+  const recommendationsEnabled = useFeature("app_recommendations")
+  const [suggestedSelection, setSuggested] = createSignal(false)
+  createEffect(() => {
+    if (!recommendationsEnabled()) setSuggested(false)
+  })
+  const suggested = () => recommendationsEnabled() && suggestedSelection()
+  const recommendations = useAppRecommendations(
+    () => !!props.connectionDirectory && suggested()
+  )
+  const recommendationData = useRetainedQueryData(recommendations)
+  const visibleAppRecommendations = createAppRecommendationFilter()
   const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
   const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
@@ -448,6 +464,7 @@ export const AppCatalog: Component<{
         ? "connected"
         : "browse"
   const setDirectoryView = (value: ConnectionDirectoryView) => {
+    setSuggested(false)
     setStatus(
       value === "browse"
         ? ""
@@ -586,6 +603,7 @@ export const AppCatalog: Component<{
     }
   })
   const refreshCatalogs = () => {
+    if (suggested()) void recommendations.refetch()
     void catalog.refetch()
     if (connectRequest()) void connectLookup.refetch()
     if (!props.connectionDirectory) return
@@ -593,8 +611,9 @@ export const AppCatalog: Component<{
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
   const hasNextPage = () =>
-    catalog.hasNextPage ||
-    (showingConnectedIssues() && connectedIssues.hasNextPage)
+    !suggested() &&
+    (catalog.hasNextPage ||
+      (showingConnectedIssues() && connectedIssues.hasNextPage))
   const fetchingNextPage = () =>
     catalog.isFetchingNextPage ||
     (showingConnectedIssues() && connectedIssues.isFetchingNextPage)
@@ -863,6 +882,19 @@ export const AppCatalog: Component<{
       }
       return value
     }
+    if (props.connectionDirectory && suggested()) {
+      const suggestedApps = recommendations.isError
+        ? []
+        : (recommendationData()?.apps ?? [])
+      return visibleAppRecommendations(
+        authUser()?.uid,
+        suggestedApps.map(presentComposioApp),
+        apps(),
+        allNativeApps(),
+        query(),
+        category()
+      ).map((app) => entry("composio", app))
+    }
     const native = nativeApps().map((app) => entry("native", app))
     const composio = apps().map((app) => entry("composio", app))
     // The API ranks the complete catalog before pagination. Keep that order,
@@ -903,6 +935,7 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => {
+    if (suggested()) return directoryEntries().length
     const issueSlugs = new Set(
       issuePages().flatMap((page) => page.apps.map((app) => app.slug))
     )
@@ -1444,7 +1477,7 @@ export const AppCatalog: Component<{
                 ref={(element) => {
                   if (item.id === "connected") connectedViewButton = element
                 }}
-                aria-pressed={directoryView() === item.id}
+                aria-pressed={!suggested() && directoryView() === item.id}
                 onClick={() =>
                   setDirectoryView(
                     directoryView() === item.id ? "browse" : item.id
@@ -1452,7 +1485,7 @@ export const AppCatalog: Component<{
                 }
                 class={cn(
                   "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  directoryView() === item.id
+                  !suggested() && directoryView() === item.id
                     ? "bg-foreground text-background!"
                     : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -1461,6 +1494,25 @@ export const AppCatalog: Component<{
               </button>
             )}
           </For>
+          <Show when={recommendationsEnabled()}>
+            <button
+              type="button"
+              aria-pressed={suggested()}
+              onClick={() => {
+                const next = !suggested()
+                setDirectoryView("browse")
+                setSuggested(next)
+              }}
+              class={cn(
+                "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                suggested()
+                  ? "bg-foreground text-background!"
+                  : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              )}
+            >
+              <T>Suggested</T>
+            </button>
+          </Show>
           <Show when={attentionCount() > 0}>
             <button
               ref={(element) => {
@@ -1563,6 +1615,33 @@ export const AppCatalog: Component<{
             </Button>
           </section>
         )}
+      </Show>
+      <Show when={suggested()}>
+        <p class="text-sm text-muted-foreground" role="status">
+          {recommendations.isPending ? (
+            <T>Finding apps for you…</T>
+          ) : recommendations.isError ? (
+            <T>Suggestions couldn't load. Try All apps.</T>
+          ) : recommendationData()?.basis === "personalized" ? (
+            <T>Based on your memories and work with Ditto.</T>
+          ) : (
+            <T>
+              Popular apps to try. Connect apps you use to give Ditto more
+              context.
+            </T>
+          )}
+        </p>
+        <Show
+          when={
+            !recommendations.isPending &&
+            !recommendations.isError &&
+            directoryEntries().length === 0
+          }
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>No suggestions match these filters. Try All apps.</T>
+          </p>
+        </Show>
       </Show>
       <div class="text-xs text-muted-foreground">
         <p aria-live="polite" aria-atomic="true">
@@ -2248,7 +2327,18 @@ const CatalogApp: Component<{
                   .join(" · ")}
               </span>
             </Show>
-            <Show when={needsAttention()} fallback={props.app.description}>
+            <Show
+              when={needsAttention()}
+              fallback={
+                props.app.recommendationReason === "mentioned" ? (
+                  <T>You mentioned this app in your memories.</T>
+                ) : props.app.recommendationReason === "workflow" ? (
+                  <T>Fits the work you do with Ditto.</T>
+                ) : (
+                  props.app.description
+                )
+              }
+            >
               <span class="block text-destructive">{issueReason()}</span>
             </Show>
             <span class="block">

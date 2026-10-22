@@ -33038,7 +33038,6 @@
       "hash": "5d333f934d5b6c2d",
       "source": "Other access this app asked for ({{scope}})"
     },
-<<<<<<< HEAD
     "{{name}} needs attention": {
       "hash": "9930d52346acded0",
       "source": "{{name}} needs attention"
@@ -33402,7 +33401,7 @@
     "Your Ditto tool approval settings still apply.": {
       "hash": "2e12de9ecd9423ac",
       "source": "Your Ditto tool approval settings still apply."
-=======
+    },
     "All apps": {
       "hash": "01bed311e7d0c963",
       "source": "All apps"
@@ -33442,7 +33441,6 @@
     "No categories match. Try another word.": {
       "hash": "e243acdefabd7912",
       "source": "No categories match. Try another word."
->>>>>>> 9f5f056d (fix: address Connectors review and localize directory controls)
     }
   }
 }

@@ -15,6 +15,27 @@ import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
 
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.recommendationsEnabled(),
+}))
+
+vi.mock("@/hooks/useAppRecommendations", () => ({
+  useAppRecommendations: (enabled: () => boolean) => {
+    mocks.suggestionsEnabled = enabled
+    return {
+      get data() {
+        return mocks.recommendations
+      },
+      isSuccess: true,
+      isPending: false,
+      get isError() {
+        return mocks.recommendationError
+      },
+      refetch: vi.fn(),
+    }
+  },
+}))
+
 vi.mock("@/hooks/useNativeApps", () => ({
   useNativeApps: () => ({
     get data() {
@@ -38,6 +59,10 @@ vi.mock("@/hooks/useNativeApps", () => ({
 }))
 
 const mocks = vi.hoisted(() => ({
+  recommendationsEnabled: (() => true) as () => boolean,
+  suggestionsEnabled: (() => false) as () => boolean,
+  recommendationError: false,
+  recommendations: { apps: [] as ComposioApp[], basis: "personalized" },
   ownedApps: (() => []) as () => NativeApp[],
   nativeConnect: vi.fn(),
   connect: vi.fn(),
@@ -312,6 +337,9 @@ const render = (ui: () => JSX.Element) =>
 
 describe("AppCatalog", () => {
   beforeEach(() => {
+    mocks.recommendationsEnabled = () => true
+    mocks.recommendationError = false
+    mocks.recommendations = { apps: [], basis: "personalized" }
     mocks.ownedApps = () => []
     window.history.replaceState({}, "", "/settings/apps")
     localStorage.clear()
@@ -345,6 +373,93 @@ describe("AppCatalog", () => {
   })
 
   afterEach(cleanup)
+
+  it("hides and stops suggestions when the feature grant is absent or revoked", () => {
+    const [granted, setGranted] = createSignal(false)
+    mocks.recommendationsEnabled = granted
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      screen.queryByRole("button", { name: "Suggested" })
+    ).not.toBeInTheDocument()
+    expect(mocks.suggestionsEnabled()).toBe(false)
+    setGranted(true)
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    expect(mocks.suggestionsEnabled()).toBe(true)
+    setGranted(false)
+    expect(
+      screen.queryByRole("button", { name: "Suggested" })
+    ).not.toBeInTheDocument()
+    expect(mocks.suggestionsEnabled()).toBe(false)
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    setGranted(true)
+    expect(screen.getByRole("button", { name: "Suggested" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    expect(mocks.suggestionsEnabled()).toBe(false)
+  })
+
+  it.each([false, true])(
+    "distinguishes empty suggestions from retrieval failure: %s",
+    (failed) => {
+      mocks.recommendationError = failed
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+      if (failed) {
+        expect(
+          screen.getByText("Suggestions couldn't load. Try All apps.")
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByText(
+            "No suggestions match these filters. Try All apps."
+          )
+        ).not.toBeInTheDocument()
+      } else {
+        expect(
+          screen.getByText("No suggestions match these filters. Try All apps.")
+        ).toBeInTheDocument()
+      }
+    }
+  )
+
+  it("shows grounded suggestions in the same directory and only reviews on click", async () => {
+    const notion = apps.find((app) => app.slug === "notion")!
+    mocks.recommendations = {
+      apps: [{ ...notion, recommendationReason: "mentioned" }],
+      basis: "personalized",
+    }
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    expect(
+      screen.getByText("You mentioned this app in your memories.")
+    ).toBeInTheDocument()
+    expect(screen.getByText("1 app")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    expect(screen.getByRole("button", { name: "Suggested" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+  })
 
   const classic = (): NativeApp => ({
     id: "teamsnap",

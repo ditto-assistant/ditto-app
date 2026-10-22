@@ -49,6 +49,16 @@ const catalogResponse = {
 }
 
 describe("Composio response schemas", () => {
+  it("keeps the catalog usable when a recommendation reason is unknown", () => {
+    const parsed = ComposioAppsResponseSchema.parse({
+      ...catalogResponse,
+      apps: [
+        { ...catalogResponse.apps[0], recommendationReason: "future-reason" },
+      ],
+    })
+    expect(parsed.apps[0].recommendationReason).toBeUndefined()
+    expect(parsed.apps[0].slug).toBe("google-calendar")
+  })
   it("validates the catalog and connection lifecycle responses", () => {
     expect(ComposioAppsResponseSchema.parse(catalogResponse)).toEqual({
       ...catalogResponse,
