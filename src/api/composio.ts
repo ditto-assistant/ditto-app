@@ -58,6 +58,7 @@ export const ComposioConnectionSchema = z.object({
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
 
 export const ComposioAppSchema = z.object({
+  recommendationReason: z.enum(["mentioned", "workflow"]).optional(),
   slug: z.string(),
   name: z.string(),
   description: z.string(),

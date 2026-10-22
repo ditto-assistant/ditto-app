@@ -5161,6 +5161,16 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/recommendations$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { apps: [], basis: "popular" },
+    }
+  }
   const composioCatalogMatch = path.match(
     /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?([^#]*))?$/
   )
