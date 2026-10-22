@@ -90,6 +90,10 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
           NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"
+          # Notes roll up: the commit range below starts at the last notes, so
+          # if several releases were tagged before this ran, the newest
+          # version's notes cover all of them and the intermediate versions
+          # get none (the app shows "not available yet" for those).
           if [ -f "$NOTES_FILE" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Release notes already exist for v$VERSION; skipping."
@@ -237,6 +241,18 @@ jobs:
           "$OPENCODE_BIN" --version
           PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release notes for \$RELEASE_VERSION: scaffold and write the What's New JSON, then format that JSON file. Edit files only; do not create branches, commits or pull requests. If nothing user-facing changed, change nothing."
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT"
+
+      # No notes means nothing user-facing: drop the version sync too, so the
+      # check below sees a clean tree and the run ends as a no-op.
+      - name: Discard the version sync when the agent wrote no notes
+        if: steps.gate.outputs.run == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          if [ ! -f "src/components/WhatsNew/versions/${RELEASE_VERSION}.json" ]; then
+            git checkout -- package.json
+            echo "No release notes written for v${RELEASE_VERSION}; nothing to publish."
+          fi
 
       - name: Check the agent's changes
         id: diff
