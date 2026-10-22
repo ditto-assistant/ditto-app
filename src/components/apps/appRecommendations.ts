@@ -5,7 +5,12 @@ import type { ComposioApp } from "@/api/composio"
 export function visibleAppRecommendations(
   recommendations: ComposioApp[],
   current: ComposioApp[],
-  native: { slug: string; connected: boolean; connecting?: boolean }[],
+  native: {
+    slug: string
+    connected: boolean
+    connecting?: boolean
+    recommendationSlugs?: string[]
+  }[],
   query: string,
   category: string
 ): ComposioApp[] {
@@ -13,14 +18,14 @@ export function visibleAppRecommendations(
   const excluded = new Set(
     native
       .filter((app) => app.connected || app.connecting)
-      .map((app) => app.slug)
+      .flatMap((app) => app.recommendationSlugs ?? [app.slug])
   )
   const seen = new Set<string>()
-  return recommendations.filter((app) => {
-    if (seen.has(app.slug)) return false
+  return recommendations.flatMap((app) => {
+    if (seen.has(app.slug)) return []
     seen.add(app.slug)
     const latest = live.get(app.slug) ?? app
-    return (
+    const visible =
       !excluded.has(app.slug) &&
       latest.connectionStatus === "available" &&
       !latest.noAuth &&
@@ -30,13 +35,15 @@ export function visibleAppRecommendations(
         ["ACTIVE", "INITIATED", "INITIALIZING"].includes(account.status)
       ) &&
       (!query.trim() ||
-        `${app.name} ${app.description}`
+        `${latest.name} ${latest.description}`
           .toLocaleLowerCase()
           .includes(query.trim().toLocaleLowerCase())) &&
       (!category ||
-        app.categories.some(
+        latest.categories.some(
           (value) => value.toLocaleLowerCase() === category.toLocaleLowerCase()
         ))
-    )
+    return visible
+      ? [{ ...latest, recommendationReason: app.recommendationReason }]
+      : []
   })
 }

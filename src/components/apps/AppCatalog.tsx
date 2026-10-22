@@ -131,6 +131,8 @@ type StatusFilter = "" | ComposioAppConnectionStatus
 type CatalogIcon = Component<LucideProps>
 
 export type NativeCatalogApp = {
+  /** Catalog services already covered by this native connection. */
+  recommendationSlugs?: string[]
   slug: string
   name: string
   description: string
@@ -1387,7 +1389,11 @@ export const AppCatalog: Component<{
           )}
         </p>
         <Show
-          when={!recommendations.isPending && directoryEntries().length === 0}
+          when={
+            !recommendations.isPending &&
+            !recommendations.isError &&
+            directoryEntries().length === 0
+          }
         >
           <p class="text-sm text-muted-foreground">
             <T>No suggestions match these filters. Try All apps.</T>

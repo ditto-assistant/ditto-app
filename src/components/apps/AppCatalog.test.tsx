@@ -20,7 +20,9 @@ vi.mock("@/hooks/useAppRecommendations", () => ({
     },
     isSuccess: true,
     isPending: false,
-    isError: false,
+    get isError() {
+      return mocks.recommendationError
+    },
     refetch: vi.fn(),
   }),
 }))
@@ -48,6 +50,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
 }))
 
 const mocks = vi.hoisted(() => ({
+  recommendationError: false,
   recommendations: { apps: [] as ComposioApp[], basis: "personalized" },
   ownedApps: (() => []) as () => NativeApp[],
   nativeConnect: vi.fn(),
@@ -300,6 +303,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 describe("AppCatalog", () => {
   beforeEach(() => {
+    mocks.recommendationError = false
     mocks.recommendations = { apps: [], basis: "personalized" }
     mocks.ownedApps = () => []
     window.history.replaceState({}, "", "/settings/apps")
@@ -330,6 +334,29 @@ describe("AppCatalog", () => {
   })
 
   afterEach(cleanup)
+
+  it.each([false, true])(
+    "distinguishes empty suggestions from retrieval failure: %s",
+    (failed) => {
+      mocks.recommendationError = failed
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+      if (failed) {
+        expect(
+          screen.getByText("Suggestions couldn't load. Try All apps.")
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByText(
+            "No suggestions match these filters. Try All apps."
+          )
+        ).not.toBeInTheDocument()
+      } else {
+        expect(
+          screen.getByText("No suggestions match these filters. Try All apps.")
+        ).toBeInTheDocument()
+      }
+    }
+  )
 
   it("shows grounded suggestions in the same directory and only reviews on click", async () => {
     const notion = apps.find((app) => app.slug === "notion")!

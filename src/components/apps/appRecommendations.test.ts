@@ -19,6 +19,50 @@ const app = (slug: string, change: Partial<ComposioApp> = {}): ComposioApp => ({
   ...change,
 })
 describe("visible app recommendations", () => {
+  it("uses current details and preserves the grounded reason", () => {
+    const old = app("notion", {
+      name: "Old name",
+      categories: ["Old"],
+      recommendationReason: "mentioned",
+    })
+    const current = app("notion", {
+      name: "Current name",
+      categories: ["CRM"],
+      toolCount: 12,
+    })
+    const got = visibleAppRecommendations(
+      [old],
+      [current],
+      [],
+      "current",
+      "CRM"
+    )
+    expect(got).toEqual([{ ...current, recommendationReason: "mentioned" }])
+    expect(
+      visibleAppRecommendations([old], [current], [], "old name", "")
+    ).toEqual([])
+  })
+  it("maps native connection identities to their covered catalog services", () => {
+    const native = [
+      { slug: "__github", connected: true, recommendationSlugs: ["github"] },
+      {
+        slug: "__google",
+        connected: true,
+        recommendationSlugs: ["gmail", "googledrive"],
+      },
+    ]
+    expect(
+      visibleAppRecommendations(
+        ["github", "gmail", "googledrive", "googledocs", "notion"].map((slug) =>
+          app(slug)
+        ),
+        [],
+        native,
+        "",
+        ""
+      ).map((a) => a.slug)
+    ).toEqual(["googledocs", "notion"])
+  })
   it("keeps ranking and filters query/category without duplicates", () => {
     const input = [app("notion"), app("github"), app("notion")]
     expect(

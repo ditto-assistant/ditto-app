@@ -246,6 +246,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (githubStatusData() !== undefined)
       apps.push({
         slug: GITHUB_APP_ID,
+        recommendationSlugs: ["github"],
         name: "GitHub",
         description: githubSummary(),
         categories: ["Developer tools"],
@@ -270,6 +271,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (googleAccounts().length > 0 || googleStatus.isError)
       apps.push({
         slug: GOOGLE_APP_ID,
+        recommendationSlugs: GOOGLE_APPS.filter(
+          (app) => googleStatusData()?.[app.settingsKey] === true
+        ).map((app) => (app.id === "gmail" ? "gmail" : `google${app.id}`)),
         name: t(msg("Google Workspace (legacy)")),
         description: googleSummary(),
         categories: ["Productivity", "Communication"],
