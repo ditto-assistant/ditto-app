@@ -100,3 +100,31 @@ test("rejects notes that fail the schema", () => {
   )
   assert.equal(verdict.kind, "rejected")
 })
+
+test("rejects a version that moves backwards", () => {
+  const verdict = checkReleaseNotesDiff(
+    [
+      { path: "package.json", status: "M" },
+      { path: "src/components/WhatsNew/versions/0.0.1.json", status: "??" },
+    ],
+    pkg("2.0.0"),
+    pkg("0.0.1"),
+    read
+  )
+  assert.equal(verdict.kind, "rejected")
+})
+
+test("compares versions numerically, not as strings", () => {
+  assert.deepEqual(
+    checkReleaseNotesDiff(
+      [
+        { path: "package.json", status: "M" },
+        { path: "src/components/WhatsNew/versions/2.10.0.json", status: "??" },
+      ],
+      pkg("2.9.0"),
+      pkg("2.10.0"),
+      read
+    ),
+    { kind: "ok", version: "2.10.0" }
+  )
+})

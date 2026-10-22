@@ -20,6 +20,15 @@ import { VersionNotesSchema } from "../../src/components/WhatsNew/versions/schem
 const VERSIONS_DIR = "src/components/WhatsNew/versions"
 const SEMVER = /^\d+\.\d+\.\d+$/
 
+function compareSemver(a: string, b: string): number {
+  const pa = a.split(".").map(Number)
+  const pb = b.split(".").map(Number)
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i]
+  }
+  return 0
+}
+
 export interface WorkingTreeChange {
   /** Path relative to the repo root. */
   path: string
@@ -77,6 +86,22 @@ export function checkReleaseNotesDiff(
   }
 
   if (changes.some((change) => change.path === "package.json")) {
+    let previousVersion: unknown
+    try {
+      previousVersion = JSON.parse(packageJsonBefore).version
+    } catch {
+      return { kind: "rejected", reason: "HEAD package.json is not valid JSON" }
+    }
+    if (
+      typeof previousVersion === "string" &&
+      SEMVER.test(previousVersion) &&
+      compareSemver(version, previousVersion) <= 0
+    ) {
+      return {
+        kind: "rejected",
+        reason: `package.json version must move forward (${previousVersion} -> ${version})`,
+      }
+    }
     const before = packageJsonBefore.split("\n")
     const after = packageJsonAfter.split("\n")
     const changedLines =
