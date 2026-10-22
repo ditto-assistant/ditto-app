@@ -2240,10 +2240,10 @@ export default function SendMessage(props: SendMessageProps) {
       item.token.slice(1).toLowerCase().includes(q)
     const maxPerGroup = q ? 6 : 4
     const kinds: MentionOption["kind"][] = [
-      // First: picking one is an action (it runs), where the rest add context.
+      // Connected apps come first, including when files or workflows also match.
+      "app",
       "workflow",
       "artifact",
-      "app",
       "mcp_server",
       "repository",
     ]

@@ -2814,6 +2814,82 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe(""))
     })
 
+    it.each(["", "git"])(
+      "prioritizes connected apps over matching workflows and files for @%s",
+      async (query) => {
+        mockUseGitHubStatus.mockReturnValue({
+          data: { connected: true },
+          isLoading: false,
+          isPending: false,
+          status: "success",
+        })
+        realComposerQueries.set("recipes", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: {
+            recipes: [
+              {
+                id: "workflow-github",
+                name: "GitHub digest",
+                description: "Summarize repository updates",
+                status: "active",
+              },
+            ],
+          },
+        }))
+        mockMentionFileItems = [
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            path: "reports/GitHub.md",
+            title: "GitHub notes",
+            fileType: "markdown",
+            artifactType: "markdown",
+          },
+        ]
+        mockUseComposioApps.mockReturnValue({
+          data: {
+            pages: [
+              {
+                apps: [
+                  {
+                    slug: "notion",
+                    name: "Notion",
+                    description: "Team notes",
+                    connectionStatus: "connected",
+                  },
+                  {
+                    slug: "gitlab",
+                    name: "GitLab",
+                    description: "Repository tools",
+                    connectionStatus: "disconnected",
+                  },
+                ],
+              },
+            ],
+          },
+          isPending: false,
+          status: "success",
+        })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        fireEvent.input(textarea, { target: { value: `Use @${query}` } })
+
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(picker?.visible).toBe(true)
+        expect(picker?.items.map((item) => item.key)).toEqual([
+          "app:github",
+          ...(query ? [] : ["app:notion"]),
+          "workflow:workflow-github",
+          "artifact:11111111-1111-1111-1111-111111111111",
+        ])
+        expect(picker?.selectedIndex).toBe(0)
+
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        await waitFor(() => expect(textarea).toHaveValue("Use @GitHub "))
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
+
     it("prefers native app ownership over a connected legacy app mention", () => {
       mockUseGitHubStatus.mockReturnValue({
         data: { connected: true },
