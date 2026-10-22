@@ -244,13 +244,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
-          bun -e '
-            const fs = require("fs")
-            const src = fs.readFileSync("package.json", "utf8")
-            const out = src.replace(/"version": "[^"]+"/, `"version": "${process.env.RELEASE_VERSION}"`)
-            if (JSON.parse(out).version !== process.env.RELEASE_VERSION) process.exit(1)
-            fs.writeFileSync("package.json", out)
-          '
+          bun scripts/release/set-package-version.ts "$RELEASE_VERSION"
 
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
@@ -336,16 +330,7 @@ jobs:
           git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes"
           authed_git push "$remote" "HEAD:refs/heads/${branch}"
-          body="$(bun -e '
-            const notes = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
-            const lines = []
-            for (const section of notes.sections) {
-              lines.push(`### ${section.title}`)
-              for (const f of section.features) lines.push(`- **${f.title}** — ${f.description}`)
-              lines.push("")
-            }
-            console.log(lines.join("\n"))
-          ' "$notes")"
+          body="$(bun scripts/release/release-notes-pr-body.ts "$notes")"
           gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "chore(release): v${VERSION} release notes" \
             --body "$(printf "What's New notes for v%s, drafted by the release-notes agent from the commits merged since the last notes. Review the wording before merging.\n\n%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)" "$VERSION" "$body")"

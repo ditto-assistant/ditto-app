@@ -50,7 +50,9 @@ describe("semantic-release integration", () => {
 
   it("deploys the newest tag and never lets the release block the deploy", () => {
     const baselineIndex = deployWorkflow.indexOf("Establish release baseline")
-    const releaseIndex = deployWorkflow.indexOf("./node_modules/.bin/semantic-release")
+    const releaseIndex = deployWorkflow.indexOf(
+      "./node_modules/.bin/semantic-release"
+    )
     const versionIndex = deployWorkflow.indexOf(
       "Resolve version to deploy",
       releaseIndex
