@@ -72,14 +72,16 @@ DITTO_ANDROID_KEY_PASSWORD=… \
 
 ## Versioning
 
-`versionCode` and `versionName` are **derived from `package.json`** and must not
-be hand-edited. semantic-release owns that field (see
-[`release.config.js`](../release.config.js)), so the native app and the web app
-can no longer drift apart.
+`versionCode` and `versionName` are **derived from the released app version**
+and must not be hand-edited, so the native app and the web app cannot drift
+apart. The released version is the newest `v*` tag cut by semantic-release (see
+[`release.config.js`](../release.config.js)). The release workflow passes it to
+gradle as `DITTO_APP_VERSION`; local builds fall back to `package.json`, which
+the automated release-notes PR keeps in step with the tags.
 
 ```
-versionName = package.json version          e.g. 0.42.0
-versionCode = major×1000000 + minor×1000 + patch   e.g. 42000
+versionName = released version                     e.g. 2.0.0
+versionCode = major×1000000 + minor×1000 + patch   e.g. 2000000
 ```
 
 The formula lives only in `android/app/build.gradle`. Read the resolved values
@@ -87,16 +89,14 @@ with:
 
 ```bash
 cd android && ./gradlew -q :app:printVersion
+DITTO_APP_VERSION=2.3.7 ./gradlew -q :app:printVersion   # versionCode=2003007
 ```
 
 Two consequences worth knowing:
 
-- **The user-visible version number goes down once.** Android was hand-bumped to
-  `1.0.18` while `package.json` reached `0.42.0`, so the first derived build
-  reports `0.42.0`. Play only enforces monotonic `versionCode` (42000 ≫ the old
-  19), so this is accepted — but it is visible to users in the store listing and
-  in the app's About tab. It is a one-time correction of the drift, not a
-  regression.
+- **The version line is 2.x.** Native shipped hand-set `2.0.0` (code 22) before
+  this automation, so `package.json` was raised to `2.0.0` to match. Every
+  derived code (2000000 and up) is far above the old hand-set codes.
 - **Minor and patch must each stay below 1000**, or the formula could collide
   across versions. The build fails loudly rather than shipping a colliding code.
 
@@ -108,17 +108,18 @@ Override for a one-off build with `DITTO_ANDROID_VERSION_NAME` /
 [`.github/workflows/android-release.yml`](../.github/workflows/android-release.yml)
 runs after every successful "Deploy to Firebase Hosting on merge" run:
 
-- **every merge to main** → signed AAB, uploaded as a workflow artifact (30-day
-  retention). Catches native breakage minutes after the merge instead of at
-  release time.
-- **merges that produced a new semantic-release version** → the same bundle is
-  promoted to the Play **internal testing** track. Promotion from internal to
-  production stays a deliberate human action in the Play Console.
-- **`workflow_dispatch`** → build any ref on demand, with an opt-in `publish`
-  checkbox.
+- **merges that produced a new semantic-release version** → a signed AAB is
+  built from exactly that tag, uploaded as a workflow artifact (30-day
+  retention), and promoted to the Play **internal testing** track. Promotion
+  from internal to production stays a deliberate human action in the Play
+  Console.
+- **merges that cut no new tag** → the job exits after the gate step without
+  building (DITTO-843 CI cost pause).
+- **`workflow_dispatch`** → build any ref on demand, versioned as the newest
+  release tag reachable from it, with an opt-in `publish` checkbox.
 
 It chains off the deploy workflow rather than triggering on the `v*` tag,
-because semantic-release pushes that tag with the default `GITHUB_TOKEN` and
+because the release job pushes that tag with the default `GITHUB_TOKEN` and
 GitHub suppresses workflow triggers for `GITHUB_TOKEN`-created events — a tag
 trigger would never fire.
 
@@ -128,8 +129,8 @@ duplicate-`versionCode` rejection.
 
 ### Required secrets
 
-None of these exist yet; the workflow fails fast with an explicit message until
-they do.
+All five are configured on the repository (set 2026-08-15). If any signing
+secret goes missing, the workflow fails fast with an explicit message.
 
 | Secret                             | How to produce it                                                                                                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -160,5 +161,5 @@ management (fastlane match or equivalent) — a materially bigger lift than
 Android, which is why Android went first.
 
 Note that iOS versions are still hand-edited (`MARKETING_VERSION` /
-`CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj/project.pbxproj`) and remain
-drifted from `package.json` until that work lands.
+`CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj/project.pbxproj`), currently
+`2.0.0` (16), and will drift from the release tags until that work lands.
