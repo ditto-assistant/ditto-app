@@ -1053,19 +1053,39 @@ const MessageActions: Component<{
     // written to remove.
     let scrollBase = 0
     let placedAt: { x: number; y: number } | undefined
+    let sourceObserver: MutationObserver | undefined
+    let disposed = false
     queueMicrotask(() => {
+      if (disposed) return
       const element = menu
       if (requestedPoint?.touch && element?.isConnected) {
         const source = props.sourceRow()
-        const bubble =
-          source?.querySelector<HTMLElement>(".connector-bubble") ??
-          source?.querySelector<HTMLElement>(".connector-bubble-column")
-        if (selectedMessage && bubble) {
-          selectedMessage.replaceChildren(bubble.cloneNode(true))
+        const syncSelection = (): void => {
+          const column = source?.querySelector<HTMLElement>(
+            ".connector-bubble-column"
+          )
+          if (!selectedMessage?.isConnected || !column) return
+          // The bubble alone omits reply quotes and attachments. The action
+          // rail belongs to the live row, so leave it out of the inert copy.
+          const copy = column.cloneNode(true) as HTMLElement
+          copy.querySelector(".v2-connector-message-actions")?.remove()
+          selectedMessage.replaceChildren(copy)
+          const widthSource =
+            column.querySelector<HTMLElement>(".connector-bubble") ?? column
           selectedMessage.style.setProperty(
             "--selected-message-width",
-            `${Math.ceil(bubble.getBoundingClientRect().width)}px`
+            `${Math.ceil(widthSource.getBoundingClientRect().width)}px`
           )
+        }
+        syncSelection()
+        if (source) {
+          sourceObserver = new MutationObserver(syncSelection)
+          sourceObserver.observe(source, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+          })
         }
         // A touch still owns focus until its finger lifts. Moving focus to an
         // action now makes the release blur that action and immediately close
@@ -1135,6 +1155,8 @@ const MessageActions: Component<{
     document.addEventListener("scroll", onScroll, true)
     window.addEventListener("resize", close)
     onCleanup(() => {
+      disposed = true
+      sourceObserver?.disconnect()
       document.removeEventListener("pointerdown", dismiss)
       document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", close)
@@ -1511,6 +1533,10 @@ const MessageActions: Component<{
               }}
               onFocusOut={(event) => {
                 if (moreButton?.contains(event.relatedTarget as Node)) return
+                // Chrome may clear button focus during the compatibility
+                // click following a touch release. Outside pointerdown still
+                // dismisses this overlay; that transient null target does not.
+                if (props.contextPoint?.touch && !event.relatedTarget) return
                 if (!event.currentTarget.contains(event.relatedTarget as Node))
                   close()
               }}
@@ -1753,6 +1779,7 @@ const PlatformMessageRow: Component<{
   let holdTimer: number | undefined
   let holdStart: { x: number; y: number } | null = null
   let holdOpened = false
+  let touchFocusTimer: number | undefined
   /** Latest touch release, including the second tap of a quick reaction. */
   let swallowClicksNear: { x: number; y: number } | null = null
   let clearClickShield: (() => void) | undefined
@@ -1865,6 +1892,21 @@ const PlatformMessageRow: Component<{
     triggerGestureHaptic("menu-open")
   }
 
+  const focusTouchMenuAfterRelease = (): void => {
+    window.clearTimeout(touchFocusTimer)
+    touchFocusTimer = window.setTimeout(() => {
+      if (!contextPoint()?.touch) return
+      const menu = getInteractiveOverlayRoot().querySelector<HTMLElement>(
+        '.v2-connector-message-menu.is-touch-context[role="menu"]'
+      )
+      const firstAction =
+        menu?.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+        menu?.querySelector<HTMLElement>(".v2-connector-menu-reactions-more") ??
+        menu?.querySelector<HTMLElement>('[role="menuitem"]')
+      firstAction?.focus()
+    }, 80)
+  }
+
   const openContext = (event: MouseEvent | KeyboardEvent): void => {
     if (!rowIsActionable()) return
     // A long press that the browser turned into `contextmenu` has already
@@ -1894,6 +1936,7 @@ const PlatformMessageRow: Component<{
         : { x: rect.left + 16, y: rect.top + 24 },
       touchContext
     )
+    if (touchContext && activePointerId === null) focusTouchMenuAfterRelease()
   }
 
   /**
@@ -2187,6 +2230,7 @@ const PlatformMessageRow: Component<{
   onCleanup(() => {
     taps.abort()
     cancelHold()
+    window.clearTimeout(touchFocusTimer)
     swipe.abort()
     window.clearTimeout(swipeSettleTimer)
     clearSwipeClickGuard?.()
@@ -2339,6 +2383,7 @@ const PlatformMessageRow: Component<{
         cancelHold()
         if (holdOpened) {
           holdOpened = false
+          focusTouchMenuAfterRelease()
           return
         }
         if (swipe.isSwiping()) {
@@ -2348,6 +2393,7 @@ const PlatformMessageRow: Component<{
         }
         swipe.abort()
         if (tapTracked) taps.up(gesturePoint(event))
+        if (contextPoint()?.touch) focusTouchMenuAfterRelease()
       }}
       onPointerCancel={(event) => {
         // Guarded like the other three. A second finger that pointerdown

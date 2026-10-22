@@ -3059,6 +3059,41 @@ describe("V2ConnectorChatSurface touch gestures", () => {
         screen.getByTestId("selected-message-preview").textContent
       ).toContain("who owns the status page?")
     )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        menu.querySelector(':scope > [role="menuitem"]')
+      )
+    )
+  })
+
+  it("keeps mixed message content current in the inert touch preview", async () => {
+    mocks.messages = [
+      {
+        ...touchable,
+        attachments: [
+          { type: "file", name: "first.pdf", url: "/api/document" },
+        ],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const sourceRow = rowFor("500")
+    await hold(sourceRow)
+    const preview = screen.getByTestId("selected-message-preview")
+    expect(preview.textContent).toContain("who owns the status page?")
+    expect(preview.textContent).toContain("first.pdf")
+    expect(preview.querySelector(".v2-connector-message-actions")).toBeNull()
+
+    // Media and rendered content can settle without replacing the row.
+    sourceRow.querySelector<HTMLElement>(".connector-bubble")!.textContent =
+      "updated status page"
+    sourceRow.querySelector<HTMLElement>(
+      ".v2-connector-attachment-chip span"
+    )!.textContent = "latest.pdf"
+    await waitFor(() => {
+      expect(preview.textContent).toContain("updated status page")
+      expect(preview.textContent).toContain("latest.pdf")
+      expect(preview.textContent).not.toContain("first.pdf")
+    })
   })
 
   it("keeps the touch selection when iOS cancels the pointer before contextmenu", async () => {

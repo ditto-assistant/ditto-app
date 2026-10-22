@@ -5442,13 +5442,25 @@ async function runV2ConnectorTouchGestures(page: Page) {
       type: "touchStart",
       touchPoints: [heldPoint],
     })
-    await page.waitForTimeout(520)
+    // Allow the 450ms hold timer to fire even on a busy browser main thread.
+    await page.waitForTimeout(700)
     await heldTouch.send("Input.dispatchTouchEvent", {
       type: "touchEnd",
       touchPoints: [],
     })
     await heldTouch.detach()
     await menu.waitFor({ state: "visible", timeout: 5_000 })
+    await page.waitForFunction(
+      () => {
+        const menu = document.querySelector(
+          '.v2-connector-message-menu.is-touch-context[role="menu"]'
+        )
+        const firstAction = menu?.querySelector(':scope > [role="menuitem"]')
+        return firstAction !== null && document.activeElement === firstAction
+      },
+      undefined,
+      { timeout: 2_000 }
+    )
 
     // It must be reachable and on-screen: a menu clamped to the layout
     // viewport can sit under the keyboard or off a short landscape screen.
@@ -5599,7 +5611,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // The focused selection intentionally covers the composer. A tap on the
     // dimmed backdrop dismisses it without activating the underlying shell.
     phase = "dismiss menu via backdrop"
-    await menu.tap({ position: { x: 4, y: 4 } })
+    await menu.tap({ position: { x: 4, y: viewport.height / 2 } })
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
     // --- 2. TWO taps react, exactly once, with no menu ---------------------
