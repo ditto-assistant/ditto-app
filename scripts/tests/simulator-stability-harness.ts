@@ -5448,27 +5448,42 @@ async function runV2ConnectorTouchGestures(page: Page) {
     const previewTouch = await page.context().newCDPSession(page)
     const touchX = selectionBox.x + selectionBox.width / 2
     const touchStartY = selectionBox.y + selectionBox.height * 0.8
-    await previewTouch.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: touchX, y: touchStartY }],
-    })
-    for (let step = 1; step <= 6; step += 1) {
+    try {
       await previewTouch.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [
-          {
-            x: touchX,
-            y: touchStartY - (selectionBox.height * 0.55 * step) / 6,
-          },
-        ],
+        type: "touchStart",
+        touchPoints: [{ x: touchX, y: touchStartY }],
       })
-      await page.waitForTimeout(20)
+      for (let step = 1; step <= 6; step += 1) {
+        await previewTouch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            {
+              x: touchX,
+              y: touchStartY - (selectionBox.height * 0.55 * step) / 6,
+            },
+          ],
+        })
+        await page.waitForTimeout(20)
+      }
+      await previewTouch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      })
+    } finally {
+      await previewTouch.detach()
     }
-    await previewTouch.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    })
-    await previewTouch.detach()
+    // Scrolling is handled by Chromium's compositor and can settle after the
+    // CDP touchEnd response, especially on a loaded CI runner.
+    await page
+      .waitForFunction(
+        () =>
+          (document.querySelector<HTMLElement>(
+            '[data-testid="selected-message-preview"]'
+          )?.scrollTop ?? 0) >= 8,
+        undefined,
+        { timeout: 3_000 }
+      )
+      .catch(() => null)
     const previewScrollTop = await selection.evaluate((element) =>
       Math.round(element.scrollTop)
     )
