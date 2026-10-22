@@ -19,56 +19,37 @@ const notesPrompt = readFileSync(
   "utf8"
 )
 
-function configuredPlugin(name: string): [string, Record<string, unknown>] {
-  const plugin = (releaseConfig.plugins as Plugin[]).find(
-    (entry) => Array.isArray(entry) && entry[0] === name
-  )
-  expect(plugin).toBeDefined()
-  return plugin as [string, Record<string, unknown>]
-}
-
 describe("semantic-release integration", () => {
-  it("updates and commits package.json before publishing the GitHub release", () => {
+  it("tags releases without committing back to main", () => {
     const plugins = releaseConfig.plugins as Plugin[]
     const pluginNames = plugins.map((plugin) =>
       Array.isArray(plugin) ? plugin[0] : plugin
     )
 
+    // The org ruleset rejects GITHUB_TOKEN pushes to main, so no plugin may
+    // write a commit there; the release is the tag + GitHub Release.
     expect(pluginNames).toEqual([
       "@semantic-release/commit-analyzer",
       "@semantic-release/release-notes-generator",
-      "@semantic-release/npm",
-      "@semantic-release/git",
       "@semantic-release/github",
     ])
-
-    const [, npmOptions] = configuredPlugin("@semantic-release/npm")
-    expect(npmOptions).toMatchObject({ npmPublish: false })
-
-    const [, gitOptions] = configuredPlugin("@semantic-release/git")
-    expect(gitOptions).toMatchObject({ assets: ["package.json"] })
-    expect(gitOptions.message).toContain(
-      "chore(release): ${nextRelease.version} [skip ci]"
-    )
+    expect(releaseConfig.tagFormat).toBe("v${version}")
   })
 
-  it("deploys the package version produced by semantic-release", () => {
-    const baselineIndex = deployWorkflow.indexOf("Verify release baseline")
+  it("deploys the newest tag and never lets the release block the deploy", () => {
+    const baselineIndex = deployWorkflow.indexOf("Establish release baseline")
     const releaseIndex = deployWorkflow.indexOf("bunx semantic-release")
     const versionIndex = deployWorkflow.indexOf(
-      "require('./package.json').version",
+      "Resolve version to deploy",
       releaseIndex
     )
 
     expect(baselineIndex).toBeGreaterThan(-1)
     expect(releaseIndex).toBeGreaterThan(baselineIndex)
     expect(versionIndex).toBeGreaterThan(releaseIndex)
-    expect(deployWorkflow).toContain(
-      "latest_tag=\"$(git tag --list 'v*' --sort=-v:refname | head -n 1)\""
-    )
-    expect(deployWorkflow).toContain(
-      'if [ "$latest_tag" != "v$package_version" ]'
-    )
+    expect(deployWorkflow).toContain("continue-on-error: true")
+    expect(deployWorkflow).toContain('git push origin "v$package_version"')
+    expect(deployWorkflow).not.toMatch(/git push origin (main|HEAD)/)
     expect(deployWorkflow).toContain(
       "VITE_APP_VERSION: ${{ needs.release.outputs.version }}"
     )
@@ -87,19 +68,17 @@ describe("semantic-release integration", () => {
     expect(notesWorkflow).toContain("ref: main")
   })
 
-  it("keeps package version ownership out of the release-notes PR", () => {
+  it("syncs package.json to the tag in the release-notes PR, not by the agent", () => {
+    expect(notesWorkflow).toContain(
+      "TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+    )
     expect(notesWorkflow).toContain(
       'NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"'
     )
-    expect(notesWorkflow).toContain("Release notes already exist for v$VERSION")
+    expect(notesWorkflow).toContain("Sync package.json to the released version")
     expect(notesWorkflow).not.toContain("bump the version")
 
-    expect(notesPrompt).toContain("semantic-release owns it")
-    expect(notesPrompt).toContain(
-      "stage ONLY\n   `src/components/WhatsNew/versions/<version>.json`"
-    )
-    expect(notesPrompt).not.toContain(
-      'edit ONLY the `"version"` field in\n   `package.json`'
-    )
+    expect(notesPrompt).toContain("the workflow owns the version")
+    expect(notesPrompt).toContain("chore(release): v<version> release notes")
   })
 })

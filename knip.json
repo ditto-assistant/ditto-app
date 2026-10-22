@@ -23,7 +23,6 @@
     "@capacitor/ios",
     "@faircopy/rules-nlp",
     "basecoat-css",
-    "@semantic-release/git",
     "conventional-changelog-conventionalcommits"
   ],
   "rules": {

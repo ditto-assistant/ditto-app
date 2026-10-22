@@ -2,10 +2,11 @@ name: Release Notes
 
 # Automated release-notes PR: after the main deploy/release workflow finishes,
 # a headless OpenCode agent (same pattern as the backend's feedback-triage and
-# mcp-maintenance workflows) reads the version semantic-release already wrote
-# to package.json, scaffolds the matching What's New JSON, writes user-facing
-# notes from the merged commits, and opens a PR for human review. Full agent
-# instructions live in .github/release-notes/prompt.md. Humans review + merge
+# mcp-maintenance workflows) takes the version semantic-release just tagged,
+# scaffolds the matching What's New JSON, writes user-facing notes from the
+# merged commits, and opens a PR for human review. That PR also brings
+# package.json up to the tagged version, because the release job never pushes
+# to main. Full agent instructions live in .github/release-notes/prompt.md. Humans review + merge
 # the PR; this workflow never pushes to main directly.
 #
 # Required secrets (human setup):
@@ -17,9 +18,9 @@ name: Release Notes
 #     Without them the workflow falls back to the default GITHUB_TOKEN, which
 #     works but CI will not auto-run on the PRs it opens.
 #
-# Loop safety — a merged release-notes PR does cause a deploy, but the
-# subsequent workflow_run is a no-op because the JSON for package.json's
-# version already exists. The source-change gate is a second guard against
+# Loop safety — a merged release-notes PR does cause a deploy, but its
+# chore(release) title cuts no new tag, so the subsequent workflow_run is a
+# no-op because the JSON for the newest tag already exists. The source-change gate is a second guard against
 # generating notes for an internal-only release.
 
 on:
@@ -71,10 +72,12 @@ jobs:
         id: gate
         run: |
           set -euo pipefail
-          VERSION=$(jq -r '.version' package.json)
+          TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          VERSION="${TAG#v}"
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid package.json version: $VERSION" >&2
-            exit 1
+            echo "No release tag found; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -183,6 +186,28 @@ jobs:
           fi
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
+      # The release job only tags; the release-notes PR is what brings
+      # package.json up to the released version. Done here, not by the agent,
+      # so the version is never model-written.
+      - uses: oven-sh/setup-bun@v2
+        if: steps.gate.outputs.run == 'true'
+        with:
+          bun-version: 1.3.14
+
+      - name: Sync package.json to the released version
+        if: steps.gate.outputs.run == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          bun -e '
+            const fs = require("fs")
+            const src = fs.readFileSync("package.json", "utf8")
+            const out = src.replace(/"version": "[^"]+"/, `"version": "${process.env.RELEASE_VERSION}"`)
+            if (JSON.parse(out).version !== process.env.RELEASE_VERSION) process.exit(1)
+            fs.writeFileSync("package.json", out)
+          '
+
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
         # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
@@ -203,7 +228,7 @@ jobs:
         run: |
           set -euo pipefail
           opencode --version
-          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ./release-notes-commits.txt (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release-notes PR for \$RELEASE_VERSION end to end: scaffold and write the What's New JSON, format and lint, then push a release-notes/v<version> branch and open one PR with gh. If nothing user-facing changed, stop without a branch or PR."
+          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ./release-notes-commits.txt (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release-notes PR for \$RELEASE_VERSION end to end: scaffold and write the What's New JSON, commit it together with the package.json version already set by the workflow, format and lint, then push a release-notes/v<version> branch and open one PR with gh. If nothing user-facing changed, stop without a branch or PR."
           opencode run --agent release-notes --model "$MODEL" "$PROMPT"
 
       - name: Cleanup
