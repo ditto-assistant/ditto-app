@@ -19,6 +19,25 @@ const app = (slug: string, change: Partial<ComposioApp> = {}): ComposioApp => ({
   ...change,
 })
 describe("visible app recommendations", () => {
+  it("retains row identity while refreshing live details", () => {
+    const original = app("notion", { recommendationReason: "mentioned" })
+    const latest = app("notion", { name: "Before" })
+    const first = visibleAppRecommendations([original], [latest], [], "", "")
+    latest.name = "After"
+    const second = visibleAppRecommendations([original], [latest], [], "", "")
+    expect(second[0]).toBe(first[0])
+    expect(second[0].name).toBe("After")
+    expect(second[0].recommendationReason).toBe("mentioned")
+    const changedReason = visibleAppRecommendations(
+      [{ ...original, recommendationReason: "workflow" }],
+      [latest],
+      [],
+      "",
+      ""
+    )
+    expect(changedReason[0].recommendationReason).toBe("workflow")
+    expect(first[0].recommendationReason).toBe("mentioned")
+  })
   it("uses current details and preserves the grounded reason", () => {
     const old = app("notion", {
       name: "Old name",

@@ -258,6 +258,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (!workspace.isPending())
       apps.push({
         slug: GOOGLE_WORKSPACE_APP_ID,
+        recommendationSlugs: workspace.summary().connectedSlugs,
         name: t(msg("Google Workspace")),
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],

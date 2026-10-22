@@ -1,4 +1,32 @@
 import type { ComposioApp } from "@/api/composio"
+import { untrack } from "solid-js"
+import { createMutable, modifyMutable, reconcile } from "solid-js/store"
+
+// Weak keys follow the account-scoped catalog objects' lifetime. Keep a stable
+// view per reason, while refreshing its fields when that live object changes.
+const views = new WeakMap<
+  ComposioApp,
+  Map<ComposioApp["recommendationReason"], ComposioApp>
+>()
+function recommendationView(
+  latest: ComposioApp,
+  reason: ComposioApp["recommendationReason"]
+) {
+  let byReason = views.get(latest)
+  if (!byReason) {
+    byReason = new Map()
+    views.set(latest, byReason)
+  }
+  const data = { ...latest, recommendationReason: reason }
+  const existing = byReason.get(reason)
+  if (existing) {
+    untrack(() => modifyMutable(existing, reconcile(data)))
+    return existing
+  }
+  const view = createMutable(data)
+  byReason.set(reason, view)
+  return view
+}
 
 /** Recheck live catalog/native state so a cached suggestion disappears as soon
  * as a connection changes. Provider authorization remains an explicit action. */
@@ -42,8 +70,6 @@ export function visibleAppRecommendations(
         latest.categories.some(
           (value) => value.toLocaleLowerCase() === category.toLocaleLowerCase()
         ))
-    return visible
-      ? [{ ...latest, recommendationReason: app.recommendationReason }]
-      : []
+    return visible ? [recommendationView(latest, app.recommendationReason)] : []
   })
 }
