@@ -34,7 +34,7 @@ import {
   FLAG_COMPANY_CREATION_WHITELIST,
   FLAG_DEDICATED_GRAPHS,
 } from "@/api/features"
-import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
+import { useCreateSpace } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { serviceURL } from "@/lib/previewEnvironment"
@@ -122,7 +122,7 @@ export default function GraphSwitcher(props: {
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
   )
-  const createGraph = useCreateDedicatedGraph()
+  const createSpace = useCreateSpace()
 
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
@@ -311,9 +311,9 @@ export default function GraphSwitcher(props: {
 
   const submitNewGraph = async () => {
     const name = newName().trim()
-    if (!name || createGraph.isPending) return
+    if (!name || createSpace.isPending) return
     try {
-      const res = await createGraph.mutateAsync(name)
+      const res = await createSpace.mutateAsync(name)
       track("graph_switcher", { action: "create_graph" })
       // A dedicated graph's alias is its appID (same string the accessible list
       // reports), so we can switch into it immediately.
@@ -322,7 +322,7 @@ export default function GraphSwitcher(props: {
         close()
       })
     } catch {
-      // useCreateDedicatedGraph already toasts on error.
+      // useCreateSpace already toasts on error.
     }
   }
 
@@ -538,11 +538,11 @@ export default function GraphSwitcher(props: {
                     </button>
                     <button
                       type="button"
-                      disabled={!newName().trim() || createGraph.isPending}
+                      disabled={!newName().trim() || createSpace.isPending}
                       class="v2-notification-action is-primary disabled:opacity-50"
                       onClick={() => void submitNewGraph()}
                     >
-                      {createGraph.isPending ? (
+                      {createSpace.isPending ? (
                         <T>Creating…</T>
                       ) : (
                         <T>Create Space</T>

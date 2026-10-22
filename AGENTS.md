@@ -37,7 +37,7 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
   settings + friend shares).
 - Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
-  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  (`useCreateSpace`/`useProvisionCompanyGraph`/`useMintGraphKey`/
   `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
   `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
 - UI: company/org administration (members, invite links, company graphs,

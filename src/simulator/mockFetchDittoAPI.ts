@@ -4084,8 +4084,8 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { ok: true } }
   }
 
-  // Ditto Admin (developer) surfaces. The simulator account is enabled with no
-  // apps, so the Admin tab renders its "Create your first app" empty state.
+  // Ditto Admin (developer) account. The simulator account is enabled with no
+  // apps.
   if (method === "GET" && path === "/api/v5/admin/account") {
     return {
       handled: true,

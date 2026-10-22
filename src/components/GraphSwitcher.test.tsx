@@ -87,7 +87,7 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useAppStore", () => ({
-  useCreateDedicatedGraph: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateSpace: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ isLoading: false, isPending: false, data: {} }),
