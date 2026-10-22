@@ -1845,6 +1845,20 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
+  const [mentionAppsExpanded, setMentionAppsExpanded] = createSignal(false)
+  createEffect(
+    on(
+      () => [
+        contextPickerActive(),
+        mentionQuery(),
+        authUser()?.uid,
+        accountScopedStateVersion(),
+        activeThreadId(),
+        activeKgID(),
+      ],
+      () => setMentionAppsExpanded(false)
+    )
+  )
   const [composerMentions, setComposerMentions] = createSignal<
     ComposerContextMention[]
   >([])
@@ -2247,8 +2261,8 @@ export default function SendMessage(props: SendMessageProps) {
       "mcp_server",
       "repository",
     ]
-    return kinds.flatMap((kind) =>
-      mentionItems()
+    return kinds.flatMap((kind) => {
+      const matching = mentionItems()
         .filter(
           (item) =>
             item.kind === kind &&
@@ -2264,8 +2278,43 @@ export default function SendMessage(props: SendMessageProps) {
               fuzzyFileScore(q, `${b.label} ${b.detail}`)
             : 0
         )
-        .slice(0, maxPerGroup)
-    )
+      if (kind !== "app") return matching.slice(0, maxPerGroup)
+      const expanded = mentionAppsExpanded()
+      const apps = expanded ? matching : matching.slice(0, maxPerGroup)
+      // A next page may contain eligible matches even when this page has none.
+      // Keep discovery gated while the agent's access policy is unknown.
+      const policy = mentionPolicy()
+      const morePages =
+        composioApps.hasNextPage &&
+        policy.kind !== "pending" &&
+        (policy.kind === "unrestricted" || policy.connections.size > 0)
+      if (expanded && morePages) {
+        apps.push({
+          key: "app-action:more",
+          kind: "app",
+          action: "more_apps",
+          label: composioApps.isFetchingNextPage
+            ? t(msg("Loading apps…"))
+            : composioApps.isFetchNextPageError
+              ? t(msg("Retry loading apps"))
+              : t(msg("Load more apps")),
+          detail: "",
+          token: "",
+          disabled: composioApps.isFetchingNextPage,
+        })
+      }
+      if (matching.length > maxPerGroup || morePages || expanded) {
+        apps.push({
+          key: expanded ? "app-action:collapse" : "app-action:expand",
+          kind: "app",
+          action: expanded ? "collapse_apps" : "expand_apps",
+          label: expanded ? t(msg("Show fewer apps")) : t(msg("View all apps")),
+          detail: "",
+          token: "",
+        })
+      }
+      return apps
+    })
   })
 
   const contextMentionsForMessage = (
@@ -2307,6 +2356,21 @@ export default function SendMessage(props: SendMessageProps) {
     serializeComposerMentions(value, composerMentions())
 
   const handleMentionSelect = (item: MentionOption) => {
+    if (item.action) {
+      if (item.disabled) return
+      if (item.action === "more_apps") {
+        if (!composioApps.isFetchingNextPage) {
+          void composioApps.fetchNextPage()
+        }
+      } else {
+        setMentionIndex(0)
+        setMentionAppsExpanded(item.action === "expand_apps")
+      }
+      // Touch sheets keep their search field focused; desktop keeps typing in
+      // the composer. These controls never insert a token or close the picker.
+      if (!isPhoneComposer()) scheduleMentionTextareaFocus({ force: true })
+      return
+    }
     const msg = composerText()
     const start = mentionStartPos()
     const before = msg.slice(0, start)

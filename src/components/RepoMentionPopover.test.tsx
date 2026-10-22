@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type MentionOption,
@@ -55,6 +56,94 @@ const repo: MentionOption = {
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
+  it("scrolls an offscreen keyboard selection inside the picker", async () => {
+    const [selected, setSelected] = createSignal(0)
+    render(() => (
+      <RepoMentionPopover
+        items={[app, server]}
+        isLoading={false}
+        visible
+        selectedIndex={selected()}
+        onSelect={vi.fn()}
+      />
+    ))
+    const listbox = screen.getByRole("listbox")
+    const option = screen.getByRole("option", { name: /Linear workspace/ })
+    vi.spyOn(listbox, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 100, 400, 200)
+    )
+    vi.spyOn(option, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 320, 400, 40)
+    )
+    setSelected(1)
+    await waitFor(() => expect(listbox.scrollTop).toBe(60))
+    expect(window.scrollY).toBe(0)
+  })
+
+  it.each(["popover", "sheet"] as const)(
+    "keeps app expansion in the %s picker without treating it as an app",
+    (mode) => {
+      const onSelect = vi.fn()
+      const expand: MentionOption = {
+        key: "app-action:expand",
+        kind: "app",
+        action: "expand_apps",
+        label: "View all apps",
+        detail: "",
+        token: "",
+      }
+      render(() => (
+        <RepoMentionPopover
+          items={[app, expand, server]}
+          isLoading={false}
+          visible
+          selectedIndex={1}
+          onSelect={onSelect}
+          mode={mode}
+        />
+      ))
+      const action = screen.getByRole("option", { name: "View all apps" })
+      expect(action.querySelector("img")).toBeNull()
+      expect(action).toHaveAttribute("aria-selected", "true")
+      if (mode === "sheet") fireEvent.click(action)
+      else fireEvent.mouseDown(action)
+      expect(onSelect).toHaveBeenCalledWith(expand)
+      expect(screen.getByRole("listbox")).toBeInTheDocument()
+      if (mode === "sheet") {
+        expect(document.activeElement).toBe(
+          screen.getByRole("searchbox", { name: "Search connected sources" })
+        )
+      }
+    }
+  )
+
+  it("does not select a disabled app pagination action", () => {
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[
+          {
+            key: "app-action:more",
+            kind: "app",
+            action: "more_apps",
+            label: "Loading apps…",
+            detail: "",
+            token: "",
+            disabled: true,
+          },
+        ]}
+        isLoading
+        visible
+        selectedIndex={0}
+        onSelect={onSelect}
+      />
+    ))
+    const action = screen.getByRole("option", { name: "Loading apps…" })
+    expect(action).toHaveAttribute("aria-disabled", "true")
+    fireEvent.mouseDown(action)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
   it("groups connected apps, MCP servers, and repositories", () => {
     render(() => (
       <RepoMentionPopover
