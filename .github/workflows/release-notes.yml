@@ -244,13 +244,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
-          bun -e '
-            const fs = require("fs")
-            const src = fs.readFileSync("package.json", "utf8")
-            const out = src.replace(/"version": "[^"]+"/, `"version": "${process.env.RELEASE_VERSION}"`)
-            if (JSON.parse(out).version !== process.env.RELEASE_VERSION) process.exit(1)
-            fs.writeFileSync("package.json", out)
-          '
+          bun scripts/release/set-package-version.ts "$RELEASE_VERSION"
 
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
