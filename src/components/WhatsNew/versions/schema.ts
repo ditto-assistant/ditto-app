@@ -9,13 +9,13 @@ import { z } from "zod"
  * lazy-loaded (see `versionsList.ts`) and across all files in
  * `schema.test.ts`; production builds skip the parse.
  */
-export const FeatureSchema = z.object({
+const FeatureSchema = z.object({
   type: z.enum(["new", "improved", "fixed"]),
   title: z.string().min(1),
   description: z.string().min(1),
 })
 
-export const SectionSchema = z.object({
+const SectionSchema = z.object({
   title: z.string().min(1),
   features: z.array(FeatureSchema).min(1),
 })

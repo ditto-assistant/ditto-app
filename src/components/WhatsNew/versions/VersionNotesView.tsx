@@ -26,9 +26,8 @@ const VersionNotesView: Component<{ notes: VersionNotes }> = (props) => (
  * trusts the build-time data (it is authored in-repo and covered by
  * `schema.test.ts`).
  */
-export const lazyVersionNotes = (
-  loader: () => Promise<{ default: VersionNotes }>
-): Component =>
+export const lazyVersionNotes =
+  (loader: () => Promise<{ default: VersionNotes }>): Component =>
   // Each mount owns its lazy request. Resetting a release-note error boundary
   // therefore invokes the loader again instead of reusing a rejected promise.
   (props) =>
