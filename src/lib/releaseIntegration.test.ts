@@ -20,6 +20,18 @@ const notesPrompt = readFileSync(
 )
 
 describe("semantic-release integration", () => {
+  it("pins the release tooling to a combination that renders notes", () => {
+    const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"))
+    // conventional-changelog-conventionalcommits 10.4+ needs
+    // conventional-changelog-writer 9, but release-notes-generator 14 still
+    // ships writer 8, so a floating range breaks every release at the notes
+    // step. The release job installs exactly these versions.
+    expect(
+      pkg.devDependencies["conventional-changelog-conventionalcommits"]
+    ).toBe("10.3.0")
+    expect(pkg.devDependencies["semantic-release"]).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+
   it("tags releases without committing back to main", () => {
     const plugins = releaseConfig.plugins as Plugin[]
     const pluginNames = plugins.map((plugin) =>
@@ -38,7 +50,7 @@ describe("semantic-release integration", () => {
 
   it("deploys the newest tag and never lets the release block the deploy", () => {
     const baselineIndex = deployWorkflow.indexOf("Establish release baseline")
-    const releaseIndex = deployWorkflow.indexOf("bunx semantic-release")
+    const releaseIndex = deployWorkflow.indexOf("./node_modules/.bin/semantic-release")
     const versionIndex = deployWorkflow.indexOf(
       "Resolve version to deploy",
       releaseIndex
@@ -52,7 +64,11 @@ describe("semantic-release integration", () => {
     expect(deployWorkflow).toContain('git push origin "v$package_version"')
     expect(deployWorkflow).not.toMatch(/git push origin (main|HEAD)/)
     expect(deployWorkflow).toContain(
-      "VITE_APP_VERSION: ${{ needs.release.outputs.version }}"
+      "VITE_APP_VERSION: ${{ steps.version.outputs.version }}"
+    )
+    // A failed release job falls back to the newest tag, not package.json.
+    expect(deployWorkflow).toContain(
+      "RELEASED: ${{ needs.release.outputs.version }}"
     )
   })
 
