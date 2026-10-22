@@ -1156,10 +1156,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ? CONVERSATION_STALE_TIME_SOCKET_MS
         : CONVERSATION_STALE_TIME_POLLING_MS,
     // Keep visited threads in memory for the whole session (the default 15 min
-    // GC evicted any thread not reopened quickly, forcing a cold fetch). The
-    // page cap below bounds the per-thread footprint.
+    // GC evicted any thread not reopened quickly, forcing a cold fetch).
+    // Keep every loaded page: fetchNextPage loads OLDER history, so maxPages
+    // would evict the NEWEST page, lose visible replies, and make subsequent
+    // refetches start at an old cursor. Inactive threads expire via gcTime.
     gcTime: CONVERSATION_GC_TIME_MS,
-    maxPages: 10, // limits cache to ~50 conversations
     // Stale-while-revalidate: render the cached feed instantly (placeholderData),
     // then refetch in the background and let the ID-keyed <For> diff + re-render
     // only what changed. This fixes the stale-feed bug where a persisted cache
@@ -1194,6 +1195,32 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // that stale query as soon as connectivity returns.
     refetchOnReconnect: () => !hasActivePendingMessage(),
   }))
+
+  // Earlier versions evicted the head while paging backwards. A persisted
+  // infinite query then keeps refetching from that old first cursor forever.
+  // Repair its cursor before refetching, retaining the visible rows until the
+  // current head arrives. Defer while a stream or another fetch owns the feed.
+  createEffect(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    if (!uid || query.fetchStatus !== "idle" || hasActivePendingMessage())
+      return
+    const key = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const data =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    if (!data?.pageParams[0]) return
+    queryClient.setQueryData(key, {
+      ...data,
+      pageParams: ["", ...data.pageParams.slice(1)],
+    })
+    void queryClient
+      .invalidateQueries({ queryKey: key, exact: true })
+      .catch(() => undefined)
+  })
 
   // Personal Main has never been written when its own feed (not a placeholder
   // carried over from another key) settled with no pairs. A Main draft loads
@@ -3760,7 +3787,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           initialPageParam: "",
           getNextPageParam: (lastPage: ConversationResponse) =>
             lastPage.nextCursor || undefined,
-          maxPages: 10,
         })
         retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
       } catch (error) {

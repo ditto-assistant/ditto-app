@@ -153,6 +153,93 @@ afterEach(() => {
 })
 
 describe("cached conversation startup", () => {
+  it("recovers a persisted feed whose newest page was already evicted", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [{ type: "text", content: id }],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const key = ["conversations", "user-1", "", "main"]
+    queryClient.setQueryData(key, {
+      pages: [{ items: [pair("old-pair")], nextCursor: "" }],
+      pageParams: ["evicted-head-cursor"],
+    })
+    fetchMock.mockImplementation(async (url: () => string) => ({
+      items: [pair(url().includes("cursor=") ? "old-pair" : "latest-pair")],
+      nextCursor: "",
+    }))
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages()[0]?.id).toBe("latest-pair"))
+    expect(
+      queryClient.getQueryData<{ pageParams: unknown[] }>(key)?.pageParams
+    ).toEqual([""])
+    await ctx().refetch()
+    await waitFor(() => expect(ctx().messages()[0]?.id).toBe("latest-pair"))
+  })
+
+  it("keeps the latest messages after loading more than ten older pages and revisiting the thread", async () => {
+    const [thread, setThread] = createSignal<string | null>(null)
+    activeThreadIdAccessor = thread
+    const pair = (index: number) => ({
+      id: `pair-${index}`,
+      input: [{ type: "text", content: `request ${index}` }],
+      output: [{ type: "text", content: `reply ${index}` }],
+      timestamp: new Date(1_800_000_000_000 - index * 60_000),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const params = new URL(url(), "https://example.test").searchParams
+      if (params.has("session_id")) return { items: [], nextCursor: "" }
+      const index = Number(params.get("cursor") || 0)
+      return {
+        items: [pair(index)],
+        nextCursor: index < 11 ? String(index + 1) : "",
+      }
+    })
+    const ctx = renderProvider()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-0"])
+    )
+    for (let index = 1; index <= 11; index++) {
+      await ctx().fetchNextPage()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .some((m) => m.id === `pair-${index}`)
+        ).toBe(true)
+      )
+    }
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(Array.from({ length: 12 }, (_, index) => `pair-${index}`))
+    // A selected-thread refetch must still start at the newest cursor.
+    await ctx().refetch()
+    await waitFor(() => expect(ctx().messages()[0]?.id).toBe("pair-0"))
+    setThread("other-thread")
+    await waitFor(() => expect(ctx().messages()).toEqual([]))
+    setThread(null)
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["pair-0"])
+    )
+  })
+
   it("keeps the focused composer mounted when the startup refetch settles", async () => {
     const key = ["conversations", "user-1", "", "main"]
     queryClient.setQueryData(
