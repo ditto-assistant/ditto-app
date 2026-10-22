@@ -62,6 +62,10 @@ jobs:
     if: ${{ !endsWith(github.actor, '[bot]') }}
     runs-on: [self-hosted]
     timeout-minutes: 30
+    # The pool is not pinned to an OS; every script here is bash.
+    defaults:
+      run:
+        shell: bash
     # Job-level write perms exist only for the fallback default GITHUB_TOKEN
     # path (push branch + open PR). When the GitHub App secrets are configured,
     # the minted App token is used instead and carries its own permissions.
