@@ -6,6 +6,7 @@ import ConnectionAccountIdentity, {
 import CatalogCategoryPicker from "./CatalogCategoryPicker"
 import { createAppRecommendationFilter } from "./appRecommendations"
 import { useAppRecommendations } from "@/hooks/useAppRecommendations"
+import { useFeature } from "@/hooks/useFeatures"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import {
@@ -434,7 +435,9 @@ export const AppCatalog: Component<{
   const [query, setQuery] = createSignal("")
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
-  const [suggested, setSuggested] = createSignal(false)
+  const recommendationsEnabled = useFeature("app_recommendations")
+  const [suggestedSelection, setSuggested] = createSignal(false)
+  const suggested = () => recommendationsEnabled() && suggestedSelection()
   const recommendations = useAppRecommendations(
     () => !!props.connectionDirectory && suggested()
   )
@@ -1255,23 +1258,25 @@ export const AppCatalog: Component<{
               </button>
             )}
           </For>
-          <button
-            type="button"
-            aria-pressed={suggested()}
-            onClick={() => {
-              const next = !suggested()
-              setDirectoryView("browse")
-              setSuggested(next)
-            }}
-            class={cn(
-              "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              suggested()
-                ? "bg-foreground text-background!"
-                : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-            )}
-          >
-            <T>Suggested</T>
-          </button>
+          <Show when={recommendationsEnabled()}>
+            <button
+              type="button"
+              aria-pressed={suggested()}
+              onClick={() => {
+                const next = !suggested()
+                setDirectoryView("browse")
+                setSuggested(next)
+              }}
+              class={cn(
+                "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                suggested()
+                  ? "bg-foreground text-background!"
+                  : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              )}
+            >
+              <T>Suggested</T>
+            </button>
+          </Show>
           <Show when={attentionCount() > 0}>
             <button
               ref={(element) => {
