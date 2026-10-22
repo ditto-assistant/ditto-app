@@ -1089,6 +1089,9 @@ const MessageActions: Component<{
       // opening Reply.
       const firstAction =
         element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+        element.querySelector<HTMLElement>(
+          ".v2-connector-menu-reactions-more"
+        ) ??
         element.querySelector<HTMLElement>('[role="menuitem"]')
       firstAction?.focus()
     })

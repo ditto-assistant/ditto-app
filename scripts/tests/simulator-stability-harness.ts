@@ -4205,6 +4205,56 @@ async function openSimulatorConnectorThread(page: Page) {
   await composer.waitFor({ state: "visible", timeout: 30_000 })
 }
 
+/** A keyboard context menu must land on an action, never a live reaction. */
+async function runV2ConnectorKeyboardMenuFocus(page: Page) {
+  const sessionID = "external:telegram-sim-1"
+  await page.evaluate(
+    (id) => window.__dittoSimulator!.openThread(id),
+    sessionID
+  )
+  await page
+    .locator("[data-testid=v2-connector-composer] textarea")
+    .waitFor({ state: "visible", timeout: 10_000 })
+
+  const row = page
+    .locator(".connector-message[data-message-id]")
+    .filter({ has: page.locator(".markdown-content") })
+    .first()
+  await row.waitFor({ state: "visible", timeout: 10_000 })
+  const reactionCalls = async () =>
+    page.evaluate(
+      (id) =>
+        window.__dittoSimulator?.connectorReactionCalls?.(id)?.calls ?? -1,
+      sessionID
+    )
+  const before = await reactionCalls()
+  if (before < 0)
+    throw new Error("connector reaction-call probe is unavailable")
+
+  await row.focus()
+  await page.keyboard.press("Shift+F10")
+  const menu = page.getByTestId("message-menu")
+  await menu.waitFor({ state: "visible", timeout: 5_000 })
+  const focusedAction = await page.evaluate(() =>
+    (document.activeElement as HTMLElement | null)?.textContent?.trim()
+  )
+  if (focusedAction !== "Reply") {
+    throw new Error(
+      `keyboard context menu focused ${JSON.stringify(focusedAction)} instead of Reply`
+    )
+  }
+
+  await page.keyboard.press("Enter")
+  await menu.waitFor({ state: "hidden", timeout: 5_000 })
+  const after = await reactionCalls()
+  if (after !== before) {
+    throw new Error(
+      `Enter after keyboard menu open sent a reaction (${before}->${after})`
+    )
+  }
+  return { focusedAction, reactionCalls: after - before }
+}
+
 /** Hovering an action rail must not resize a row or move the reader's anchor. */
 async function runV2ConnectorHoverGeometry(page: Page) {
   const coverage = new Set<string>()
@@ -8680,6 +8730,12 @@ async function main() {
       page: connectorParityPage,
       shell: "v2" as const,
       run: () => runV2ConnectorMessageParity(connectorParityPage),
+    },
+    {
+      id: "v2-connector-keyboard-menu-focus",
+      page: connectorHoverPage,
+      shell: "v2" as const,
+      run: () => runV2ConnectorKeyboardMenuFocus(connectorHoverPage),
     },
     {
       id: "v2-connector-hover-geometry",

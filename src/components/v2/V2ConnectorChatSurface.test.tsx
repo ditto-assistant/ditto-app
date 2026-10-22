@@ -2027,6 +2027,31 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
+  it("focuses full React before quick emoji when a keyboard menu has no direct action", async () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    row.focus()
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+
+    const menu = screen.getByTestId("message-menu")
+    // A future provider may allow reactions without Reply/Copy. Remove the
+    // direct actions before the queued keyboard-focus step to exercise that
+    // fallback through the rendered menu rather than a selector-only helper.
+    menu
+      .querySelectorAll(':scope > [role="menuitem"]')
+      .forEach((action) => action.remove())
+    await Promise.resolve()
+
+    const fullReact = menu.querySelector<HTMLElement>(
+      ".v2-connector-menu-reactions-more"
+    )!
+    expect(document.activeElement).toBe(fullReact)
+    fullReact.click()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+    expect(screen.getByTestId("reaction-picker")).toBeTruthy()
+  })
+
   it("repositions an open context menu and toggles the ellipsis closed", async () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
