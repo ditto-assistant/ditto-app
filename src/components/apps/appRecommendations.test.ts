@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { visibleAppRecommendations } from "./appRecommendations"
+import { beforeEach, describe, expect, it } from "vitest"
+import {
+  createAppRecommendationFilter,
+  type AppRecommendationInputs,
+} from "./appRecommendations"
 import type { ComposioApp } from "@/api/composio"
 
 const app = (slug: string, change: Partial<ComposioApp> = {}): ComposioApp => ({
@@ -18,7 +21,64 @@ const app = (slug: string, change: Partial<ComposioApp> = {}): ComposioApp => ({
   maxConnections: 10,
   ...change,
 })
+let visibleAppRecommendations: (
+  ...args: AppRecommendationInputs
+) => ComposioApp[]
+beforeEach(() => {
+  const filter = createAppRecommendationFilter()
+  visibleAppRecommendations = (...args) => filter("account-a", ...args)
+})
+
 describe("visible app recommendations", () => {
+  it("keeps identity for fresh recommendation objects outside the current catalog page", () => {
+    const first = visibleAppRecommendations(
+      [app("notion", { name: "Before" })],
+      [],
+      [],
+      "",
+      ""
+    )
+    const next = visibleAppRecommendations(
+      [app("notion", { name: "After" })],
+      [],
+      [],
+      "",
+      ""
+    )
+    expect(next[0]).toBe(first[0])
+    expect(next[0].name).toBe("After")
+  })
+  it("isolates cached views across accounts and clears them on sign-out", () => {
+    const filter = createAppRecommendationFilter()
+    const a = filter(
+      "a",
+      [app("notion", { name: "Account A" })],
+      [],
+      [],
+      "",
+      ""
+    )
+    const b = filter(
+      "b",
+      [app("notion", { name: "Account B" })],
+      [],
+      [],
+      "",
+      ""
+    )
+    expect(b[0]).not.toBe(a[0])
+    expect(a[0].name).toBe("Account A")
+    expect(b[0].name).toBe("Account B")
+    expect(filter(undefined, [app("notion")], [], [], "", "")).toEqual([])
+    const again = filter("b", [app("notion")], [], [], "", "")
+    expect(again[0]).not.toBe(b[0])
+  })
+  it("releases views removed from a recommendation response", () => {
+    const first = visibleAppRecommendations([app("notion")], [], [], "", "")
+    visibleAppRecommendations([], [], [], "", "")
+    const next = visibleAppRecommendations([app("notion")], [], [], "", "")
+    expect(next[0]).not.toBe(first[0])
+  })
   it("retains row identity while refreshing live details", () => {
     const original = app("notion", { recommendationReason: "mentioned" })
     const latest = app("notion", { name: "Before" })

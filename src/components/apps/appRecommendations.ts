@@ -2,20 +2,46 @@ import type { ComposioApp } from "@/api/composio"
 import { untrack } from "solid-js"
 import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 
-// Weak keys follow the account-scoped catalog objects' lifetime. Keep a stable
-// view per reason, while refreshing its fields when that live object changes.
-const views = new WeakMap<
-  ComposioApp,
-  Map<ComposioApp["recommendationReason"], ComposioApp>
->()
+type Views = Map<string, Map<ComposioApp["recommendationReason"], ComposioApp>>
+export type AppRecommendationInputs = [
+  recommendations: ComposioApp[],
+  current: ComposioApp[],
+  native: {
+    slug: string
+    connected: boolean
+    connecting?: boolean
+    recommendationSlugs?: string[]
+  }[],
+  query: string,
+  category: string,
+]
+
+/** One directory owns this cache. Owner changes and sign-out discard it before
+ * any view can be returned; removed suggestions also release their entries. */
+export function createAppRecommendationFilter() {
+  const views: Views = new Map()
+  let owner: string | undefined
+  return (uid: string | undefined, ...args: AppRecommendationInputs) => {
+    if (uid !== owner) {
+      views.clear()
+      owner = uid
+    }
+    if (!uid) return []
+    const slugs = new Set(args[0].map((app) => app.slug))
+    for (const slug of views.keys()) if (!slugs.has(slug)) views.delete(slug)
+    return filterRecommendations(views, ...args)
+  }
+}
+
 function recommendationView(
+  views: Views,
   latest: ComposioApp,
   reason: ComposioApp["recommendationReason"]
 ) {
-  let byReason = views.get(latest)
+  let byReason = views.get(latest.slug)
   if (!byReason) {
     byReason = new Map()
-    views.set(latest, byReason)
+    views.set(latest.slug, byReason)
   }
   const data = { ...latest, recommendationReason: reason }
   const existing = byReason.get(reason)
@@ -30,17 +56,15 @@ function recommendationView(
 
 /** Recheck live catalog/native state so a cached suggestion disappears as soon
  * as a connection changes. Provider authorization remains an explicit action. */
-export function visibleAppRecommendations(
-  recommendations: ComposioApp[],
-  current: ComposioApp[],
-  native: {
-    slug: string
-    connected: boolean
-    connecting?: boolean
-    recommendationSlugs?: string[]
-  }[],
-  query: string,
-  category: string
+function filterRecommendations(
+  views: Views,
+  ...[
+    recommendations,
+    current,
+    native,
+    query,
+    category,
+  ]: AppRecommendationInputs
 ): ComposioApp[] {
   const live = new Map(current.map((app) => [app.slug, app]))
   const excluded = new Set(
@@ -70,6 +94,8 @@ export function visibleAppRecommendations(
         latest.categories.some(
           (value) => value.toLocaleLowerCase() === category.toLocaleLowerCase()
         ))
-    return visible ? [recommendationView(latest, app.recommendationReason)] : []
+    return visible
+      ? [recommendationView(views, latest, app.recommendationReason)]
+      : []
   })
 }

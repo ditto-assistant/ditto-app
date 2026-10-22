@@ -4,7 +4,7 @@ import ConnectionAccountIdentity, {
   maskEmail,
 } from "./ConnectionAccountIdentity"
 import CatalogCategoryPicker from "./CatalogCategoryPicker"
-import { visibleAppRecommendations } from "./appRecommendations"
+import { createAppRecommendationFilter } from "./appRecommendations"
 import { useAppRecommendations } from "@/hooks/useAppRecommendations"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
@@ -439,6 +439,7 @@ export const AppCatalog: Component<{
     () => !!props.connectionDirectory && suggested()
   )
   const recommendationData = useRetainedQueryData(recommendations)
+  const visibleAppRecommendations = createAppRecommendationFilter()
   const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
   const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
@@ -841,6 +842,7 @@ export const AppCatalog: Component<{
         ? []
         : (recommendationData()?.apps ?? [])
       return visibleAppRecommendations(
+        authUser()?.uid,
         suggestedApps.map(presentComposioApp),
         apps(),
         allNativeApps(),
