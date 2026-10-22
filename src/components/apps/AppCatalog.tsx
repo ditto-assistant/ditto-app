@@ -5,7 +5,6 @@ import ConnectionAccountIdentity, {
   maskEmail,
 } from "./ConnectionAccountIdentity"
 import CatalogCategoryPicker from "./CatalogCategoryPicker"
-import { mergeDirectoryEntries } from "./connectorDirectory"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import {
@@ -437,9 +436,7 @@ export const AppCatalog: Component<{
   const [query, setQuery] = createSignal("")
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
-  const [sort, setSort] = createSignal<ComposioCatalogSort>(
-    props.connectionDirectory ? "alphabetical" : "popular"
-  )
+  const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
   const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
   const view = (): CatalogView =>
@@ -866,39 +863,13 @@ export const AppCatalog: Component<{
       }
       return value
     }
-    const entries = [
-      ...nativeApps().map((app) => entry("native", app)),
-      ...apps().map((app) => entry("composio", app)),
-    ]
-    if (!props.connectionDirectory) return entries
-    // Search should expose every match already available locally. Additional
-    // provider pages can merge into A–Z order as they arrive; only browsing
-    // needs the shared cursor to make subsequent pages append in order.
-    return mergeDirectoryEntries(
-      entries,
-      query().trim()
-        ? []
-        : [
-            {
-              // Raw cursors hold names rewritten later for display until all
-              // preceding provider names have been fetched.
-              apps: pages().flatMap((page) => page.apps),
-              hasNextPage:
-                pages().length > 0 && !!catalog.hasNextPage && !catalog.isError,
-            },
-            ...(showingConnectedIssues()
-              ? [
-                  {
-                    apps: issuePages().flatMap((page) => page.apps),
-                    hasNextPage:
-                      issuePages().length > 0 &&
-                      !!connectedIssues.hasNextPage &&
-                      !connectedIssues.isError,
-                  },
-                ]
-              : []),
-          ]
-    )
+    const native = nativeApps().map((app) => entry("native", app))
+    const composio = apps().map((app) => entry("composio", app))
+    // The API ranks the complete catalog before pagination. Keep that order,
+    // including renamed apps, and show unranked native entries after it.
+    return props.connectionDirectory
+      ? [...composio, ...native]
+      : [...native, ...composio]
   })
   const managedApp = createMemo(
     () =>

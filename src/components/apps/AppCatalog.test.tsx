@@ -1413,7 +1413,7 @@ describe("AppCatalog", () => {
     expect(manage).toHaveBeenCalledOnce()
     expect(mocks.options?.()).toMatchObject({
       status: undefined,
-      sort: "alphabetical",
+      sort: "popular",
     })
   })
 
@@ -2028,8 +2028,8 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
-    // Browsing retains the pagination boundary so later pages append in A–Z order.
-    expect(screen.queryByText("Zulip", { exact: true })).not.toBeInTheDocument()
+    // Native entries are unranked and remain available after provider results.
+    expect(screen.getByText("Zulip", { exact: true })).toBeInTheDocument()
     fireEvent.input(
       screen.getByRole("searchbox", { name: "Search connections" }),
       {
@@ -2050,16 +2050,15 @@ describe("AppCatalog", () => {
     expect(mocks.fetchNextPage).not.toHaveBeenCalled()
   })
 
-  it("holds a renamed provider until its displayed position is covered by the raw cursor", () => {
+  it("preserves provider popularity when a display name is rewritten", () => {
     const whatsapp = { ...apps[2], slug: "whatsapp", name: "WhatsApp" }
     mocks.catalogApps = [whatsapp]
     mocks.catalogHasNextPage = true
     const first = render(() => <AppCatalog connectionDirectory />)
-    // Raw provider order can put another app between WhatsApp and its
-    // displayed WhatsApp Business name. Do not expose Business ahead of it.
+    // A display-name rewrite must not hold or reorder a popular provider.
     expect(
       screen.queryByRole("button", { name: "Connect WhatsApp Business" })
-    ).not.toBeInTheDocument()
+    ).toBeInTheDocument()
     expect(mocks.fetchNextPage).not.toHaveBeenCalled()
     first.unmount()
     mocks.catalogApps = [
@@ -2076,10 +2075,10 @@ describe("AppCatalog", () => {
       [...last.container.querySelectorAll(".v2-settings-row-title")].map(
         (node) => node.textContent
       )
-    ).toEqual(["WhatsApp Automations", "WhatsApp Business"])
+    ).toEqual(["WhatsApp Business", "WhatsApp Automations"])
   })
 
-  it("holds a renamed issue until its displayed position is covered by the raw cursor", () => {
+  it("preserves the provider issue order when display names are rewritten", () => {
     const whatsapp = { ...issueApp(), slug: "whatsapp", name: "WhatsApp" }
     mocks.catalogApps = [apps[3]]
     mocks.issueApps = [whatsapp]
@@ -2090,7 +2089,7 @@ describe("AppCatalog", () => {
       screen.queryByRole("button", {
         name: "Review WhatsApp Business connection",
       })
-    ).not.toBeInTheDocument()
+    ).toBeInTheDocument()
     expect(mocks.fetchNextAttentionPage).not.toHaveBeenCalled()
     first.unmount()
     mocks.issueApps = [
@@ -2108,7 +2107,7 @@ describe("AppCatalog", () => {
       [...last.container.querySelectorAll(".v2-settings-row-title")].map(
         (node) => node.textContent
       )
-    ).toEqual(["Gmail", "WhatsApp Automations", "WhatsApp Business"])
+    ).toEqual(["WhatsApp Business", "WhatsApp Automations", "Gmail"])
   })
 
   it("does not announce healthy connections while their status is unavailable or loading", () => {
@@ -2493,7 +2492,7 @@ describe("AppCatalog", () => {
       expect(mocks.options?.()).toMatchObject({
         query: "Notion",
         status: "connected",
-        sort: "alphabetical",
+        sort: "popular",
       })
     )
     expect(
