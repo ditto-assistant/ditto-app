@@ -60,9 +60,11 @@ jobs:
   release-notes:
     # Loop safety #3: skip pushes made by any bot account.
     if: ${{ !endsWith(github.actor, '[bot]') }}
-    runs-on: [self-hosted]
+    # GitHub-hosted and ephemeral on purpose: the agent reads contributor-
+    # written commits, so nothing it does may persist onto a machine that
+    # later runs deploy jobs with production secrets.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # The pool is not pinned to an OS; every script here is bash.
     defaults:
       run:
         shell: bash
@@ -172,26 +174,47 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: |
           set -euo pipefail
-          # Ephemeral, CI-only opencode config (torn down in Cleanup). The
-          # top-level "allow" + provider/agent wiring live ONLY here for the
-          # run via $OPENCODE_CONFIG — never as a committed opencode.json that
-          # would auto-apply to anyone running opencode locally. The agent
-          # keeps write/edit/bash: it must edit package.json + the versions
-          # JSON and run bun. It has no GitHub credentials.
-          cat > "${RUNNER_TEMP}/opencode-ci.json" <<'JSON'
-          {
-            "$schema": "https://opencode.ai/config.json",
-            "permission": "allow",
-            "provider": { "opencode": { "options": { "apiKey": "{env:OPENCODE_API_KEY}" } } },
-            "agent": {
-              "release-notes": {
-                "description": "Automated release-notes agent (CI only).",
-                "mode": "primary",
-                "model": "opencode/kimi-k2.6"
+          # Ephemeral, CI-only opencode config (torn down in Cleanup), passed
+          # via $OPENCODE_CONFIG — never a committed opencode.json that would
+          # apply to anyone running opencode locally. The agent has no GitHub
+          # credentials, and everything is denied except reading, editing
+          # files, and the few commands the prompt needs. Rules are given
+          # under both "bash" and "shell" because opencode has used both names
+          # for the shell tool; the last matching rule wins.
+          shell_rules='{
+            "*": "deny",
+            "git show *": "allow",
+            "git log *": "allow",
+            "bun run generate:whats-new": "allow",
+            "bunx oxfmt *": "allow"
+          }'
+          jq -n \
+            --arg commits "${RUNNER_TEMP}/release-notes-commits.txt" \
+            --argjson shell "$shell_rules" \
+            '{
+              "$schema": "https://opencode.ai/config.json",
+              permission: {
+                "*": "deny",
+                read: "allow",
+                glob: "allow",
+                grep: "allow",
+                list: "allow",
+                edit: "allow",
+                bash: $shell,
+                shell: $shell,
+                webfetch: "deny",
+                websearch: "deny",
+                external_directory: { "*": "deny", ($commits): "allow" }
+              },
+              provider: { opencode: { options: { apiKey: "{env:OPENCODE_API_KEY}" } } },
+              agent: {
+                "release-notes": {
+                  description: "Automated release-notes agent (CI only).",
+                  mode: "primary",
+                  model: "opencode/kimi-k2.6"
+                }
               }
-            }
-          }
-          JSON
+            }' > "${RUNNER_TEMP}/opencode-ci.json"
           echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
 
       - name: Run release-notes agent
