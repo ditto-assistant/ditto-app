@@ -276,16 +276,34 @@ jobs:
           fi
           branch="release-notes/v${VERSION}"
           notes="src/components/WhatsNew/versions/${VERSION}.json"
+          # The token reaches git through a one-shot credential helper that
+          # reads it from the environment (after clearing any runner-wide
+          # helpers): it is never written to .git/config and never appears in
+          # a process's command-line arguments.
+          authed_git() {
+            git -c credential.helper= \
+              -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' "$@"
+          }
+          remote="https://github.com/${REPO}.git"
+          # A notes branch for this version may already be open (and edited by
+          # a reviewer); never overwrite it. Merging that PR resolves the run.
+          # Exit code 2 means "no such branch"; anything else is an error.
+          set +e
+          authed_git ls-remote --exit-code --heads "$remote" "$branch" >/dev/null
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "::notice::$branch already exists; leaving the open release-notes PR as it is."
+            exit 0
+          elif [ "$status" -ne 2 ]; then
+            echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
+            exit 1
+          fi
           git switch -c "$branch"
           git add package.json "$notes"
           git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes"
-          # The token reaches git through a one-shot credential helper that
-          # reads it from the environment (after clearing any runner-wide
-          # helpers): it is never written to .git/config
-          # and never appears in a process's command-line arguments.
-          git -c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' \
-            push "https://github.com/${REPO}.git" "HEAD:refs/heads/${branch}"
+          authed_git push "$remote" "HEAD:refs/heads/${branch}"
           body="$(bun -e '
             const notes = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
             const lines = []
