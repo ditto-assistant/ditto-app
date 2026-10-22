@@ -299,7 +299,9 @@ jobs:
             echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
             exit 1
           fi
-          git switch -c "$branch"
+          # -C: a reused self-hosted checkout may still hold this local branch
+          # from an earlier run whose remote branch was since deleted.
+          git switch -C "$branch"
           git add package.json "$notes"
           git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes"
