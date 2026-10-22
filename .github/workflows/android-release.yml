@@ -77,6 +77,9 @@ jobs:
           ref: ${{ github.event.inputs.ref || 'main' }}
           fetch-depth: 0
           fetch-tags: true
+          # Dependencies install and run in this job; keep the write-scoped
+          # token out of .git/config. Only the claim step uses it, from env.
+          persist-credentials: false
 
       # Decides build/publish before spending time on the build, so a
       # misconfigured release fails in seconds rather than after a full compile.
@@ -118,6 +121,15 @@ jobs:
           shipped=false
           if git rev-parse -q --verify "refs/tags/android/v$version" >/dev/null; then
             shipped=true
+          fi
+          # Play only moves forward: never publish below the newest version
+          # already shipped (e.g. a manual run of an old tag, or a delayed
+          # run for a release that a later one has overtaken).
+          newest_shipped="$(git tag --list 'android/v*' | sed 's#^android/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ "$shipped" = false ] && [ -n "$newest_shipped" ] && \
+             [ "$(printf '%s\n%s\n' "$version" "$newest_shipped" | sort -V | tail -n 1)" = "$newest_shipped" ]; then
+            shipped=true
+            echo "v$version is older than v$newest_shipped, which already shipped."
           fi
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -211,6 +223,10 @@ jobs:
       # and copies it into the android project. No Firebase secrets needed.
       - name: Build web assets and sync Android
         if: steps.gate.outputs.build == 'true'
+        env:
+          # package.json at the release commit can lag the tag; bake the
+          # released version into the bundled web app as the deploy does.
+          VITE_APP_VERSION: ${{ steps.gate.outputs.version }}
         run: bun run cap:build:android
 
       - name: Decode signing keystore
@@ -274,23 +290,27 @@ jobs:
             echo "::warning::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set; skipping the Play upload. Download the AAB artifact and upload it manually."
           fi
 
-      # Claim the version before uploading. If the upload then fails, the
-      # claim is released below so a re-run retries it; if the upload
-      # succeeds, the claim already records that it shipped. Claiming first
-      # means a lost marker push can never strand an uploaded version that
-      # Play would refuse to accept again. (If the runner itself dies between
-      # claim and upload, delete the android/v<version> tag and re-run; see
-      # docs/android-release.md.)
+      # Claim the version before uploading, and keep the claim whatever the
+      # upload does: if Play accepted the bundle but the action then failed,
+      # a retry would hit a duplicate-versionCode rejection, so an ambiguous
+      # failure must stop for a person to check the internal track. The push
+      # fails if another run claimed this version first. Recovery is in
+      # docs/android-release.md.
       - name: Claim the version
         id: claim
         if: steps.gate.outputs.publish == 'true' && steps.play-check.outputs.has_creds == 'true'
         env:
           VERSION: ${{ steps.gate.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           git tag "android/v$VERSION"
-          # Fails if another run already claimed this version.
-          git push origin "refs/tags/android/v$VERSION"
+          # One-shot credential helper reading the token from env: it is never
+          # written to .git/config or passed on a command line.
+          git -c credential.helper= \
+            -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' \
+            push "https://github.com/${REPO}.git" "refs/tags/android/v$VERSION"
 
       - name: Upload to Play internal testing track
         id: play-upload
@@ -306,11 +326,12 @@ jobs:
           status: completed
           releaseName: ${{ steps.gate.outputs.version }} (${{ steps.android-version.outputs.versionCode }})
 
-      - name: Release the claim after a failed upload
-        if: failure() && steps.claim.outcome == 'success' && steps.play-upload.outcome != 'success'
+      - name: Explain a failed upload
+        if: failure() && steps.claim.outcome == 'success' && steps.play-upload.outcome == 'failure'
         env:
           VERSION: ${{ steps.gate.outputs.version }}
-        run: git push origin --delete "refs/tags/android/v$VERSION"
+        run: |
+          echo "::error title=Play upload failed for v$VERSION::The android/v$VERSION claim is kept. Check the Play internal track: if v$VERSION is there, nothing else is needed; if it is not, delete the tag (git push origin --delete refs/tags/android/v$VERSION) and re-run this workflow."
 
       - name: Cleanup keystore
         if: always()

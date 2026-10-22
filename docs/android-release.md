@@ -127,14 +127,17 @@ GitHub suppresses workflow triggers for `GITHUB_TOKEN`-created events — a tag
 trigger would never fire.
 
 Publishing is gated on an `android/v<version>` marker tag. The job pushes it
-_before_ uploading (the push fails if another run claimed the version first)
-and deletes it again if the upload fails, so re-runs and later merges can never
-double-upload or hit a duplicate-`versionCode` rejection.
+_before_ uploading (the push fails if another run claimed the version first),
+and never publishes a version at or below the newest one already marked as
+shipped, so re-runs, delayed runs and later merges can never double-upload or
+send Play an older `versionCode`.
 
-If a runner ever dies between the claim and the upload, the marker exists but
-nothing reached Play. Check the internal track; if the version is missing,
-delete the tag (`git push origin --delete refs/tags/android/v<version>`) and
-re-run the workflow.
+The claim is kept even if the upload step fails, because Play may have
+accepted the bundle before the action reported an error, and a retry would
+then be rejected as a duplicate. When an upload fails, the run says so: check
+the internal track, and if the version is missing, delete the tag
+(`git push origin --delete refs/tags/android/v<version>`) and re-run the
+workflow.
 
 ### Required secrets
 
