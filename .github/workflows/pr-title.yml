@@ -18,6 +18,8 @@ jobs:
     # GitHub-hosted: this runs the PR's own copy of the script, which must not
     # execute on a persistent self-hosted runner.
     runs-on: ubuntu-24.04
+    # It runs the PR's own script, so cap how long a broken one can hold it.
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
