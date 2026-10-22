@@ -1,0 +1,141 @@
+#!/usr/bin/env bun
+/**
+ * Gatekeeper between the release-notes agent and the credentialed publish
+ * step in .github/workflows/release-notes.yml.
+ *
+ * The agent runs without GitHub credentials and may only leave two changes in
+ * the working tree: the `"version"` line of package.json and the new
+ * `src/components/WhatsNew/versions/<version>.json`. This script fails unless
+ * that is exactly what it left, and that the JSON matches the release-notes
+ * schema, so nothing the agent was talked into doing can reach a branch.
+ *
+ * Usage: bun scripts/release/check-release-notes-diff.ts
+ * Prints `version=<x.y.z>` (for $GITHUB_OUTPUT) when there is a valid change,
+ * prints nothing and exits 0 when the agent changed nothing, exits 1 otherwise.
+ */
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { VersionNotesSchema } from "../../src/components/WhatsNew/versions/schema"
+
+const VERSIONS_DIR = "src/components/WhatsNew/versions"
+const SEMVER = /^\d+\.\d+\.\d+$/
+
+export interface WorkingTreeChange {
+  /** Path relative to the repo root. */
+  path: string
+  /** Porcelain status, e.g. "M", "A", "??", "D". */
+  status: string
+}
+
+export type DiffVerdict =
+  | { kind: "none" }
+  | { kind: "ok"; version: string }
+  | { kind: "rejected"; reason: string }
+
+/**
+ * Pure check over what the agent changed. `packageJsonBefore` / `After` are
+ * the file contents at HEAD and in the working tree; `readNotes` reads the new
+ * notes file.
+ */
+export function checkReleaseNotesDiff(
+  changes: WorkingTreeChange[],
+  packageJsonBefore: string,
+  packageJsonAfter: string,
+  readNotes: (path: string) => string
+): DiffVerdict {
+  if (changes.length === 0) return { kind: "none" }
+
+  let version: string
+  try {
+    version = JSON.parse(packageJsonAfter).version
+  } catch {
+    return { kind: "rejected", reason: "package.json is not valid JSON" }
+  }
+  if (typeof version !== "string" || !SEMVER.test(version)) {
+    return {
+      kind: "rejected",
+      reason: `package.json version '${version}' is not x.y.z`,
+    }
+  }
+
+  const notesPath = `${VERSIONS_DIR}/${version}.json`
+  const allowed = new Set(["package.json", notesPath])
+  const unexpected = changes.filter((change) => !allowed.has(change.path))
+  if (unexpected.length > 0) {
+    return {
+      kind: "rejected",
+      reason: `unexpected changes: ${unexpected.map((c) => `${c.status} ${c.path}`).join(", ")}`,
+    }
+  }
+
+  const notesChange = changes.find((change) => change.path === notesPath)
+  if (!notesChange || !["A", "??"].includes(notesChange.status)) {
+    return {
+      kind: "rejected",
+      reason: `${notesPath} must be a new file`,
+    }
+  }
+
+  if (changes.some((change) => change.path === "package.json")) {
+    const before = packageJsonBefore.split("\n")
+    const after = packageJsonAfter.split("\n")
+    const changedLines =
+      before.length === after.length
+        ? before.filter((line, i) => line !== after[i])
+        : null
+    if (
+      changedLines === null ||
+      changedLines.length !== 1 ||
+      !/^\s*"version": "[^"]+",?$/.test(changedLines[0])
+    ) {
+      return {
+        kind: "rejected",
+        reason: "package.json may only change its version line",
+      }
+    }
+  }
+
+  let notes: unknown
+  try {
+    notes = JSON.parse(readNotes(notesPath))
+  } catch {
+    return { kind: "rejected", reason: `${notesPath} is not valid JSON` }
+  }
+  const parsed = VersionNotesSchema.safeParse(notes)
+  if (!parsed.success) {
+    return {
+      kind: "rejected",
+      reason: `${notesPath} does not match the release-notes schema`,
+    }
+  }
+
+  return { kind: "ok", version }
+}
+
+function workingTreeChanges(): WorkingTreeChange[] {
+  const out = execFileSync(
+    "git",
+    ["status", "--porcelain", "--untracked-files=all"],
+    {
+      encoding: "utf8",
+    }
+  )
+  return out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => ({ status: line.slice(0, 2).trim(), path: line.slice(3) }))
+}
+
+if (import.meta.main) {
+  const verdict = checkReleaseNotesDiff(
+    workingTreeChanges(),
+    execFileSync("git", ["show", "HEAD:package.json"], { encoding: "utf8" }),
+    readFileSync("package.json", "utf8"),
+    (path) => readFileSync(path, "utf8")
+  )
+  if (verdict.kind === "rejected") {
+    console.error(`Refusing to publish release notes: ${verdict.reason}`)
+    process.exit(1)
+  }
+  if (verdict.kind === "ok") console.log(`version=${verdict.version}`)
+}
