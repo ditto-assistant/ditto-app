@@ -123,8 +123,6 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
 }))
 
 vi.mock("@/hooks/useAppStore", () => ({
-  useGraphs: () => pendingQuery(),
-  useCompanyGraphs: () => pendingQuery(),
   useGraphShares: () => pendingQuery(),
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,

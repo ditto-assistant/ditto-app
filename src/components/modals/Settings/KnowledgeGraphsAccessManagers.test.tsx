@@ -62,7 +62,6 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
   useUnsubscribeKnowledgeGraph: mutation,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
-  useGraphs: pendingQuery,
   useGraphShares: () => sharesOverride?.() ?? pendingQuery(),
   useRenameGraphSlug: mutation,
   useRevokeGraphShare: mutation,
