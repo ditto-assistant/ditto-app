@@ -80,8 +80,15 @@ jobs:
           if [ -z "$latest_tag" ] || { [ "$newest" = "$package_version" ] && [ "v$package_version" != "$latest_tag" ]; }; then
             echo "package.json $package_version is ahead of ${latest_tag:-no tag}; tagging the baseline."
             git tag "v$package_version" "$GITHUB_SHA"
-            git push origin "v$package_version"
+            # Either way, semantic-release must not run from this baseline.
             echo "tagged=true" >> "$GITHUB_OUTPUT"
+            if ! git push origin "v$package_version"; then
+              # Drop the local-only tag so version resolution below can only
+              # pick a tag that actually exists on the remote; the failure
+              # still surfaces through the warning step.
+              git tag -d "v$package_version"
+              exit 1
+            fi
           fi
 
       - run: bun install --frozen-lockfile
