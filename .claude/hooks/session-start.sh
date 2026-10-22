@@ -52,23 +52,35 @@ fi
 installed="${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}"
 browsers_json=node_modules/playwright-core/browsers.json
 if [ -d "$installed" ] && [ -f "$browsers_json" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-  want=$(sed -n '/"name": "chromium"/,/revision/ s/.*"revision": "\([0-9]*\)".*/\1/p' "$browsers_json" | head -1)
+  want=$(node -e 'const b = require(process.argv[1]).browsers.find((x) => x.name === "chromium"); if (b) console.log(b.revision)' \
+    "$PWD/$browsers_json" 2>/dev/null)
   have=$(find "$installed" -maxdepth 1 -name 'chromium-[0-9]*' -printf '%f\n' | sed 's/chromium-//' | sort -n | tail -1)
-  if [ -n "$want" ] && [ -n "$have" ] && [ "$want" != "$have" ] && [ ! -d "$installed/chromium-$want" ]; then
+  if [ -z "$want" ]; then
+    warn "could not read the pinned Chromium revision from $browsers_json"
+  elif [ -n "$have" ] && [ "$want" != "$have" ] && [ ! -d "$installed/chromium-$want" ]; then
+    src="$installed/chromium-$have/chrome-linux"
     shim="$HOME/.cache/ms-playwright-compat"
     rm -rf "$shim"
-    link_build() { # <installed dir> <shim dir> <executable in installed> <executable in shim>
-      mkdir -p "$2"
-      for f in "$1"/*; do ln -s "$f" "$2/$(basename "$f")"; done
-      ln -sf "$1/$3" "$2/$4"
-    }
-    link_build "$installed/chromium-$have/chrome-linux" "$shim/chromium-$want/chrome-linux64" chrome chrome
-    if [ -d "$installed/chromium_headless_shell-$have/chrome-linux" ]; then
-      link_build "$installed/chromium_headless_shell-$have/chrome-linux" \
-        "$shim/chromium_headless_shell-$want/chrome-headless-shell-linux64" headless_shell chrome-headless-shell
+    if [ -x "$src/chrome" ]; then
+      link_build() { # <installed dir> <shim dir> <executable in installed> <executable in shim>
+        mkdir -p "$2"
+        for f in "$1"/*; do ln -s "$f" "$2/$(basename "$f")"; done
+        ln -sf "$1/$3" "$2/$4"
+      }
+      link_build "$src" "$shim/chromium-$want/chrome-linux64" chrome chrome
+      if [ -x "$installed/chromium_headless_shell-$have/chrome-linux/headless_shell" ]; then
+        link_build "$installed/chromium_headless_shell-$have/chrome-linux" \
+          "$shim/chromium_headless_shell-$want/chrome-headless-shell-linux64" headless_shell chrome-headless-shell
+      fi
+      # INSTALLATION_COMPLETE only: DEPENDENCIES_VALIDATED would make Playwright
+      # skip its host-library check, which nothing here performs.
+      for d in "$shim"/*/; do touch "$d/INSTALLATION_COMPLETE"; done
     fi
-    for d in "$shim"/*/; do touch "$d/INSTALLATION_COMPLETE" "$d/DEPENDENCIES_VALIDATED"; done
-    echo "export PLAYWRIGHT_BROWSERS_PATH=\"$shim\"" >>"$CLAUDE_ENV_FILE"
+    if [ -x "$shim/chromium-$want/chrome-linux64/chrome" ]; then
+      echo "export PLAYWRIGHT_BROWSERS_PATH=\"$shim\"" >>"$CLAUDE_ENV_FILE"
+    else
+      warn "no usable Chromium in $installed/chromium-$have; leaving PLAYWRIGHT_BROWSERS_PATH unchanged"
+    fi
   fi
 fi
 
