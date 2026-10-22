@@ -144,7 +144,7 @@ jobs:
       - name: Mint GitHub App token
         id: app-token
         if: steps.gate.outputs.run == 'true' && steps.app-check.outputs.has_app == 'true'
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
           private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
@@ -241,7 +241,9 @@ jobs:
       - name: Check the agent's changes
         id: diff
         if: steps.gate.outputs.run == 'true'
-        run: bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
 
       - name: Open release-notes PR
         if: steps.diff.outputs.version != ''
@@ -262,9 +264,12 @@ jobs:
           git add package.json "$notes"
           git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes"
-          # The token is used for this push only and never written to
-          # .git/config, so nothing on the self-hosted runner keeps it.
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${branch}"
+          # The token reaches git through a one-shot credential helper that
+          # reads it from the environment (after clearing any runner-wide
+          # helpers): it is never written to .git/config
+          # and never appears in a process's command-line arguments.
+          git -c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' \
+            push "https://github.com/${REPO}.git" "HEAD:refs/heads/${branch}"
           body="$(bun -e '
             const notes = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
             const lines = []
