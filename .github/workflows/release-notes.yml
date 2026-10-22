@@ -55,6 +55,10 @@ jobs:
            github.event.workflow_run.head_branch == 'main') }}
     runs-on: [self-hosted]
     timeout-minutes: 30
+    # The pool is not pinned to an OS; every script here is bash.
+    defaults:
+      run:
+        shell: bash
     # Job-level write perms exist only for the fallback default GITHUB_TOKEN
     # path (push branch + open PR). When the GitHub App secrets are configured,
     # the minted App token is used instead and carries its own permissions.
@@ -102,21 +106,24 @@ jobs:
 
           # BASE = last commit that touched the release-notes data; everything
           # after it is not yet covered by release notes.
-          BASE=$(git log -n1 --format=%H -- src/components/WhatsNew/versions)
+          # The range ends at the tagged commit, so commits that landed on main
+          # after the release (and are not in it) never reach its notes.
+          RELEASE_SHA=$(git rev-parse "${TAG}^{commit}")
+          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- src/components/WhatsNew/versions)
           if [ -z "$BASE" ]; then
             # No release notes exist yet — cover the whole history.
-            BASE=$(git rev-list --max-parents=0 HEAD | tail -1)
+            BASE=$(git rev-list --max-parents=0 "$RELEASE_SHA" | tail -1)
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           # The versions directory is excluded from the "user-facing" check so
           # a manual typo-fix to existing notes doesn't count.
           # grep without -q reads all input, so a long log cannot SIGPIPE
           # git log and flip the pipefail status.
-          if git log --oneline "$BASE"..HEAD -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
+          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             # Source material for the agent, kept outside the checkout so it
             # can never be committed.
-            git log --format='%h %s' "$BASE"..HEAD > "${RUNNER_TEMP}/release-notes-commits.txt"
+            git log --format='%h %s' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
             echo "Commits since last release notes ($BASE):"
             cat "${RUNNER_TEMP}/release-notes-commits.txt"
           else

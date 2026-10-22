@@ -5,8 +5,12 @@
 # used by release.config.js (scripts/release/commit-parser.mjs).
 name: PR Title
 
+# pull_request_target runs this file and the validator from the BASE branch,
+# so a PR cannot weaken the check that judges its own title. It never checks
+# out or executes PR code, and the title only ever reaches the script as an
+# argument via env.
 on:
-  pull_request:
+  pull_request_target:
     # Only the title matters, so pushes (synchronize) don't re-run it.
     types: [opened, edited, reopened]
 
@@ -15,17 +19,16 @@ permissions:
 
 jobs:
   validate:
-    # GitHub-hosted: this runs the PR's own copy of the script, which must not
-    # execute on a persistent self-hosted runner.
     runs-on: ubuntu-24.04
-    # It runs the PR's own script, so cap how long a broken one can hold it.
     timeout-minutes: 5
     steps:
-      - name: Checkout
+      # Default ref for pull_request_target is the base branch: trusted code.
+      - name: Checkout base branch
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           clean: true
           persist-credentials: false
+          sparse-checkout: scripts/release
 
       # Dependency-free: plain Node, no bun install, no marketplace action.
       - name: Validate PR title
