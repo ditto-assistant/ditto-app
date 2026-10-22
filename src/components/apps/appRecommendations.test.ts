@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
-  createAppRecommendationFilter,
   type AppRecommendationInputs,
+  createAppRecommendationFilter,
 } from "./appRecommendations"
 import type { ComposioApp } from "@/api/composio"
 
